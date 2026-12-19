@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
 import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
 import { castApi } from '@renderer/runtime/cast-gateway';
-import { cn } from '@lumacast/ui';
+import { cn, OverlayStackContext } from '@lumacast/ui';
 import { describeElement, describeGeometry, describeSelection } from './element-accessibility';
 import { createHistoryBatchId } from '../../contexts/history-batch';
 
@@ -14,6 +14,7 @@ const MIN_SIZE = 16;
 interface ElementKeyboardLayerProps {
   elements: SlideElement[];
   selectedIds: readonly Id[];
+  isCanvasInteracting?: boolean;
   sceneOffsetX: number;
   sceneOffsetY: number;
   sceneScale: number;
@@ -47,10 +48,11 @@ const ARROWS: Record<string, readonly [number, number]> = {
  * The overlay never takes pointer events, so mouse editing is unchanged.
  */
 export function ElementKeyboardLayer({
-  elements, selectedIds, sceneOffsetX, sceneOffsetY, sceneScale,
+  elements, selectedIds, isCanvasInteracting, sceneOffsetX, sceneOffsetY, sceneScale,
   selectElements, clearSelection, nudge, commitUpdates, deleteSelected, beginTextEdit,
 }: ElementKeyboardLayerProps) {
   const helpId = useId();
+  const overlays = useContext(OverlayStackContext);
   const optionRefs = useRef(new Map<Id, HTMLDivElement>());
   const listboxRef = useRef<HTMLDivElement>(null);
   const pendingDeleteFocus = useRef<{
@@ -124,18 +126,20 @@ export function ElementKeyboardLayer({
     setMessage(describeGeometry({ ...first, width: update.width, height: update.height }));
   }, [commitUpdates, elements, selectedIds]);
 
-  const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>, element: SlideElement, index: number) => {
+  const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement> | globalThis.KeyboardEvent, element: SlideElement, index: number) => {
+    const native = 'nativeEvent' in event ? event.nativeEvent : event;
+    if (event.defaultPrevented || native.isComposing || event.key === 'Dead' || native.getModifierState?.('AltGraph')
+      || isCanvasInteracting || overlays?.stack.length || document.querySelector('[data-sortable-dragging]')) return;
     const modifiers = `${event.altKey}:${event.shiftKey}:${event.metaKey}:${event.ctrlKey}`;
     if (gestureRef.current && (gestureRef.current.key !== event.key || gestureRef.current.modifiers !== modifiers)) {
       gestureRef.current.cancelled = true;
     }
-    if (event.nativeEvent.isComposing || event.key === 'Dead' || event.nativeEvent.getModifierState?.('AltGraph')) return;
     const step = event.shiftKey ? 10 : 1;
     const arrow = ARROWS[event.key];
     const handled = (): void => {
       event.preventDefault();
       event.stopPropagation();
-      const command = menuCommandForEvent(event.nativeEvent);
+      const command = menuCommandForEvent(native);
       if (command) menuCommandClaimRegistry.claim(command);
     };
 
@@ -182,7 +186,12 @@ export function ElementKeyboardLayer({
 
     switch (event.key) {
       case 'PageDown': handled(); if (index < elements.length - 1) focusElement(elements[index + 1].id); return;
-      case 'PageUp': handled(); if (index > 0) focusElement(elements[index - 1].id); return;
+      case 'PageUp': {
+        handled();
+        const previous = elements[(index < 0 ? elements.length : index) - 1];
+        if (previous) focusElement(previous.id);
+        return;
+      }
       case 'Home': handled(); focusElement(elements[0].id); return;
       case 'End': handled(); focusElement(elements[elements.length - 1].id); return;
       case 'Enter': handled(); selectElements([element.id]); return;
@@ -231,7 +240,25 @@ export function ElementKeyboardLayer({
       }
       default:
     }
-  }, [beginTextEdit, clearSelection, deleteSelected, elements, focusElement, nudge, resize, selectElements, selectedIds, selectionKey, platform]);
+  }, [beginTextEdit, clearSelection, deleteSelected, elements, focusElement, isCanvasInteracting, nudge, overlays, resize, selectElements, selectedIds, selectionKey, platform]);
+
+  // Konva clicks and F6 focus the panel itself. Its current selection is the
+  // keyboard anchor, even if a different option was last focused with Tab.
+  useLayoutEffect(() => {
+    const panel = listboxRef.current?.closest<HTMLElement>('[data-shortcut-panel="canvas"]');
+    if (!panel) return;
+    const onPanelKey = (event: globalThis.KeyboardEvent) => {
+      if (event.target !== panel || event.ctrlKey || event.metaKey) return;
+      const resizeKey = event.altKey && ARROWS[event.key];
+      if (!resizeKey && !['PageUp', 'PageDown', 'Home', 'End', 'Enter', ' '].includes(event.key)) return;
+      const index = elements.findIndex((element) => element.id === selectedIds[0]);
+      if (index < 0 && resizeKey) return;
+      const anchor = elements[index] ?? elements[0];
+      if (anchor) onKeyDown(event, anchor, index);
+    };
+    panel.addEventListener('keydown', onPanelKey);
+    return () => panel.removeEventListener('keydown', onPanelKey);
+  }, [elements, onKeyDown, selectedIds]);
 
   return (
     <>

@@ -21,26 +21,108 @@ function setup(initial = [item('A'), item('B'), item('C')], selected = ['A']) {
   const deletion = vi.fn<() => Promise<number>>(async () => 0);
   const beginTextEdit = vi.fn();
   let updateElements: (elements: SlideElement[]) => void = () => undefined;
+  let select: (ids: string[]) => void = () => undefined;
   function Harness() {
     const [elements, setElements] = useState(initial);
     const [selection, setSelection] = useState(selected);
     updateElements = setElements;
+    select = setSelection;
     return <>
       <button>Outside</button>
-      <ElementKeyboardLayer elements={elements} selectedIds={selection}
-        sceneOffsetX={5} sceneOffsetY={10} sceneScale={2}
-        selectElements={setSelection} clearSelection={() => setSelection([])}
-        nudge={nudge} commitUpdates={commitUpdates} deleteSelected={deletion} beginTextEdit={beginTextEdit} />
+      <section data-shortcut-panel="canvas" aria-label="Canvas" tabIndex={-1}>
+        <button>Toolbar</button>
+        <input aria-label="Text" />
+        <ElementKeyboardLayer elements={elements} selectedIds={selection}
+          sceneOffsetX={5} sceneOffsetY={10} sceneScale={2}
+          selectElements={setSelection} clearSelection={() => setSelection([])}
+          nudge={nudge} commitUpdates={commitUpdates} deleteSelected={deletion} beginTextEdit={beginTextEdit} />
+      </section>
     </>;
   }
   render(<Harness />);
-  return { nudge, commitUpdates, deletion, beginTextEdit, updateElements: (elements: SlideElement[]) => updateElements(elements) };
+  return { nudge, commitUpdates, deletion, beginTextEdit, updateElements: (elements: SlideElement[]) => updateElements(elements),
+    select: (ids: string[]) => select(ids) };
 }
 
 const option = (name: string) => screen.getByRole('option', { name: new RegExp(name) });
 afterEach(cleanup);
 
 describe('canvas keyboard interactions', () => {
+  it('resizes the pointer selection from the canvas and batches held keys', () => {
+    const { commitUpdates, nudge, select } = setup([item('A'), item('B'), item('C', true)]);
+    const canvas = screen.getByLabelText('Canvas');
+    canvas.focus();
+    act(() => select(['B', 'C']));
+    fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true, repeat: true });
+    expect(commitUpdates).toHaveBeenCalledTimes(2);
+    expect(commitUpdates).toHaveBeenCalledWith([{ id: 'B', width: 19, height: 30 }], true, expect.any(String));
+    expect(commitUpdates.mock.calls[0]).toEqual(commitUpdates.mock.calls[1]);
+    fireEvent.keyUp(canvas, { key: 'ArrowRight' });
+    fireEvent.keyDown(canvas, { key: 'ArrowDown', altKey: true, shiftKey: true });
+    expect(commitUpdates).toHaveBeenLastCalledWith([{ id: 'B', width: 18, height: 40 }], true, expect.any(String));
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it('navigates from the current selection, even when keyboard focus was on a different object', () => {
+    const { select } = setup();
+    const canvas = screen.getByLabelText('Canvas');
+    option('A').focus();
+    canvas.focus();
+    act(() => select(['B']));
+    fireEvent.keyDown(canvas, { key: 'PageDown' });
+    expect(document.activeElement).toBe(option('C'));
+    expect(option('C').getAttribute('aria-selected')).toBe('true');
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'Home' });
+    expect(document.activeElement).toBe(option('A'));
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'End' });
+    expect(document.activeElement).toBe(option('C'));
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'PageUp' });
+    expect(document.activeElement).toBe(option('B'));
+  });
+
+  it('can start a selection from either end of the canvas without resizing an unselected object', () => {
+    const { select, commitUpdates } = setup([item('A'), item('B')], []);
+    const canvas = screen.getByLabelText('Canvas');
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true });
+    expect(commitUpdates).not.toHaveBeenCalled();
+    expect(screen.queryByRole('option', { selected: true })).toBeNull();
+    fireEvent.keyDown(canvas, { key: 'Enter' });
+    expect(option('A').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(canvas, { key: ' ', shiftKey: true });
+    expect(screen.queryByRole('option', { selected: true })).toBeNull();
+    fireEvent.keyDown(canvas, { key: 'PageDown' });
+    expect(document.activeElement).toBe(option('A'));
+    canvas.focus();
+    act(() => select([]));
+    fireEvent.keyDown(canvas, { key: 'PageUp' });
+    expect(document.activeElement).toBe(option('B'));
+  });
+
+  it('leaves nested controls, modified navigation and active drags alone', () => {
+    const { commitUpdates } = setup();
+    const canvas = screen.getByLabelText('Canvas');
+    for (const target of [screen.getByRole('button', { name: 'Toolbar' }), screen.getByLabelText('Text')]) {
+      target.focus();
+      fireEvent.keyDown(target, { key: 'ArrowRight', altKey: true });
+      fireEvent.keyDown(target, { key: 'End' });
+      expect(document.activeElement).toBe(target);
+    }
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'End', shiftKey: true });
+    fireEvent.keyDown(canvas, { key: 'ArrowDown', altKey: true, ctrlKey: true });
+    fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true, isComposing: true });
+    canvas.setAttribute('data-sortable-dragging', '');
+    fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(canvas, { key: 'PageDown' });
+    expect(document.activeElement).toBe(canvas);
+    expect(commitUpdates).not.toHaveBeenCalled();
+  });
+
   it('opens selected editable text only on exact Mod+Enter', () => {
     const { beginTextEdit } = setup();
     fireEvent.keyDown(option('A'), { key: 'Enter', metaKey: true, ctrlKey: true });

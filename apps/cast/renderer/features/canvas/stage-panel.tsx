@@ -17,7 +17,7 @@ function formatMetric(value: number | null): string {
 
 export function StagePanel() {
   const activeEditorSource = useActiveEditorSource();
-  const { selectedElement, elementDraft, createFromMedia, importMedia, createText, createShape } = useElements();
+  const { selectedElement, selectedElementIds, elementDraft, createFromMedia, importMedia, createText, createShape } = useElements();
   const { mediaAssets } = useProjectContent();
   const importPickerMedia = useCallback((files: FileList, kind?: 'image' | 'video') => (
     importMedia(files, kind, { rejectOnNoImports: true })
@@ -35,6 +35,7 @@ export function StagePanel() {
     <section
       data-ui-region="stage-panel"
       data-shortcut-panel="canvas"
+      data-shortcut-selection={JSON.stringify([activeEditorSource.entityId, selectedElementIds])}
       tabIndex={-1}
       aria-label="Canvas"
       className="grid h-full min-h-0 grid-rows-[1fr_auto] overflow-hidden bg-primary"

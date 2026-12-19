@@ -66,6 +66,7 @@ function EditableSceneStage({
 }: SceneStageProps) {
   const {
     selectedElementIds,
+    isCanvasInteracting,
     selectElements,
     toggleElementSelection,
     selectElement,
@@ -271,6 +272,7 @@ function EditableSceneStage({
         <ElementKeyboardLayer
           elements={effectiveElements}
           selectedIds={selectedElementIds}
+          isCanvasInteracting={isCanvasInteracting}
           sceneOffsetX={viewport.sceneOffsetX}
           sceneOffsetY={viewport.sceneOffsetY}
           sceneScale={viewport.sceneScale}
