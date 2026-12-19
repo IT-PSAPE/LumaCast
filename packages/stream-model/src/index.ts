@@ -7,6 +7,8 @@ export * from './capture-resource';
 export * from './capture-target';
 export * from './create-stream-api';
 export * from './desktop-api';
+export * from './global-shortcut';
+export * from './hotkey-capture';
 export * from './ipc-channels';
 export * from './ipc-port';
 export * from './ndi';

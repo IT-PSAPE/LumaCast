@@ -330,6 +330,18 @@ export const DEFAULT_STREAM_GLOBAL_HOTKEYS: StreamGlobalHotkeys = {
   saveReplay: 'Control+Alt+F12',
 };
 
+/** Keep clear of Linux virtual consoles and the Windows debugger's F12 key. */
+export function defaultStreamGlobalHotkeysForPlatform(platform: StreamPlatform): StreamGlobalHotkeys {
+  if (platform === 'win32') return { ...DEFAULT_STREAM_GLOBAL_HOTKEYS, saveReplay: 'Control+Alt+Shift+F11' };
+  if (platform !== 'linux') return { ...DEFAULT_STREAM_GLOBAL_HOTKEYS };
+  return {
+    toggleStreaming: 'Control+Shift+F9',
+    toggleRecording: 'Control+Shift+F10',
+    toggleReplayBuffer: 'Control+Shift+F11',
+    saveReplay: 'Control+Shift+F12',
+  };
+}
+
 export interface StreamOutputConfiguration {
   baseWidth: number;
   baseHeight: number;
@@ -402,6 +414,17 @@ export interface StreamWorkspace {
   activeProfileId: string;
   profiles: StreamProfileSummary[];
   project: StreamProject;
+}
+
+/** Shortcut settings available from Cast before the full Stream studio starts. */
+export interface StreamShortcutProfile {
+  activeCollectionId: string;
+  activeProfileId: string;
+  hotkeys: StreamGlobalHotkeys;
+  sceneSwitchHotkeys: Record<string, string>;
+  sourceVisibilityHotkeys: Record<string, string>;
+  scenes: { id: string; name: string; sources: { id: string; name: string }[] }[];
+  registrationError?: string;
 }
 
 export interface StreamOutputSettings {
@@ -598,7 +621,7 @@ export function createDefaultProject(platform: StreamPlatform = 'win32'): Stream
     studioMode: true,
     activeSceneId: sceneId,
     liveSceneId: sceneId,
-    hotkeys: { ...DEFAULT_STREAM_GLOBAL_HOTKEYS },
+    hotkeys: defaultStreamGlobalHotkeysForPlatform(platform),
     sceneSwitchHotkeys: {},
     sourceVisibilityHotkeys: {},
     scenes: [{ id: sceneId, name: 'Scene 1', sources: [] }],

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type BrowserWindowConstructorOptions, type CustomScheme, type WebContents, type WindowOpenHandlerResponse } from 'electron';
-import { IPC_CHANNELS, PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, toStreamPlatform, type StreamPlatform } from '@lumacast/stream-model';
+import { IPC_CHANNELS, PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, toStreamPlatform, type StreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { ApplicationAudioCapture } from './application-audio-capture';
 import { allowsSpeakerSelection } from './audio-output-permissions';
@@ -102,6 +102,7 @@ export interface StreamHostServiceContext {
   openExternal: (url: string) => Promise<void>;
   /** Registers a window a service created, so the app can tell it from its own. */
   trackWindow: (window: BrowserWindow) => BrowserWindow;
+  shortcutServices?: { projectStore: ProjectStore; globalHotkeys: GlobalHotkeyManager };
 }
 
 export interface StreamHostOverrides {
@@ -132,6 +133,10 @@ export interface StreamHostPermissions {
 export interface StreamHost {
   /** Builds the stores and registers the IPC handlers. Idempotent. Costs nothing until called. */
   start(): void;
+  /** Loads and registers shortcuts without starting capture, output, or Studio services. */
+  prepareStreamShortcuts(next?: StreamShortcutProfile): Promise<StreamShortcutProfile>;
+  /** Suspends this host's global shortcuts while a shortcut recorder is active. */
+  setShortcutCapture(active: boolean): void;
   readonly started: boolean;
   /**
    * Serves `lumastream:` media. Call it once the app is ready and before the first window loads: a page can only reach
@@ -177,9 +182,9 @@ const electronMessageBox = (getWindow: () => BrowserWindow | null): ShowMessageB
 const NO_ACTIVITY: LiveActivity = { streamOutputs: 0, recordings: 0 };
 const PROJECTOR_FRAME_NAMES: ReadonlySet<string> = new Set(Object.values(PROJECTOR_WINDOW_NAMES));
 
-function defaultServices({ options, platform, openExternal, trackWindow }: StreamHostServiceContext): StreamHostServices {
+function defaultServices({ options, platform, openExternal, trackWindow, shortcutServices }: StreamHostServiceContext): StreamHostServices {
   const { dataDirectory, resources, getWindow, env } = options;
-  const projectStore = new ProjectStore(dataDirectory, { platform });
+  const projectStore = shortcutServices?.projectStore ?? new ProjectStore(dataDirectory, { platform });
   const recordingPreferences = new RecordingPreferencesStore(dataDirectory, options.appName);
   const mediaAssets = new MediaAssetStore(dataDirectory, getWindow);
   const streamOutput = new StreamOutput(() => getWindow()?.webContents ?? null);
@@ -207,7 +212,7 @@ function defaultServices({ options, platform, openExternal, trackWindow }: Strea
     zoomLive,
     zoomStreaming: new ZoomSdkStreaming(zoomLive, () => getWindow()?.webContents ?? null, resources.zoomSdk),
     browserSources: new BrowserSourceManager(() => getWindow()?.webContents ?? null, (windowOptions: BrowserWindowConstructorOptions) => trackWindow(new BrowserWindow(windowOptions))),
-    globalHotkeys: new GlobalHotkeyManager(() => getWindow()?.webContents ?? null),
+    globalHotkeys: shortcutServices?.globalHotkeys ?? new GlobalHotkeyManager(() => getWindow()?.webContents ?? null),
     applicationAudio: new ApplicationAudioCapture(resources.audioHelper),
     collectionBundles: new CollectionBundleStore(projectStore, mediaAssets, getWindow),
   };
@@ -240,6 +245,22 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
   let workspaceShutdown: WorkspaceShutdown | null = null;
   let tearingDown: Promise<void> | null = null;
   let mediaProtocolRegistered = false;
+  let shortcutServices: { projectStore: ProjectStore; globalHotkeys: GlobalHotkeyManager } | null = null;
+  let shortcutCaptureActive = false;
+  let shortcutGeneration = 0;
+  let unregistered = false;
+
+  const shortcuts = () => {
+    if (services) return services;
+    if (!shortcutServices) {
+      shortcutServices = {
+        projectStore: new ProjectStore(options.dataDirectory, { platform }),
+        globalHotkeys: new GlobalHotkeyManager(() => getWindow()?.webContents ?? null),
+      };
+      shortcutServices.globalHotkeys.setCaptureActive(shortcutCaptureActive);
+    }
+    return shortcutServices;
+  };
 
   const isClosing = () => Boolean(tearingDown || workspaceShutdown?.isClosing);
   const registerNdi = (): NdiIpcRegistration => (overrides.registerNdi ?? registerNdiIpc)(
@@ -293,6 +314,8 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
 
   /** The page that drew every output is gone, so nothing feeds them: encoders end now and recordings are finalized. */
   const pageLost = (): void => {
+    shortcutGeneration += 1;
+    shortcutServices?.globalHotkeys.unregisterAll();
     if (!services) return;
     workspaceShutdown?.pageLost();
     services.streamOutput.killAll();
@@ -300,10 +323,25 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
   };
 
   const host: StreamHost = {
+    async prepareStreamShortcuts(next) {
+      if (unregistered) throw new Error('The Stream host has closed.');
+      if (tearingDown) await tearingDown;
+      const generation = shortcutGeneration;
+      const { projectStore, globalHotkeys } = shortcuts();
+      return projectStore.prepareShortcuts(next, (profile) => {
+        if (unregistered || tearingDown || generation !== shortcutGeneration) throw new Error('The Stream window changed while shortcuts were loading.');
+        globalHotkeys.set(profile.hotkeys, profile.sceneSwitchHotkeys, profile.sourceVisibilityHotkeys);
+      });
+    },
+    setShortcutCapture(active) {
+      shortcutCaptureActive = active;
+      (services?.globalHotkeys ?? shortcutServices?.globalHotkeys)?.setCaptureActive(active);
+    },
     start() {
       if (services) return;
-      const built = (overrides.createServices ?? defaultServices)({ options, platform, openExternal, trackWindow });
+      const built = (overrides.createServices ?? defaultServices)({ options, platform, openExternal, trackWindow, shortcutServices: shortcutServices ?? undefined });
       services = built;
+      built.globalHotkeys.setCaptureActive(shortcutCaptureActive);
       const getContents = () => getWindow()?.webContents ?? null;
       try {
         unregisterIpc = (overrides.registerIpc ?? registerStreamIpc)({
@@ -333,6 +371,7 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
       } catch (error) {
         // Half a runtime is not started: undo it, so the next start() tries again instead of reporting success.
         host.unregister();
+        unregistered = false;
         services = null;
         throw error;
       }
@@ -377,6 +416,9 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
       // `did-navigate` is the main frame's own page change. A denied or cancelled navigation never gets that far.
       window.webContents.on('did-navigate', pageLost);
       window.webContents.on('render-process-gone', pageLost);
+      // On macOS a normal close can leave the app running without a
+      // workbench. A shortcuts-only session has no Studio quit gate.
+      window.webContents.on('destroyed', () => { if (!services) pageLost(); });
     },
     isHelperWindow: (window) => helperWindows.has(window),
     liveActivity: () => services
@@ -396,7 +438,11 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
     resume: (owner) => workspaceShutdown?.resume(owner),
     teardown() {
       if (tearingDown) return tearingDown;
-      if (!services) return Promise.resolve();
+      shortcutGeneration += 1;
+      if (!services) {
+        shortcutServices?.globalHotkeys.unregisterAll();
+        return Promise.resolve();
+      }
       const { browserSources, applicationAudio, youtubeLive, streamOutput, recordings, zoomStreaming, globalHotkeys } = services;
       const closing = ndi;
       const tasks = [
@@ -429,6 +475,9 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
       services.applicationAudio.stopAll();
     },
     unregister() {
+      unregistered = true;
+      shortcutGeneration += 1;
+      shortcutServices?.globalHotkeys.unregisterAll();
       unregisterIpc?.();
       unregisterIpc = null;
       workspaceShutdown?.dispose();

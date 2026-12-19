@@ -1,4 +1,4 @@
-import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamPlaylist, type StreamProject, type StreamScene, MAX_PLAYLISTS, MAX_PLAYLIST_ICON_LENGTH, MAX_PLAYLIST_NAME_LENGTH, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
+import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, defaultStreamGlobalHotkeysForPlatform, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamPlaylist, type StreamProject, type StreamScene, MAX_PLAYLISTS, MAX_PLAYLIST_ICON_LENGTH, MAX_PLAYLIST_NAME_LENGTH, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
 import { VIDEO_RATE_CONTROLS, finiteNumber, isAudioTrackList, isRecord } from './project-validation';
 import { decodeSource } from './source-decoder';
 
@@ -70,12 +70,14 @@ export function decodeProject(value: unknown, platform: StreamPlatform): StreamP
       const accelerator = hotkeysValue[key];
       return typeof accelerator !== 'string' || accelerator.length > 64 || /[\u0000-\u001f\u007f]/.test(accelerator);
     }))) throw new Error('Project contains invalid global hotkeys.');
-  const hotkeys = isRecord(hotkeysValue) ? {
+  const legacyDefaults = (platform === 'linux' || platform === 'win32') && isRecord(hotkeysValue)
+    && Object.entries(DEFAULT_STREAM_GLOBAL_HOTKEYS).every(([action, accelerator]) => hotkeysValue[action] === accelerator);
+  const hotkeys = legacyDefaults ? defaultStreamGlobalHotkeysForPlatform(platform) : isRecord(hotkeysValue) ? {
     toggleStreaming: hotkeysValue.toggleStreaming as string,
     toggleRecording: hotkeysValue.toggleRecording as string,
     toggleReplayBuffer: hotkeysValue.toggleReplayBuffer as string,
     saveReplay: hotkeysValue.saveReplay as string,
-  } : { ...DEFAULT_STREAM_GLOBAL_HOTKEYS };
+  } : defaultStreamGlobalHotkeysForPlatform(platform);
   const sceneSwitchHotkeysValue = value.sceneSwitchHotkeys;
   if (sceneSwitchHotkeysValue !== undefined && (!isRecord(sceneSwitchHotkeysValue)
     || Object.entries(sceneSwitchHotkeysValue).some(([sceneId, accelerator]) => !sceneIds.has(sceneId)

@@ -1,7 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { backupBeforeRewrite, migrateDocument } from './schema-migration';
 import path from 'node:path';
-import { type StreamPlatform, createDefaultProject, MAX_STREAM_PROFILES, type SceneCollectionSummary, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamWorkspace } from '@lumacast/stream-model';
+import { type StreamPlatform, createDefaultProject, flattenSourceNodes, MAX_STREAM_PROFILES, type SceneCollectionSummary, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamShortcutProfile, type StreamWorkspace } from '@lumacast/stream-model';
 import { COLLECTION_ID_PATTERN, COLLECTION_INDEX_MIGRATIONS, MAX_COLLECTIONS, MAX_COLLECTION_INDEX_BYTES, MAX_PROFILE_INDEX_BYTES, MAX_RECOVERY_PROJECT_BYTES, PROFILE_INDEX_MIGRATIONS, PROJECT_MIGRATIONS, isRecord } from './project-validation';
 import { decodeProject } from './project-decoder';
 import { type CollectionIndex, type ProfileIndex, decodeCollectionIndex, decodeProfileDocument, assertUniqueName, assertUniqueProfileName, decodeProfileIndex, uniqueImportedCollectionName, uniqueImportedProfileName, validateCollectionName, validateProfileName } from './workspace-index';
@@ -37,6 +37,63 @@ export class ProjectStore {
   /** Waits for all operations already accepted by the main process. */
   flush(): Promise<void> {
     return this.operationQueue;
+  }
+
+  /** Reads or edits only shortcut fields, serialized with Studio's project and profile changes. */
+  prepareShortcuts(next: StreamShortcutProfile | undefined, register: (profile: StreamShortcutProfile) => void): Promise<StreamShortcutProfile> {
+    return this.serialize(async () => {
+      const index = await this.ensureIndex();
+      const profiles = await this.ensureProfiles(index);
+      const stored = await this.readProject(index.activeCollectionId);
+      const current = this.withProfile(stored, this.activeProfile(profiles));
+      const profileFor = (project: StreamProject): StreamShortcutProfile => ({
+        activeCollectionId: index.activeCollectionId,
+        activeProfileId: profiles.activeProfileId,
+        hotkeys: { ...project.hotkeys },
+        sceneSwitchHotkeys: { ...project.sceneSwitchHotkeys },
+        sourceVisibilityHotkeys: { ...project.sourceVisibilityHotkeys },
+        scenes: project.scenes.map((scene) => ({
+          id: scene.id, name: scene.name,
+          sources: flattenSourceNodes(scene.sources).map((source) => ({ id: source.id, name: source.name })),
+        })),
+      });
+      const previous = profileFor(current);
+      if (next === undefined) {
+        try { register(previous); }
+        catch (error) { previous.registrationError = error instanceof Error ? error.message : String(error); }
+        return previous;
+      }
+      if (!next || next.activeCollectionId !== index.activeCollectionId || next.activeProfileId !== profiles.activeProfileId) {
+        throw new Error('The active Stream collection or profile changed. Reload shortcuts and try again.');
+      }
+      if (!isRecord(next.hotkeys) || !isRecord(next.sceneSwitchHotkeys) || !isRecord(next.sourceVisibilityHotkeys)) {
+        throw new Error('Invalid Stream shortcut settings.');
+      }
+      const project = decodeProject({
+        ...current,
+        hotkeys: next.hotkeys,
+        sceneSwitchHotkeys: next.sceneSwitchHotkeys,
+        sourceVisibilityHotkeys: next.sourceVisibilityHotkeys,
+      }, this.platform);
+      const contents = prepareProject(project);
+      const updated = profileFor(project);
+      register(updated);
+      const nextProfiles: ProfileIndex = {
+        ...profiles,
+        profiles: profiles.profiles.map((profile) => profile.id === profiles.activeProfileId
+          ? { ...profile, hotkeys: project.hotkeys } : profile),
+      };
+      try {
+        await writeJsonAtomic(this.projectPath(index.activeCollectionId), contents);
+        await writeJsonAtomic(this.profilesPath, prepareProfileIndex(nextProfiles));
+        this.profileIndex = nextProfiles;
+      } catch (error) {
+        try { await writeJsonAtomic(this.projectPath(index.activeCollectionId), prepareProject(stored)); }
+        finally { register(previous); }
+        throw error;
+      }
+      return updated;
+    });
   }
 
   save(collectionId: string, profileId: string, value: unknown): Promise<void> {
