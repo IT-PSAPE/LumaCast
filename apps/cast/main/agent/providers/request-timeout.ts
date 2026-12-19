@@ -5,26 +5,7 @@ export interface RequestTimeout {
 }
 
 export function withRequestTimeout(inputSignal: AbortSignal | undefined, timeoutMs: number): RequestTimeout {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const abortFromInput = () => controller.abort(inputSignal?.reason);
-  if (inputSignal?.aborted) abortFromInput();
-  else inputSignal?.addEventListener('abort', abortFromInput, { once: true });
-
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new DOMException(`Request timed out after ${timeoutMs}ms`, 'TimeoutError'));
-  }, timeoutMs);
-
-  return {
-    signal: controller.signal,
-    didTimeout: () => timedOut,
-    dispose: () => {
-      clearTimeout(timeoutId);
-      inputSignal?.removeEventListener('abort', abortFromInput);
-    },
-  };
+  return withIdleTimeout(inputSignal, timeoutMs, `Request timed out after ${timeoutMs}ms`);
 }
 
 /**
@@ -41,7 +22,11 @@ export interface IdleTimeout extends RequestTimeout {
   reset: () => void;
 }
 
-export function withIdleTimeout(inputSignal: AbortSignal | undefined, idleMs: number): IdleTimeout {
+export function withIdleTimeout(
+  inputSignal: AbortSignal | undefined,
+  idleMs: number,
+  message = `Stream produced no data for ${idleMs}ms`,
+): IdleTimeout {
   const controller = new AbortController();
   let timedOut = false;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -62,7 +47,7 @@ export function withIdleTimeout(inputSignal: AbortSignal | undefined, idleMs: nu
     if (timeoutId !== null) clearTimeout(timeoutId);
     timeoutId = setTimeout(() => {
       timedOut = true;
-      controller.abort(new DOMException(`Stream produced no data for ${idleMs}ms`, 'TimeoutError'));
+      controller.abort(new DOMException(message, 'TimeoutError'));
     }, idleMs);
   };
   arm();

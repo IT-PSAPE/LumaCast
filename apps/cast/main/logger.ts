@@ -16,10 +16,6 @@ let logFilePath: string | null = null;
 let logsDirPath: string | null = null;
 let writeStream: fs.WriteStream | null = null;
 let initialized = false;
-// Bytes the log file held when this session started (always 0 in practice
-// because we open with 'a' on a unique session-stamped path, but capture
-// it explicitly so the tailer's offset semantics are unambiguous).
-let sessionStartByteOffset = 0;
 
 export interface LoggerInitOptions {
   appVersion?: string;
@@ -46,7 +42,12 @@ export function initializeLogger(baseDir: string, options: LoggerInitOptions = {
   logFilePath = path.join(logsDir, `session-${sessionStamp}.log`);
   try {
     writeStream = fs.createWriteStream(logFilePath, { flags: 'a' });
-    sessionStartByteOffset = 0;
+    // The file opens after this returns. macOS can refuse the Documents folder, or the disk can fill up later: the
+    // session goes on without a log file, because an unhandled stream error would quit the app.
+    writeStream.on('error', (error) => {
+      writeStream = null;
+      console.error('[logger] Log file is unavailable:', error);
+    });
   } catch (error) {
     writeStream = null;
     console.error('[logger] Could not open log file:', error);
@@ -121,12 +122,20 @@ export function readLogSession(filePath: string, offset: number, limit: number):
     throw new Error('Refusing to read file outside logs directory');
   }
 
-  let stat: fs.Stats;
+  let stat: fs.Stats | undefined;
+  let realFile: string;
   try {
-    stat = fs.statSync(resolved);
+    const realDir = fs.realpathSync(dir);
+    realFile = fs.realpathSync(resolved);
+    const relative = path.relative(realDir, realFile);
+    if (relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) {
+      stat = fs.statSync(realFile);
+    }
   } catch (error) {
-    throw new Error(`Log file not found: ${(error as Error).message}`);
+    throw new Error(`Log file not found: ${(error as Error).message}`, { cause: error });
   }
+  if (!stat) throw new Error('Refusing to read file outside logs directory');
+  if (!stat.isFile()) throw new Error('Log path is not a file');
 
   const totalBytes = stat.size;
   let startByte = offset;
@@ -147,7 +156,7 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   const buffer = Buffer.alloc(length);
   let fd = -1;
   try {
-    fd = fs.openSync(resolved, 'r');
+    fd = fs.openSync(realFile, 'r');
     fs.readSync(fd, buffer, 0, length, startByte);
   } finally {
     if (fd >= 0) fs.closeSync(fd);
@@ -159,7 +168,7 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   // returned offset will pick it up cleanly.
   if (offset < 0 && startByte > 0) {
     const firstNewline = text.indexOf('\n');
-    if (firstNewline > 0) {
+    if (firstNewline >= 0) {
       text = text.slice(firstNewline + 1);
     }
   }
@@ -174,27 +183,6 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   const trimmed = lines.length > limit ? lines.slice(lines.length - limit) : lines;
 
   return { totalBytes, nextOffset: totalBytes, lines: trimmed };
-}
-
-export const __sessionStartByteOffsetForTests = (): number => sessionStartByteOffset;
-
-// Deterministically closes the session write stream, resolving only once
-// any buffered writes have actually been flushed, so tests can tear down a
-// temp log directory without racing an in-flight async write (which would
-// otherwise surface as an unhandled 'error' event once the directory is
-// gone). Not used by production code — initializeLogger's module-level
-// singleton is expected to live for the app's whole session.
-export function __closeLoggerForTests(): Promise<void> {
-  return new Promise((resolve) => {
-    const stream = writeStream;
-    writeStream = null;
-    if (!stream) {
-      resolve();
-      return;
-    }
-    stream.on('error', () => resolve());
-    stream.end(() => resolve());
-  });
 }
 
 function patchConsole(method: ConsoleMethod): void {

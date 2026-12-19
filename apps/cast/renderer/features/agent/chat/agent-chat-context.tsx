@@ -1,7 +1,7 @@
 // The in-app agent chat: thread list, active thread, and the streamed
-// run state applied from `onAgentThreadEvent` (ADR-0038). This context owns
+// run state applied from `onAgentThreadEvent`. This context owns
 // every mutation the popup (`agent-chat-popup.tsx`) and its trigger
-// (`agent-chat-trigger.tsx`) need, so neither has to touch `window.castApi`
+// (`agent-chat-trigger.tsx`) need, so neither has to touch `castApi`
 // directly or reconcile streamed events itself.
 //
 // A run always emits `message_completed` (the authoritative final message)
@@ -10,7 +10,7 @@
 // against a synthesized in-progress assistant message; `message_completed`
 // replaces it outright, so a dropped or reordered delta never leaves the
 // transcript stuck mid-stream.
-import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { createId, nowIso } from '@lumacast/kernel';
 import { agentProviderBaseUrl } from '@lumacast/protocol';
@@ -24,6 +24,7 @@ import type {
   AgentThread,
   AgentThreadSummary,
 } from '@lumacast/protocol';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export type ToolCallPart = Extract<AgentMessagePart, { type: 'tool_call' }>;
 
@@ -59,6 +60,10 @@ function writeStoredState(next: StoredState): void {
   }
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // ─── State ───────────────────────────────────────────────────────
 
 interface AgentChatState {
@@ -68,11 +73,29 @@ interface AgentChatState {
   threads: AgentThreadSummary[];
   threadsById: Partial<Record<Id, AgentThread>>;
   threadsLoading: boolean;
+  threadsError: string | null;
+  configLoading: boolean;
+  configError: string | null;
+  threadLoadError: { id: Id; message: string } | null;
+  actionError: { threadId: Id | null; message: string } | null;
+  sendFailures: SendFailure[];
+  pendingSends: { id: Id; threadId: Id | null }[];
+  drafts: Record<string, string>;
+  refreshingThreads: Partial<Record<Id, boolean>>;
+  refreshErrors: Partial<Record<Id, string>>;
   runs: Partial<Record<Id, string>>;
   assistantMessageIdByThread: Partial<Record<Id, Id>>;
   config: AgentConfig | null;
   credentialStatuses: AgentCredentialStatus[];
   modelValidationByThread: Partial<Record<Id, AgentModelValidation>>;
+}
+
+interface SendFailure {
+  id: Id;
+  threadId: Id | null;
+  operation: 'create' | 'send';
+  text: string;
+  message: string;
 }
 
 function initialState(): AgentChatState {
@@ -84,6 +107,16 @@ function initialState(): AgentChatState {
     threads: [],
     threadsById: {},
     threadsLoading: true,
+    threadsError: null,
+    configLoading: false,
+    configError: null,
+    threadLoadError: null,
+    actionError: null,
+    sendFailures: [],
+    pendingSends: [],
+    drafts: {},
+    refreshingThreads: {},
+    refreshErrors: {},
     runs: {},
     assistantMessageIdByThread: {},
     config: null,
@@ -95,14 +128,31 @@ function initialState(): AgentChatState {
 type AgentChatAction =
   | { type: 'set-open'; open: boolean }
   | { type: 'set-view'; view: AgentChatView }
+  | { type: 'threads-loading' }
   | { type: 'threads-loaded'; threads: AgentThreadSummary[] }
+  | { type: 'threads-failed'; message: string }
   | { type: 'thread-loaded'; thread: AgentThread }
+  | { type: 'thread-load-failed'; id: Id; message: string }
+  | { type: 'thread-refresh-started'; id: Id }
+  | { type: 'thread-refreshed'; thread: AgentThread; baseline: AgentThread; liveId: Id | undefined }
+  | { type: 'thread-refresh-failed'; id: Id; message: string }
+  | { type: 'thread-refresh-ended'; id: Id }
   | { type: 'thread-missing'; id: Id }
-  | { type: 'thread-created'; thread: AgentThread }
+  | { type: 'thread-created'; thread: AgentThread; selectFrom: Id | null; transferDraft?: boolean }
   | { type: 'thread-summary-updated'; summary: AgentThreadSummary }
   | { type: 'thread-deleted'; id: Id }
   | { type: 'select-thread'; threadId: Id }
   | { type: 'message-appended'; threadId: Id; message: AgentMessage }
+  | { type: 'send-failed'; failure: SendFailure; optimisticId?: Id }
+  | { type: 'send-started'; id: Id; threadId: Id | null }
+  | { type: 'send-target'; id: Id; threadId: Id }
+  | { type: 'send-ended'; id: Id }
+  | { type: 'dismiss-send-failure'; id: Id }
+  | { type: 'draft-changed'; threadId: Id | null; text: string }
+  | { type: 'restore-unassigned-draft' }
+  | { type: 'discard-unassigned-draft' }
+  | { type: 'action-failed'; threadId: Id | null; message: string }
+  | { type: 'clear-action-error' }
   | { type: 'run-started'; threadId: Id; runId: string; assistantMessageId: Id }
   | { type: 'text-delta'; threadId: Id; messageId: Id; text: string }
   | { type: 'tool-call-updated'; threadId: Id; messageId: Id; part: ToolCallPart }
@@ -110,6 +160,8 @@ type AgentChatAction =
   | { type: 'run-error'; threadId: Id; message: string }
   | { type: 'run-finished'; threadId: Id }
   | { type: 'config-loaded'; config: AgentConfig }
+  | { type: 'config-loading' }
+  | { type: 'config-failed'; message: string }
   | { type: 'credentials-loaded'; statuses: AgentCredentialStatus[] }
   | { type: 'model-validated'; threadId: Id; validation: AgentModelValidation };
 
@@ -133,6 +185,33 @@ function updateThread(state: AgentChatState, threadId: Id, updater: (thread: Age
   const thread = state.threadsById[threadId];
   if (!thread) return state;
   return { ...state, threadsById: { ...state.threadsById, [threadId]: updater(thread) } };
+}
+
+/** Keep streamed changes received during a refresh, including an active preview
+ * that may be newer than the persisted snapshot. */
+function reconcileRefreshedThread(
+  current: AgentThread,
+  baseline: AgentThread,
+  remote: AgentThread,
+  liveIds: (Id | undefined)[],
+): AgentThread {
+  const before = new Map(baseline.messages.map((message) => [message.id, message]));
+  const live = current.messages.filter((message) => liveIds.includes(message.id) || before.get(message.id) !== message);
+  const liveById = new Map(live.map((message) => [message.id, message]));
+  const remoteIds = new Set(remote.messages.map((message) => message.id));
+  const messages = [
+    ...remote.messages.map((message) => liveById.get(message.id) ?? message),
+    ...live.filter((message) => !remoteIds.has(message.id)),
+  ];
+  return {
+    ...remote,
+    title: current.title !== baseline.title ? current.title : remote.title,
+    provider: current.provider !== baseline.provider ? current.provider : remote.provider,
+    model: current.model !== baseline.model ? current.model : remote.model,
+    updatedAt: current.updatedAt !== baseline.updatedAt ? current.updatedAt : remote.updatedAt,
+    messages,
+    messageCount: messages.length,
+  };
 }
 
 function emptyAssistantMessage(id: Id): AgentMessage {
@@ -198,20 +277,58 @@ function agentChatReducer(state: AgentChatState, action: AgentChatAction): Agent
       return { ...state, open: action.open };
     case 'set-view':
       return { ...state, view: action.view };
+    case 'threads-loading':
+      return { ...state, threadsLoading: true, threadsError: null };
     case 'threads-loaded':
-      return { ...state, threads: sortThreadsByRecency(action.threads), threadsLoading: false };
+      return { ...state, threads: sortThreadsByRecency(action.threads), threadsLoading: false, threadsError: null };
+    case 'threads-failed':
+      return { ...state, threadsLoading: false, threadsError: action.message };
     case 'thread-loaded':
-      return { ...state, threadsById: { ...state.threadsById, [action.thread.id]: action.thread } };
-    case 'thread-missing':
-      return { ...state, threadId: state.threadId === action.id ? null : state.threadId };
-    case 'thread-created':
+      return { ...state, threadsById: { ...state.threadsById, [action.thread.id]: action.thread }, threadLoadError: state.threadLoadError?.id === action.thread.id ? null : state.threadLoadError };
+    case 'thread-load-failed':
+      return state.threadId === action.id ? { ...state, threadLoadError: { id: action.id, message: action.message } } : state;
+    case 'thread-refresh-started': {
+      const refreshErrors = { ...state.refreshErrors };
+      delete refreshErrors[action.id];
+      return { ...state, refreshingThreads: { ...state.refreshingThreads, [action.id]: true }, refreshErrors };
+    }
+    case 'thread-refreshed': {
+      const current = state.threadsById[action.thread.id];
+      if (!current) return state;
+      const thread = reconcileRefreshedThread(current, action.baseline, action.thread, [
+        action.liveId, state.assistantMessageIdByThread[action.thread.id],
+      ]);
       return {
         ...state,
-        threadId: action.thread.id,
-        view: 'transcript',
-        threads: sortThreadsByRecency([toSummary(action.thread), ...state.threads]),
+        threadsById: { ...state.threadsById, [thread.id]: thread },
+        threads: sortThreadsByRecency(state.threads.map((summary) => summary.id === thread.id ? toSummary(thread) : summary)),
+      };
+    }
+    case 'thread-refresh-failed':
+      return { ...state, refreshErrors: { ...state.refreshErrors, [action.id]: action.message } };
+    case 'thread-refresh-ended': {
+      const refreshingThreads = { ...state.refreshingThreads };
+      delete refreshingThreads[action.id];
+      return { ...state, refreshingThreads };
+    }
+    case 'thread-missing':
+      return { ...state, threadId: state.threadId === action.id ? null : state.threadId, threadLoadError: state.threadLoadError?.id === action.id ? null : state.threadLoadError };
+    case 'thread-created': {
+      const select = state.threadId === action.selectFrom;
+      const drafts = { ...state.drafts };
+      if (select && action.transferDraft && drafts['']) {
+        drafts[action.thread.id] = drafts[''];
+        delete drafts[''];
+      }
+      return {
+        ...state,
+        drafts,
+        threadId: select ? action.thread.id : state.threadId,
+        view: select ? 'transcript' : state.view,
+        threads: sortThreadsByRecency([toSummary(action.thread), ...state.threads.filter((thread) => thread.id !== action.thread.id)]),
         threadsById: { ...state.threadsById, [action.thread.id]: action.thread },
       };
+    }
     case 'thread-summary-updated': {
       const existing = state.threadsById[action.summary.id];
       return {
@@ -241,6 +358,8 @@ function agentChatReducer(state: AgentChatState, action: AgentChatAction): Agent
       delete assistantMessageIdByThread[action.id];
       const modelValidationByThread = { ...state.modelValidationByThread };
       delete modelValidationByThread[action.id];
+      const drafts = { ...state.drafts };
+      delete drafts[action.id];
       const wasActive = state.threadId === action.id;
       return {
         ...state,
@@ -249,18 +368,57 @@ function agentChatReducer(state: AgentChatState, action: AgentChatAction): Agent
         runs,
         assistantMessageIdByThread,
         modelValidationByThread,
+        drafts,
+        sendFailures: state.sendFailures.map((failure) => failure.threadId === action.id ? { ...failure, threadId: null } : failure),
         threadId: wasActive ? null : state.threadId,
         view: wasActive ? 'threads' : state.view,
       };
     }
     case 'select-thread':
-      return { ...state, threadId: action.threadId, view: 'transcript' };
+      return { ...state, threadId: action.threadId, view: 'transcript', threadLoadError: null, actionError: null };
     case 'message-appended':
       return updateThread(state, action.threadId, (thread) => ({
         ...thread,
         messages: [...thread.messages, action.message],
         messageCount: thread.messages.length + 1,
       }));
+    case 'send-failed': {
+      const next = action.failure.threadId && action.optimisticId
+        ? updateThread(state, action.failure.threadId, (thread) => {
+            const messages = thread.messages.filter((message) => message.id !== action.optimisticId);
+            return { ...thread, messages, messageCount: messages.length };
+          })
+        : state;
+      const failure = action.failure.threadId && !next.threadsById[action.failure.threadId]
+        ? { ...action.failure, threadId: null }
+        : action.failure;
+      return { ...next, sendFailures: [...next.sendFailures, failure] };
+    }
+    case 'send-started':
+      return { ...state, pendingSends: [...state.pendingSends, { id: action.id, threadId: action.threadId }] };
+    case 'send-target':
+      return { ...state, pendingSends: state.pendingSends.map((pending) => pending.id === action.id ? { ...pending, threadId: action.threadId } : pending) };
+    case 'send-ended':
+      return { ...state, pendingSends: state.pendingSends.filter((pending) => pending.id !== action.id) };
+    case 'dismiss-send-failure':
+      return { ...state, sendFailures: state.sendFailures.filter((failure) => failure.id !== action.id) };
+    case 'draft-changed':
+      return { ...state, drafts: { ...state.drafts, [action.threadId ?? '']: action.text } };
+    case 'restore-unassigned-draft': {
+      if (!state.threadId || state.drafts[state.threadId] || !state.drafts['']) return state;
+      const drafts = { ...state.drafts, [state.threadId]: state.drafts[''] };
+      delete drafts[''];
+      return { ...state, drafts };
+    }
+    case 'discard-unassigned-draft': {
+      const drafts = { ...state.drafts };
+      delete drafts[''];
+      return { ...state, drafts };
+    }
+    case 'action-failed':
+      return state.threadId === action.threadId ? { ...state, actionError: { threadId: action.threadId, message: action.message } } : state;
+    case 'clear-action-error':
+      return { ...state, actionError: null };
     case 'run-started': {
       const withRun = {
         ...state,
@@ -290,7 +448,11 @@ function agentChatReducer(state: AgentChatState, action: AgentChatAction): Agent
       return { ...state, runs, assistantMessageIdByThread };
     }
     case 'config-loaded':
-      return { ...state, config: action.config };
+      return { ...state, config: action.config, configLoading: false, configError: null };
+    case 'config-loading':
+      return { ...state, configLoading: true, configError: null };
+    case 'config-failed':
+      return { ...state, configLoading: false, configError: action.message };
     case 'credentials-loaded':
       return { ...state, credentialStatuses: action.statuses };
     case 'model-validated':
@@ -310,6 +472,17 @@ export interface AgentChatContextValue {
     threads: AgentThreadSummary[];
     activeThread: AgentThread | null;
     threadsLoading: boolean;
+    threadsError: string | null;
+    configLoading: boolean;
+    configError: string | null;
+    threadLoadError: { id: Id; message: string } | null;
+    actionError: string | null;
+    sendFailure: SendFailure | null;
+    sending: boolean;
+    refreshing: boolean;
+    refreshError: string | null;
+    draft: string;
+    unassignedDraft: string;
     config: AgentConfig | null;
     credentialStatuses: AgentCredentialStatus[];
     modelValidation: AgentModelValidation | null;
@@ -329,6 +502,13 @@ export interface AgentChatContextValue {
     setThreadModel: (id: Id, provider: AgentProviderId | null, model: string | null) => Promise<void>;
     send: (text: string) => Promise<void>;
     stop: () => Promise<void>;
+    reloadThreads: () => Promise<void>;
+    refreshThread: (id: Id) => Promise<void>;
+    reloadConfig: () => void;
+    dismissSendFailure: (id: Id) => void;
+    setDraft: (text: string) => void;
+    restoreUnassignedDraft: () => void;
+    discardUnassignedDraft: () => void;
   };
   isRunning: (threadId: Id) => boolean;
 }
@@ -343,39 +523,68 @@ export function useAgentChat(): AgentChatContextValue {
 
 export function AgentChatProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(agentChatReducer, undefined, initialState);
+  const [configAttempt, setConfigAttempt] = useState(0);
+  const requests = useRef({ list: 0, listPending: false, thread: 0 });
+  const sendingThreads = useRef(new Set<Id | null>());
+  const refreshingThreads = useRef(new Set<Id>());
+
+  const reloadThreads = useCallback(async () => {
+    const request = ++requests.current.list;
+    requests.current.listPending = true;
+    dispatch({ type: 'threads-loading' });
+    try {
+      const threads = await castApi.agentListThreads();
+      if (request === requests.current.list) dispatch({ type: 'threads-loaded', threads });
+    } catch (error) {
+      if (request === requests.current.list) dispatch({ type: 'threads-failed', message: errorMessage(error) });
+    } finally {
+      if (request === requests.current.list) requests.current.listPending = false;
+    }
+  }, []);
+
+  const refreshPendingThreads = useCallback(() => {
+    // A list started before a successful mutation may contain an older
+    // snapshot. Replace that request before it can overwrite the mutation.
+    if (requests.current.listPending) void reloadThreads();
+  }, [reloadThreads]);
+
+  const loadThread = useCallback(async (id: Id) => {
+    const request = ++requests.current.thread;
+    try {
+      const thread = await castApi.agentGetThread({ id });
+      if (request !== requests.current.thread) return;
+      if (thread) dispatch({ type: 'thread-loaded', thread });
+      else dispatch({ type: 'thread-missing', id });
+    } catch (error) {
+      if (request === requests.current.thread) dispatch({ type: 'thread-load-failed', id, message: errorMessage(error) });
+    }
+  }, []);
 
   // Persist open/threadId on every change (wrapped in try/catch above).
   useEffect(() => {
     writeStoredState({ open: state.open, threadId: state.threadId });
   }, [state.open, state.threadId]);
 
+  // The thread id restored from storage, captured once so the mount effect
+  // below depends on a stable value rather than the live `state.threadId`.
+  const [restoredThreadId] = useState(() => state.threadId);
+
   // Mount-once: the thread list (for the threads view and the trigger's
   // running indicator, which needs no popup open) and the restored thread's
   // messages, if any.
   useEffect(() => {
-    let cancelled = false;
-    void window.castApi.agentListThreads().then((threads) => {
-      if (!cancelled) dispatch({ type: 'threads-loaded', threads });
-    });
-    const restoredId = state.threadId;
-    if (restoredId) {
-      void window.castApi.agentGetThread({ id: restoredId }).then((thread) => {
-        if (cancelled) return;
-        if (thread) dispatch({ type: 'thread-loaded', thread });
-        else dispatch({ type: 'thread-missing', id: restoredId });
-      });
-    }
+    const pendingRequests = requests.current;
+    void reloadThreads();
+    if (restoredThreadId) void loadThread(restoredThreadId);
     return () => {
-      cancelled = true;
+      ++pendingRequests.list;
+      ++pendingRequests.thread;
     };
-    // Runs once on mount only — `state.threadId` here is deliberately the
-    // value restored from storage, not a live dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [restoredThreadId, reloadThreads, loadThread]);
 
   // Subscribe once to the streamed run feed; unsubscribe on unmount.
   useEffect(() => {
-    const unsubscribe = window.castApi.onAgentThreadEvent((event) => {
+    const unsubscribe = castApi.onAgentThreadEvent((event) => {
       switch (event.type) {
         case 'run_started':
           dispatch({ type: 'run-started', threadId: event.threadId, runId: event.runId, assistantMessageId: event.assistantMessageId });
@@ -396,43 +605,64 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'run-finished', threadId: event.threadId });
           // Refreshes title (first-message derivation), message count, and
           // ordering — all decided on the main side, not replayed here.
-          void window.castApi.agentListThreads().then((threads) => dispatch({ type: 'threads-loaded', threads }));
+          void reloadThreads();
           break;
         default:
           break;
       }
     });
     return unsubscribe;
-  }, []);
+  }, [reloadThreads]);
 
   // Config/credentials are refreshed each time the popup opens, so a change
   // made in Settings while it was closed is reflected immediately.
   useEffect(() => {
     if (!state.open) return;
-    void window.castApi.agentGetConfig().then((config) => dispatch({ type: 'config-loaded', config }));
-    void window.castApi.agentGetCredentialStatus().then((statuses) => dispatch({ type: 'credentials-loaded', statuses }));
-  }, [state.open]);
+    let cancelled = false;
+    dispatch({ type: 'config-loading' });
+    void Promise.all([castApi.agentGetConfig(), castApi.agentGetCredentialStatus()]).then(([config, statuses]) => {
+      if (cancelled) return;
+      dispatch({ type: 'config-loaded', config });
+      dispatch({ type: 'credentials-loaded', statuses });
+    }).catch((error: unknown) => {
+      if (!cancelled) dispatch({ type: 'config-failed', message: errorMessage(error) });
+    });
+    return () => { cancelled = true; };
+  }, [state.open, configAttempt]);
 
   const activeThread = state.threadId ? state.threadsById[state.threadId] ?? null : null;
 
   // Revalidate the active thread's effective model whenever the popup opens,
   // the selected thread (or its override) changes, or the config default does.
+  const configRef = useRef(state.config);
   useEffect(() => {
-    if (!state.open || !activeThread || !state.config) return;
-    const provider = activeThread.provider ?? state.config.provider;
-    const model = activeThread.model ?? state.config.model;
-    dispatch({ type: 'model-validated', threadId: activeThread.id, validation: 'unknown' });
+    configRef.current = state.config;
+  }, [state.config]);
+  const activeThreadId = activeThread?.id;
+  const activeThreadProvider = activeThread?.provider;
+  const activeThreadModel = activeThread?.model;
+  const configProvider = state.config?.provider;
+  const configModel = state.config?.model;
+  const configBaseUrl = state.config?.baseUrl;
+  const configProviderBaseUrls = state.config?.providerBaseUrls;
+  useEffect(() => {
+    // Config is read through a ref so only the fields below retrigger validation.
+    const config = configRef.current;
+    if (!state.open || !activeThreadId || !config) return;
+    const provider = activeThreadProvider ?? config.provider;
+    const model = activeThreadModel ?? config.model;
+    dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
     if (!provider || !model) return;
     let cancelled = false;
-    void window.castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(state.config, provider) }).then((validation) => {
-      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThread.id, validation });
+    void castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(config, provider) }).then((validation) => {
+      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation });
     }).catch(() => {
-      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThread.id, validation: 'unknown' });
+      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
     });
     return () => {
       cancelled = true;
     };
-  }, [state.open, activeThread?.id, activeThread?.provider, activeThread?.model, state.config?.provider, state.config?.model, state.config?.baseUrl, state.config?.providerBaseUrls]);
+  }, [state.open, activeThreadId, activeThreadProvider, activeThreadModel, configProvider, configModel, configBaseUrl, configProviderBaseUrls]);
 
   const isRunning = (threadId: Id) => state.runs[threadId] !== undefined;
 
@@ -442,41 +672,118 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     toggle: () => dispatch({ type: 'set-open', open: !state.open }),
     setView: (view) => dispatch({ type: 'set-view', view }),
     async createThread() {
-      const thread = await window.castApi.agentCreateThread({ provider: null, model: null });
-      dispatch({ type: 'thread-created', thread });
+      const selectFrom = state.threadId;
+      dispatch({ type: 'clear-action-error' });
+      try {
+        const thread = await castApi.agentCreateThread({ provider: null, model: null });
+        dispatch({ type: 'thread-created', thread, selectFrom, transferDraft: true });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({ type: 'action-failed', threadId: selectFrom, message: `Couldn’t create conversation. ${errorMessage(error)}` });
+      }
     },
     async selectThread(id) {
       dispatch({ type: 'select-thread', threadId: id });
-      const thread = await window.castApi.agentGetThread({ id });
-      if (thread) dispatch({ type: 'thread-loaded', thread });
+      if (state.threadsById[id]) {
+        ++requests.current.thread;
+        return;
+      }
+      await loadThread(id);
+    },
+    async refreshThread(id) {
+      const baseline = state.threadsById[id];
+      if (!baseline || refreshingThreads.current.has(id) || sendingThreads.current.has(id)) return;
+      refreshingThreads.current.add(id);
+      dispatch({ type: 'thread-refresh-started', id });
+      try {
+        const thread = await castApi.agentGetThread({ id });
+        if (!thread) throw new Error('Conversation no longer exists.');
+        dispatch({ type: 'thread-refreshed', thread, baseline, liveId: state.assistantMessageIdByThread[id] });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({ type: 'thread-refresh-failed', id, message: errorMessage(error) });
+      } finally {
+        refreshingThreads.current.delete(id);
+        dispatch({ type: 'thread-refresh-ended', id });
+      }
     },
     async renameThread(id, title) {
-      const summary = await window.castApi.agentRenameThread({ id, title });
-      dispatch({ type: 'thread-summary-updated', summary });
+      dispatch({ type: 'clear-action-error' });
+      try {
+        const summary = await castApi.agentRenameThread({ id, title });
+        dispatch({ type: 'thread-summary-updated', summary });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({ type: 'action-failed', threadId: id, message: `Couldn’t rename conversation. ${errorMessage(error)}` });
+      }
     },
     async deleteThread(id) {
-      await window.castApi.agentDeleteThread({ id });
-      dispatch({ type: 'thread-deleted', id });
+      dispatch({ type: 'clear-action-error' });
+      try {
+        await castApi.agentDeleteThread({ id });
+        dispatch({ type: 'thread-deleted', id });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({ type: 'action-failed', threadId: state.threadId, message: `Couldn’t delete conversation. ${errorMessage(error)}` });
+      }
     },
     async setThreadModel(id, provider, model) {
-      const summary = await window.castApi.agentSetThreadModel({ id, provider, model });
-      dispatch({ type: 'thread-summary-updated', summary });
+      dispatch({ type: 'clear-action-error' });
+      try {
+        const summary = await castApi.agentSetThreadModel({ id, provider, model });
+        dispatch({ type: 'thread-summary-updated', summary });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({ type: 'action-failed', threadId: id, message: `Couldn’t change model. ${errorMessage(error)}` });
+      }
     },
     async send(text) {
       let threadId = state.threadId;
-      if (!threadId) {
-        const thread = await window.castApi.agentCreateThread({ provider: null, model: null });
-        dispatch({ type: 'thread-created', thread });
-        threadId = thread.id;
+      if (sendingThreads.current.has(threadId) || (threadId && refreshingThreads.current.has(threadId))) return;
+      const id = createId();
+      sendingThreads.current.add(threadId);
+      dispatch({ type: 'send-started', id, threadId });
+      let optimisticId: Id | undefined;
+      try {
+        if (!threadId) {
+          const thread = await castApi.agentCreateThread({ provider: null, model: null });
+          dispatch({ type: 'thread-created', thread, selectFrom: null });
+          refreshPendingThreads();
+          sendingThreads.current.delete(null);
+          threadId = thread.id;
+          sendingThreads.current.add(threadId);
+          dispatch({ type: 'send-target', id, threadId });
+        }
+        optimisticId = createId();
+        const message: AgentMessage = { id: optimisticId, role: 'user', parts: [{ type: 'text', text }], createdAt: nowIso(), usage: null };
+        dispatch({ type: 'message-appended', threadId, message });
+        await castApi.agentSendMessage({ threadId, text });
+        refreshPendingThreads();
+      } catch (error) {
+        dispatch({
+          type: 'send-failed', optimisticId,
+          failure: { id, threadId, operation: optimisticId ? 'send' : 'create', text, message: errorMessage(error) },
+        });
+      } finally {
+        sendingThreads.current.delete(threadId);
+        dispatch({ type: 'send-ended', id });
       }
-      const message: AgentMessage = { id: createId(), role: 'user', parts: [{ type: 'text', text }], createdAt: nowIso(), usage: null };
-      dispatch({ type: 'message-appended', threadId, message });
-      await window.castApi.agentSendMessage({ threadId, text });
     },
     async stop() {
       if (!state.threadId) return;
-      await window.castApi.agentStopGeneration({ id: state.threadId });
+      const threadId = state.threadId;
+      try {
+        await castApi.agentStopGeneration({ id: threadId });
+      } catch (error) {
+        dispatch({ type: 'action-failed', threadId, message: `Couldn’t stop reply. ${errorMessage(error)}` });
+      }
     },
+    reloadThreads,
+    reloadConfig: () => setConfigAttempt((attempt) => attempt + 1),
+    dismissSendFailure: (id) => dispatch({ type: 'dismiss-send-failure', id }),
+    setDraft: (text) => dispatch({ type: 'draft-changed', threadId: state.threadId, text }),
+    restoreUnassignedDraft: () => dispatch({ type: 'restore-unassigned-draft' }),
+    discardUnassignedDraft: () => dispatch({ type: 'discard-unassigned-draft' }),
   };
 
   const value: AgentChatContextValue = {
@@ -487,6 +794,18 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       threads: state.threads,
       activeThread,
       threadsLoading: state.threadsLoading,
+      threadsError: state.threadsError,
+      configLoading: state.configLoading,
+      configError: state.configError,
+      threadLoadError: state.threadLoadError?.id === state.threadId ? state.threadLoadError : null,
+      actionError: state.actionError?.threadId === state.threadId ? state.actionError.message : null,
+      sendFailure: state.sendFailures.find((failure) => failure.threadId === state.threadId)
+        ?? state.sendFailures.find((failure) => failure.threadId === null) ?? null,
+      sending: state.pendingSends.some((pending) => pending.threadId === state.threadId),
+      refreshing: state.threadId ? state.refreshingThreads[state.threadId] === true : false,
+      refreshError: state.threadId ? state.refreshErrors[state.threadId] ?? null : null,
+      draft: state.drafts[state.threadId ?? ''] ?? '',
+      unassignedDraft: state.threadId ? state.drafts[''] ?? '' : '',
       config: state.config,
       credentialStatuses: state.credentialStatuses,
       modelValidation: activeThread ? state.modelValidationByThread[activeThread.id] ?? null : null,

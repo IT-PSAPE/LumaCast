@@ -1,20 +1,10 @@
 import type { Id } from '@lumacast/kernel';
+import type * as C from './codecs-rpc-inputs';
+import type { Infer } from './decoder';
 import type {
-  SlideBackground,
   SlideElementType,
   SlideElementBase,
   SlideElementPayload,
-  SlideElement,
-  SlideTagColorKey,
-  ItemRef,
-  ItemType,
-  LyricBlankSlideMode,
-  MediaAssetType,
-  OverlayAnimation,
-  ThemeOwnerType,
-  TimerFormat,
-  TimerKind,
-  TimerThreshold,
 } from '@lumacast/composition';
 import type {
   CueFailurePolicy,
@@ -22,9 +12,13 @@ import type {
   CuePayload,
   OnScopeExit,
   ScopeLevel,
+  TimeCondition,
   TriggerBindingTargetType,
   TriggerType,
 } from '@lumacast/automation';
+
+/** Longest accepted playlist icon name (a kebab-case icon id such as `hands-praying`). */
+export const PLAYLIST_ICON_MAX_LENGTH = 64;
 
 // ---------------------------------------------------------------------------
 // RPC mutation inputs (issue #154, parent #116): the argument shapes of the
@@ -42,10 +36,7 @@ import type {
 // that used to appear here is gone, not renamed.
 // ---------------------------------------------------------------------------
 
-export interface SlideBackgroundUpdateInput {
-  slideId: Id;
-  background: SlideBackground | null;
-}
+export type SlideBackgroundUpdateInput = Infer<typeof C.decodeSlideBackgroundUpdateInput>;
 
 export interface CueCreateInput {
   kind: CueKind;
@@ -60,22 +51,39 @@ export interface CueUpdateInput {
   failurePolicy?: CueFailurePolicy;
 }
 
-export interface MacroCreateInput {
+/**
+ * One step of an automation as the renderer or the assistant sends it:
+ * the stored `AutomationStep` tree, except that every step, branch and path
+ * may leave out its `id`. The persistence layer fills the missing ones in.
+ */
+export type AutomationStepInput =
+  | { id?: Id; kind: 'cue'; cueId: Id }
+  | { id?: Id; kind: 'wait'; durationMs: number }
+  | { id?: Id; kind: 'parallel'; branches: AutomationBranchInput[] }
+  | { id?: Id; kind: 'decision'; paths: AutomationPathInput[]; otherwise: AutomationStepInput[] };
+
+export interface AutomationBranchInput {
+  id?: Id;
+  steps: AutomationStepInput[];
+}
+
+export interface AutomationPathInput {
+  id?: Id;
+  when: TimeCondition;
+  steps: AutomationStepInput[];
+}
+
+export interface AutomationCreateInput {
   name: string;
   description?: string;
   scopeLevel?: ScopeLevel;
   onScopeExit?: OnScopeExit;
   loopEnabled?: boolean;
   loopCount?: number | null;
-  cues?: Array<{
-    cueId: Id;
-    orderIndex: number;
-    delayBeforeMs?: number;
-    delayAfterMs?: number;
-  }>;
+  steps?: AutomationStepInput[];
 }
 
-export interface MacroUpdateInput {
+export interface AutomationUpdateInput {
   id: Id;
   name?: string;
   description?: string;
@@ -83,13 +91,7 @@ export interface MacroUpdateInput {
   onScopeExit?: OnScopeExit;
   loopEnabled?: boolean;
   loopCount?: number | null;
-  cues?: Array<{
-    id?: Id;
-    cueId: Id;
-    orderIndex: number;
-    delayBeforeMs?: number;
-    delayAfterMs?: number;
-  }>;
+  steps?: AutomationStepInput[];
 }
 
 export interface TriggerBindingCreateInput {
@@ -101,27 +103,13 @@ export interface TriggerBindingCreateInput {
   enabled?: boolean;
 }
 
-export interface SlideCreateInput {
-  presentationId?: Id | null;
-  lyricId?: Id | null;
-  width?: number;
-  height?: number;
-}
+export type SlideCreateInput = Infer<typeof C.decodeSlideCreateInput>;
 
-export interface LyricBlankSlidesUpdateInput {
-  lyricId: Id;
-  mode: LyricBlankSlideMode;
-}
+export type LyricBlankSlidesUpdateInput = Infer<typeof C.decodeLyricBlankSlidesUpdateInput>;
 
-export interface SlideNotesUpdateInput {
-  slideId: Id;
-  notes: string;
-}
+export type SlideNotesUpdateInput = Infer<typeof C.decodeSlideNotesUpdateInput>;
 
-export interface SlideOrderUpdateInput {
-  slideId: Id;
-  newOrder: number;
-}
+export type SlideOrderUpdateInput = Infer<typeof C.decodeSlideOrderUpdateInput>;
 
 export interface ElementCreateInput {
   id?: Id;
@@ -154,18 +142,9 @@ export interface ElementUpdateInput {
   themeOverrideKeys?: string[] | null;
 }
 
-export interface OverlayCreateInput {
-  name: string;
-  elements?: SlideElement[];
-  animation?: OverlayAnimation;
-}
+export type OverlayCreateInput = Infer<typeof C.decodeOverlayCreateInput>;
 
-export interface OverlayUpdateInput {
-  id: Id;
-  name?: string;
-  elements?: SlideElement[];
-  animation?: OverlayAnimation;
-}
+export type OverlayUpdateInput = Infer<typeof C.decodeOverlayUpdateInput>;
 
 // #219 item-model refactor decision D2: `kind: ThemeKind` is gone along with
 // the single `themes` table — `themeType` says which of the three per-owner
@@ -173,55 +152,22 @@ export interface OverlayUpdateInput {
 // theme belongs to. Kept as a single wire input
 // (not quadrupled per owner type) per D2's explicit wire decision; storage
 // and domain stay per-table.
-export interface ThemeCreateInput {
-  name: string;
-  themeType: ThemeOwnerType;
-  width?: number;
-  height?: number;
-  background?: SlideBackground | null;
-  elements?: SlideElement[];
-}
+export type ThemeCreateInput = Infer<typeof C.decodeThemeCreateInput>;
 
-export interface ThemeUpdateInput {
-  id: Id;
-  // Required (unlike the other optional update fields): the three theme
-  // tables are independent id spaces, so the table an update targets cannot
-  // be inferred from `id` alone.
-  themeType: ThemeOwnerType;
-  name?: string;
-  width?: number;
-  height?: number;
-  background?: SlideBackground | null;
-  elements?: SlideElement[];
-}
+/**
+ * `themeType` is required (unlike the other optional update fields): the three theme
+ * tables are independent id spaces, so the table an update targets cannot be
+ * inferred from `id` alone.
+ */
+export type ThemeUpdateInput = Infer<typeof C.decodeThemeUpdateInput>;
 
-export interface StageCreateInput {
-  name: string;
-  width?: number;
-  height?: number;
-  elements?: SlideElement[];
-}
+export type StageCreateInput = Infer<typeof C.decodeStageCreateInput>;
 
-export interface StageUpdateInput {
-  id: Id;
-  name?: string;
-  width?: number;
-  height?: number;
-  elements?: SlideElement[];
-}
+export type StageUpdateInput = Infer<typeof C.decodeStageUpdateInput>;
 
-export interface MediaAssetCreateInput {
-  name: string;
-  type: MediaAssetType;
-  src: string;
-}
+export type MediaAssetCreateInput = Infer<typeof C.decodeMediaAssetCreateInput>;
 
-export interface BundleExportOptions {
-  includeAllThemes?: boolean;
-  includeOverlays?: boolean;
-  includeStages?: boolean;
-  playlistIds?: Id[];
-}
+export type BundleExportSelection = Infer<typeof C.decodeBundleExportSelection>;
 
 /**
  * Argument for `exportTextFile` (issue markers-package): a save-dialog-and-write
@@ -238,48 +184,15 @@ export interface ExportTextFileInput {
   text: string;
 }
 
-export interface SlideTagCreateInput {
-  name: string;
-  colorKey: SlideTagColorKey;
-}
+export type SlideTagCreateInput = Infer<typeof C.decodeSlideTagCreateInput>;
 
-export interface SlideTagUpdateInput {
-  id: Id;
-  name?: string;
-  colorKey?: SlideTagColorKey;
-  order?: number;
-}
+export type SlideTagUpdateInput = Infer<typeof C.decodeSlideTagUpdateInput>;
 
-export interface SlideTagAssignInput {
-  slideIds: Id[];
-  tagId: Id | null;
-}
+export type SlideTagAssignInput = Infer<typeof C.decodeSlideTagAssignInput>;
 
-export interface TimerCreateInput {
-  name?: string;
-  kind?: TimerKind;
-  durationSeconds?: number;
-  targetTime?: string | null;
-  elapsedStartSeconds?: number;
-  elapsedEndSeconds?: number | null;
-  allowOverrun?: boolean;
-  format?: TimerFormat;
-  thresholds?: TimerThreshold[];
-}
+export type TimerCreateInput = Infer<typeof C.decodeTimerCreateInput>;
 
-export interface TimerUpdateInput {
-  id: Id;
-  name?: string;
-  kind?: TimerKind;
-  durationSeconds?: number;
-  targetTime?: string | null;
-  elapsedStartSeconds?: number;
-  elapsedEndSeconds?: number | null;
-  allowOverrun?: boolean;
-  format?: TimerFormat;
-  thresholds?: TimerThreshold[];
-  order?: number;
-}
+export type TimerUpdateInput = Infer<typeof C.decodeTimerUpdateInput>;
 
 // ---------------------------------------------------------------------------
 // Read-projection RPC inputs: selective, paginated, name-resolvable reads
@@ -289,46 +202,20 @@ export interface TimerUpdateInput {
 // `CastRepository` read methods in @lumacast/persistence-sqlite.
 // ---------------------------------------------------------------------------
 
-export interface PlaylistGetInput {
-  id: Id;
-}
+export type PlaylistGetInput = Infer<typeof C.decodePlaylistGetInput>;
 
-export interface ItemListInput {
-  type?: ItemType;
-  /** Case-insensitive substring match on title. */
-  query?: string;
-  /** Defaults to 100, capped at 500. */
-  limit?: number;
-  offset?: number;
-}
+/** `query` is a case-insensitive substring match on title. `limit` defaults to 100, capped at 500. */
+export type ItemListInput = Infer<typeof C.decodeItemListInput>;
 
-export interface ItemGetInput {
-  ref: ItemRef;
-  includeSlides?: boolean;
-  /** Has no effect unless `includeSlides` is also set. */
-  includeElements?: boolean;
-}
+/** `includeElements` has no effect unless `includeSlides` is also set. */
+export type ItemGetInput = Infer<typeof C.decodeItemGetInput>;
 
-export interface SlideGetInput {
-  slideId: Id;
-  includeElements?: boolean;
-}
+export type SlideGetInput = Infer<typeof C.decodeSlideGetInput>;
 
-export interface MediaAssetListInput {
-  type?: MediaAssetType;
-  /** Case-insensitive substring match on name. */
-  query?: string;
-  /** Defaults to 100, capped at 500. */
-  limit?: number;
-  offset?: number;
-}
+/** `query` is a case-insensitive substring match on name. `limit` defaults to 100, capped at 500. */
+export type MediaAssetListInput = Infer<typeof C.decodeMediaAssetListInput>;
 
-export interface ThemeListInput {
-  ownerType?: ThemeOwnerType;
-}
+export type ThemeListInput = Infer<typeof C.decodeThemeListInput>;
 
-export interface SearchContentInput {
-  query: string;
-  /** Defaults to 50. */
-  limit?: number;
-}
+/** `limit` defaults to 50. */
+export type SearchContentInput = Infer<typeof C.decodeSearchContentInput>;

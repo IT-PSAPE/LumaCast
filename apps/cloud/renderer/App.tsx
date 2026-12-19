@@ -1,117 +1,245 @@
-import { useEffect, useState, type ComponentType } from 'react';
-import { Activity, Download, Package, Settings as SettingsIcon } from 'lucide-react';
-import { Title } from '@lumacast/ui';
-import { useSuite } from './hooks/use-suite';
-import { AppsScreen } from './screens/apps-screen';
-import { UpdatesScreen } from './screens/updates-screen';
-import { ActivityScreen } from './screens/activity-screen';
-import { SettingsScreen } from './screens/settings-screen';
-import type { CloudDesktopAPI, SelfUpdateState, SelfUpdateStatus } from '../shared/desktop-api';
+import { useEffect, useState, type ComponentType } from "react";
+import { Pulse, DownloadSimple, Package, GearSix as SettingsIcon } from '@phosphor-icons/react';
+import {
+  Banner,
+  EmptyState,
+  Label,
+  ListRow,
+  Button,
+  Sidebar,
+  Spinner,
+  StatusBar,
+  StatusDot,
+  WindowChrome,
+  cn,
+  type StatusTone,
+} from "@lumacast/ui";
+import { useSuite } from "./hooks/use-suite";
+import { useManagedActionOwner } from "./hooks/use-cloud-actions";
+import { useOnline } from "./hooks/use-online";
+import { useOperationAnnouncement } from "./hooks/use-operation-announcement";
+import { useOperationCancellation } from "./hooks/use-operation-cancellation";
+import { formatRelativeTime, listedUpdates } from "./presentation";
+import { AppsScreen } from "./screens/apps-screen";
+import { UpdatesScreen } from "./screens/updates-screen";
+import { ActivityScreen } from "./screens/activity-screen";
+import { SettingsScreen } from "./screens/settings-screen";
+import { OperationCancellationFeedback } from "./components/operation-cancellation-feedback";
+import type { SelfUpdateStatus } from "../shared/desktop-api";
 
-type ScreenId = 'apps' | 'updates' | 'activity' | 'settings';
+type ScreenId = "apps" | "updates" | "activity" | "settings";
 
-const NAV_ITEMS: Array<{ id: ScreenId; label: string; icon: ComponentType<{ size?: number }> }> = [
-  { id: 'apps', label: 'Apps', icon: Package },
-  { id: 'updates', label: 'Updates', icon: Download },
-  { id: 'activity', label: 'Activity', icon: Activity },
-  { id: 'settings', label: 'Settings', icon: SettingsIcon },
+const NAV_ITEMS: Array<{
+  id: ScreenId;
+  label: string;
+  icon: ComponentType<{ size?: number }>;
+}> = [
+  { id: "apps", label: "Apps", icon: Package },
+  { id: "updates", label: "Updates", icon: DownloadSimple },
+  { id: "activity", label: "Activity", icon: Pulse },
+  { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
 function useSystemTheme(): void {
   useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = (matches: boolean) => {
-      document.documentElement.dataset.theme = matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = matches ? "dark" : "light";
     };
     apply(media.matches);
     const listener = (event: MediaQueryListEvent) => apply(event.matches);
-    media.addEventListener('change', listener);
-    return () => media.removeEventListener('change', listener);
+    media.addEventListener("change", listener);
+    return () => media.removeEventListener("change", listener);
   }, []);
 }
 
-interface SelfUpdateFooterEntry {
+interface SelfUpdateEntry {
   label: string;
-  buttonLabel?: string;
-  onClick?: 'install' | 'retry';
+  tone?: StatusTone;
+  busy?: boolean;
+  action?: "install" | "retry";
 }
 
-const SELF_UPDATE_FOOTER: Record<SelfUpdateStatus, SelfUpdateFooterEntry> = {
-  unavailable: { label: 'Unavailable in this build' },
-  idle: { label: 'Up to date' },
-  checking: { label: 'Checking for updates…' },
-  'up-to-date': { label: 'Up to date' },
-  available: { label: 'Update available', buttonLabel: 'Update available — Install', onClick: 'install' },
-  downloading: { label: 'Downloading update…' },
-  ready: { label: 'Restart to update', buttonLabel: 'Restart to update', onClick: 'install' },
-  error: { label: 'Update check failed', buttonLabel: 'Update check failed — Retry', onClick: 'retry' },
+const SELF_UPDATE_STATUS: Record<SelfUpdateStatus, SelfUpdateEntry> = {
+  unavailable: { label: "Development build" },
+  idle: { label: "Up to date" },
+  checking: { label: "Checking for updates…", busy: true },
+  "up-to-date": { label: "Up to date" },
+  available: {
+    label: "Update available — Update & Restart",
+    tone: "brand",
+    action: "install",
+  },
+  downloading: { label: "Downloading update…", busy: true },
+  ready: { label: "Restart to update", tone: "brand", action: "install" },
+  error: {
+    label: "Update check failed — Retry",
+    tone: "error",
+    action: "retry",
+  },
 };
-
-function SelfUpdateFooter({ selfUpdate, cloudVersion, api }: { selfUpdate: SelfUpdateState; cloudVersion: string; api: CloudDesktopAPI }) {
-  const entry = SELF_UPDATE_FOOTER[selfUpdate.status];
-
-  return (
-    <div className="flex flex-col gap-1 border-t border-primary pt-3">
-      <span className="label-xs text-tertiary">LumaCloud {cloudVersion}</span>
-      {entry.onClick ? (
-        <button
-          type="button"
-          className="text-left label-xs text-brand hover:underline"
-          onClick={() => {
-            if (entry.onClick === 'install') void api.installSelfUpdate();
-            else void api.checkForSelfUpdate();
-          }}
-        >
-          {entry.buttonLabel}
-        </button>
-      ) : (
-        <span className="label-xs text-tertiary">{entry.label}</span>
-      )}
-    </div>
-  );
-}
 
 export function App() {
   useSystemTheme();
 
-  const { overview, operations, refresh, api } = useSuite();
-  const [screen, setScreen] = useState<ScreenId>('apps');
+  const { overview, operations, loading, operationsLoading, refreshing, operationsError, error, retry, refresh, api, store } = useSuite();
+  const actions = useManagedActionOwner(store, operations);
+  const cancellation = useOperationCancellation(api, operations, actions);
+  const online = useOnline(() => void refresh());
+  const announcement = useOperationAnnouncement(operations);
+  const [screen, setScreen] = useState<ScreenId>("apps");
+
+  // The window has no native title bar, so the chrome (the only drag region)
+  // renders in every state, including before the first overview arrives.
+  const chrome = (
+    <WindowChrome>
+      <WindowChrome.Start draggable>
+        <WindowChrome.Title>LumaCloud</WindowChrome.Title>
+      </WindowChrome.Start>
+    </WindowChrome>
+  );
 
   if (!overview) {
-    return <div className="flex h-screen items-center justify-center bg-primary" />;
+    return (
+      <div className="flex h-screen flex-col bg-primary">
+        {chrome}
+        <main className="flex min-h-0 flex-1" aria-busy={loading}>
+          {loading ? (
+            <EmptyState.Root role="status">
+              <EmptyState.Icon><Spinner /></EmptyState.Icon>
+              <EmptyState.Title>Loading apps…</EmptyState.Title>
+            </EmptyState.Root>
+          ) : (
+            <EmptyState.Root role="alert">
+              <EmptyState.Title>Could not load LumaCloud</EmptyState.Title>
+              <EmptyState.Description>{error?.message}</EmptyState.Description>
+              <EmptyState.Action>
+                <Button onClick={() => void retry()}>Retry</Button>
+              </EmptyState.Action>
+            </EmptyState.Root>
+          )}
+        </main>
+      </div>
+    );
   }
 
+  const selfUpdateEntry = SELF_UPDATE_STATUS[overview.selfUpdate.status];
+  const { companionUpdates, selfUpdateListed } = listedUpdates(overview);
+  const hasUpdates = companionUpdates.length > 0 || selfUpdateListed;
+  const showEmptyPane = (screen === "activity" && operations.length === 0) || (screen === "updates" && !hasUpdates);
+
   return (
-    <div className="flex h-screen bg-primary text-primary">
-      <aside className="flex w-[200px] shrink-0 flex-col justify-between border-r border-primary bg-secondary p-4">
-        <div className="flex flex-col gap-6">
-          <Title.h6>LumaCloud</Title.h6>
-          <nav className="flex flex-col gap-1">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setScreen(id)}
-                className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-left label-sm transition-colors ${
-                  screen === id ? 'bg-tertiary text-primary' : 'text-secondary hover:bg-tertiary hover:text-primary'
-                }`}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </nav>
-        </div>
+    <div className="flex h-screen flex-col bg-primary text-primary">
+      {chrome}
+      <div className="flex min-h-0 flex-1">
+        <Sidebar width={200}>
+          <Sidebar.Nav>
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              // A dot, not a tally: what matters is that updates are waiting,
+              // not how many. Pending work is named on the Updates screen itself.
+              const pending = id === "updates" && hasUpdates;
+              return (
+                <ListRow
+                  key={id}
+                  as="button"
+                  selected={screen === id}
+                  onClick={() => setScreen(id)}
+                >
+                  <ListRow.Leading>
+                    <Icon size={16} />
+                  </ListRow.Leading>
+                  <ListRow.Content><Label.md tone="primary">{label}</Label.md></ListRow.Content>
+                  {pending ? <ListRow.Trailing><StatusDot tone="brand" label="Updates available" /></ListRow.Trailing> : null}
+                </ListRow>
+              );
+            })}
+          </Sidebar.Nav>
+        </Sidebar>
 
-        <SelfUpdateFooter selfUpdate={overview.selfUpdate} cloudVersion={overview.host.cloudVersion} api={api} />
-      </aside>
-
-      <main className="flex-1 overflow-y-auto p-8">
-        {screen === 'apps' ? <AppsScreen overview={overview} operations={operations} api={api} refresh={refresh} /> : null}
-        {screen === 'updates' ? <UpdatesScreen overview={overview} api={api} /> : null}
-        {screen === 'activity' ? <ActivityScreen operations={operations} /> : null}
-        {screen === 'settings' ? <SettingsScreen overview={overview} api={api} /> : null}
-      </main>
+        <main className={cn("flex-1 overflow-y-auto p-8", showEmptyPane && "flex flex-col")} aria-busy={refreshing || (screen === "activity" && operationsLoading)}>
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {announcement}
+          </div>
+          {!online ? (
+            <Banner tone="warning" className="mb-4">
+              <Banner.Icon />
+              <Banner.Content>
+                <Banner.Title>You're offline</Banner.Title>
+                <Banner.Description>Showing the catalog from {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. Installs and updates need a connection.</Banner.Description>
+              </Banner.Content>
+            </Banner>
+          ) : null}
+          {error ? (
+            <Banner tone="error" className="mb-4">
+              <Banner.Icon />
+              <Banner.Content>{error.message}</Banner.Content>
+              <Banner.Actions><Button variant="ghost" onClick={() => void (error.source === "refresh" ? refresh() : retry())}>Retry</Button></Banner.Actions>
+            </Banner>
+          ) : null}
+          <OperationCancellationFeedback
+            failures={cancellation.failures}
+            pendingIds={cancellation.pendingIds}
+            onRetry={cancellation.retry}
+            onDismiss={cancellation.dismiss}
+          />
+          {screen === "apps" ? (
+            <AppsScreen
+              overview={overview}
+              operations={operations}
+              api={api}
+              refresh={refresh}
+              actions={actions}
+              cancellation={cancellation}
+              online={online}
+            />
+          ) : null}
+          {screen === "updates" ? (
+            <UpdatesScreen overview={overview} operations={operations} api={api} actions={actions} cancellation={cancellation} online={online} />
+          ) : null}
+          {screen === "activity" ? (
+            operationsLoading && operations.length === 0 ? (
+              <EmptyState.Root fill role="status">
+                <EmptyState.Icon><Spinner /></EmptyState.Icon>
+                <EmptyState.Title>Loading activity…</EmptyState.Title>
+              </EmptyState.Root>
+            ) : operationsError && operations.length === 0 ? (
+              <EmptyState.Root fill>
+                <EmptyState.Title>Activity unavailable</EmptyState.Title>
+              </EmptyState.Root>
+            ) : (
+              <ActivityScreen operations={operations} api={api} actions={actions} />
+            )
+          ) : null}
+          {screen === "settings" ? (
+            <SettingsScreen overview={overview} api={api} />
+          ) : null}
+        </main>
+      </div>
+      <StatusBar label="LumaCloud status">
+        <StatusBar.Start>
+          <StatusBar.Item>
+            LumaCloud {overview.host.cloudVersion}
+          </StatusBar.Item>
+        </StatusBar.Start>
+        <StatusBar.End>
+          <StatusBar.Item
+            live
+            tone={selfUpdateEntry.tone}
+            onClick={
+              selfUpdateEntry.action
+                ? () => {
+                    if (selfUpdateEntry.action === "install")
+                      void api.installSelfUpdate();
+                    else void api.checkForSelfUpdate();
+                  }
+                : undefined
+            }
+          >
+            {selfUpdateEntry.busy && <Spinner size="sm" />}
+            {selfUpdateEntry.label}
+          </StatusBar.Item>
+        </StatusBar.End>
+      </StatusBar>
     </div>
   );
 }

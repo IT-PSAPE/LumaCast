@@ -1,0 +1,74 @@
+import type { ReactNode } from 'react';
+import { cn } from './cn';
+import { cv } from './cv';
+import type { StatusTone } from './status-dot';
+
+// OPEN DECISION (for a human): live/recording/idle colour semantics conflict
+// across the apps. These components bake in NO such meaning; tones are plain
+// colours and call sites choose. Conflicting usages found in the audit:
+//   1. apps/stream/renderer/chrome/title-bar.css (.title-bar-chip, used by
+//      App.tsx for LIVE and REC): live/recording = --color-error (red).
+//   2. apps/stream/renderer/style.css (.live-tag, used by
+//      docks/scenes-dock.tsx for LIVE): live = --color-success (green).
+//   3. apps/cast/renderer/shell/status-bar.tsx (and
+//      app-toolbar.tsx): live = bg-success, idle = bg-error (inverted again).
+//
+// Standardised treatment: `soft` tints at 15%, hairline corners. Colours come
+// only from semantic tokens.
+
+const badgeStyles = cv({
+  base: 'inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-hairline text-label-sm',
+  variants: {
+    size: {
+      sm: 'gap-1 px-1.5 py-0.5',
+      md: 'gap-1 px-2 py-0.5',
+      lg: 'gap-1.5 px-2.5 py-1',
+    },
+    tone: {
+      neutral: '',
+      brand: '',
+      success: '',
+      warning: '',
+      error: '',
+    },
+    variant: {
+      soft: '',
+      solid: '',
+      outline: 'ring-1 ring-inset',
+    },
+  },
+  compoundVariants: [
+    { variant: 'soft', tone: 'neutral', class: 'bg-tertiary text-secondary' },
+    { variant: 'soft', tone: 'brand', class: 'bg-brand-soft text-brand' },
+    { variant: 'soft', tone: 'success', class: 'bg-success-soft text-success' },
+    { variant: 'soft', tone: 'warning', class: 'bg-warning-soft text-warning' },
+    { variant: 'soft', tone: 'error', class: 'bg-error-soft text-error' },
+    { variant: 'solid', tone: 'neutral', class: 'bg-tertiary text-primary' },
+    { variant: 'solid', tone: 'brand', class: 'bg-brand-solid text-on-solid' },
+    { variant: 'solid', tone: 'success', class: 'bg-success-solid text-on-solid' },
+    { variant: 'solid', tone: 'warning', class: 'bg-warning-solid text-on-solid' },
+    { variant: 'solid', tone: 'error', class: 'bg-error-solid text-on-solid' },
+    { variant: 'outline', tone: 'neutral', class: 'ring-current bg-transparent text-secondary' },
+    { variant: 'outline', tone: 'brand', class: 'ring-brand bg-transparent text-brand' },
+    { variant: 'outline', tone: 'success', class: 'ring-success-border bg-transparent text-success' },
+    { variant: 'outline', tone: 'warning', class: 'ring-warning-border bg-transparent text-warning' },
+    { variant: 'outline', tone: 'error', class: 'ring-error-border bg-transparent text-error' },
+  ],
+  defaultVariants: { tone: 'neutral', variant: 'soft', size: 'md' },
+});
+
+export interface BadgeProps {
+  children: ReactNode;
+  tone?: StatusTone;
+  variant?: 'soft' | 'solid' | 'outline';
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}
+
+export function Badge({ children, tone, variant, size, className }: BadgeProps) {
+  return (
+    <span className={cn(badgeStyles({ tone, variant, size }), className)}>
+      {children}
+    </span>
+  );
+}

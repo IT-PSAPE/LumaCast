@@ -1,115 +1,161 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { Button } from '@base-ui/react/button';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from './cn';
 import { cv } from './cv';
+import { Spinner } from './spinner';
 
-export type ButtonVariant = 'default' | 'take' | 'danger' | 'ghost';
+export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
-// Disabled styling keys off Base UI's `data-disabled` attribute (present
-// whenever `disabled` is true) instead of a bespoke variant, per the app's
-// convention of styling Base UI state through its data attributes.
+// One variant matrix drives both `Button` and `Button.Icon`. The
+// `kind` axis ('text' | 'icon') selects the geometry; variant colours, pressed
+// state and fullWidth are shared.
 //
-// The root lays icon + label out as a row (`inline-flex items-center gap-1.5`)
-// so every consumer that pairs an icon with a label gets that for free,
-// instead of each app compensating with its own ad-hoc `flex` className.
-const buttonVariants = cv({
-  base: 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors px-3 py-1.5 rounded-sm label-xs data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
+// Variants: `primary` for the main action of an area (one per area), `default`
+// for other actions, `ghost` for quiet ones, `danger` for stop and delete.
+//
+// Icon position follows child order: an icon before the label leads, after it trails.
+//
+// Disabled styling keys off Base UI's `data-disabled` attribute (present
+// whenever `disabled` is true). `loading` also sets `disabled` so it cannot be
+// activated, and `data-loading` restores full opacity for that case.
+//
+// Heights (px). Text: sm 22, md 24, lg 28.
+// Icon (square): sm 20, md 24, lg 28.
+export const buttonVariants = cv({
+  base: 'relative cursor-pointer outline-none transition-colors rounded-control focus-visible:ring-2 focus-visible:ring-focus-ring data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50 data-loading:data-disabled:opacity-100',
   variants: {
-    variant: {
-      default: 'bg-tertiary text-primary hover:bg-brand/10',
-      take: 'bg-success/15 text-primary hover:bg-success/25',
-      danger: 'bg-error/15 text-primary hover:bg-error/25',
-      ghost: 'bg-transparent text-secondary hover:bg-tertiary hover:text-primary',
+    kind: {
+      text: 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap',
+      // An icon's size prop owns its square hit area. Constrained parents
+      // must wrap or scroll their groups rather than squeeze the control.
+      icon: 'shrink-0',
     },
-    active: {
+    variant: {
+      default: 'bg-tertiary text-primary hover:bg-brand-subtle data-popup-open:bg-surface-pressed',
+      danger: 'bg-error-soft text-primary hover:bg-error-soft-hover data-popup-open:bg-error-soft-hover data-popup-open:ring-1 data-popup-open:ring-inset data-popup-open:ring-error-border',
+      ghost: 'bg-transparent text-secondary hover:bg-surface-hover hover:text-primary data-popup-open:bg-surface-pressed data-popup-open:text-primary',
+      primary: 'bg-brand-solid text-on-solid hover:bg-brand-solid-hover active:bg-brand-solid-pressed data-popup-open:bg-brand-solid-pressed focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-(--stroke-hairline) focus-visible:outline-on-solid',
+    },
+    size: {
+      sm: null,
+      md: null,
+      lg: null,
+    },
+    // `on` is the visual pressed state.
+    on: {
       true: null,
+      false: null,
+    },
+    fullWidth: {
+      true: 'flex w-full',
       false: null,
     },
   },
   defaultVariants: {
+    kind: 'text',
     variant: 'default',
-    active: false,
+    size: 'lg',
+    on: false,
+    fullWidth: false,
   },
   compoundVariants: [
-    { variant: 'default', active: true, className: 'bg-tertiary text-primary' },
-    { variant: 'take', active: true, className: 'bg-success/15 text-primary' },
-    { variant: 'danger', active: true, className: 'bg-error/15 text-primary' },
-    { variant: 'ghost', active: true, className: 'bg-tertiary text-primary' },
+    // Text geometry.
+    { kind: 'text', size: 'sm', className: 'h-button-sm px-2 text-label-sm' },
+    { kind: 'text', size: 'md', className: 'h-control-sm px-2.5 text-label-sm' },
+    { kind: 'text', size: 'lg', className: 'h-control-md px-3 text-label-sm' },
+    // Icon geometry.
+    { kind: 'icon', size: 'sm', className: 'inline-flex size-button-icon-sm items-center justify-center *:size-icon-sm' },
+    { kind: 'icon', size: 'md', className: 'inline-flex size-control-sm items-center justify-center *:size-button-glyph' },
+    { kind: 'icon', size: 'lg', className: 'inline-flex size-control-md items-center justify-center *:size-icon-md' },
+    // Resting text colour: icon ghost is tertiary, text ghost is secondary.
+    { kind: 'text', variant: 'ghost', className: 'text-secondary' },
+    { kind: 'icon', variant: 'ghost', className: 'text-tertiary' },
+    // Pressed / active. A default toggle that is on takes the brand tint, so it reads as on at a glance.
+    { variant: 'default', on: true, className: 'bg-brand-soft text-brand hover:bg-brand-soft-hover' },
+    { variant: 'danger', on: true, className: 'bg-error-soft-hover text-primary ring-1 ring-inset ring-error-border' },
+    { variant: 'ghost', on: true, className: 'bg-surface-pressed text-primary' },
+    { variant: 'primary', on: true, className: 'bg-brand-solid-pressed' },
   ],
 });
 
-const iconButtonVariants = cv({
-  base: 'cursor-pointer transition-colors p-1.5 rounded-sm *:size-4 data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
-  variants: {
-    variant: {
-      default: 'bg-tertiary text-primary hover:bg-brand/10',
-      take: 'bg-success/15 text-primary hover:bg-success/25',
-      danger: 'bg-error/15 text-primary hover:bg-error/25',
-      ghost: 'bg-transparent text-tertiary hover:bg-tertiary hover:text-primary',
-    },
-    active: {
-      true: null,
-      false: null,
-    },
-  },
-  defaultVariants: {
-    variant: 'default',
-    active: false,
-  },
-  compoundVariants: [
-    { variant: 'default', active: true, className: 'bg-tertiary text-primary' },
-    { variant: 'take', active: true, className: 'bg-success/15 text-primary' },
-    { variant: 'danger', active: true, className: 'bg-error/15 text-primary' },
-    { variant: 'ghost', active: true, className: 'bg-tertiary text-primary' },
-  ],
-});
-
-interface ButtonRootProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'> {
-  active?: boolean;
+interface ButtonSharedProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'> {
   children: ReactNode;
   className?: string;
+  /** Forwarded to the underlying `<button>` (React 19 ref prop). */
+  ref?: Ref<HTMLButtonElement>;
+  fullWidth?: boolean;
+  /** Accessible name (`aria-label`), especially for icon-only buttons. */
   label?: string;
+  /** Shows a spinner and blocks activation. The width of the button is preserved. */
+  loading?: boolean;
+  /** Toggle state. Sets `aria-pressed` and the pressed styling. */
+  pressed?: boolean;
+  /** Default `lg`. */
+  size?: ButtonSize;
   variant?: ButtonVariant;
 }
 
-function Root({ active = false, children, className, disabled = false, label, type = 'button', variant = 'default', ...buttonProps }: ButtonRootProps) {
-  return (
-    <Button
+export type ButtonRootProps = ButtonSharedProps;
+export type IconButtonProps = ButtonSharedProps;
+
+function renderButton(
+  kind: 'text' | 'icon',
+  {
+    children,
+    className,
+    disabled = false,
+    fullWidth = false,
+    label,
+    loading = false,
+    pressed,
+    ref,
+    size = 'lg',
+    type = 'button',
+    variant = 'default',
+    ...buttonProps
+  }: ButtonSharedProps,
+) {
+  const button = (
+    <BaseButton
+      ref={ref}
       type={type}
-      disabled={disabled}
+      disabled={disabled || loading}
       aria-label={label}
-      title={label}
+      aria-pressed={pressed}
+      aria-busy={loading || undefined}
+      data-loading={loading ? '' : undefined}
       {...buttonProps}
-      className={cn(buttonVariants({ active, variant }), className)}
+      className={cn(
+        buttonVariants({ kind, variant, size, on: pressed === true, fullWidth }),
+        loading && kind === 'icon' && '[&>:not([data-spinner])]:invisible',
+        className,
+      )}
     >
-      {children}
-    </Button>
+      {loading && kind === 'text' ? (
+        <span className={'inline-flex items-center gap-1.5 opacity-0'}>
+          {children}
+        </span>
+      ) : children}
+      {loading ? (
+        <span data-spinner="" aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto grid place-items-center">
+          <Spinner size="md" />
+        </span>
+      ) : null}
+    </BaseButton>
   );
+
+  return button;
 }
 
-interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'> {
-  active?: boolean;
-  children: ReactNode;
-  className?: string;
-  label?: string;
-  variant?: ButtonVariant;
+function Root(props: ButtonRootProps) {
+  return renderButton('text', props);
 }
 
-function Icon({ active = false, children, className, disabled = false, label, type = 'button', variant = 'default', ...buttonProps }: IconButtonProps) {
-  return (
-    <Button
-      type={type}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      {...buttonProps}
-      className={cn(iconButtonVariants({ active, variant }), className)}
-    >
-      {children}
-    </Button>
-  );
+function Icon(props: IconButtonProps) {
+  return renderButton('icon', props);
 }
 
-export const ReacstButton = Object.assign(Root, {
+export const Button = Object.assign(Root, {
   Icon,
 });

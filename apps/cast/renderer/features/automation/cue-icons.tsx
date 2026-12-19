@@ -1,13 +1,13 @@
+import { Eraser, FilmStrip, FlowArrow, Image, Monitor, Prohibit, SpeakerHigh, Stack } from '@phosphor-icons/react';
 import type { ComponentProps } from 'react';
-import { Ban, Film, Image, Layers2, RectangleHorizontal, Volume2, Workflow, XCircle } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
 import type { Cue } from '@lumacast/automation';
 
-type IconProps = Omit<ComponentProps<typeof XCircle>, 'ref'>;
+type IconProps = Omit<ComponentProps<typeof FlowArrow>, 'ref'>;
 
-export function MacroIcon(props: IconProps) {
-  return <Workflow {...props} />;
+export function AutomationIcon(props: IconProps) {
+  return <FlowArrow {...props} />;
 }
 
 export function CueIcon({
@@ -15,25 +15,25 @@ export function CueIcon({
   mediaAssets,
   ...props
 }: IconProps & {
-  cue: Cue;
+  cue: Pick<Cue, 'kind' | 'payload'>;
   mediaAssets: Pick<MediaAsset, 'id' | 'type'>[];
 }) {
   switch (cue.kind) {
     case 'overlay.activate':
-      return <Layers2 {...props} />;
+      return <Stack {...props} />;
     case 'stage.set':
-      return <RectangleHorizontal {...props} />;
+      return <Monitor {...props} />;
     case 'audio.arm':
-      return <Volume2 {...props} />;
+      return <SpeakerHigh {...props} />;
     case 'video.arm':
-      return <Film {...props} />;
+      return <FilmStrip {...props} />;
     case 'mediaLayer.set': {
       const id = (cue.payload as { assetId?: Id }).assetId;
       const asset = mediaAssets.find((entry) => entry.id === id);
-      return asset?.type === 'video' ? <Film {...props} /> : <Image {...props} />;
+      return asset?.type === 'video' ? <FilmStrip {...props} /> : <Image {...props} />;
     }
     case 'flow.lifecycle':
-      return <Ban {...props} />;
+      return <Prohibit {...props} />;
     case 'overlay.clear':
     case 'overlay.clearAll':
     case 'stage.clear':
@@ -41,12 +41,12 @@ export function CueIcon({
     case 'audio.clear':
     case 'layer.clear':
     case 'layer.clearAll':
-      return <XCircle {...props} />;
+      return <Eraser {...props} />;
   }
 
   return renderUnhandledCueIcon(cue.kind, props);
 }
 
 function renderUnhandledCueIcon(_kind: never, props: IconProps) {
-  return <XCircle {...props} />;
+  return <Eraser {...props} />;
 }

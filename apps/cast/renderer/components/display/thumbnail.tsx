@@ -1,11 +1,11 @@
-import { Children, isValidElement, type CSSProperties, type HTMLAttributes, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Children, isValidElement, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn, cv } from '@lumacast/ui';
 
 const thumbnailStyles = cv({
-  base: 'group relative w-full min-w-0 overflow-hidden rounded-xs border bg-primary text-left transition-colors',
+  base: 'group relative w-full min-w-0 overflow-hidden rounded-hairline border bg-primary text-left transition-colors',
   variants: {
     selected: {
-      true: ['border-brand/70 bg-brand/15'],
+      true: ['border-brand bg-brand-soft'],
       false: ['border-primary hover:border-secondary'],
     },
     variant: {
@@ -73,22 +73,53 @@ function Overlay(_props: ThumbnailOverlayProps) {
   return null;
 }
 
-function Row({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', ref, ...rest }: ThumbnailRootProps) {
+/**
+ * A clickable tile is keyboard-operable: it is focusable, exposes the button
+ * role, and Enter or Space activates it (the same handler as a click, so
+ * Shift/Ctrl/Cmd range and toggle selection work from the keyboard too). A
+ * caller that supplies its own role, tabIndex or key handling (the sortable
+ * tiles spread dnd-kit's, whose Space lifts the tile) keeps it: those win,
+ * and a key event the caller already handled (`defaultPrevented`) is not
+ * activated again. Keys typed inside a nested field never activate the tile.
+ */
+function activationProps(
+  { onClick, role, tabIndex, onKeyDown }: Pick<ThumbnailRootProps, 'onClick' | 'role' | 'tabIndex' | 'onKeyDown'>,
+) {
+  const activatable = onClick !== undefined;
+  return {
+    role: role ?? (activatable ? 'button' : undefined),
+    tabIndex: tabIndex ?? (activatable ? 0 : undefined),
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      onKeyDown?.(event);
+      if (!activatable || event.defaultPrevented || event.target !== event.currentTarget) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      onClick(event as unknown as MouseEvent<HTMLDivElement>);
+    },
+  };
+}
+
+function Row({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', ref, role, tabIndex, onKeyDown, ...rest }: ThumbnailRootProps) {
   const slots = collectThumbnailSlots(children);
+  const activation = activationProps({ onClick, role, tabIndex, onKeyDown });
 
   return (
     <div
       ref={ref}
       {...rest}
+      role={activation.role}
+      tabIndex={activation.tabIndex}
+      onKeyDown={activation.onKeyDown}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={cn(thumbnailStyles({ selected, variant }), 'flex', className)}
+      className={cn(thumbnailStyles({ selected, variant }), 'flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', className)}
     >
       <div className={cn('relative min-w-0 max-w-3xs flex-1 overflow-hidden border-r border-primary bg-tertiary', slots.preview?.props.className)}>
         {slots.preview?.props.children ?? null}
       </div>
       <div
-        className={cn('grid min-h-[84px] min-w-0 content-center gap-1 px-2.5 py-2', slots.body?.props.className)}
+        className={cn('grid min-h-21 min-w-0 content-center gap-1 px-2.5 py-2', slots.body?.props.className)}
         style={slots.body?.props.style}
       >
         {slots.body?.props.children ?? null}
@@ -98,8 +129,9 @@ function Row({ children, className, onClick, onDoubleClick, selected = false, va
   );
 }
 
-function Tile({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', aspectRatio, ref, style, ...rest }: ThumbnailRootProps) {
+function Tile({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', aspectRatio, ref, style, role, tabIndex, onKeyDown, ...rest }: ThumbnailRootProps) {
   const slots = collectThumbnailSlots(children);
+  const activation = activationProps({ onClick, role, tabIndex, onKeyDown });
   const bodyStyle = aspectRatio
     ? { ...style, '--thumbnail-aspect-ratio': String(aspectRatio) } as CSSProperties
     : style;
@@ -108,9 +140,12 @@ function Tile({ children, className, onClick, onDoubleClick, selected = false, v
     <div
       ref={ref}
       {...rest}
+      role={activation.role}
+      tabIndex={activation.tabIndex}
+      onKeyDown={activation.onKeyDown}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={cn(thumbnailStyles({ selected, variant }), className)}
+      className={cn(thumbnailStyles({ selected, variant }), 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', className)}
     >
       <div
         className={cn(
@@ -125,7 +160,7 @@ function Tile({ children, className, onClick, onDoubleClick, selected = false, v
       {slots.overlays.map(renderOverlay)}
       {slots.caption ? (
         <div
-          className={cn('min-w-0 truncate border-t border-primary bg-tertiary px-2 py-1 text-sm text-secondary transition-colors group-hover:text-primary', slots.caption.props.className)}
+          className={cn('min-w-0 truncate border-t border-primary bg-tertiary px-2 py-1 text-body-sm text-secondary transition-colors group-hover:text-primary', slots.caption.props.className)}
           style={slots.caption.props.style}
         >
           {slots.caption.props.children}
@@ -177,12 +212,16 @@ function renderOverlay(overlay: ReactElement<ThumbnailOverlayProps>) {
 
 function getOverlayChildKey(children: ReactNode): string {
   if (!isValidElement(children)) return typeof children === 'string' ? children : 'overlay';
-  const childType = typeof children.type === 'string'
-    ? children.type
-    : ('displayName' in children.type && typeof children.type.displayName === 'string')
-      ? children.type.displayName
-      : ('name' in children.type && typeof children.type.name === 'string')
-        ? children.type.name
+  // Fragments have a symbol for their type. Only inspect names on objects
+  // and functions, including memoized and forwarded components.
+  const type: unknown = children.type;
+  const namedType = (typeof type === 'object' && type !== null) || typeof type === 'function' ? type : null;
+  const childType = typeof type === 'string'
+    ? type
+    : namedType && 'displayName' in namedType && typeof namedType.displayName === 'string'
+      ? namedType.displayName
+      : namedType && 'name' in namedType && typeof namedType.name === 'string'
+        ? namedType.name
         : 'component';
   return `${childType}:${children.key ?? ''}`;
 }

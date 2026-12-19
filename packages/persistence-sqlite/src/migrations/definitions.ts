@@ -1,7 +1,9 @@
 import type { SqliteDatabase } from '../sqlite';
 import type { Migration } from './types';
 import { toCastMediaSource } from '../media-source-utils';
-import type { SlideBackground, SlideElement } from '@lumacast/composition';
+import type { GroupElementPayload, SlideBackground, SlideElement } from '@lumacast/composition';
+import { stepsFromLegacyCues } from '@lumacast/automation';
+import type { LegacyCueRow } from '@lumacast/automation';
 import {
   COLLECTION_TABLE_BY_BIN,
   DEFAULT_H,
@@ -1626,7 +1628,7 @@ function migrateProvenanceRepair(db: SqliteDatabase): void {
       ownerThemeId = slide.t_theme_id;
     }
 
-    let newBackgroundSource: 'theme' | 'local' = 'local';
+    let newBackgroundSource: 'theme' | 'local';
 
     if (ownerId && ownerThemeId) {
       const theme = db
@@ -2646,6 +2648,11 @@ function deriveBackfillOverrideKeys(
   return [...keys].sort();
 }
 
+/** A group element's children; empty for any other element type. */
+function groupChildrenOf(element: SlideElement): SlideElement[] {
+  return element.type === 'group' ? ((element.payload as GroupElementPayload).children ?? []) : [];
+}
+
 function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement>, rowChildren: SlideElement[]): { children: SlideElement[]; changed: boolean } {
   let changed = false;
   const children = rowChildren.map((child) => {
@@ -2653,10 +2660,10 @@ function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement
     const themeChild = sourceId ? themeChildById.get(sourceId) : undefined;
     if (!themeChild || themeChild.type !== child.type) return child;
     const keys = deriveBackfillOverrideKeys(
-      themeChild as unknown as Record<string, unknown>,
-      themeChild.payload as unknown as Record<string, unknown>,
-      child as unknown as Record<string, unknown>,
-      child.payload as unknown as Record<string, unknown>,
+      { ...themeChild },
+      { ...themeChild.payload },
+      { ...child },
+      { ...child.payload },
     );
     let nextChild: SlideElement = child;
     const previousKeys = Array.isArray((child as { themeOverrideKeys?: unknown }).themeOverrideKeys)
@@ -2670,10 +2677,10 @@ function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement
     }
     if (child.type === 'group') {
       const themeGrandchildren = new Map<string, SlideElement>();
-      for (const grandchild of ((themeChild.payload as unknown as { children?: SlideElement[] }).children ?? [])) {
+      for (const grandchild of groupChildrenOf(themeChild)) {
         themeGrandchildren.set(grandchild.id, grandchild);
       }
-      const restamped = backfillGroupChildrenOverrides(themeGrandchildren, ((nextChild.payload as unknown as { children?: SlideElement[] }).children ?? []) as SlideElement[]);
+      const restamped = backfillGroupChildrenOverrides(themeGrandchildren, groupChildrenOf(nextChild));
       if (restamped.changed) {
         nextChild = { ...nextChild, payload: { ...(nextChild.payload as object), children: restamped.children } as SlideElement['payload'] };
         changed = true;
@@ -2807,7 +2814,58 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 34, name: 'slide-tags', up: addSlideTagsSchema },
   { version: 35, name: 'lyric-runtime-blank-slides', up: addLyricRuntimeBlankSlides },
   { version: 36, name: 'timers', up: addTimersSchema },
+  { version: 37, name: 'playlist-icon', up: addPlaylistIconColumn },
+  { version: 38, name: 'automations', up: renameActionsToAutomations },
 ];
+
+// v38 — macros become automations and their steps a tree:
+//   - `actions` is renamed `automations` and gains `steps_json`;
+//   - each automation's `action_steps` rows (cue, order, delay before and after)
+//     become steps through `stepsFromLegacyCues`, skipping rows whose cue is
+//     gone, and `action_steps` is dropped;
+//   - `trigger_bindings.target_type` 'macro' becomes 'automation'. That column
+//     has no CHECK constraint or default, so no table rebuild is needed.
+// Safe to run twice and on a database without these tables.
+function renameActionsToAutomations(db: SqliteDatabase): void {
+  if (hasTable(db, 'actions') && !hasTable(db, 'automations')) {
+    db.exec("ALTER TABLE actions ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'");
+    if (hasTable(db, 'action_steps')) {
+      const rows = db
+        .prepare(
+          `SELECT step.action_id AS automationId, step.cue_id AS cueId,
+                  step.delay_before_ms AS delayBeforeMs, step.delay_after_ms AS delayAfterMs
+           FROM action_steps step
+           JOIN cues ON cues.id = step.cue_id
+           ORDER BY step.action_id ASC, step.order_index ASC, step.created_at ASC, step.id ASC`,
+        )
+        .all() as Array<LegacyCueRow & { automationId: string }>;
+      const rowsByAutomation = new Map<string, LegacyCueRow[]>();
+      for (const row of rows) {
+        const list = rowsByAutomation.get(row.automationId) ?? [];
+        list.push({ cueId: row.cueId, delayBeforeMs: row.delayBeforeMs, delayAfterMs: row.delayAfterMs });
+        rowsByAutomation.set(row.automationId, list);
+      }
+      const setSteps = db.prepare('UPDATE actions SET steps_json = ? WHERE id = ?');
+      for (const [automationId, legacyRows] of rowsByAutomation) {
+        setSteps.run(JSON.stringify(stepsFromLegacyCues(legacyRows)), automationId);
+      }
+      db.exec('DROP TABLE action_steps');
+    }
+    db.exec('DROP INDEX IF EXISTS idx_actions_order_index');
+    db.exec('ALTER TABLE actions RENAME TO automations');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_automations_order_index ON automations(order_index)');
+  }
+  if (hasTable(db, 'trigger_bindings')) {
+    db.exec("UPDATE trigger_bindings SET target_type = 'automation' WHERE target_type = 'macro'");
+  }
+}
+
+// v37 — optional per-playlist icon (kebab-case Phosphor name; NULL = the default list icon).
+function addPlaylistIconColumn(db: SqliteDatabase): void {
+  if (!hasColumn(db, 'playlists', 'icon')) {
+    db.exec('ALTER TABLE playlists ADD COLUMN icon TEXT');
+  }
+}
 
 function addLyricRuntimeBlankSlides(db: SqliteDatabase): void {
   if (!hasColumn(db, 'lyrics', 'blank_slide_mode')) {
@@ -2816,7 +2874,7 @@ function addLyricRuntimeBlankSlides(db: SqliteDatabase): void {
 }
 
 // ---------------------------------------------------------------------------
-// v36 — first-class timers (ADR-0042). A timer becomes a global named entity
+// v36 — first-class timers. A timer becomes a global named entity
 // (its own table) instead of a `TextBinding` carrying its own
 // `timerDurationSeconds`/`timerFormat`. Every legacy timer binding found in
 // `slide_elements.payload_json` — which, via each owner's synthetic

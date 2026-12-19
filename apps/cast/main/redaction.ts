@@ -22,11 +22,6 @@ export function unregisterSecretForRedaction(value: string): void {
   registeredSecrets.delete(value);
 }
 
-// Exposed for tests only — not part of the module's public contract.
-export function __clearRegisteredSecretsForTests(): void {
-  registeredSecrets.clear();
-}
-
 function maskKeepingPrefix(matched: string): string {
   const prefix = matched.slice(0, 4);
   return `${prefix}…${REDACTED}`;
@@ -128,7 +123,7 @@ function redactErrorLike(error: Error, depth: number, seen: WeakSet<object>): Er
   for (const key of Object.keys(error)) {
     if (key === 'message' || key === 'stack' || key === 'name') continue;
     (clone as Record<string, unknown>)[key] = redactValueInternal(
-      (error as unknown as Record<string, unknown>)[key],
+      Reflect.get(error, key) as unknown,
       depth + 1,
       seen,
       key,
@@ -156,7 +151,9 @@ function redactValueInternal(
   }
 
   if (depth >= MAX_DEPTH) {
-    return value;
+    // Returning the original object here would expose its unredacted children
+    // when the logger serializes it. Bound traversal without exposing data.
+    return '[truncated]';
   }
 
   // `seen` tracks the current ancestor path, not every object visited, so a

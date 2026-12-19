@@ -5,6 +5,7 @@
 // serves the whole suite. The raw list is cached to disk so the UI has
 // something to render before the first fetch completes, and keeps showing it
 // if a later fetch fails (offline, rate-limited, GitHub down).
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import {
   parseReleaseCatalog,
   parseUpdateMetadata,
   suiteApp,
+  SUITE_REPOSITORY,
   updateMetadataFileNameFor,
   type AppRelease,
   type GitHubRelease,
@@ -20,8 +22,9 @@ import {
   type UpdateMetadata,
 } from '@lumacast/suite';
 import type { CatalogStatus } from '../../shared/desktop-api';
+import { assertApiUrl, assertSuiteRepositoryUrl, fetchAllowlisted } from './github-allowlist';
 
-const GITHUB_RELEASES_URL = 'https://api.github.com/repos/IT-PSAPE/LumaCast/releases?per_page=100';
+const GITHUB_RELEASES_URL = `https://api.github.com/repos/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}/releases?per_page=100`;
 // A generous but finite bound: at 100 releases/page this covers 1000
 // releases, and it keeps a misbehaving or malicious Link header from causing
 // an unbounded fetch loop.
@@ -60,6 +63,20 @@ export interface CatalogServiceOptions {
   fetch?: typeof globalThis.fetch;
   /** Sent as the `User-Agent` header, e.g. `LumaCloud/0.1.0`. */
   userAgent: string;
+}
+
+/**
+ * Every URL a release carries must be on the allowlist AND pinned to the suite
+ * repository (a different owner/repo is a tampered cache, even on github.com). A release list whose
+ * asset or page URLs point elsewhere is a tampered cache or response: it is
+ * rejected whole rather than filtered, so nothing downstream can be tricked
+ * into trusting a partial catalog.
+ */
+function assertReleaseUrlsTrusted(releases: ReadonlyArray<z.infer<typeof githubReleaseSchema>>): void {
+  for (const release of releases) {
+    assertSuiteRepositoryUrl(release.html_url);
+    for (const asset of release.assets) assertSuiteRepositoryUrl(asset.browser_download_url);
+  }
 }
 
 function githubAuthToken(): string | undefined {
@@ -115,12 +132,13 @@ export class CatalogService {
 
     try {
       const cached = cacheFileSchema.parse(JSON.parse(text));
+      assertReleaseUrlsTrusted(cached.releases);
       this.releases = cached.releases;
       this.fetchedAt = cached.fetchedAt;
       this.hasData = true;
       this.status = 'ready';
     } catch (error) {
-      console.error('[catalog-service] invalid catalog cache, ignoring', error);
+      console.error('[catalog-service] invalid or tampered catalog cache, ignoring', error);
     }
   }
 
@@ -153,7 +171,7 @@ export class CatalogService {
 
     while (url && page < MAX_PAGES) {
       page += 1;
-      const response = await this.fetchFn(url, {
+      const response = await fetchAllowlisted(this.fetchFn, url, {
         headers: requestHeaders(this.userAgent, 'application/vnd.github+json'),
       });
       if (!response.ok) {
@@ -164,10 +182,14 @@ export class CatalogService {
         throw new Error('GitHub releases response was not an array');
       }
       collected.push(...body);
-      url = nextPageUrl(response.headers.get('link'));
+      const next = nextPageUrl(response.headers.get('link'));
+      if (next) assertApiUrl(next);
+      url = next;
     }
 
-    return githubReleaseListSchema.parse(collected);
+    const releases = githubReleaseListSchema.parse(collected);
+    assertReleaseUrlsTrusted(releases);
+    return releases;
   }
 
   private async persistCache(): Promise<void> {
@@ -191,12 +213,35 @@ export class CatalogService {
       throw new Error(`Release ${release.tag} has no ${fileName} asset for ${platform}`);
     }
 
-    const response = await this.fetchFn(asset.browser_download_url, {
+    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
       headers: requestHeaders(this.userAgent, 'application/octet-stream'),
     });
     if (!response.ok) {
       throw new Error(`Failed to download ${fileName}: ${response.status} ${response.statusText}`);
     }
-    return parseUpdateMetadata(await response.text());
+    // Read as bytes so a signed manifest can vouch for the file's exact
+    // digest, then decode for parsing.
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const metadata = parseUpdateMetadata(new TextDecoder().decode(bytes));
+    return { ...metadata, sourceSha512: createHash('sha512').update(bytes).digest('base64') };
+  }
+
+  /**
+   * Downloads one asset of `release` (a manifest or signature), bounded by
+   * `maxBytes`; null when the release does not carry it.
+   */
+  async fetchReleaseAsset(release: AppRelease, name: string, maxBytes: number): Promise<Uint8Array | null> {
+    const asset = release.assets.find((candidate) => candidate.name === name);
+    if (!asset) return null;
+    if (asset.size > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
+    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
+      headers: requestHeaders(this.userAgent, 'application/octet-stream'),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to download ${name}: ${response.status} ${response.statusText}`);
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
+    return bytes;
   }
 }

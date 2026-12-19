@@ -1,38 +1,22 @@
-import { Ellipsis } from 'lucide-react';
+import { SquaresFour } from '@phosphor-icons/react';
 import type { WorkbenchMode } from '../../types/ui';
-import { Dropdown } from '@renderer/components/form/dropdown';
-import { cv } from '@lumacast/ui';
+import { Button, DropdownMenu, DotsThree } from '@lumacast/ui';
+import { EXTRA_MODES, MAIN_MODES } from './workbench-modes';
 
-// Matches the SegmentedControl label-segment treatment so the overflow trigger
-// is indistinguishable from a real segment.
-const overflowTriggerStyles = cv({
-  base: 'inline-flex items-center justify-center rounded-sm transition-colors px-3 py-1 label-xs',
-  variants: {
-    active: {
-      true: 'bg-primary text-primary',
-      false: 'text-tertiary hover:text-secondary',
-    },
-  },
-  defaultVariants: { active: false },
-});
-
-export function OverflowViewMenu({ value, onSelect }: { value: WorkbenchMode; onSelect: (mode: WorkbenchMode) => void }) {
-  const isActive = value === 'overlay-editor' || value === 'stage-editor' || value === 'macro-editor';
+export function OverflowViewMenu({ value, onSelect, compact = false, className }: { value: WorkbenchMode; onSelect: (mode: WorkbenchMode) => void; compact?: boolean; className?: string }) {
+  const isActive = EXTRA_MODES.some((mode) => mode.id === value);
+  const modes = compact ? [...MAIN_MODES, ...EXTRA_MODES] : EXTRA_MODES;
 
   return (
-    <Dropdown>
-      <Dropdown.Trigger
-        aria-label="More views"
-        aria-pressed={isActive}
-        className={overflowTriggerStyles({ active: isActive })}
-      >
-        <Ellipsis className="size-3.5" aria-hidden="true" />
-      </Dropdown.Trigger>
-      <Dropdown.Panel placement="bottom-end">
-        <Dropdown.Item onClick={() => onSelect('overlay-editor')}>Overlay</Dropdown.Item>
-        <Dropdown.Item onClick={() => onSelect('stage-editor')}>Stage</Dropdown.Item>
-        <Dropdown.Item onClick={() => onSelect('macro-editor')}>Macros</Dropdown.Item>
-      </Dropdown.Panel>
-    </Dropdown>
+    <DropdownMenu
+      align={compact ? 'start' : 'end'}
+      trigger={(
+        <Button.Icon variant="ghost" size="md" label={compact ? 'Application views' : 'More views'}
+          pressed={compact ? undefined : isActive} className={className} data-shortcuts-scope="ignore">
+          {compact ? <SquaresFour aria-hidden="true" /> : <DotsThree aria-hidden="true" />}
+        </Button.Icon>
+      )}
+      entries={modes.map(({ id, label, Icon }) => ({ id, label, icon: <Icon aria-hidden="true" />, onSelect: () => onSelect(id), checked: compact ? value === id : undefined }))}
+    />
   );
 }

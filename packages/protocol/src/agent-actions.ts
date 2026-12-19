@@ -90,8 +90,9 @@ export type AgentActionResponse =
   | { requestId: string; outcome: 'cancelled' };
 
 /**
- * Brackets a run of actions that should collapse into one undo entry. The
- * renderer opens a history batch on `begin` and commits it on `end`.
+ * Brackets a run of actions eligible to share an undo entry. The renderer
+ * groups adjacent writes tagged with this batch id. An intervening user
+ * edit or undo starts a separate entry even before the batch ends.
  */
 export interface AgentBatchEvent {
   batchId: string;

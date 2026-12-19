@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react';
-import { EmptyState, Modal, ReacstButton } from '@lumacast/ui';
-import type { AppRelease, SuiteAppDescriptor } from '@lumacast/suite';
-import type { CloudDesktopAPI } from '../../shared/desktop-api';
-import { versionActionLabel } from '../presentation';
+import { useEffect, useState } from "react";
+import { Badge, EmptyState, Label, ListRow, Modal, Button } from "@lumacast/ui";
+import type { AppRelease, SuiteAppDescriptor } from "@lumacast/suite";
+import type { CloudDesktopAPI } from "../../shared/desktop-api";
+import { versionActionLabel } from "../presentation";
 
 interface VersionsDialogProps {
   open: boolean;
   descriptor: SuiteAppDescriptor | null;
   installedVersion: string | null;
+  /** No connection: installing is disabled and the dialog says why. */
+  offline?: boolean;
   api: CloudDesktopAPI;
   onClose: () => void;
   onSelectVersion: (version: string) => void;
 }
 
-export function VersionsDialog({ open, descriptor, installedVersion, api, onClose, onSelectVersion }: VersionsDialogProps) {
+export function VersionsDialog({
+  open,
+  descriptor,
+  installedVersion,
+  offline = false,
+  api,
+  onClose,
+  onSelectVersion,
+}: VersionsDialogProps) {
   const [releases, setReleases] = useState<AppRelease[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -35,49 +45,77 @@ export function VersionsDialog({ open, descriptor, installedVersion, api, onClos
 
   if (!descriptor) return null;
 
+  const showInstalledVersion = !loading && installedVersion !== null
+    && !releases.some((release) => release.version === installedVersion);
+
   return (
-    <Modal open={open} onClose={onClose} title={`${descriptor.productName} versions`}>
+    <Modal
+      open={open}
+      onClose={onClose}
+
+    ><Modal.Header><Modal.Title>{`${descriptor.productName} versions`}</Modal.Title></Modal.Header>
+      {showInstalledVersion ? (
+        <p className="mb-2 text-body-sm text-tertiary">
+          {installedVersion ? `Installed version ${installedVersion}` : "Installed version unknown"}
+        </p>
+      ) : null}
       {loading ? (
-        <p className="paragraph-sm text-tertiary">Loading…</p>
+        <p className="text-body-md text-tertiary">Loading…</p>
       ) : releases.length === 0 ? (
         <EmptyState.Root>
           <EmptyState.Title>No releases available</EmptyState.Title>
         </EmptyState.Root>
       ) : (
-        <ul className="flex flex-col gap-1">
+        <>
+        {offline ? (
+          <p className="text-body-sm mb-2 text-tertiary">Offline. Reconnect to install or change versions.</p>
+        ) : null}
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {releases.map((release, index) => {
             const isInstalled = release.version === installedVersion;
             return (
-              <li key={release.tag} className="flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-secondary">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="label-sm text-primary">{release.version}</span>
-                    {index === 0 ? <span className="label-xs rounded-full bg-brand/15 px-1.5 text-brand">Latest</span> : null}
-                    {release.legacy ? <span className="label-xs rounded-full bg-tertiary px-1.5 text-tertiary">Legacy</span> : null}
-                    {isInstalled ? <span className="label-xs rounded-full bg-success/15 px-1.5 text-success">Installed</span> : null}
-                  </div>
-                  <span className="paragraph-xs text-tertiary">
-                    {release.publishedAt ? new Date(release.publishedAt).toLocaleDateString() : 'Unknown date'}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    type="button"
-                    className="label-xs text-brand hover:underline"
-                    onClick={() => {
-                      void api.openReleaseNotes(descriptor.id, release.version);
-                    }}
-                  >
-                    Notes
-                  </button>
-                  <ReacstButton onClick={() => onSelectVersion(release.version)}>
-                    {versionActionLabel(release, installedVersion, descriptor.versionScheme)}
-                  </ReacstButton>
-                </div>
+              <li key={release.tag}>
+                <ListRow actions="always">
+                  <ListRow.Content>
+                    <span className="flex items-center gap-2">
+                      <Label.md tone="primary">{release.version}</Label.md>
+                      {index === 0 ? <Badge tone="brand">Latest</Badge> : null}
+                      {release.legacy ? <Badge>Legacy</Badge> : null}
+                      {isInstalled ? <Badge tone="success">Installed</Badge> : null}
+                    </span>
+                    <Label.sm tone="muted">
+                      {release.publishedAt
+                        ? new Date(release.publishedAt).toLocaleDateString()
+                        : "Unknown date"}
+                    </Label.sm>
+                  </ListRow.Content>
+                  <ListRow.Actions>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        void api.openReleaseNotes(descriptor.id, release.version);
+                      }}
+                    >
+                      Notes
+                    </Button>
+                    <Button
+                      disabled={offline}
+                      onClick={() => onSelectVersion(release.version)}
+                    >
+                      {versionActionLabel(
+                        release,
+                        installedVersion,
+                        descriptor.versionScheme,
+                      )}
+                    </Button>
+                  </ListRow.Actions>
+                </ListRow>
               </li>
             );
           })}
         </ul>
+        </>
       )}
     </Modal>
   );

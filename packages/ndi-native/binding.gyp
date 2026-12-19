@@ -6,7 +6,7 @@
       "conditions": [
         ["OS=='mac'", {
           "sources": ["src/gpu-texture-mac.mm"],
-          "link_settings": { "libraries": ["-framework Metal", "-framework IOSurface", "-framework Foundation"] }
+          "libraries": ["-framework Metal", "-framework IOSurface", "-framework Foundation"]
         }],
         ["OS=='win'", {
           "sources": ["src/gpu-texture-win.cc"],
@@ -18,7 +18,6 @@
         }]
       ],
       "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")"],
-      "dependencies": ["<!(node -p \"require('node-addon-api').gyp\")"],
       "defines": ["NAPI_CPP_EXCEPTIONS"],
       "win_delay_load_hook": "true",
       "cflags_cc": ["-std=c++17"],

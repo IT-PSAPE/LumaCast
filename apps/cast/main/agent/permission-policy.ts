@@ -1,18 +1,17 @@
 import crypto from 'node:crypto';
 import type {
   AgentConfig,
-  AgentMcpClient,
   AgentPermissionDecision,
   AgentPrincipal,
   AgentPrincipalPermissions,
 } from '@lumacast/protocol';
-import type { ActionRiskClass } from '@lumacast/commands';
+import { ACTION_METADATA, isPlaybackAutomationEdit, type ActionId, type ActionRiskClass } from '@lumacast/commands';
 
 /**
  * Resolves *whether* an agent principal may run an action, ahead of the
  * renderer being asked to run it.
  *
- * The split with `use-agent-action-dispatcher.ts` is deliberate (ADR-0037):
+ * The split with `use-agent-action-dispatcher.ts` is deliberate:
  * main decides `auto`/`ask`/`deny` from the stored matrix plus this session's
  * grants and never sends a `deny` across the boundary at all; the renderer
  * owns the prompt, the show-safety interlock, and execution.
@@ -108,6 +107,22 @@ export function decideAction(
   return { decision: 'ask', interlockEnabled };
 }
 
+export function decideToolAction(
+  permissions: AgentPrincipalPermissions,
+  grants: SessionGrants,
+  key: PrincipalKey,
+  actionId: ActionId,
+) {
+  const risk = ACTION_METADATA[actionId].risk;
+  const primary = decideAction(permissions, grants, key, risk);
+  if (!isPlaybackAutomationEdit(actionId)) return { ...primary, grantableRisk: risk };
+  const write = decideAction(permissions, grants, key, 'write');
+  const decision = primary.decision === 'deny' || write.decision === 'deny' ? 'deny'
+    : primary.decision === 'ask' || write.decision === 'ask' ? 'ask' : 'auto';
+  // A single answer cannot grant two independent classes of access.
+  return { ...primary, decision, grantableRisk: null } as const;
+}
+
 // ---------------------------------------------------------------------------
 // MCP bearer tokens
 // ---------------------------------------------------------------------------
@@ -115,31 +130,4 @@ export function decideAction(
 /** SHA-256, lowercase hex — the exact form stored in `AgentMcpClient.tokenHash`. */
 export function hashMcpToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf-8').digest('hex');
-}
-
-function hashesMatch(a: string, b: string): boolean {
-  const left = Buffer.from(a, 'utf-8');
-  const right = Buffer.from(b, 'utf-8');
-  // `timingSafeEqual` throws on a length mismatch, which would itself leak
-  // length through an exception; a stored hash is always 64 hex characters,
-  // so a differing length is simply not a match.
-  if (left.length !== right.length) return false;
-  return crypto.timingSafeEqual(left, right);
-}
-
-/**
- * Finds the MCP client a bearer token authenticates as, or `null`.
- *
- * Every client is compared even after a match is found: returning early would
- * make the response time depend on the matching client's position in the
- * list, which is a (small, but free to avoid) oracle over the client set.
- */
-export function verifyMcpToken(config: AgentConfig, token: string): AgentMcpClient | null {
-  if (typeof token !== 'string' || token.length === 0) return null;
-  const candidateHash = hashMcpToken(token);
-  let matched: AgentMcpClient | null = null;
-  for (const client of config.mcp.clients) {
-    if (hashesMatch(client.tokenHash, candidateHash)) matched = client;
-  }
-  return matched;
 }

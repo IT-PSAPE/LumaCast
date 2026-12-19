@@ -34,21 +34,6 @@ const MAX_ENTRIES = 128;
 const MAX_ESTIMATED_BYTES = 96 * 1024 * 1024;
 
 const cache = new Map<string, ImageCacheEntry>();
-let entryCount = 0;
-let totalEstimatedBytes = 0;
-let loadingCount = 0;
-let loadedCount = 0;
-let errorCount = 0;
-let retainedCount = 0;
-let evictableEstimatedBytes = 0;
-let evictableCount = 0;
-let warmTier1Count = 0;
-let warmTier2Count = 0;
-let warmIssuedCount = 0;
-let warmCancelledCount = 0;
-let warmWastedCount = 0;
-let warmRetainHitCount = 0;
-let warmInFlightCount = 0;
 const statsListeners = new Set<() => void>();
 let nextAccessOrder = 1;
 let nextSoftPinId = 1;
@@ -73,6 +58,23 @@ interface ImageCacheStats {
   warmInFlightCount: number;
 }
 
+const stats: ImageCacheStats = {
+  entryCount: 0,
+  totalEstimatedBytes: 0,
+  loadingCount: 0,
+  loadedCount: 0,
+  errorCount: 0,
+  retainedCount: 0,
+  evictableCount: 0,
+  evictableEstimatedBytes: 0,
+  warmTier1Count: 0,
+  warmTier2Count: 0,
+  warmIssuedCount: 0,
+  warmCancelledCount: 0,
+  warmWastedCount: 0,
+  warmRetainHitCount: 0,
+  warmInFlightCount: 0,
+};
 let cachedStats: ImageCacheStats | null = null;
 
 interface WarmImageHandleState {
@@ -152,9 +154,9 @@ function warmEvictionPriority(entry: ImageCacheEntry, nowMs: number): number {
 }
 
 function adjustStatusCount(status: ImageCacheEntry['status'], delta: 1 | -1) {
-  if (status === 'loading') loadingCount += delta;
-  else if (status === 'loaded') loadedCount += delta;
-  else errorCount += delta;
+  if (status === 'loading') stats.loadingCount += delta;
+  else if (status === 'loaded') stats.loadedCount += delta;
+  else stats.errorCount += delta;
 }
 
 function addLiveEntry(entry: ImageCacheEntry) {
@@ -163,10 +165,10 @@ function addLiveEntry(entry: ImageCacheEntry) {
   cache.set(entry.src, entry);
   entry.accounted = true;
   entry.detached = false;
-  entryCount += 1;
-  totalEstimatedBytes += entry.estimatedBytes;
+  stats.entryCount += 1;
+  stats.totalEstimatedBytes += entry.estimatedBytes;
   adjustStatusCount(entry.status, 1);
-  if (entry.refCount > 0) retainedCount += 1;
+  if (entry.refCount > 0) stats.retainedCount += 1;
 }
 
 function removeLiveEntry(entry: ImageCacheEntry) {
@@ -176,15 +178,15 @@ function removeLiveEntry(entry: ImageCacheEntry) {
     cache.delete(entry.src);
   }
   entry.accounted = false;
-  entryCount -= 1;
-  totalEstimatedBytes -= entry.estimatedBytes;
+  stats.entryCount -= 1;
+  stats.totalEstimatedBytes -= entry.estimatedBytes;
   adjustStatusCount(entry.status, -1);
-  if (entry.refCount > 0) retainedCount -= 1;
+  if (entry.refCount > 0) stats.retainedCount -= 1;
 
   if (entry.trackedAsEvictable) {
     entry.trackedAsEvictable = false;
-    evictableCount -= 1;
-    evictableEstimatedBytes -= entry.estimatedBytes;
+    stats.evictableCount -= 1;
+    stats.evictableEstimatedBytes -= entry.estimatedBytes;
   }
 }
 
@@ -198,31 +200,31 @@ function updateEvictableMembership(entry: ImageCacheEntry) {
 
   if (isEvictable) {
     entry.trackedAsEvictable = true;
-    evictableCount += 1;
-    evictableEstimatedBytes += entry.estimatedBytes;
+    stats.evictableCount += 1;
+    stats.evictableEstimatedBytes += entry.estimatedBytes;
     return;
   }
 
   entry.trackedAsEvictable = false;
-  evictableCount -= 1;
-  evictableEstimatedBytes -= entry.estimatedBytes;
+  stats.evictableCount -= 1;
+  stats.evictableEstimatedBytes -= entry.estimatedBytes;
 }
 
 function reconcileWarmTracking(entry: ImageCacheEntry) {
   const nextWarmTier = resolveStrongestWarmTier(entry);
   if (entry.trackedWarmTier !== nextWarmTier) {
-    if (entry.trackedWarmTier === 'T1') warmTier1Count -= 1;
-    else if (entry.trackedWarmTier === 'T2') warmTier2Count -= 1;
+    if (entry.trackedWarmTier === 'T1') stats.warmTier1Count -= 1;
+    else if (entry.trackedWarmTier === 'T2') stats.warmTier2Count -= 1;
 
-    if (nextWarmTier === 'T1') warmTier1Count += 1;
-    else if (nextWarmTier === 'T2') warmTier2Count += 1;
+    if (nextWarmTier === 'T1') stats.warmTier1Count += 1;
+    else if (nextWarmTier === 'T2') stats.warmTier2Count += 1;
 
     entry.trackedWarmTier = nextWarmTier;
   }
 
   const nextWarmInFlight = nextWarmTier !== null && entry.status === 'loading';
   if (entry.trackedWarmInFlight !== nextWarmInFlight) {
-    warmInFlightCount += nextWarmInFlight ? 1 : -1;
+    stats.warmInFlightCount += nextWarmInFlight ? 1 : -1;
     entry.trackedWarmInFlight = nextWarmInFlight;
   }
 }
@@ -272,9 +274,9 @@ function replaceEntrySize(entry: ImageCacheEntry, nextSize: number) {
   if (entry.evicted) return;
 
   if (entry.accounted) {
-    totalEstimatedBytes += nextSize - entry.estimatedBytes;
+    stats.totalEstimatedBytes += nextSize - entry.estimatedBytes;
     if (entry.trackedAsEvictable) {
-      evictableEstimatedBytes += nextSize - entry.estimatedBytes;
+      stats.evictableEstimatedBytes += nextSize - entry.estimatedBytes;
     }
   }
   entry.estimatedBytes = nextSize;
@@ -286,7 +288,7 @@ function updateRefCount(entry: ImageCacheEntry, delta: number) {
   entry.refCount += delta;
   const isRetained = entry.refCount > 0;
   if (entry.accounted && wasRetained !== isRetained) {
-    retainedCount += isRetained ? 1 : -1;
+    stats.retainedCount += isRetained ? 1 : -1;
   }
   updateEvictableMembership(entry);
 }
@@ -313,8 +315,8 @@ function addSoftPin(entry: ImageCacheEntry) {
 
 function recordWarmOutcome(entry: ImageCacheEntry, outcome: 'cancelled' | 'wasted' | 'cleared') {
   if (!entry.warmEligibleForRetainHit) return;
-  if (outcome === 'cancelled') warmCancelledCount += 1;
-  else if (outcome === 'wasted') warmWastedCount += 1;
+  if (outcome === 'cancelled') stats.warmCancelledCount += 1;
+  else if (outcome === 'wasted') stats.warmWastedCount += 1;
   entry.warmEligibleForRetainHit = false;
 }
 
@@ -440,8 +442,8 @@ function evictIfNeeded() {
       updateEvictableMembership(entry);
     }
   }
-  if (evictableCount <= MAX_ENTRIES && evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) return;
-  if (evictableCount === 0) return;
+  if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) return;
+  if (stats.evictableCount === 0) return;
 
   const nowMs = Date.now();
   const candidates = [...cache.entries()]
@@ -466,7 +468,7 @@ function evictIfNeeded() {
     });
 
   for (const [, entry] of candidates) {
-    if (evictableCount <= MAX_ENTRIES && evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) break;
+    if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) break;
     if (entry.status === 'loaded') {
       if (entry.trackedWarmTier !== null || entry.warmRefs.size > 0) {
         destroyEntry(entry, 'wasted');
@@ -500,11 +502,6 @@ export interface ImageHandle {
   release(): void;
 }
 
-export interface ImageReservationHandle {
-  entry: ImageCacheEntry;
-  release(): void;
-}
-
 export interface WarmImageHandle {
   entry: ImageCacheEntry;
   getStatus(): WarmImageStatus;
@@ -522,7 +519,7 @@ export function peekImageEntry(src: string): ImageCacheEntry | null {
   return cache.get(src) ?? null;
 }
 
-export function reserveImageEntry(entry: ImageCacheEntry): ImageReservationHandle | null {
+export function reserveImageEntry(entry: ImageCacheEntry): ImageHandle | null {
   if (entry.evicted) return null;
 
   const liveEntry = cache.get(entry.src);
@@ -555,7 +552,7 @@ export function warmImage(src: string, options: WarmImageOptions): WarmImageHand
     const graceMs = nextOptions.tier === 'T1' ? Math.max(0, nextOptions.graceMs ?? 0) : 0;
     return nextOptions.tier === 'T1' ? Date.now() + graceMs : null;
   };
-  warmIssuedCount += 1;
+  stats.warmIssuedCount += 1;
   entry.warmRefs.set(warmRefId, {
     tier: options.tier,
     graceUntilMs: resolveGraceUntilMs(options),
@@ -619,7 +616,7 @@ export function warmImage(src: string, options: WarmImageOptions): WarmImageHand
 export function retainImage(src: string): ImageHandle {
   const entry = acquireEntry(src);
   if (entry.refCount === 0 && entry.warmEligibleForRetainHit) {
-    warmRetainHitCount += 1;
+    stats.warmRetainHitCount += 1;
     entry.warmEligibleForRetainHit = false;
   }
   updateRefCount(entry, 1);
@@ -643,25 +640,7 @@ export function retainImage(src: string): ImageHandle {
 }
 
 export function getImageCacheStats(): ImageCacheStats {
-  if (cachedStats) return cachedStats;
-
-  cachedStats = {
-    entryCount,
-    totalEstimatedBytes,
-    loadingCount,
-    loadedCount,
-    errorCount,
-    retainedCount,
-    evictableCount,
-    evictableEstimatedBytes,
-    warmTier1Count,
-    warmTier2Count,
-    warmIssuedCount,
-    warmCancelledCount,
-    warmWastedCount,
-    warmRetainHitCount,
-    warmInFlightCount,
-  };
+  cachedStats ??= { ...stats };
   return cachedStats;
 }
 

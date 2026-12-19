@@ -5,67 +5,14 @@
 // requests arrive from the dispatcher's async loop, not from a React event, and
 // more than one can be outstanding while the user is still reading the first.
 // The queue shows them one at a time in arrival order.
-import { useCallback, useSyncExternalStore } from 'react';
-import type { ActionId, ActionRiskClass } from '@lumacast/commands';
-import { describeAgentPrincipal, type AgentPrincipal } from '@lumacast/protocol';
-import { ReacstButton, cn } from '@lumacast/ui';
-import { Dialog } from '../../components/overlays/dialog';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import type { ActionRiskClass } from '@lumacast/commands';
+import { describeAgentPrincipal } from '@lumacast/protocol';
+import { getQueue, popAgentPermission, subscribe, type AgentPermissionAnswer } from './permission-queue';
+import { Modal, Button, cn } from '@lumacast/ui';
+import { isPlainAgentKey, useAgentButtonKeys } from './agent-keyboard';
 
-export type AgentPermissionAnswer = 'allow-once' | 'always-allow' | 'deny';
-
-export interface AgentPermissionPrompt {
-  principal: AgentPrincipal;
-  actionId: ActionId;
-  /** The action's human title from `ACTION_METADATA`. */
-  title: string;
-  risk: ActionRiskClass;
-  params: unknown;
-  /**
-   * Set when an output is live and the interlock forced this prompt. The
-   * decision is then per-action only — "Always allow" is withheld, because a
-   * standing grant is exactly what the interlock exists to prevent.
-   */
-  interlock: boolean;
-}
-
-interface QueueEntry {
-  prompt: AgentPermissionPrompt;
-  resolve: (answer: AgentPermissionAnswer) => void;
-}
-
-let queue: readonly QueueEntry[] = [];
-const subscribers = new Set<() => void>();
-
-function publish(next: readonly QueueEntry[]): void {
-  queue = next;
-  for (const notify of subscribers) notify();
-}
-
-function subscribe(notify: () => void): () => void {
-  subscribers.add(notify);
-  return () => { subscribers.delete(notify); };
-}
-
-function getQueue(): readonly QueueEntry[] {
-  return queue;
-}
-
-/** Queues a prompt and resolves with the user's answer once it reaches the front. */
-export function requestAgentPermission(prompt: AgentPermissionPrompt): Promise<AgentPermissionAnswer> {
-  return new Promise<AgentPermissionAnswer>((resolve) => {
-    publish([...queue, { prompt, resolve }]);
-  });
-}
-
-/**
- * Denies and clears every queued prompt. Used when the dispatcher unmounts, so
- * a pending request is answered rather than left hanging in main.
- */
-export function denyAllAgentPermissionPrompts(): void {
-  const pending = queue;
-  publish([]);
-  for (const entry of pending) entry.resolve('deny');
-}
+export { denyAllAgentPermissionPrompts, requestAgentPermission, type AgentPermissionAnswer, type AgentPermissionPrompt } from './permission-queue';
 
 const RISK_LABELS: Record<ActionRiskClass, string> = {
   read: 'Read',
@@ -99,13 +46,32 @@ function paramEntries(params: unknown): ParamField[] {
 export function AgentPermissionDialog() {
   const entries = useSyncExternalStore(subscribe, getQueue, getQueue);
   const current = entries[0] ?? null;
+  const denyRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const buttonKeys = useAgentButtonKeys(current?.prompt);
 
   const answer = useCallback((value: AgentPermissionAnswer) => {
-    const [head, ...rest] = queue;
-    if (!head) return;
-    publish(rest);
-    head.resolve(value);
-  }, []);
+    if (current) popAgentPermission(value, current.prompt);
+  }, [current]);
+
+  const hasPrompt = current !== null;
+  // Each prompt starts on Deny. A permission requires a fresh activation of
+  // the focused Allow button, including when another prompt is already queued.
+  useEffect(() => { if (current) denyRef.current?.focus(); }, [current]);
+
+  useEffect(() => {
+    if (!hasPrompt) return undefined;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.key !== 'Escape' || !isPlainAgentKey(event)) return;
+      const owner = event.target instanceof Element ? event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') : null;
+      if (owner && !owner.contains(contentRef.current)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) answer('deny');
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [answer, hasPrompt, current]);
 
   if (!current) return null;
 
@@ -113,69 +79,45 @@ export function AgentPermissionDialog() {
   const fields = paramEntries(prompt.params);
 
   return (
-    <Dialog.Root
-      open
-      closeOnBackdropClick={false}
-      onOpenChange={(isOpen) => { if (!isOpen) answer('deny'); }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop />
-        <Dialog.Positioner>
-          <Dialog.Content
-            data-ui-region="agent-permission-dialog"
-            className="max-w-lg"
-            onKeyDown={(event) => {
-              // A focused button already owns Enter; without this guard the
-              // key would answer the focused button *and* allow the next
-              // prompt in the queue.
-              if (event.key !== 'Enter' || event.defaultPrevented) return;
-              if ((event.target as HTMLElement | null)?.closest('button')) return;
-              event.preventDefault();
-              answer('allow-once');
-            }}
+    <Modal open onClose={() => answer('deny')} dismissible={false} size="sm" initialFocus={denyRef}><Modal.Header><Modal.Title>{prompt.title}</Modal.Title></Modal.Header>
+      <div ref={contentRef} data-shortcut-id={prompt.requestId} data-ui-region="agent-permission-dialog" className="flex min-h-0 flex-1 flex-col" {...buttonKeys}>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+          <span
+            className={cn(
+              'inline-block rounded-control bg-tertiary px-2 py-0.5 text-label-sm',
+              isSevere(prompt.risk) ? 'text-error' : 'text-secondary',
+            )}
           >
-            <Dialog.Header>
-              <Dialog.Title>{prompt.title}</Dialog.Title>
-              <span
-                className={cn(
-                  'shrink-0 rounded-sm bg-tertiary px-2 py-0.5 label-xs',
-                  isSevere(prompt.risk) ? 'text-error' : 'text-secondary',
-                )}
-              >
-                {RISK_LABELS[prompt.risk]}
-              </span>
-            </Dialog.Header>
-            <Dialog.Body className="space-y-3 px-4 py-4">
-              <div className="text-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
-              {prompt.interlock ? <div className="text-sm text-error">An output is live.</div> : null}
-              {fields.length > 0 ? (
-                <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
-                  {fields.map((field) => (
-                    <div key={field.key} className="contents">
-                      <dt className="truncate text-tertiary">{field.key}</dt>
-                      <dd className="m-0 truncate text-primary" title={field.full}>{field.display}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-            </Dialog.Body>
-            <Dialog.Footer className="justify-end gap-2">
-              <ReacstButton variant="ghost" onClick={() => answer('deny')}>Deny</ReacstButton>
-              {prompt.interlock ? null : (
-                <ReacstButton variant="default" onClick={() => answer('always-allow')}>
-                  {`Always allow ${prompt.risk}`}
-                </ReacstButton>
-              )}
-              <ReacstButton
-                variant={isSevere(prompt.risk) ? 'danger' : 'take'}
-                onClick={() => answer('allow-once')}
-              >
-                Allow once
-              </ReacstButton>
-            </Dialog.Footer>
-          </Dialog.Content>
-        </Dialog.Positioner>
-      </Dialog.Portal>
-    </Dialog.Root>
+            {RISK_LABELS[prompt.risk]}
+          </span>
+          <div className="text-body-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
+          {prompt.interlock ? <div role="alert" className="text-body-sm text-error">An output is live.</div> : null}
+          {fields.length > 0 ? (
+            <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-body-sm">
+              {fields.map((field) => (
+                <div key={field.key} className="contents">
+                  <dt className="truncate text-tertiary">{field.key}</dt>
+                  <dd className="m-0 truncate text-primary" title={field.full}>{field.display}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-primary px-4 py-3">
+          <Button ref={denyRef} variant="ghost" onClick={() => answer('deny')}>Deny</Button>
+          {prompt.interlock || prompt.allowAlways === false ? null : (
+            <Button variant="default" onClick={() => answer('always-allow')}>
+              {`Always allow ${prompt.risk}`}
+            </Button>
+          )}
+          <Button
+            variant={isSevere(prompt.risk) ? 'danger' : 'primary'}
+            onClick={() => answer('allow-once')}
+          >
+            Allow once
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

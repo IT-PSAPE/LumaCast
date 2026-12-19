@@ -8,14 +8,23 @@
 // (shared/desktop-api.ts); only the implementation behind it lives here.
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ChordDesktopAPI } from '../shared/desktop-api';
-import { IPC_CHANNELS, MENU_COMMAND_CHANNEL, OPEN_DOCUMENT_CHANNEL } from './ipc-channels';
+import type { PortableCopyProgress } from '../shared/desktop-api';
+import { IPC_CHANNELS, MENU_COMMAND_CHANNEL, OPEN_PROJECT_REQUEST_CHANNEL, PORTABLE_COPY_PROGRESS_CHANNEL } from './ipc-channels';
 
 const api: ChordDesktopAPI = {
   newProject: () => ipcRenderer.invoke(IPC_CHANNELS.newProject),
   openProject: (path) => ipcRenderer.invoke(IPC_CHANNELS.openProject, path),
   saveProject: (document, options) => ipcRenderer.invoke(IPC_CHANNELS.saveProject, document, options),
   recentProjects: () => ipcRenderer.invoke(IPC_CHANNELS.recentProjects),
+  writeRecovery: (document) => ipcRenderer.invoke(IPC_CHANNELS.writeRecovery, document),
+  clearRecovery: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.clearRecovery, projectId),
+  listRecovery: () => ipcRenderer.invoke(IPC_CHANNELS.listRecovery),
+  readRecovery: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.readRecovery, projectId),
+  createPortableCopy: (jobId, document) => ipcRenderer.invoke(IPC_CHANNELS.portableCopy, jobId, document),
+  cancelPortableCopy: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.portableCopyCancel, jobId),
   setDocumentState: (state) => ipcRenderer.invoke(IPC_CHANNELS.setDocumentState, state),
+  documentNavigationReady: () => ipcRenderer.invoke(IPC_CHANNELS.documentNavigationReady),
+  requestWindowClose: (approved) => ipcRenderer.invoke(IPC_CHANNELS.requestWindowClose, approved),
 
   importMedia: (kind) => ipcRenderer.invoke(IPC_CHANNELS.importMedia, kind),
   admitFiles: (paths) => ipcRenderer.invoke(IPC_CHANNELS.admitFiles, paths),
@@ -37,16 +46,24 @@ const api: ChordDesktopAPI = {
   exportClose: (sinkId) => ipcRenderer.invoke(IPC_CHANNELS.exportClose, sinkId),
   exportAbort: (sinkId) => ipcRenderer.invoke(IPC_CHANNELS.exportAbort, sinkId),
   revealPath: (path) => ipcRenderer.invoke(IPC_CHANNELS.revealPath, path),
+  showApplicationMenu: (x, y) => ipcRenderer.invoke(IPC_CHANNELS.showApplicationMenu, x, y),
+
+  setEditableFocus: (editable) => ipcRenderer.invoke(IPC_CHANNELS.setEditableFocus, editable),
 
   onMenuCommand: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, command: Parameters<typeof callback>[0]) => callback(command);
     ipcRenderer.on(MENU_COMMAND_CHANNEL, handler);
     return () => ipcRenderer.removeListener(MENU_COMMAND_CHANNEL, handler);
   },
-  onOpenDocument: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, document: Parameters<typeof callback>[0]) => callback(document);
-    ipcRenderer.on(OPEN_DOCUMENT_CHANNEL, handler);
-    return () => ipcRenderer.removeListener(OPEN_DOCUMENT_CHANNEL, handler);
+  onOpenProjectRequest: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, path: string) => callback(path);
+    ipcRenderer.on(OPEN_PROJECT_REQUEST_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(OPEN_PROJECT_REQUEST_CHANNEL, handler);
+  },
+  onPortableCopyProgress: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: PortableCopyProgress) => callback(progress);
+    ipcRenderer.on(PORTABLE_COPY_PROGRESS_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(PORTABLE_COPY_PROGRESS_CHANNEL, handler);
   },
 };
 

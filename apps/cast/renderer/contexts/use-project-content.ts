@@ -19,7 +19,7 @@ import type {
   ThemeOwnerType,
   Timer,
 } from '@lumacast/composition';
-import type { Cue, Macro, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, TriggerBinding } from '@lumacast/automation';
 import type { AppSnapshot } from '@lumacast/protocol';
 import { sortElements, sortSlides } from '../utils/slides';
 import { useCast } from './app-context';
@@ -55,10 +55,6 @@ export type ThemeDraftProjection = Record<ThemeOwnerType, ReadonlyMap<Id, ThemeD
 
 export const ThemeDraftProjectionContext = createContext<ThemeDraftProjection | null>(null);
 
-export function useThemeDraftProjection(): ThemeDraftProjection | null {
-  return useContext(ThemeDraftProjectionContext);
-}
-
 interface ProjectContent {
   presentations: Presentation[];
   lyrics: Lyric[];
@@ -67,14 +63,14 @@ interface ProjectContent {
   slideElements: SlideElement[];
   mediaAssets: MediaAsset[];
   overlays: Overlay[];
-  /** Global named timers (ADR-0042), in their persisted `order`. */
+  /** Global named timers, in their persisted `order`. */
   timers: Timer[];
   presentationThemes: PresentationTheme[];
   lyricThemes: LyricTheme[];
   overlayThemes: OverlayTheme[];
   stages: Stage[];
   cues: Cue[];
-  macros: Macro[];
+  automations: Automation[];
   triggerBindings: TriggerBinding[];
   /** Playlists in their persisted order — the show view's playlist panel order. */
   playlists: Playlist[];
@@ -102,7 +98,7 @@ interface ProjectContent {
   overlayThemesById: ReadonlyMap<Id, OverlayTheme>;
   stagesById: ReadonlyMap<Id, Stage>;
   cuesById: ReadonlyMap<Id, Cue>;
-  macrosById: ReadonlyMap<Id, Macro>;
+  automationsById: ReadonlyMap<Id, Automation>;
   /** Resolves a typed reference to its owning entity. */
   resolveItemRef: (ref: ItemRef | null | undefined) => Presentation | Lyric | null;
   /** Slides owned by one item, looked up by typed reference. */
@@ -129,24 +125,51 @@ function sortByOrder<T extends { id: Id; order: number; createdAt: string }>(row
     .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
 }
 
-function stableArray<T extends { id: Id; updatedAt: string }>(prev: T[] | null, next: T[]): T[] {
+function byId<T extends { id: Id }>(rows: readonly T[]): Map<Id, T> {
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Keeps the previous array when no row changed; `extraKeys` are compared beside `id` and `updatedAt`. */
+function stableArray<A extends readonly { id: Id; updatedAt: string }[]>(prev: A | null, next: A, extraKeys: readonly string[] = []): A {
   if (!prev || prev.length !== next.length) return next;
   for (let i = 0; i < next.length; i++) {
     if (prev[i].id !== next[i].id || prev[i].updatedAt !== next[i].updatedAt) return next;
+    if (extraKeys.some((key) => (prev[i] as Record<string, unknown>)[key] !== (next[i] as Record<string, unknown>)[key])) return next;
   }
   return prev;
 }
 
-function stableMediaAssets(prev: MediaAsset[] | null, next: MediaAsset[]): MediaAsset[] {
-  if (!prev || prev.length !== next.length) return next;
-  for (let i = 0; i < next.length; i++) {
-    if (
-      prev[i].id !== next[i].id
-      || prev[i].updatedAt !== next[i].updatedAt
-      || prev[i].thumbnailSrc !== next[i].thumbnailSrc
-    ) return next;
-  }
-  return prev;
+function readInputs(snapshot: AppSnapshot | null) {
+  return {
+    presentations: snapshot?.presentations ?? [],
+    lyrics: snapshot?.lyrics ?? [],
+    slides: snapshot?.slides ?? [],
+    slideTags: sortByOrder(snapshot?.slideTags ?? []),
+    slideElements: snapshot?.slideElements ?? [],
+    mediaAssets: snapshot?.mediaAssets ?? [],
+    overlays: sortByOrder(snapshot?.overlays ?? []),
+    presentationThemes: sortByOrder(snapshot?.presentationThemes ?? []),
+    lyricThemes: sortByOrder(snapshot?.lyricThemes ?? []),
+    overlayThemes: sortByOrder(snapshot?.overlayThemes ?? []),
+    stages: sortByOrder(snapshot?.stages ?? []),
+    cues: snapshot?.cues ?? [],
+    automations: sortByOrder(snapshot?.automations ?? []),
+    triggerBindings: snapshot?.triggerBindings ?? [],
+    playlists: sortByOrder(snapshot?.playlists ?? []),
+    timers: sortByOrder(snapshot?.timers ?? []),
+  };
+}
+
+type ProjectInputs = ReturnType<typeof readInputs>;
+
+function assignStable<K extends keyof ProjectInputs>(
+  result: ProjectInputs,
+  prev: ProjectInputs | null,
+  raw: ProjectInputs,
+  key: K,
+  extraKeys: readonly string[],
+): void {
+  result[key] = stableArray(prev?.[key] ?? null, raw[key], extraKeys);
 }
 
 interface ThemeLookup {
@@ -204,7 +227,15 @@ function runtimeBlankSlide(lyric: Lyric, position: 'start' | 'end', theme: Lyric
   };
 }
 
-function withoutTextElements(elements: SlideElement[]): SlideElement[] {
+export function lyricBlanks(lyric: Lyric, theme: LyricTheme | undefined) {
+  const mode = lyric.blankSlideMode;
+  return {
+    start: mode === 'start' || mode === 'both' ? runtimeBlankSlide(lyric, 'start', theme) : null,
+    end: mode === 'end' || mode === 'both' ? runtimeBlankSlide(lyric, 'end', theme) : null,
+  };
+}
+
+export function withoutTextElements(elements: SlideElement[]): SlideElement[] {
   return elements.flatMap((element) => {
     if (element.type === 'text') return [];
     if (element.type !== 'group' || !('children' in element.payload)) {
@@ -220,9 +251,10 @@ function withoutTextElements(elements: SlideElement[]): SlideElement[] {
 const projectContentCache = new WeakMap<AppSnapshot, ProjectContent>();
 const projectedContentCache = new WeakMap<AppSnapshot, WeakMap<ThemeDraftProjection, ProjectContent>>();
 
-export function useProjectContent(): ProjectContent {
+export function useProjectContent({ includeThemeDrafts = true }: { includeThemeDrafts?: boolean } = {}): ProjectContent {
   const { snapshot } = useCast();
-  const themeDraftProjection = useThemeDraftProjection();
+  const draftProjection = useContext(ThemeDraftProjectionContext);
+  const themeDraftProjection = includeThemeDrafts ? draftProjection : null;
   // Per-slide stabilization for the live-resolved maps: a theme draft
   // keystroke must only swap the array/slide references whose resolved
   // output actually changed, never the whole project.
@@ -232,64 +264,16 @@ export function useProjectContent(): ProjectContent {
   }>({ elements: new Map(), slides: new Map() });
   const adhocResolveRef = useRef<Map<Id, { input: SlideElement[]; theme: object; arr: SlideElement[] }>>(new Map());
 
-  const prevRef = useRef<{
-    presentations: Presentation[];
-    lyrics: Lyric[];
-    slides: Slide[];
-    slideTags: SlideTag[];
-    slideElements: SlideElement[];
-    mediaAssets: MediaAsset[];
-    overlays: Overlay[];
-    presentationThemes: PresentationTheme[];
-    lyricThemes: LyricTheme[];
-    overlayThemes: OverlayTheme[];
-    stages: Stage[];
-    cues: Cue[];
-    macros: Macro[];
-    triggerBindings: TriggerBinding[];
-    playlists: Playlist[];
-    timers: Timer[];
-  } | null>(null);
+  const prevRef = useRef<ProjectInputs | null>(null);
 
   const stableInputs = useMemo(() => {
-    const raw = {
-      presentations: snapshot?.presentations ?? [],
-      lyrics: snapshot?.lyrics ?? [],
-      slides: snapshot?.slides ?? [],
-      slideTags: sortByOrder(snapshot?.slideTags ?? []),
-      slideElements: snapshot?.slideElements ?? [],
-      mediaAssets: snapshot?.mediaAssets ?? [],
-      overlays: sortByOrder(snapshot?.overlays ?? []),
-      presentationThemes: sortByOrder(snapshot?.presentationThemes ?? []),
-      lyricThemes: sortByOrder(snapshot?.lyricThemes ?? []),
-      overlayThemes: sortByOrder(snapshot?.overlayThemes ?? []),
-      stages: sortByOrder(snapshot?.stages ?? []),
-      cues: snapshot?.cues ?? [],
-      macros: sortByOrder(snapshot?.macros ?? []),
-      triggerBindings: snapshot?.triggerBindings ?? [],
-      playlists: sortByOrder(snapshot?.playlists ?? []),
-      timers: sortByOrder(snapshot?.timers ?? []),
-    };
-
+    const raw = readInputs(snapshot);
     const prev = prevRef.current;
-    const result = {
-      presentations: stableArray(prev?.presentations ?? null, raw.presentations),
-      lyrics: stableArray(prev?.lyrics ?? null, raw.lyrics),
-      slides: stableArray(prev?.slides ?? null, raw.slides),
-      slideTags: stableArray(prev?.slideTags ?? null, raw.slideTags),
-      slideElements: stableArray(prev?.slideElements ?? null, raw.slideElements),
-      mediaAssets: stableMediaAssets(prev?.mediaAssets ?? null, raw.mediaAssets),
-      overlays: stableArray(prev?.overlays ?? null, raw.overlays),
-      presentationThemes: stableArray(prev?.presentationThemes ?? null, raw.presentationThemes),
-      lyricThemes: stableArray(prev?.lyricThemes ?? null, raw.lyricThemes),
-      overlayThemes: stableArray(prev?.overlayThemes ?? null, raw.overlayThemes),
-      stages: stableArray(prev?.stages ?? null, raw.stages),
-      cues: stableArray(prev?.cues ?? null, raw.cues),
-      macros: stableArray(prev?.macros ?? null, raw.macros),
-      triggerBindings: stableArray(prev?.triggerBindings ?? null, raw.triggerBindings),
-      playlists: stableArray(prev?.playlists ?? null, raw.playlists),
-      timers: stableArray(prev?.timers ?? null, raw.timers),
-    };
+    const result = {} as ProjectInputs;
+    for (const key of Object.keys(raw) as (keyof ProjectInputs)[]) {
+      // A media asset's proxy thumbnail changes without bumping `updatedAt`.
+      assignStable(result, prev, raw, key, key === 'mediaAssets' ? ['thumbnailSrc'] : []);
+    }
     prevRef.current = result;
     return result;
   }, [snapshot]);
@@ -305,15 +289,13 @@ export function useProjectContent(): ProjectContent {
 
     const {
       presentations, lyrics, slides, slideTags, slideElements, mediaAssets, overlays,
-      presentationThemes, lyricThemes, overlayThemes, stages, cues, macros, triggerBindings,
+      presentationThemes, lyricThemes, overlayThemes, stages, cues, automations, triggerBindings,
       playlists, timers,
     } = stableInputs;
 
-    const presentationsById = new Map<Id, Presentation>();
-    for (const item of presentations) presentationsById.set(item.id, item);
+    const presentationsById = byId(presentations);
 
-    const lyricsById = new Map<Id, Lyric>();
-    for (const item of lyrics) lyricsById.set(item.id, item);
+    const lyricsById = byId(lyrics);
 
     const slidesByItem = new Map<string, Slide[]>();
     for (const item of presentations) slidesByItem.set(itemRefKey({ type: 'presentation', id: item.id }), []);
@@ -336,15 +318,14 @@ export function useProjectContent(): ProjectContent {
       const key = itemRefKey({ type: 'lyric', id: lyric.id });
       const contentSlides = slidesByItem.get(key) ?? [];
       const theme = lyric.themeId ? lyricThemes.find((candidate) => candidate.id === lyric.themeId) : undefined;
-      if (mode === 'start' || mode === 'both') {
-        const blank = runtimeBlankSlide(lyric, 'start', theme);
-        contentSlides.unshift(blank);
-        projectedSlides.push(blank);
+      const { start, end } = lyricBlanks(lyric, theme);
+      if (start) {
+        contentSlides.unshift(start);
+        projectedSlides.push(start);
       }
-      if (mode === 'end' || mode === 'both') {
-        const blank = runtimeBlankSlide(lyric, 'end', theme);
-        contentSlides.push(blank);
-        projectedSlides.push(blank);
+      if (end) {
+        contentSlides.push(end);
+        projectedSlides.push(end);
       }
       slidesByItem.set(key, contentSlides);
     }
@@ -360,35 +341,25 @@ export function useProjectContent(): ProjectContent {
       slideElementsBySlideId.set(slideId, sortElements(elements));
     });
 
-    const slideTagsById = new Map<Id, SlideTag>();
-    for (const tag of slideTags) slideTagsById.set(tag.id, tag);
+    const slideTagsById = byId(slideTags);
 
-    const timersById = new Map<Id, Timer>();
-    for (const timer of timers) timersById.set(timer.id, timer);
+    const timersById = byId(timers);
 
-    const mediaAssetsById = new Map<Id, MediaAsset>();
-    for (const asset of mediaAssets) mediaAssetsById.set(asset.id, asset);
+    const mediaAssetsById = byId(mediaAssets);
 
-    const overlaysById = new Map<Id, Overlay>();
-    for (const overlay of overlays) overlaysById.set(overlay.id, overlay);
+    const overlaysById = byId(overlays);
 
-    const presentationThemesById = new Map<Id, PresentationTheme>();
-    for (const theme of presentationThemes) presentationThemesById.set(theme.id, theme);
+    const presentationThemesById = byId(presentationThemes);
 
-    const lyricThemesById = new Map<Id, LyricTheme>();
-    for (const theme of lyricThemes) lyricThemesById.set(theme.id, theme);
+    const lyricThemesById = byId(lyricThemes);
 
-    const overlayThemesById = new Map<Id, OverlayTheme>();
-    for (const theme of overlayThemes) overlayThemesById.set(theme.id, theme);
+    const overlayThemesById = byId(overlayThemes);
 
-    const stagesById = new Map<Id, Stage>();
-    for (const stage of stages) stagesById.set(stage.id, stage);
+    const stagesById = byId(stages);
 
-    const cuesById = new Map<Id, Cue>();
-    for (const cue of cues) cuesById.set(cue.id, cue);
+    const cuesById = byId(cues);
 
-    const macrosById = new Map<Id, Macro>();
-    for (const macro of macros) macrosById.set(macro.id, macro);
+    const automationsById = byId(automations);
 
     const themeLookup: ThemeLookup = {
       presentationsById,
@@ -396,8 +367,7 @@ export function useProjectContent(): ProjectContent {
       presentationThemesById,
       lyricThemesById,
     };
-    const slidesById = new Map<Id, Slide>();
-    for (const slide of projectedSlides) slidesById.set(slide.id, slide);
+    const slidesById = byId(projectedSlides);
     const resolveElementsForSlide = (slideId: Id, elements: SlideElement[]): SlideElement[] => {
       const slide = slidesById.get(slideId);
       if (!slide) return elements;
@@ -471,7 +441,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemes,
       stages,
       cues,
-      macros,
+      automations,
       triggerBindings,
       playlists,
       timers,
@@ -490,7 +460,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemesById,
       stagesById,
       cuesById,
-      macrosById,
+      automationsById,
       resolveItemRef,
       slidesForItemRef,
       resolveElementsForSlide,

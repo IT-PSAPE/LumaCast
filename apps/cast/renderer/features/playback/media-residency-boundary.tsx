@@ -476,6 +476,7 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
     liveSlideIndex,
     mediaAssets,
     mediaLayerAsset,
+    planItemRef,
     slideElementsBySlideId,
     slidesForItemRef,
     videoLayerAsset,

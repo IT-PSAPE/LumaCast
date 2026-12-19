@@ -19,9 +19,12 @@ export function parseDurationSeconds(raw: string): number | null {
   if (parts.length > 3 || parts.some((part) => !/^\d+$/.test(part))) return null;
 
   const numbers = parts.map(Number);
-  if (numbers.length === 1) return numbers[0] * 60;
-  if (numbers.length === 2) return numbers[0] * 60 + numbers[1];
-  return numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
+  const seconds = numbers.length === 1
+    ? numbers[0] * 60
+    : numbers.length === 2
+      ? numbers[0] * 60 + numbers[1]
+      : numbers[0] * 3600 + numbers[1] * 60 + numbers[2];
+  return Number.isFinite(seconds) ? seconds : null;
 }
 
 export function formatDurationInput(totalSeconds: number): string {

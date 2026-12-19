@@ -7,8 +7,10 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { describeError, noopLog, type AppLog } from '../app-log';
 import {
   compareVersions,
+  isValidVersion,
   selectInstallArtifact,
   suiteApp,
   type AppRelease,
@@ -20,18 +22,38 @@ import {
   type VersionScheme,
 } from '@lumacast/suite';
 import type {
+  ArtifactVerification,
   CloudSettings,
+  OperationErrorCode,
   OperationKind,
   OperationProgress,
   OperationSnapshot,
   OperationStatus,
 } from '../../shared/desktop-api';
-import type { PlatformAdapter } from '../platform/adapter';
+import { AppRunningError, type PlatformAdapter } from '../platform/adapter';
+import { assertInside, assertPlainFileName } from '../platform/safety';
 import { assertManaged } from './permissions';
 import { downloadArtifact } from './download';
+import type { ReleaseTrust } from './release-trust';
 
 /** The last 50 finished operations are kept; older ones are dropped. */
 const MAX_FINISHED_OPERATIONS = 50;
+
+/**
+ * Statuses past the point of no return: bytes are being verified, replaced or
+ * removed on disk, so the operation cannot be cancelled and quitting must
+ * wait for it.
+ */
+const UNCANCELLABLE_ACTIVE_STATUSES: ReadonlySet<OperationStatus> = new Set(['verifying', 'installing', 'removing']);
+
+export function isUncancellableActive(status: OperationStatus): boolean {
+  return UNCANCELLABLE_ACTIVE_STATUSES.has(status);
+}
+
+function errorCodeOf(error: unknown): OperationErrorCode | null {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === 'app-running' || code === 'signature' || code === 'untrusted-url' ? code : null;
+}
 
 const TERMINAL_STATUSES: ReadonlySet<OperationStatus> = new Set(['done', 'failed', 'cancelled']);
 const CANCELLABLE_STATUSES: ReadonlySet<OperationStatus> = new Set(['queued', 'downloading']);
@@ -55,8 +77,15 @@ export interface OperationQueueDeps {
   arch: HostArch;
   downloadsDir: string;
   fetch?: typeof globalThis.fetch;
+  /**
+   * The signed-manifest gate. Absent or `required: false`: releases
+   * install on the `latest*.yml` hash alone, as before a trusted key exists.
+   */
+  trust?: ReleaseTrust;
   now?: () => Date;
   idFactory?: () => string;
+  /** Operation lifecycle and failures are written here (the "Open logs" file). */
+  log?: AppLog;
 }
 
 export interface EnqueueInstallRequest {
@@ -77,6 +106,9 @@ interface OperationRecord {
   status: OperationStatus;
   progress: OperationProgress;
   error: string | null;
+  errorCode: OperationErrorCode | null;
+  verification: ArtifactVerification | null;
+  removeUserData?: boolean;
   startedAt: string;
   finishedAt: string | null;
   controller: AbortController | null;
@@ -98,6 +130,9 @@ function decideKind(
   versionScheme: VersionScheme,
 ): OperationKind {
   if (!installed) return 'install';
+  // An install whose version could not be read ('') cannot be compared;
+  // treat the request as a reinstall of the chosen release.
+  if (!isValidVersion(installed.version, versionScheme)) return 'install';
   const cmp = compareVersions(release.version, installed.version, versionScheme);
   if (cmp === 0) return 'install'; // same version requested again: reinstall.
   return cmp > 0 ? 'update' : 'downgrade';
@@ -110,12 +145,7 @@ const emptyProgress = (): OperationProgress => ({
   bytesPerSecond: null,
 });
 
-export declare interface OperationQueue {
-  on(event: 'change', listener: (operation: OperationSnapshot) => void): this;
-  off(event: 'change', listener: (operation: OperationSnapshot) => void): this;
-}
-
-export class OperationQueue extends EventEmitter {
+export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }> {
   private readonly records = new Map<string, OperationRecord>();
   private readonly order: string[] = [];
   private readonly pending: string[] = [];
@@ -165,6 +195,7 @@ export class OperationQueue extends EventEmitter {
     }
 
     const record = this.createRecord({ app: request.app, kind: 'uninstall', version: installed.version });
+    record.removeUserData = request.removeUserData ?? false;
 
     this.tasks.set(record.id, () => this.runUninstall(record, installed, request.removeUserData ?? false));
     this.pending.push(record.id);
@@ -201,6 +232,10 @@ export class OperationQueue extends EventEmitter {
     return this.order.map((id) => this.toSnapshot(this.records.get(id)!));
   }
 
+  private get log(): AppLog {
+    return this.deps.log ?? noopLog;
+  }
+
   private createRecord(params: { app: SuiteAppId; kind: OperationKind; version: string }): OperationRecord {
     const id = this.deps.idFactory ? this.deps.idFactory() : randomUUID();
     const startedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
@@ -212,6 +247,8 @@ export class OperationQueue extends EventEmitter {
       status: 'queued',
       progress: emptyProgress(),
       error: null,
+      errorCode: null,
+      verification: null,
       startedAt,
       finishedAt: null,
       controller: null,
@@ -219,6 +256,7 @@ export class OperationQueue extends EventEmitter {
     };
     this.records.set(id, record);
     this.order.push(id);
+    this.log.info('operation.queued', { id, app: record.app, kind: record.kind, version: record.version });
     this.emitChange(record);
     return record;
   }
@@ -257,15 +295,29 @@ export class OperationQueue extends EventEmitter {
     this.setStatus(record, 'downloading');
 
     try {
+      await this.assertNotRunning(descriptor);
       const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform);
-      const artifact = selectInstallArtifact({
+      const selected = selectInstallArtifact({
         app: descriptor,
         release,
         metadata,
         platform: this.deps.platform,
         arch: this.deps.arch,
       });
-      const destination = path.join(this.deps.downloadsDir, descriptor.id, artifact.name);
+      // With a trusted key embedded, only the signed manifest decides which
+      // bytes are accepted; a missing or invalid signature fails closed here,
+      // before anything is downloaded.
+      const artifact = this.deps.trust
+        ? await this.deps.trust.authorizeArtifact({ release, artifact: selected, metadata, platform: this.deps.platform })
+        : selected;
+      if (this.deps.trust?.required) {
+        this.log.info('operation.manifest-verified', { id: record.id, app: record.app, version: record.version, artifact: artifact.name });
+      }
+      // The name comes from release data: one plain segment, confined to
+      // this app's download directory, or the release is treated as tampered.
+      const appDownloadsDir = path.join(this.deps.downloadsDir, descriptor.id);
+      const destination = path.join(appDownloadsDir, assertPlainFileName(artifact.name));
+      assertInside(appDownloadsDir, destination);
 
       await downloadArtifact({
         url: artifact.url,
@@ -278,6 +330,8 @@ export class OperationQueue extends EventEmitter {
       });
 
       this.setStatus(record, 'verifying');
+      // The target may have been launched while the download ran.
+      await this.assertNotRunning(descriptor);
       this.setStatus(record, 'installing');
       await this.deps.adapter.install({
         app: descriptor,
@@ -286,7 +340,12 @@ export class OperationQueue extends EventEmitter {
         scope: this.deps.settings.get().installScope,
         signal: controller.signal,
         onStage: (stage) => {
-          console.debug(`[operations] ${descriptor.productName} install: ${stage}`);
+          this.log.info('operation.stage', { id: record.id, app: record.app, stage });
+        },
+        onVerification: (verification) => {
+          record.verification = verification;
+          this.log.info('operation.verification', { id: record.id, app: record.app, ...verification });
+          this.emitChange(record);
         },
       });
 
@@ -312,6 +371,7 @@ export class OperationQueue extends EventEmitter {
     this.setStatus(record, 'removing');
 
     try {
+      await this.assertNotRunning(descriptor);
       await this.deps.adapter.uninstall({
         app: descriptor,
         installed,
@@ -328,8 +388,17 @@ export class OperationQueue extends EventEmitter {
     }
   }
 
+  /** Replacing or removing a running app corrupts it; ask the user to quit it first. */
+  private async assertNotRunning(descriptor: ReturnType<typeof suiteApp>): Promise<void> {
+    const installed = await this.deps.discover(descriptor.id);
+    if (installed && (await this.deps.adapter.isRunning(descriptor, installed))) {
+      throw new AppRunningError(descriptor.productName);
+    }
+  }
+
   private setStatus(record: OperationRecord, status: OperationStatus): void {
     record.status = status;
+    this.log.info('operation.status', { id: record.id, app: record.app, kind: record.kind, status });
     this.emitChange(record);
   }
 
@@ -341,6 +410,7 @@ export class OperationQueue extends EventEmitter {
   private finish(record: OperationRecord, status: 'done' | 'cancelled'): void {
     record.status = status;
     record.finishedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
+    this.log.info('operation.status', { id: record.id, app: record.app, kind: record.kind, version: record.version, status });
     this.emitChange(record);
     this.trimFinished();
   }
@@ -348,7 +418,16 @@ export class OperationQueue extends EventEmitter {
   private fail(record: OperationRecord, error: unknown): void {
     record.status = 'failed';
     record.error = error instanceof Error ? error.message : String(error);
+    record.errorCode = errorCodeOf(error);
     record.finishedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
+    this.log.error('operation.failed', {
+      id: record.id,
+      app: record.app,
+      kind: record.kind,
+      version: record.version,
+      errorCode: record.errorCode,
+      ...describeError(error),
+    });
     this.emitChange(record);
     this.trimFinished();
   }
@@ -375,6 +454,9 @@ export class OperationQueue extends EventEmitter {
       status: record.status,
       progress: { ...record.progress },
       error: record.error,
+      errorCode: record.errorCode,
+      verification: record.verification ? { ...record.verification } : null,
+      ...(record.removeUserData === undefined ? {} : { removeUserData: record.removeUserData }),
       startedAt: record.startedAt,
       finishedAt: record.finishedAt,
     };

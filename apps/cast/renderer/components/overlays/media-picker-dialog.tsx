@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
-import { ReacstButton } from '@lumacast/ui';
-import { Dialog } from './dialog';
+import { Button, Modal, ScrollArea } from '@lumacast/ui';
 import { type MediaPickerAssetKind } from './media-picker-types';
 import { MediaPickerAssetTile } from './media-picker-asset-tile';
 import { UploadMediaDialog } from './upload-media-dialog';
@@ -15,7 +13,7 @@ interface MediaPickerDialogProps {
   kind: MediaPickerAssetKind;
   onConfirm: (selected: MediaAsset[]) => void;
   onClose: () => void;
-  onImportAssets: (files: FileList) => Promise<void>;
+  onImportAssets: (files: FileList, kind?: MediaPickerAssetKind) => Promise<void>;
 }
 
 function isAssetAllowed(kind: MediaPickerAssetKind, asset: MediaAsset): boolean {
@@ -36,6 +34,14 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
   useEffect(() => {
     setSelectedIds(new Set());
   }, [kind]);
+
+  useEffect(() => {
+    const availableIds = new Set(filteredAssets.map((asset) => asset.id));
+    setSelectedIds((current) => {
+      const next = new Set([...current].filter((id) => availableIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [filteredAssets]);
 
   useEffect(() => {
     if (!preUploadAssetIds) return;
@@ -71,67 +77,43 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
   // once the import resolves is what the upload produced.
   async function handleImport(files: FileList) {
     const knownAssetIds = new Set(filteredAssets.map((asset) => asset.id));
-    await onImportAssets(files);
+    await onImportAssets(files, kind);
     setPreUploadAssetIds(knownAssetIds);
     setShowUploadDialog(false);
   }
 
   return (
-    <Dialog.Root open onOpenChange={(isOpen) => { if (!isOpen) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop />
-        <Dialog.Positioner>
-          <Dialog.Content data-ui-region="media-picker-dialog" className="max-h-[min(560px,calc(100vh-6rem))] max-w-[560px] overflow-hidden">
-            <Dialog.Header>
-              <Dialog.Title>{kind === 'image' ? 'Add Image Element' : 'Add Video Element'}</Dialog.Title>
-              <Dialog.CloseButton />
-            </Dialog.Header>
-            {/* A single grid track gives the scroll area a definite height; a flex/block body
-                sized by the dialog's max-height leaves `size-full` nothing to resolve against. */}
-            <Dialog.Body className="grid grid-rows-[minmax(0,1fr)] overflow-hidden">
-              <ScrollArea.Root scrollPadding={16}>
-                <ScrollArea.Viewport className="p-4">
-                  {filteredAssets.length === 0 ? (
-                    <p className="m-0 text-center text-sm text-tertiary">
-                      {kind === 'image' && 'No images in the project yet. Upload or import images to add an image element.'}
-                      {kind === 'video' && 'No videos in the project yet. Upload or import videos to add a video element.'}
-                    </p>
-                  ) : (
-                    <div role="group" aria-label={kind === 'image' ? 'Project images' : 'Project videos'} className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3">
-                      {filteredAssets.map((asset) => (
-                        <MediaPickerAssetTile
-                          key={asset.id}
-                          asset={asset}
-                          isSelected={selectedIds.has(asset.id)}
-                          onToggle={toggleAsset}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </ScrollArea.Viewport>
-                <ScrollArea.Scrollbar>
-                  <ScrollArea.Thumb />
-                </ScrollArea.Scrollbar>
-              </ScrollArea.Root>
-            </Dialog.Body>
-            <Dialog.Footer>
-              <span className="text-sm text-tertiary">
-                {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
-              </span>
-              <div className="flex gap-2">
-                <ReacstButton variant="ghost" onClick={() => setShowUploadDialog(true)}>
-                  Upload
-                </ReacstButton>
-                <ReacstButton variant="ghost" onClick={onClose}>Cancel</ReacstButton>
-                <ReacstButton onClick={handleConfirm} disabled={selectedIds.size === 0}>
-                  Add{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
-                </ReacstButton>
+    <Modal
+      open
+      onClose={onClose}
+
+      size="md"
+
+    ><Modal.Header><Modal.Title>{kind === 'image' ? 'Add Image Element' : 'Add Video Element'}</Modal.Title></Modal.Header>
+      {/* A single grid track gives the scroll area a definite height; a flex/block body
+          sized by the dialog's max-height leaves `size-full` nothing to resolve against. */}
+      <div data-ui-region="media-picker-dialog" className="min-h-0 flex-1 grid grid-rows-[minmax(0,1fr)] overflow-hidden">
+        <ScrollArea className="size-full" viewportClassName="p-4 scroll-p-4">
+            {filteredAssets.length === 0 ? (
+              <p className="m-0 text-center text-body-sm text-tertiary">
+                {kind === 'image' && 'No images in the project yet. Upload or import images to add an image element.'}
+                {kind === 'video' && 'No videos in the project yet. Upload or import videos to add a video element.'}
+              </p>
+            ) : (
+              <div role="group" aria-label={kind === 'image' ? 'Project images' : 'Project videos'} className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-1">
+                {filteredAssets.map((asset) => (
+                  <MediaPickerAssetTile
+                    key={asset.id}
+                    asset={asset}
+                    isSelected={selectedIds.has(asset.id)}
+                    onToggle={toggleAsset}
+                  />
+                ))}
               </div>
-            </Dialog.Footer>
-          </Dialog.Content>
-        </Dialog.Positioner>
-      </Dialog.Portal>
-      {/* Inside the picker's root, so Base UI treats the upload dialog as a
+            )}
+        </ScrollArea>
+      </div>
+      {/* Inside the picker's popup, so Base UI treats the upload dialog as a
           nested dialog: the picker stays put behind it and keeps its focus
           trap ordered instead of two sibling traps fighting over focus. */}
       {showUploadDialog ? (
@@ -141,6 +123,22 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
           onImport={handleImport}
         />
       ) : null}
-    </Dialog.Root>
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-body-sm text-tertiary">
+            {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => setShowUploadDialog(true)}>
+              Upload
+            </Button>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button onClick={handleConfirm} disabled={selectedIds.size === 0}>
+              Add{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </Button>
+          </div>
+        </div>
+      )}</Modal.Footer>
+    </Modal>
   );
 }

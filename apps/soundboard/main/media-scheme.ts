@@ -2,7 +2,6 @@ import { createReadStream } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import type { SoundLibrary } from '../shared/desktop-api';
 import { AUDIO_EXTENSIONS } from './library-store';
 
 export const MEDIA_SCHEME = 'lumasoundboard';
@@ -18,24 +17,23 @@ function parseRange(value: string, size: number): { start: number; end: number }
   return Number.isInteger(start) && start >= 0 && start < size && Number.isInteger(end) && end >= start ? { start, end } : null;
 }
 
-export function createMediaProtocolHandler(directory: string, getLibrary: () => Promise<SoundLibrary>) {
+export function createMediaProtocolHandler(directory: string, lookupFileName: (soundId: string) => Promise<string | undefined>) {
   return async (request: Pick<Request, 'method' | 'url' | 'headers'>): Promise<Response> => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
     let url: URL;
     try { url = new URL(request.url); } catch { return new Response(null, { status: 403 }); }
     const soundId = url.pathname.replace(/^\/+/, '');
     if (url.protocol !== `${MEDIA_SCHEME}:` || url.hostname !== 'audio' || !ID_PATTERN.test(soundId) || url.search || url.hash) return new Response(null, { status: 403 });
-    const sound = (await getLibrary()).boards.flatMap((board) => board.sounds).find((item) => item.id === soundId);
-    if (!sound) return new Response(null, { status: 404 });
-    const expectedPrefix = `${soundId}.`;
-    if (!sound.fileName.startsWith(expectedPrefix) || !(AUDIO_EXTENSIONS as readonly string[]).some((ext) => sound.fileName === `${soundId}.${ext}`)) return new Response(null, { status: 403 });
+    const fileName = await lookupFileName(soundId);
+    if (!fileName) return new Response(null, { status: 404 });
+    if (!(AUDIO_EXTENSIONS as readonly string[]).some((ext) => fileName === `${soundId}.${ext}`)) return new Response(null, { status: 403 });
     const audioDirectory = path.join(directory, 'audio');
-    const target = path.join(audioDirectory, sound.fileName);
+    const target = path.join(audioDirectory, fileName);
     try {
       const [realDirectory, realTarget, directoryInfo, fileInfo] = await Promise.all([realpath(audioDirectory), realpath(target), lstat(audioDirectory), lstat(target)]);
       if (directoryInfo.isSymbolicLink() || fileInfo.isSymbolicLink() || path.dirname(realTarget) !== realDirectory || !fileInfo.isFile()) return new Response(null, { status: 403 });
       const size = fileInfo.size;
-      const extension = path.extname(sound.fileName).slice(1).toLowerCase();
+      const extension = path.extname(fileName).slice(1).toLowerCase();
       const rangeHeader = request.headers.get('range');
       if (rangeHeader) {
         const range = parseRange(rangeHeader, size);

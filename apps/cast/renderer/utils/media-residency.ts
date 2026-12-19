@@ -26,14 +26,6 @@ function collectElementMedia(element: SlideElement, sink: Map<string, CollectedM
   }
 }
 
-export function collectMediaSourcesFromElements(elements: readonly SlideElement[]): CollectedMediaSource[] {
-  const sink = new Map<string, CollectedMediaSource>();
-  for (const element of elements) {
-    collectElementMedia(element, sink);
-  }
-  return [...sink.values()];
-}
-
 export function collectMediaSourcesFromSlide(
   slide: Pick<Slide, 'background'> | null | undefined,
   elements: readonly SlideElement[],

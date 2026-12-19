@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   closestCenter,
@@ -33,11 +33,15 @@ import { createVirtualizedGridSortingStrategy } from './virtualized-grid-sorting
 const POINTER_ACTIVATION_DISTANCE = 5;
 const TOUCH_ACTIVATION_DELAY_MS = 180;
 const TOUCH_ACTIVATION_TOLERANCE = 6;
+const SORTABLE_KEYBOARD_CODES = { start: ['Space'], end: ['Space'], cancel: ['Escape'] };
 
 export interface SortableListRootProps {
   /** Visible id order — pass `dnd.ids` from useSortableOrder. */
   ids: Id[];
+  /** Operator-facing label for drag announcements. */
+  getItemLabel?: (id: Id) => string | null | undefined;
   activeId?: Id | null;
+  isGroupDrag?: boolean;
   disabled?: boolean;
   onDragStart: (event: DragStartEvent) => void;
   onDragEnd: (event: DragEndEvent) => void;
@@ -59,7 +63,7 @@ export const VIRTUALIZED_SORTABLE_MEASURING = {
   droppable: { strategy: MeasuringStrategy.Always },
 } satisfies NonNullable<SortableListRootProps['measuring']>;
 
-const SortableListContext = createContext({ useDragOverlay: false });
+const SortableListContext = createContext({ useDragOverlay: false, disabled: false });
 
 function getAnnouncementDestination(
   ids: Id[],
@@ -68,25 +72,26 @@ function getAnnouncementDestination(
 ): { position: number | null; targetId: Id | null } {
   const activeIndex = ids.indexOf(activeId);
   if (activeIndex === -1 || targetIndex < 0 || targetIndex >= ids.length) return { position: null, targetId: null };
-  const targetId = targetIndex > activeIndex ? (ids[targetIndex + 1] ?? null) : (ids[targetIndex] ?? null);
+  const targetId = targetIndex >= activeIndex ? (ids[targetIndex + 1] ?? null) : (ids[targetIndex] ?? null);
   return { position: targetIndex + 1, targetId };
 }
 
-function formatDestinationAnnouncement(ids: Id[], activeId: Id, targetIndex: number) {
+function formatDestinationAnnouncement(ids: Id[], activeId: Id, targetIndex: number, label: (id: Id) => string) {
   const destination = getAnnouncementDestination(ids, activeId, targetIndex);
   if (destination.position == null) return undefined;
-  if (destination.targetId == null) return `Moving ${activeId} to position ${destination.position} of ${ids.length}, at the end.`;
-  return `Moving ${activeId} to position ${destination.position} of ${ids.length}, before ${destination.targetId}.`;
+  if (destination.targetId == null) return `Moving ${label(activeId)} to position ${destination.position} of ${ids.length}, at the end.`;
+  return `Moving ${label(activeId)} to position ${destination.position} of ${ids.length}, before ${label(destination.targetId)}.`;
 }
 
 /**
- * Drag-to-reorder context for one list panel. Renders no DOM of its own — the
- * call site keeps whatever scroll container, grid, or flex column it already
- * had, and just wraps the rows.
+ * Drag-to-reorder context for one list panel. The call site keeps its own
+ * scroll container, grid, or flex column.
  */
 function Root({
   ids,
+  getItemLabel,
   activeId = null,
+  isGroupDrag = false,
   disabled = false,
   onDragStart,
   onDragEnd,
@@ -98,85 +103,131 @@ function Root({
   dragOverlay = null,
   children,
 }: SortableListRootProps) {
+  const virtualizedGridColumns = virtualizedGrid?.columns;
+  const virtualizedKeyboardColumns = virtualizedKeyboard?.columns;
+  const virtualizedKeyboardMoveToIndex = virtualizedKeyboard?.onMoveToIndex;
+  const virtualizedKeyboardScrollToIndex = virtualizedKeyboard?.scrollToIndex;
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const keyboardOptionsRef = useRef({ layout, columns: virtualizedKeyboardColumns ?? virtualizedGridColumns ?? 1, virtualizedKeyboardMoveToIndex, virtualizedKeyboardScrollToIndex });
+  keyboardOptionsRef.current = { layout, columns: virtualizedKeyboardColumns ?? virtualizedGridColumns ?? 1, virtualizedKeyboardMoveToIndex, virtualizedKeyboardScrollToIndex };
+  const [isDragging, setIsDragging] = useState(false);
+  const [keyboardAnnouncement, setKeyboardAnnouncement] = useState('');
+  const keyboardActiveIdRef = useRef<Id | null>(null);
+  const lastKeyboardIndexRef = useRef(-1);
   const strategy = useMemo<SortingStrategy>(() => {
-    if (layout === 'grid' && virtualizedGrid) {
-      return createVirtualizedGridSortingStrategy({ columns: virtualizedGrid.columns });
+    if (layout === 'grid' && virtualizedGridColumns !== undefined) {
+      return createVirtualizedGridSortingStrategy({ columns: virtualizedGridColumns });
     }
     return layout === 'grid' ? rectSortingStrategy : verticalListSortingStrategy;
-  }, [layout, virtualizedGrid?.columns]);
-  const keyboardTargetIndexRef = useRef<number | null>(null);
-  const lastKeyboardTargetIndexRef = useRef<number | null>(null);
+  }, [layout, virtualizedGridColumns]);
+  const hasOverTargetRef = useRef(false);
+  const isKeyboardDragRef = useRef(false);
   const handleRootDragStart = useCallback((event: DragStartEvent) => {
-    keyboardTargetIndexRef.current = null;
-    lastKeyboardTargetIndexRef.current = null;
+    setIsDragging(true);
+    hasOverTargetRef.current = false;
+    isKeyboardDragRef.current = Boolean(virtualizedKeyboardMoveToIndex && virtualizedKeyboardScrollToIndex) &&
+      typeof KeyboardEvent !== 'undefined' && event.activatorEvent instanceof KeyboardEvent;
+    keyboardActiveIdRef.current = String(event.active.id);
+    lastKeyboardIndexRef.current = idsRef.current.indexOf(String(event.active.id));
+    setKeyboardAnnouncement('');
     onDragStart(event);
-  }, [onDragStart]);
+  }, [onDragStart, virtualizedKeyboardMoveToIndex, virtualizedKeyboardScrollToIndex]);
   const handleRootDragEnd = useCallback((event: DragEndEvent) => {
-    keyboardTargetIndexRef.current = null;
+    setIsDragging(false);
+    setKeyboardAnnouncement('');
     onDragEnd(event);
   }, [onDragEnd]);
   const handleRootDragCancel = useCallback(() => {
-    keyboardTargetIndexRef.current = null;
-    lastKeyboardTargetIndexRef.current = null;
+    setIsDragging(false);
+    setKeyboardAnnouncement('');
     onDragCancel();
   }, [onDragCancel]);
+  // Virtual targets may have no mounted droppable, so dnd-kit need not emit
+  // onDragOver when their position changes.
+  useEffect(() => {
+    if (!isDragging || !isKeyboardDragRef.current || keyboardActiveIdRef.current === null) return;
+    const id = keyboardActiveIdRef.current;
+    const position = ids.indexOf(id);
+    if (position < 0 || position === lastKeyboardIndexRef.current) return;
+    lastKeyboardIndexRef.current = position;
+    const label = getItemLabel?.(id)?.trim() || 'item';
+    setKeyboardAnnouncement(`Moving ${label} to position ${position + 1} of ${ids.length}.`);
+  }, [getItemLabel, ids, isDragging]);
   const coordinateGetter = useMemo(() => {
-    if (!virtualizedKeyboard) return sortableKeyboardCoordinates;
+    if (!virtualizedKeyboardMoveToIndex || !virtualizedKeyboardScrollToIndex) return sortableKeyboardCoordinates;
     return createVirtualizedKeyboardCoordinateGetter({
-      fallbackIndex: activeId == null ? null : ids.indexOf(activeId),
-      itemCount: ids.length,
-      layout,
-      columns: virtualizedKeyboard.columns ?? virtualizedGrid?.columns ?? 1,
-      getCurrentIndex: () => keyboardTargetIndexRef.current,
-      setCurrentIndex: (index) => {
-        keyboardTargetIndexRef.current = index;
-        lastKeyboardTargetIndexRef.current = index;
-      },
-      onMoveToIndex: virtualizedKeyboard.onMoveToIndex,
-      scrollToIndex: virtualizedKeyboard.scrollToIndex,
+      // The sensor retains its initial getter while the list and callbacks change.
+      getOptions: () => ({
+        ...keyboardOptionsRef.current,
+        itemCount: idsRef.current.length,
+      }),
+      // The active member can land somewhere other than the requested index
+      // at a block boundary. The sensor retains its initial options, so read
+      // the latest rendered order through a ref.
+      getCurrentIndex: (draggedId) => idsRef.current.indexOf(String(draggedId)),
     });
-  }, [
-    activeId,
-    ids.length,
-    layout,
-    virtualizedGrid?.columns,
-    virtualizedKeyboard?.columns,
-    virtualizedKeyboard?.onMoveToIndex,
-    virtualizedKeyboard?.scrollToIndex,
-  ]);
+  }, [virtualizedKeyboardMoveToIndex, virtualizedKeyboardScrollToIndex]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: POINTER_ACTIVATION_DISTANCE } }),
     useSensor(TouchSensor, {
       activationConstraint: { delay: TOUCH_ACTIVATION_DELAY_MS, tolerance: TOUCH_ACTIVATION_TOLERANCE },
     }),
-    useSensor(KeyboardSensor, { coordinateGetter }),
+    useSensor(KeyboardSensor, { coordinateGetter, keyboardCodes: SORTABLE_KEYBOARD_CODES }),
   );
-  const contextValue = useMemo(() => ({ useDragOverlay: dragOverlay !== null }), [dragOverlay]);
-  const accessibility = useMemo<NonNullable<ComponentProps<typeof DndContext>['accessibility']>>(() => ({
-    announcements: {
+  useEffect(() => {
+    if (!isDragging) return;
+    // The sensor listens on the document. Ignore a held lift key and modified
+    // keys before it can drop, cancel or move the row.
+    function guardDragKeys(event: KeyboardEvent) {
+      const activation = event.key === ' ' || event.key === 'Enter' || event.key === 'Escape';
+      const direction = event.key.startsWith('Arrow');
+      if (!activation && !direction) return;
+      if (event.key === 'Enter' || event.isComposing || event.metaKey || event.ctrlKey || event.altKey
+        || event.shiftKey || (activation && event.repeat)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    document.addEventListener('keydown', guardDragKeys, true);
+    return () => document.removeEventListener('keydown', guardDragKeys, true);
+  }, [isDragging]);
+  const contextValue = useMemo(() => ({ useDragOverlay: dragOverlay !== null, disabled }), [disabled, dragOverlay]);
+  const accessibility = useMemo<NonNullable<ComponentProps<typeof DndContext>['accessibility']>>(() => {
+    const label = (id: Id) => getItemLabel?.(id)?.trim() || 'item';
+    return { announcements: {
       onDragStart({ active }) {
         const position = ids.indexOf(String(active.id));
         if (position < 0) return undefined;
-        return `Picked up ${active.id}. Current position ${position + 1} of ${ids.length}.`;
+        return `Picked up ${label(String(active.id))}. Current position ${position + 1} of ${ids.length}.`;
       },
       onDragOver({ active, over }) {
-        const targetIndex = keyboardTargetIndexRef.current ?? lastKeyboardTargetIndexRef.current ?? (over ? ids.indexOf(String(over.id)) : ids.indexOf(String(active.id)));
+        if (isGroupDrag) return undefined;
+        if (isKeyboardDragRef.current) return undefined;
+        const targetIndex = over ? ids.indexOf(String(over.id)) : ids.indexOf(String(active.id));
         if (targetIndex < 0) return undefined;
-        return formatDestinationAnnouncement(ids, String(active.id), targetIndex);
+        if (targetIndex === ids.indexOf(String(active.id)) && !hasOverTargetRef.current) return undefined;
+        hasOverTargetRef.current = true;
+        return formatDestinationAnnouncement(ids, String(active.id), targetIndex, label);
       },
       onDragEnd({ active, over }) {
-        const targetIndex = keyboardTargetIndexRef.current ?? lastKeyboardTargetIndexRef.current ?? (over ? ids.indexOf(String(over.id)) : ids.indexOf(String(active.id)));
+        if (isGroupDrag) return `Dropped ${label(String(active.id))}.`;
+        if (isKeyboardDragRef.current) {
+          const position = ids.indexOf(String(active.id));
+          return position < 0 ? undefined : `Dropped ${label(String(active.id))} at position ${position + 1} of ${ids.length}.`;
+        }
+        const targetIndex = over ? ids.indexOf(String(over.id)) : ids.indexOf(String(active.id));
         if (targetIndex < 0) return undefined;
         const destination = getAnnouncementDestination(ids, String(active.id), targetIndex);
         if (destination.position == null) return undefined;
-        if (destination.targetId == null) return `Dropped ${active.id} at position ${destination.position} of ${ids.length}, at the end.`;
-        return `Dropped ${active.id} at position ${destination.position} of ${ids.length}, before ${destination.targetId}.`;
+        if (destination.targetId == null) return `Dropped ${label(String(active.id))} at position ${destination.position} of ${ids.length}, at the end.`;
+        return `Dropped ${label(String(active.id))} at position ${destination.position} of ${ids.length}, before ${label(destination.targetId)}.`;
       },
       onDragCancel({ active }) {
-        return `Cancelled dragging ${active.id}.`;
+        return `Cancelled dragging ${label(String(active.id))}.`;
       },
-    },
-  }), [ids]);
+    } };
+  }, [getItemLabel, ids, isGroupDrag]);
 
   return (
     <SortableListContext.Provider value={contextValue}>
@@ -189,6 +240,13 @@ function Root({
         onDragEnd={handleRootDragEnd}
         onDragCancel={handleRootDragCancel}
       >
+        {/* Remains mounted when the active row disappears during a gesture. */}
+        {isDragging && <span hidden data-sortable-dragging />}
+        {virtualizedKeyboardMoveToIndex && virtualizedKeyboardScrollToIndex && (
+          <span className="sr-only" aria-live="polite" aria-atomic="true" data-keyboard-drag-announcement>
+            {keyboardAnnouncement}
+          </span>
+        )}
         <SortableContext
           items={ids}
           disabled={disabled}
@@ -217,42 +275,34 @@ function Root({
 }
 
 function createVirtualizedKeyboardCoordinateGetter({
-  fallbackIndex,
-  itemCount,
-  layout,
-  columns,
+  getOptions,
   getCurrentIndex,
-  setCurrentIndex,
-  onMoveToIndex,
-  scrollToIndex,
 }: {
-  fallbackIndex: number | null;
-  itemCount: number;
-  layout: 'vertical' | 'grid';
-  columns: number;
-  getCurrentIndex: () => number | null;
-  setCurrentIndex: (index: number) => void;
-  onMoveToIndex: (index: number) => void;
-  scrollToIndex: (index: number) => void;
+  getOptions: () => {
+    itemCount: number;
+    layout: 'vertical' | 'grid';
+    columns: number;
+    virtualizedKeyboardMoveToIndex?: (index: number) => void;
+    virtualizedKeyboardScrollToIndex?: (index: number) => void;
+  };
+  getCurrentIndex: (activeId: string | number) => number;
 }) {
   return (event: KeyboardEvent, args: Parameters<typeof sortableKeyboardCoordinates>[1]) => {
-    const fallbackCoordinates = sortableKeyboardCoordinates(event, args);
+    const { itemCount, layout, columns, virtualizedKeyboardMoveToIndex, virtualizedKeyboardScrollToIndex } = getOptions();
     const nextIndex = getNextKeyboardIndex({
       code: event.code,
       columns,
-      currentIndex: getCurrentIndex(),
-      fallbackIndex,
+      currentIndex: getCurrentIndex(args.active),
       itemCount,
       layout,
     });
 
-    if (nextIndex === null) return fallbackCoordinates;
+    if (nextIndex === null || !virtualizedKeyboardMoveToIndex || !virtualizedKeyboardScrollToIndex) return undefined;
 
-    setCurrentIndex(nextIndex);
-    onMoveToIndex(nextIndex);
-    scrollToIndex(nextIndex);
+    virtualizedKeyboardMoveToIndex(nextIndex);
+    virtualizedKeyboardScrollToIndex(nextIndex);
 
-    return fallbackCoordinates ?? args.currentCoordinates;
+    return sortableKeyboardCoordinates(event, args) ?? args.currentCoordinates;
   };
 }
 
@@ -260,20 +310,16 @@ function getNextKeyboardIndex({
   code,
   columns,
   currentIndex,
-  fallbackIndex,
   itemCount,
   layout,
 }: {
   code: string;
   columns: number;
-  currentIndex: number | null;
-  fallbackIndex: number | null;
+  currentIndex: number;
   itemCount: number;
   layout: 'vertical' | 'grid';
 }) {
-  const resolvedCurrentIndex = currentIndex ?? fallbackIndex;
-  if (resolvedCurrentIndex == null) return null;
-  const current = resolvedCurrentIndex;
+  const current = currentIndex;
   if (current === -1) return null;
 
   if (layout === 'vertical') {
@@ -314,9 +360,14 @@ export interface SortableItemState {
  * pieces and wire them up by hand. Row lists made of plain divs should use
  * `SortableList.Item` instead.
  */
-export function useSortableItem(id: Id, disabled = false): SortableItemState {
-  const { useDragOverlay } = useContext(SortableListContext);
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+export function useSortableItem(id: Id, disabled: boolean | { draggable: true; droppable: true } = false): SortableItemState {
+  const { useDragOverlay, disabled: listDisabled } = useContext(SortableListContext);
+  // Passing false to useSortable overrides its parent context's disabled flag.
+  const isDisabled = Boolean(disabled || listDisabled);
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled: listDisabled ? { draggable: true, droppable: true } : disabled || undefined,
+  });
   const isSourceDragging = isDragging && !useDragOverlay;
   const containerStyle = useMemo<CSSProperties>(() => ({
     transform: CSS.Transform.toString(transform),
@@ -333,8 +384,22 @@ export function useSortableItem(id: Id, disabled = false): SortableItemState {
     opacity: isDragging && useDragOverlay ? 0 : undefined,
   }), [isDragging, transform, transition, useDragOverlay]);
   const handleProps = useMemo<Record<string, unknown>>(
-    () => (disabled ? {} : { ...attributes, ...listeners }),
-    [attributes, disabled, listeners],
+    () => {
+      // Keep the pressed marker until the gesture ends. A concurrent deletion
+      // can disable the list while the keyboard sensor still owns Escape.
+      if (isDisabled) return isDragging ? attributes : {};
+      const keyDown = listeners?.onKeyDown;
+      return {
+        ...attributes,
+        ...listeners,
+        ...(keyDown ? { onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+          if (event.target !== event.currentTarget || event.key !== ' ' || event.repeat
+            || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          keyDown(event);
+        } } : {}),
+      };
+    },
+    [attributes, isDisabled, isDragging, listeners],
   );
 
   return {

@@ -2,8 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getSlideItemRef } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, PlaylistRow } from '@lumacast/composition';
+import type { LyricSaveInput } from '@lumacast/protocol';
 import { useCast } from './app-context';
 import { itemRefKey, useProjectContent } from './use-project-content';
+import { useStableActions } from './use-stable-actions';
 import { useThemeEditor } from './asset-editor/asset-editor-context';
 import type { ItemCreateOptions, NavigationActionsValue, NavigationContextValue, NavigationStateValue } from '../types/navigation-context-types';
 import {
@@ -15,6 +17,7 @@ import {
   resolveCurrentPlaylistRowId,
   resolvePinnedLyricItemRef,
 } from '../utils/navigation-context-utils';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // #219 item-model refactor decision D9: no libraries, no `PlaylistTree`
 // hierarchy — a playlist's rows come straight off the flat snapshot
@@ -67,8 +70,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       const firstPlaylistId = snapshot.playlists[0]?.id ?? null;
       if (firstPlaylistId !== currentPlaylistId) {
         setCurrentPlaylistIdState(firstPlaylistId);
+        if (currentPlaylistId) {
+          setCurrentPlaylistEntryId(null);
+          setCurrentPlaylistItemRef(null);
+        }
+        return;
       }
-      return;
     }
 
     const rows = snapshot.playlistEntries
@@ -90,25 +97,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setCurrentPlaylistItemRef(nextPlaylistItemRef);
     }
 
-    if (currentOutputItemRef !== null) {
-      // Pin any still-existing output item across snapshot churn — not just
-      // lyrics. Direct (rowless) output items never appear in `rows`, so
-      // without this the recovery below would null them on every snapshot
-      // update and kill schedule-driven output.
-      const nextOutputItemRef = itemExists(currentOutputItemRef)
-        ? currentOutputItemRef
-        : resolvePinnedLyricItemRef(currentOutputItemRef, rows, itemExists);
-      if (!itemRefsEqual(nextOutputItemRef, currentOutputItemRef)) {
-        setCurrentOutputItemRef(nextOutputItemRef);
-      }
-      const nextOutputEntryId = resolveCurrentPlaylistRowId(currentOutputPlaylistEntryId, rows, nextOutputItemRef);
-      if (nextOutputEntryId !== currentOutputPlaylistEntryId) {
-        setCurrentOutputPlaylistEntryId(nextOutputEntryId);
-      }
-    } else if (currentOutputPlaylistEntryId !== null) {
-      setCurrentOutputPlaylistEntryId(null);
-    }
-
     if (deckBrowseSource === 'project' && nextDrawerItemRef === null) {
       setContentBrowseSource('playlist');
     }
@@ -116,13 +104,29 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     deckBrowseSource,
     itemExists,
     currentDrawerItemRef,
-    currentOutputPlaylistEntryId,
-    currentOutputItemRef,
     currentPlaylistEntryId,
     currentPlaylistItemRef,
     currentPlaylistId,
     snapshot,
   ]);
+
+  // Program belongs to the item and its original row, independent of the
+  // playlist being browsed. Removing that row leaves the item live as a
+  // direct output; deleting the item itself clears Program.
+  useEffect(() => {
+    if (!snapshot) return;
+    if (!currentOutputItemRef || !itemExists(currentOutputItemRef)) {
+      if (currentOutputItemRef) setCurrentOutputItemRef(null);
+      if (currentOutputPlaylistEntryId) setCurrentOutputPlaylistEntryId(null);
+      return;
+    }
+    if (currentOutputPlaylistEntryId) {
+      const row = findPlaylistRowById(snapshot.playlistEntries, currentOutputPlaylistEntryId);
+      if (!row || !itemRefsEqual(row.itemRef, currentOutputItemRef)) {
+        setCurrentOutputPlaylistEntryId(null);
+      }
+    }
+  }, [snapshot, itemExists, currentOutputItemRef, currentOutputPlaylistEntryId]);
 
   const currentItemRef = useMemo(() => (
     deckBrowseSource === 'project' ? currentDrawerItemRef : currentPlaylistItemRef
@@ -142,83 +146,80 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     return counts;
   }, [slides]);
 
-  const clearRecentlyCreated = useCallback(() => { setRecentlyCreatedId(null); }, []);
+  const clearRecentlyCreated = () => { setRecentlyCreatedId(null); };
 
-  const clearContentBrowser = useCallback(() => {
+  const clearBrowseSelection = () => {
     setCurrentPlaylistEntryId(null);
     setCurrentPlaylistItemRef(null);
     setCurrentDrawerItemRef(null);
-    setCurrentOutputPlaylistEntryId(null);
-    setCurrentOutputItemRef(null);
     setContentBrowseSource('playlist');
-  }, []);
+  };
 
-  const setCurrentPlaylistId = useCallback((playlistId: Id | null) => {
+  const setCurrentPlaylistId = (playlistId: Id | null) => {
     if (playlistId !== currentPlaylistId) {
-      clearContentBrowser();
+      clearBrowseSelection();
     }
     setCurrentPlaylistIdState(playlistId);
-  }, [clearContentBrowser, currentPlaylistId]);
+  };
 
-  const selectPlaylistEntry = useCallback((rowId: Id) => {
+  const selectPlaylistEntry = (rowId: Id) => {
     const found = findPlaylistRowById(currentPlaylistRows, rowId);
     if (!found) return;
     setCurrentPlaylistEntryId(found.rowId);
     setCurrentPlaylistItemRef(found.itemRef);
     setContentBrowseSource('playlist');
     setStatusText('Opened item');
-  }, [currentPlaylistRows, setStatusText]);
+  };
 
-  const selectPlaylistItem = useCallback((itemRef: ItemRef) => {
+  const selectPlaylistItem = (itemRef: ItemRef) => {
     const found = findFirstPlaylistRowByItemRef(currentPlaylistRows, itemRef);
     setCurrentPlaylistEntryId(found?.rowId ?? null);
     setCurrentPlaylistItemRef(itemRef);
     setContentBrowseSource('playlist');
     setStatusText('Opened item');
-  }, [currentPlaylistRows, setStatusText]);
+  };
 
-  const browseItem = useCallback((itemRef: ItemRef) => {
+  const browseItem = (itemRef: ItemRef) => {
     setCurrentDrawerItemRef(itemRef);
     setContentBrowseSource('project');
     setStatusText('Browsing item');
-  }, [setStatusText]);
+  };
 
-  const armOutputItem = useCallback((itemRef: ItemRef) => {
-    const found = findFirstPlaylistRowByItemRef(currentPlaylistRows, itemRef);
-    setCurrentOutputPlaylistEntryId(found?.rowId ?? null);
+  const armOutputItem = (itemRef: ItemRef) => {
+    setCurrentOutputPlaylistEntryId(null);
     setCurrentOutputItemRef(itemRef);
     setOutputArmVersion((current) => current + 1);
-  }, [currentPlaylistRows]);
+  };
 
-  const armOutputPlaylistEntry = useCallback((rowId: Id) => {
+  const armOutputPlaylistEntry = (rowId: Id) => {
     const found = findPlaylistRowById(currentPlaylistRows, rowId);
     if (!found) return;
     setCurrentOutputPlaylistEntryId(found.rowId);
     setCurrentOutputItemRef(found.itemRef);
     setOutputArmVersion((current) => current + 1);
-  }, [currentPlaylistRows]);
+  };
 
-  const clearOutputItem = useCallback(() => {
+  const clearOutputItem = () => {
     setCurrentOutputPlaylistEntryId(null);
     setCurrentOutputItemRef(null);
-  }, []);
+  };
 
-  const createPlaylist = useCallback(async () => {
+  const createPlaylist = async () => {
     const previousIds = new Set(snapshot?.playlists.map((playlist) => playlist.id) ?? []);
-    const next = await mutatePatch(() => window.castApi.createPlaylist('New Playlist'));
+    const next = await mutatePatch(() => castApi.createPlaylist('New Playlist'));
     setStatusText('Created playlist');
     const createdId = findCreatedId(previousIds, next.playlists.map((playlist) => playlist.id));
     if (createdId) {
       setCurrentPlaylistId(createdId);
       setRecentlyCreatedId(createdId);
     }
-  }, [mutatePatch, setCurrentPlaylistId, setStatusText, snapshot]);
+  };
 
   // Atomic item creation used by both the legacy app-menu commands (File >
-  // New Presentation/Lyric) and the create-item dialog: resolves any staged
+  // New Presentation) and the create-item dialog: resolves any staged
   // theme first, then creates via the single `createItem` operation, which
   // returns the created id directly (never inferred by diffing arrays).
-  const createItem = useCallback(async (input: ItemCreateOptions) => {
+  const createItem = async (input: ItemCreateOptions) => {
     const dedupeKey = JSON.stringify([input.type, input.name, input.themeId ?? null, input.blankSlideMode ?? null, input.playlistId ?? null, input.position ?? null]);
     const inFlight = createItemPromiseRef.current.get(dedupeKey);
     if (inFlight) return inFlight;
@@ -236,7 +237,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const result = await window.castApi.createItem({
+        const result = await castApi.createItem({
           type: input.type,
           title: trimmedName,
           themeId: resolvedThemeId,
@@ -259,43 +260,64 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } finally {
       createItemPromiseRef.current.delete(dedupeKey);
     }
-  }, [mutatePatch, resolveThemeIdForMutation, runOperation, setStatusText]);
+  };
 
-  const createPresentation = useCallback(async () => {
+  const createPresentation = async () => {
     await createItem({ type: 'presentation', name: 'New Presentation' });
-  }, [createItem]);
+  };
 
-  const createEmptyLyric = useCallback(async () => {
-    await createItem({ type: 'lyric', name: 'New Lyric' });
-  }, [createItem]);
+  // Saves a whole lyric (new or existing) in one repository transaction. A new
+  // lyric is selected the way `createItem` selects one; an existing lyric stays
+  // where it is. Errors are left to the caller so the editor can stay open.
+  const saveLyric = async (input: LyricSaveInput) => {
+    await runOperation('Saving lyrics...', async () => {
+      let resolvedThemeId: Id | null = null;
+      if (input.themeId) {
+        resolvedThemeId = await resolveThemeIdForMutation(input.themeId);
+        if (!resolvedThemeId) {
+          throw new Error('Failed to resolve theme. Theme persistence may have failed.');
+        }
+      }
 
-  const createSeparator = useCallback(async () => {
+      const result = await castApi.saveLyric({ ...input, themeId: resolvedThemeId });
+      await mutatePatch(async () => result.patch);
+
+      if (!input.lyricId) {
+        setCurrentDrawerItemRef({ type: 'lyric', id: result.itemId });
+        setContentBrowseSource('project');
+        setRecentlyCreatedId(result.itemId);
+      }
+      setStatusText(input.lyricId ? 'Saved lyrics' : 'Created lyric');
+    });
+  };
+
+  const createSeparator = async () => {
     if (!currentPlaylistId) return;
     const previousIds = new Set(currentPlaylistRows.filter((row) => row.kind === 'separator').map((row) => row.id));
-    const next = await mutatePatch(() => window.castApi.createSeparator(currentPlaylistId, 'New Separator'));
+    const next = await mutatePatch(() => castApi.createSeparator(currentPlaylistId, 'New Separator'));
     setStatusText('Created separator');
     const nextIds = next.playlistEntries
       .filter((row) => row.playlistId === currentPlaylistId && row.kind === 'separator')
       .map((row) => row.id);
     const createdId = findCreatedId(previousIds, nextIds);
     if (createdId) setRecentlyCreatedId(createdId);
-  }, [currentPlaylistId, currentPlaylistRows, mutatePatch, setStatusText]);
+  };
 
-  const renameSeparator = useCallback(async (id: Id, label: string) => {
-    await mutatePatch(() => window.castApi.renameSeparator(id, label));
+  const renameSeparator = async (id: Id, label: string) => {
+    await mutatePatch(() => castApi.renameSeparator(id, label));
     setStatusText(`Renamed separator: ${label}`);
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const setSeparatorColor = useCallback(async (id: Id, colorKey: string | null) => {
-    await mutatePatch(() => window.castApi.setSeparatorColor(id, colorKey));
+  const setSeparatorColor = async (id: Id, colorKey: string | null) => {
+    await mutatePatch(() => castApi.setSeparatorColor(id, colorKey));
     setStatusText('Updated separator color');
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const addItemToPlaylist = useCallback(async (playlistId: Id, itemRef: ItemRef, position?: number): Promise<Id | null> => {
+  const addItemToPlaylist = async (playlistId: Id, itemRef: ItemRef, position?: number): Promise<Id | null> => {
     const previousIds = new Set(
       snapshot?.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id) ?? [],
     );
-    const next = await mutatePatch(() => window.castApi.addItemToPlaylist(playlistId, itemRef, position));
+    const next = await mutatePatch(() => castApi.addItemToPlaylist(playlistId, itemRef, position));
     const nextIds = next.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id);
     const createdId = findCreatedId(previousIds, nextIds);
     setStatusText('Added item to playlist');
@@ -305,54 +327,58 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setContentBrowseSource('playlist');
     }
     return createdId;
-  }, [currentPlaylistId, mutatePatch, setStatusText, snapshot]);
+  };
 
-  const renamePlaylist = useCallback(async (id: Id, name: string) => {
-    await mutatePatch(() => window.castApi.renamePlaylist(id, name));
+  const renamePlaylist = async (id: Id, name: string) => {
+    await mutatePatch(() => castApi.renamePlaylist(id, name));
     setStatusText(`Renamed playlist: ${name}`);
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const reorderPlaylist = useCallback(async (playlistId: Id, newOrder: number) => {
-    await mutatePatch(() => window.castApi.setPlaylistOrder(playlistId, newOrder));
+  const setPlaylistIcon = async (id: Id, icon: string | null) => {
+    await mutatePatch(() => castApi.setPlaylistIcon(id, icon));
+  };
+
+  const reorderPlaylist = async (playlistId: Id, newOrder: number) => {
+    await mutatePatch(() => castApi.setPlaylistOrder(playlistId, newOrder));
     setStatusText('Reordered playlist');
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const movePlaylistRow = useCallback(async (rowId: Id, newOrder: number) => {
-    await mutatePatch(() => window.castApi.movePlaylistRow(rowId, newOrder));
+  const movePlaylistRow = async (rowId: Id, newOrder: number) => {
+    await mutatePatch(() => castApi.movePlaylistRow(rowId, newOrder));
     setStatusText('Moved item');
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const removePlaylistRow = useCallback(async (rowId: Id) => {
-    await mutatePatch(() => window.castApi.removePlaylistRow(rowId));
+  const removePlaylistRow = async (rowId: Id) => {
+    await mutatePatch(() => castApi.removePlaylistRow(rowId));
     setStatusText('Removed item from playlist');
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const renameItem = useCallback(async (itemRef: ItemRef, title: string) => {
+  const renameItem = async (itemRef: ItemRef, title: string) => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.renamePresentation(itemRef.id, title));
+      await mutatePatch(() => castApi.renamePresentation(itemRef.id, title));
     } else {
-      await mutatePatch(() => window.castApi.renameLyric(itemRef.id, title));
+      await mutatePatch(() => castApi.renameLyric(itemRef.id, title));
     }
     setStatusText(`Renamed item: ${title}`);
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const deleteItem = useCallback(async (itemRef: ItemRef) => {
+  const deleteItem = async (itemRef: ItemRef) => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.deletePresentation(itemRef.id));
+      await mutatePatch(() => castApi.deletePresentation(itemRef.id));
     } else {
-      await mutatePatch(() => window.castApi.deleteLyric(itemRef.id));
+      await mutatePatch(() => castApi.deleteLyric(itemRef.id));
     }
     setStatusText('Deleted item');
-  }, [mutatePatch, setStatusText]);
+  };
 
-  const moveItem = useCallback(async (itemRef: ItemRef, direction: 'up' | 'down') => {
+  const moveItem = async (itemRef: ItemRef, direction: 'up' | 'down') => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.movePresentation(itemRef.id, direction));
+      await mutatePatch(() => castApi.movePresentation(itemRef.id, direction));
     } else {
-      await mutatePatch(() => window.castApi.moveLyric(itemRef.id, direction));
+      await mutatePatch(() => castApi.moveLyric(itemRef.id, direction));
     }
     setStatusText(direction === 'up' ? 'Moved item up' : 'Moved item down');
-  }, [mutatePatch, setStatusText]);
+  };
 
   const stateValue = useMemo<NavigationStateValue>(() => ({
     currentPlaylistId,
@@ -386,7 +412,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     slideCountByItem,
   ]);
 
-  const actionsValue = useMemo<NavigationActionsValue>(() => ({
+  const actionsValue = useStableActions<NavigationActionsValue>({
     selectPlaylistEntry,
     selectPlaylistItem,
     browseItem,
@@ -397,44 +423,21 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     clearRecentlyCreated,
     createPlaylist,
     createPresentation,
-    createEmptyLyric,
     createItem,
+    saveLyric,
     createSeparator,
     renameSeparator,
     setSeparatorColor,
     addItemToPlaylist,
     renamePlaylist,
+    setPlaylistIcon,
     renameItem,
     deleteItem,
     moveItem,
     reorderPlaylist,
     movePlaylistRow,
     removePlaylistRow,
-  }), [
-    addItemToPlaylist,
-    armOutputItem,
-    armOutputPlaylistEntry,
-    browseItem,
-    clearOutputItem,
-    clearRecentlyCreated,
-    createEmptyLyric,
-    createItem,
-    createPlaylist,
-    createPresentation,
-    createSeparator,
-    deleteItem,
-    moveItem,
-    movePlaylistRow,
-    removePlaylistRow,
-    renameItem,
-    renamePlaylist,
-    renameSeparator,
-    reorderPlaylist,
-    selectPlaylistEntry,
-    selectPlaylistItem,
-    setCurrentPlaylistId,
-    setSeparatorColor,
-  ]);
+  });
 
   return (
     <NavigationStateContext.Provider value={stateValue}>

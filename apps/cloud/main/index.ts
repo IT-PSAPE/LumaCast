@@ -1,18 +1,29 @@
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeImage, Notification, shell, type Tray } from 'electron';
 import { mkdir } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import type { HostArch, HostPlatform } from '@lumacast/suite';
 import { APP_IDENTITY } from './app-identity';
 import { createMainWindow } from './window';
+import { createRotatingLog, describeError, noopLog, type AppLog } from './app-log';
 import { installApplicationMenu } from './application-menu';
 import { registerIpc } from './ipc';
 import { SelfUpdater } from './self-updater';
+import { BackgroundUpdateMonitor } from './background-updates';
+import { createWindowLifecycle } from './window-lifecycle';
+import { createCloudTray } from './tray';
 import { createPlatformAdapter } from './platform';
 import { createNodePlatformDeps } from './platform/node-deps';
 import type { PlatformEnv } from './platform/adapter';
+import { createQuitGuard, describeBusyOperations } from './quit-guard';
+import { sweepDownloads } from './suite/download-sweep';
 import { CatalogService } from './suite/catalog-service';
+import { InstallRecordStore } from './suite/install-records';
+import { ReplaceJournalStore } from './suite/replace-journal';
 import { SettingsStore } from './suite/settings-store';
 import { SuiteManager } from './suite/suite-manager';
+import { createReleaseTrust, createSelfUpdateTrust } from './suite/release-trust';
+import { TRUSTED_MANIFEST_KEYS } from './trust-keys';
 
 function narrowPlatform(value: NodeJS.Platform): HostPlatform {
   if (value === 'darwin' || value === 'win32' || value === 'linux') return value;
@@ -60,34 +71,53 @@ if (!app.requestSingleInstanceLock()) {
   let mainWindow: BrowserWindow | null = null;
   let manager: SuiteManager | undefined;
   let selfUpdater: SelfUpdater | undefined;
-  let quitting = false;
+  let backgroundUpdates: BackgroundUpdateMonitor | undefined;
+  let tray: Tray | null = null;
+  // Rotating JSON-lines file in app.getPath('logs') (what "Open logs" shows);
+  // a no-op until the app is ready and the folder is known.
+  let log: AppLog = noopLog;
+  // Monitor only: observing does not change Electron's crash behaviour.
+  process.on('uncaughtExceptionMonitor', (error) => log.error('main.uncaught-exception', describeError(error)));
 
-  function openMainWindow(): void {
+  function openMainWindow(): BrowserWindow {
     mainWindow = createMainWindow();
     mainWindow.on('closed', () => {
       mainWindow = null;
     });
+    return mainWindow;
   }
 
-  app.on('second-instance', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
+  const windowLifecycle = createWindowLifecycle({
+    getWindow: () => mainWindow,
+    openWindow: () => openMainWindow(),
   });
+  app.on('second-instance', windowLifecycle.onSecondInstance);
 
   app
     .whenReady()
     .then(async () => {
       if (PLATFORM === 'win32') {
         app.setAppUserModelId(APP_IDENTITY.id);
+      } else if (PLATFORM === 'darwin' && !app.isPackaged) {
+        app.dock?.setIcon(nativeImage.createFromPath(path.join(app.getAppPath(), 'resources', 'icon-mac.png')));
       }
       app.setAboutPanelOptions({
         applicationName: APP_IDENTITY.name,
         applicationVersion: app.getVersion(),
       });
 
+      log = createRotatingLog({ directory: app.getPath('logs') });
+      log.info('main.start', { version: app.getVersion(), platform: PLATFORM, arch: ARCH, packaged: app.isPackaged });
+
       const userDataDir = app.getPath('userData');
       await mkdir(userDataDir, { recursive: true });
       const downloadsDir = path.join(userDataDir, 'downloads');
+      // Nothing is in flight yet: clear interrupted downloads/extracts and
+      // long-stale installers. Never blocks startup on failure.
+      await sweepDownloads(downloadsDir).catch((error: unknown) => {
+        console.error('[main] download sweep failed', error);
+        log.error('main.download-sweep-failed', describeError(error));
+      });
 
       const settings = await SettingsStore.open(path.join(userDataDir, 'settings.json'));
 
@@ -101,12 +131,51 @@ if (!app.requestSingleInstanceLock()) {
         platform: PLATFORM,
         arch: ARCH,
         homeDir: app.getPath('home'),
+        userName: userInfo().username,
         appDataDir: app.getPath('appData'),
         downloadsDir,
+        // The code signature lives on the .app bundle (macOS) or the exe
+        // (Windows). Dev runs and Linux have none, so Cloud counts as unsigned.
+        selfSignaturePath: !app.isPackaged
+          ? undefined
+          : PLATFORM === 'darwin'
+            ? deriveSelfLocation(PLATFORM, process.execPath)
+            : PLATFORM === 'win32'
+              ? process.execPath
+              : undefined,
       };
-      const adapter = createPlatformAdapter(createNodePlatformDeps(env, (p) => shell.trashItem(p)));
+      const records = await InstallRecordStore.open(path.join(userDataDir, 'installs.json'));
+      const journal = await ReplaceJournalStore.open(path.join(userDataDir, 'replace-journal.json'));
+      const adapter = createPlatformAdapter({
+        ...createNodePlatformDeps(env, (p) => shell.trashItem(p)),
+        records,
+        journal,
+      });
+      // Nothing is running yet: finish or undo any replacement that a crash or
+      // power loss interrupted, before the first discovery scan reads the disk.
+      for (const action of (await adapter.recover?.().catch((error: unknown) => {
+        log.error('main.recovery-failed', describeError(error));
+        return [];
+      })) ?? []) {
+        log.info('main.recovery', { app: action.app, path: action.path, outcome: action.outcome, detail: action.detail ?? null });
+      }
 
-      selfUpdater = new SelfUpdater();
+      // The signed-manifest gate: inactive until a trusted key is
+      // embedded in trust-keys.ts, then mandatory for every install, update and
+      // Cloud's own update.
+      const releaseTrust = createReleaseTrust({
+        keys: TRUSTED_MANIFEST_KEYS,
+        fetchAsset: (release, name, maxBytes) => catalog.fetchReleaseAsset(release, name, maxBytes),
+      });
+      selfUpdater = new SelfUpdater({
+        trust: createSelfUpdateTrust({
+          trust: releaseTrust,
+          releaseFor: async (version) => {
+            const find = () => catalog.releasesFor('cloud')?.find((release) => release.version === version);
+            return find() ?? (await catalog.refresh().then(find));
+          },
+        }),
+      });
 
       manager = new SuiteManager({
         settings,
@@ -119,8 +188,39 @@ if (!app.requestSingleInstanceLock()) {
         selfLocation: deriveSelfLocation(PLATFORM, process.execPath),
         selfUpdate: () => selfUpdater!.state(),
         downloadsDir,
+        trust: releaseTrust,
+        log,
       });
-      await manager.initialize();
+      const initialOverview = await manager.initialize();
+
+      backgroundUpdates = new BackgroundUpdateMonitor({
+        initialOverview,
+        refresh: () => manager!.refresh(),
+        checkSelfUpdate: () => selfUpdater!.check(),
+        notify: ({ appName, version }) => {
+          if (!Notification.isSupported()) return;
+          const notification = new Notification({
+            title: `${appName} update available`,
+            body: `Version ${version} is available in LumaCloud.`,
+          });
+          notification.on('click', windowLifecycle.showWindow);
+          notification.show();
+        },
+      });
+
+      let backgroundChecking = false;
+      const applyBackgroundSetting = (enabled: boolean): void => {
+        backgroundUpdates?.setEnabled(enabled);
+        if (enabled && !backgroundChecking) selfUpdater?.scheduleStartupCheck();
+        backgroundChecking = enabled;
+      };
+
+      manager.on('overview-change', (overview) => {
+        backgroundUpdates?.observeOverview(overview);
+        applyBackgroundSetting(overview.settings.checkInBackground);
+      });
+      selfUpdater.on('change', (state) => backgroundUpdates?.observeSelfUpdate(state));
+      applyBackgroundSetting(settings.get().checkInBackground);
 
       registerIpc({ manager, selfUpdater, getWindow: () => mainWindow });
 
@@ -135,51 +235,69 @@ if (!app.requestSingleInstanceLock()) {
 
       openMainWindow();
 
-      // macOS keeps the process alive with no windows; clicking the dock icon
-      // reopens the shell rather than doing nothing.
-      app.on('activate', () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
-          openMainWindow();
-        }
+      tray = createCloudTray({
+        onOpen: windowLifecycle.showWindow,
+        onCheckForUpdates: () => {
+          void backgroundUpdates?.checkNow();
+          void selfUpdater?.check();
+        },
+        onQuit: () => app.quit(),
       });
 
-      selfUpdater.scheduleStartupCheck();
+      app.on('activate', windowLifecycle.onActivate);
+      app.on('window-all-closed', windowLifecycle.onAllWindowsClosed);
+
       if (settings.get().checkOnLaunch) {
         // Fire-and-forget: the window must not wait on a network round trip,
         // and the cached catalog already gave the UI something to render.
-        void manager.refresh();
+        void backgroundUpdates.checkNow();
       }
     })
     .catch((error: unknown) => {
       console.error('[main] app.whenReady failed', error);
+      log.error('main.start-failed', describeError(error));
       app.exit(1);
     });
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
-      app.quit();
-    }
+  // Quit is guarded: cancellable work (queued, downloading) is cancelled, but
+  // an install/removal that is already changing files on disk is allowed to
+  // finish — the user is asked, and "Quit after it finishes" waits for it.
+  const quitGuard = createQuitGuard({
+    operations: () => manager?.operations() ?? [],
+    cancel: (id) => manager!.cancel(id),
+    onOperationChange: (listener) => {
+      const activeManager = manager;
+      activeManager?.on('operation-change', listener);
+      return () => {
+        activeManager?.off('operation-change', listener);
+      };
+    },
+    confirm: async (busy) => {
+      const { message, detail } = describeBusyOperations(busy);
+      const options = {
+        type: 'question' as const,
+        buttons: ['Quit after it finishes', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        message,
+        detail,
+      };
+      const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const { response } = window
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options);
+      return response === 0 ? 'wait' : 'cancel';
+    },
+    quit: () => app.quit(),
   });
 
-  // Quit is deferred once so an in-flight download/queue can drain: any
-  // operation that has not reached the point of no return (actually
-  // installing/removing) is cancelled, rather than left to write a
-  // half-downloaded artifact after the process is gone.
   app.on('before-quit', (event) => {
-    if (quitting || !manager) return;
-    event.preventDefault();
-    quitting = true;
-    const activeManager = manager;
-    void (async () => {
-      try {
-        const cancellable = activeManager
-          .operations()
-          .filter((operation) => operation.status === 'queued' || operation.status === 'downloading');
-        await Promise.all(cancellable.map((operation) => activeManager.cancel(operation.id).catch(() => {})));
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      } finally {
-        app.quit();
-      }
-    })();
+    if (!manager) return;
+    quitGuard.handleBeforeQuit(event);
+  });
+  app.on('will-quit', () => {
+    backgroundUpdates?.stop();
+    tray?.destroy();
+    tray = null;
   });
 }

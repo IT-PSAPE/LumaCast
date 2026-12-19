@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import type { AgentModelInfo, AgentModelVendor, AgentProviderId } from '@lumacast/protocol';
 import { cleanCatalogModelName, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import { withIdleTimeout } from './request-timeout';
+import { classifySdkError, toolCallPart } from './sdk-shared';
 import { ProviderError } from './types';
 import type {
   AssistantPart,
@@ -122,43 +123,18 @@ function mapFinishReason(finishReason: string | null): ProviderStopReason {
   }
 }
 
-function parseToolArguments(rawArguments: string): { arguments: unknown; parseError: string | null } {
-  const trimmed = rawArguments.trim();
-  if (trimmed.length === 0) {
-    return { arguments: {}, parseError: null };
-  }
-  try {
-    return { arguments: JSON.parse(rawArguments) as unknown, parseError: null };
-  } catch (error) {
-    return { arguments: null, parseError: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof OpenAI.APIUserAbortError || (error instanceof Error && error.name === 'AbortError');
-}
-
 function classifyError(error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
-  const message = error instanceof Error ? error.message : String(error);
-  if ((signal?.aborted ?? false) || isAbortError(error)) {
-    return { code: 'aborted', message };
-  }
-  if (error instanceof ProviderError) return { code: error.code, message };
-  if (error instanceof OpenAI.AuthenticationError) return { code: 'auth', message };
-  if (error instanceof OpenAI.RateLimitError) return { code: 'rate_limit', message };
-  if (error instanceof OpenAI.NotFoundError) return { code: 'invalid_model', message };
-  if (error instanceof OpenAI.APIConnectionError) return { code: 'network', message };
+  const classified = classifySdkError(error, signal, OpenAI);
   // Mid-stream errors from OpenAI-compatible providers (notably OpenRouter
   // free-tier rate limits, which arrive after the 200 is already committed)
   // are thrown as a bare `APIError` carrying the numeric code on `error.code`
   // but no typed subclass — treat those 429s like any other rate limit so the
   // caller still sees a retryable `rate_limit` instead of an opaque provider
   // failure.
-  if (error instanceof OpenAI.APIError && (error.status === 429 || String(error.code) === '429')) {
-    return { code: 'rate_limit', message };
+  if (classified.code === 'provider' && error instanceof OpenAI.APIError && (error.status === 429 || String(error.code) === '429')) {
+    return { code: 'rate_limit', message: classified.message };
   }
-  if (error instanceof OpenAI.APIError) return { code: 'provider', message };
-  return { code: 'provider', message };
+  return classified;
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +276,8 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
     const toolCallsByIndex = new Map<number, ToolCallAccumulator>();
     const textChunks: string[] = [];
     let finishReason: string | null = null;
+    let conflictingFinishReasons = false;
+    let sawRefusal = false;
     let usage: { inputTokens: number | null; outputTokens: number | null } | null = null;
 
     const idle = withIdleTimeout(request.signal, this.streamIdleTimeoutMs);
@@ -314,11 +292,12 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
         }
         const choice = chunk.choices?.[0];
         const progress = choice?.delta as (typeof choice.delta & { reasoning?: string; reasoning_content?: string; reasoning_details?: unknown[] }) | undefined;
-        if (progress?.content || progress?.tool_calls?.length || progress?.reasoning || progress?.reasoning_content || progress?.reasoning_details?.length || choice?.finish_reason || chunk.usage) {
+        if (progress?.content || progress?.refusal || progress?.tool_calls?.length || progress?.reasoning || progress?.reasoning_content || progress?.reasoning_details?.length || choice?.finish_reason || chunk.usage) {
           idle.reset();
         }
         if (choice) {
           const delta = choice.delta;
+          if (delta?.refusal) sawRefusal = true;
           if (delta?.content) {
             textChunks.push(delta.content);
             yield { type: 'text_delta', text: delta.content };
@@ -333,18 +312,17 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
                   json: '',
                 };
                 toolCallsByIndex.set(toolCallDelta.index, accumulator);
-                yield { type: 'tool_call_start', id: accumulator.id, name: accumulator.name };
               } else {
                 if (toolCallDelta.id) accumulator.id = toolCallDelta.id;
                 if (toolCallDelta.function?.name) accumulator.name = toolCallDelta.function.name;
               }
               if (toolCallDelta.function?.arguments) {
                 accumulator.json += toolCallDelta.function.arguments;
-                yield { type: 'tool_call_delta', id: accumulator.id, argumentsDelta: toolCallDelta.function.arguments };
               }
             }
           }
           if (choice.finish_reason) {
+            if (finishReason !== null && finishReason !== choice.finish_reason) conflictingFinishReasons = true;
             finishReason = choice.finish_reason;
           }
         }
@@ -363,23 +341,9 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       for (const index of [...toolCallsByIndex.keys()].sort((a, b) => a - b)) {
         const accumulator = toolCallsByIndex.get(index);
         if (!accumulator) continue;
-        const { arguments: parsedArguments, parseError } = parseToolArguments(accumulator.json);
-        yield {
-          type: 'tool_call_end',
-          id: accumulator.id,
-          name: accumulator.name,
-          arguments: parsedArguments,
-          rawArguments: accumulator.json,
-          parseError,
-        };
-        assistantParts.push({
-          type: 'tool_call',
-          id: accumulator.id,
-          name: accumulator.name,
-          arguments: parsedArguments,
-          rawArguments: accumulator.json,
-          parseError,
-        });
+        const part = toolCallPart(accumulator.id, accumulator.name, accumulator.json);
+        yield { ...part, type: 'tool_call_end' };
+        assistantParts.push(part);
       }
 
       if (usage) {
@@ -393,7 +357,9 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       } else if (finishReason === null) {
         yield { type: 'error', code: 'provider', message: 'Stream ended without a finish reason' };
       } else {
-        yield { type: 'done', stopReason: mapFinishReason(finishReason), assistant: assistantParts };
+        const reason = sawRefusal ? 'refusal' : mapFinishReason(finishReason);
+        const malformedCall = assistantParts.some((part) => part.type === 'tool_call' && part.parseError !== null);
+        yield { type: 'done', stopReason: conflictingFinishReasons || (reason === 'tool_use' && malformedCall) ? 'other' : reason, assistant: assistantParts };
       }
     } catch (error) {
       if (idle.didTimeout()) {

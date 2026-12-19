@@ -1,4 +1,4 @@
-// Domain primitive: first-class timers (ADR-0042). A timer is a global named
+// Domain primitive: first-class timers. A timer is a global named
 // entity with its own run state and controls; text elements only link to one
 // via `TextBinding.timerId` (slide-elements.ts). Modelled on ProPresenter 7's
 // timer panel: countdown, countdown-to-a-clock-time, and elapsed/stopwatch
@@ -230,24 +230,5 @@ export function resolveTimerReading(timer: Timer, state: TimerRunState, nowMs: n
     text: formatTimerSeconds(seconds, timer.format),
     phase,
     color: pickThresholdColor(timer.thresholds, seconds, 'countdown'),
-  };
-}
-
-/** countdown 5:00, mm:ss, no overrun. */
-export function createDefaultTimer(input: { id: Id; name: string; order: number; now: string }): Timer {
-  return {
-    id: input.id,
-    name: input.name,
-    kind: 'countdown',
-    durationSeconds: 300,
-    targetTime: null,
-    elapsedStartSeconds: 0,
-    elapsedEndSeconds: null,
-    allowOverrun: false,
-    format: 'mm:ss',
-    thresholds: [],
-    order: input.order,
-    createdAt: input.now,
-    updatedAt: input.now,
   };
 }

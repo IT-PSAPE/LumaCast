@@ -1,21 +1,22 @@
 import type { ClockFormat, TextBinding, TextBindingKind, TextElementPayload } from '@lumacast/composition';
-import { Label, EmptyState, ReacstButton } from '@lumacast/ui';
-import { FieldSelect } from '@renderer/components/form/field';
+import { useEffect, useRef } from 'react';
+import { Button, InspectorField, InspectorSection, Label, Select } from '@lumacast/ui';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
-import { Section } from './inspector-section';
 
+/** The Text link section of a text element: what live value its text shows. */
 export function BindingInspector() {
   const { selectedElement, elementPayloadDraft, setElementPayloadDraft } = useElements();
   const { timers, readings, createTimer } = useTimers();
+  const targetId = selectedElement?.type === 'text' ? selectedElement.id : null;
+  const targetRef = useRef(targetId);
+  targetRef.current = targetId;
+  useEffect(() => {
+    targetRef.current = targetId;
+    return () => { targetRef.current = null; };
+  }, [targetId]);
 
-  if (!selectedElement || !elementPayloadDraft || selectedElement.type !== 'text') {
-    return (
-      <EmptyState.Root>
-        <EmptyState.Title>Select a text element to bind it to a live source.</EmptyState.Title>
-      </EmptyState.Root>
-    );
-  }
+  if (!selectedElement || !elementPayloadDraft || selectedElement.type !== 'text') return null;
 
   const textPayload = elementPayloadDraft as TextElementPayload;
   const binding = textPayload.binding;
@@ -46,8 +47,18 @@ export function BindingInspector() {
 
   async function handleNewTimer() {
     if (binding?.kind !== 'timer') return;
-    const created = await createTimer();
-    if (created) updateBinding({ ...binding, timerId: created.id });
+    try {
+      const created = await createTimer();
+      if (!created || targetRef.current !== targetId) return;
+      setElementPayloadDraft((current) => {
+        if (!current || !('text' in current)) return current;
+        const currentBinding = current.binding;
+        if (currentBinding?.kind !== 'timer' || (currentBinding.timerId ?? null) !== (binding.timerId ?? null)) return current;
+        return { ...current, binding: { ...currentBinding, timerId: created.id } };
+      });
+    } catch {
+      // Timer creation reports failures through the mutation layer.
+    }
   }
 
   function handleClockFormatChange(value: string) {
@@ -59,74 +70,60 @@ export function BindingInspector() {
   const linkedReading = binding?.kind === 'timer' && binding.timerId ? readings[binding.timerId] : undefined;
 
   return (
-    <fieldset className="m-0 min-w-0 border-0 p-0">
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Link to</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <FieldSelect value={selectedKind} onChange={handleKindChange}>
-            <FieldSelect.Option value={'none' satisfies TextBindingKind | 'none'}>None (static text)</FieldSelect.Option>
-            <FieldSelect.Option value={'timer' satisfies TextBindingKind}>Timer</FieldSelect.Option>
-            <FieldSelect.Option value={'clock' satisfies TextBindingKind}>Clock (system time)</FieldSelect.Option>
-            <FieldSelect.Option value={'current-slide-text' satisfies TextBindingKind}>Current slide text</FieldSelect.Option>
-            <FieldSelect.Option value={'next-slide-text' satisfies TextBindingKind}>Next slide text</FieldSelect.Option>
-            <FieldSelect.Option value={'slide-notes' satisfies TextBindingKind}>Slide notes</FieldSelect.Option>
-          </FieldSelect>
-        </Section.Body>
-      </Section.Root>
+    <InspectorSection id="text-link">
+      <InspectorSection.Header>Text link</InspectorSection.Header>
+      <InspectorSection.Body>
+        <InspectorField label="Link to">
+          <Select value={selectedKind} onValueChange={handleKindChange} className="w-full">
+            <Select.Option value="none">None (static text)</Select.Option>
+            <Select.Option value="timer">Timer</Select.Option>
+            <Select.Option value="clock">Clock (system time)</Select.Option>
+            <Select.Option value="current-slide-text">Current slide text</Select.Option>
+            <Select.Option value="next-slide-text">Next slide text</Select.Option>
+            <Select.Option value="slide-notes">Slide notes</Select.Option>
+          </Select>
+        </InspectorField>
 
-      {binding?.kind === 'timer' && (
-        <Section.Root>
-          <Section.Header>
-            <Label.xs>Timer</Label.xs>
-          </Section.Header>
-          <Section.Body>
-            <FieldSelect value={binding.timerId ?? ''} onChange={handleTimerChange}>
-              <FieldSelect.Option value="">Choose a timer</FieldSelect.Option>
-              {timers.map((timer) => (
-                <FieldSelect.Option key={timer.id} value={timer.id}>{timer.name}</FieldSelect.Option>
-              ))}
-            </FieldSelect>
-            <Section.Row>
+        {binding?.kind === 'timer' && (
+          <>
+            <InspectorField label="Timer">
+              <Select value={binding.timerId ?? ''} onValueChange={handleTimerChange} className="w-full">
+                {[{ value: '', label: 'Choose a timer' }, ...timers.map((timer) => ({ value: timer.id, label: timer.name }))].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
+            </InspectorField>
+            <InspectorSection.Row>
               {hasLinkedTimer && (
-                <span className="min-w-0 flex-1 truncate font-mono text-sm tabular-nums text-secondary">
-                  {linkedReading?.text ?? '--:--'}
-                </span>
+                <>
+                  <Label.sm tone="muted" className="w-20 shrink-0">Reading</Label.sm>
+                  <span className="min-w-0 flex-1 truncate font-mono text-label-sm tabular-nums text-primary">
+                    {linkedReading?.text ?? '--:--'}
+                  </span>
+                </>
               )}
-              <ReacstButton variant="ghost" onClick={() => { void handleNewTimer(); }} className={hasLinkedTimer ? 'shrink-0' : 'w-full'}>
+              <Button onClick={() => { void handleNewTimer(); }} fullWidth={!hasLinkedTimer} className="shrink-0">
                 New timer
-              </ReacstButton>
-            </Section.Row>
-          </Section.Body>
-        </Section.Root>
-      )}
+              </Button>
+            </InspectorSection.Row>
+          </>
+        )}
 
-      {binding?.kind === 'clock' && (
-        <Section.Root>
-          <Section.Header>
-            <Label.xs>Clock format</Label.xs>
-          </Section.Header>
-          <Section.Body>
-            <FieldSelect value={binding.clockFormat ?? '12h'} onChange={handleClockFormatChange}>
-              <FieldSelect.Option value={'12h' satisfies ClockFormat}>12-hour (1:23 PM)</FieldSelect.Option>
-              <FieldSelect.Option value={'12h-seconds' satisfies ClockFormat}>12-hour with seconds (1:23:45 PM)</FieldSelect.Option>
-              <FieldSelect.Option value={'24h' satisfies ClockFormat}>24-hour (13:23)</FieldSelect.Option>
-              <FieldSelect.Option value={'24h-seconds' satisfies ClockFormat}>24-hour with seconds (13:23:45)</FieldSelect.Option>
-            </FieldSelect>
-          </Section.Body>
-        </Section.Root>
-      )}
+        {binding?.kind === 'clock' && (
+          <InspectorField label="Format">
+            <Select value={binding.clockFormat ?? '12h'} onValueChange={handleClockFormatChange} className="w-full">
+              <Select.Option value="12h">12-hour (1:23 PM)</Select.Option>
+              <Select.Option value="12h-seconds">12-hour with seconds (1:23:45 PM)</Select.Option>
+              <Select.Option value="24h">24-hour (13:23)</Select.Option>
+              <Select.Option value="24h-seconds">24-hour with seconds (13:23:45)</Select.Option>
+            </Select>
+          </InspectorField>
+        )}
 
-      {(binding?.kind === 'current-slide-text' || binding?.kind === 'next-slide-text' || binding?.kind === 'slide-notes') && (
-        <Section.Root>
-          <Section.Body>
-            <p className="text-xs text-tertiary">
-              This element will display the live value when the output is connected to a presentation. In the editor, a placeholder is shown.
-            </p>
-          </Section.Body>
-        </Section.Root>
-      )}
-    </fieldset>
+        {(binding?.kind === 'current-slide-text' || binding?.kind === 'next-slide-text' || binding?.kind === 'slide-notes') && (
+          <Label.sm tone="muted">
+            This element will display the live value when the output is connected to a presentation. In the editor, a placeholder is shown.
+          </Label.sm>
+        )}
+      </InspectorSection.Body>
+    </InspectorSection>
   );
 }

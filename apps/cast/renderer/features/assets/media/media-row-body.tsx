@@ -1,20 +1,37 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import type { MediaItemProps } from './media-bin-types';
 import { useMediaContextActions } from './use-media-context-actions';
-import { useContextMenuTrigger } from '../../../components/overlays/context-menu';
-import { SelectableRow } from '../../../components/display/selectable-row';
+import { Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
-export function MediaRowBody({ asset, isActive, onAssignLayer, onArmVideo }: MediaItemProps) {
-  const { handleReplaceSource, handleDelete } = useMediaContextActions(asset);
+export function MediaRowBody(props: MediaItemProps) {
+  const { asset, isActive, onAssignLayer, onArmVideo } = props;
+  const { handleReplaceSource, handleDelete: handleDeleteSingle } = useMediaContextActions(asset);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
   const {
     state: { programMode, programSingleSurface },
     actions: { setProgramSingleSurface },
   } = useWorkbench();
 
-  function handleAssignLayer() {
+  async function handleDelete() {
+    if (props.onDeleteResource) {
+      await props.onDeleteResource(asset.id);
+      return;
+    }
+    await handleDeleteSingle();
+  }
+
+  function handleAssignLayer(event: React.MouseEvent<HTMLElement>) {
+    const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    const selectionOnly = props.onSelectionClick?.(asset.id, modifiers) ?? false;
+    if (selectionOnly) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if ((asset.type === 'video') && programMode === 'single' && programSingleSurface !== 'program') {
       setProgramSingleSurface('program');
     }
@@ -27,23 +44,35 @@ export function MediaRowBody({ asset, isActive, onAssignLayer, onArmVideo }: Med
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        ref={triggerRef}
-        selected={isActive}
+      <ListRow
+        selected={isActive || Boolean(props.isResourceSelected)}
         onClick={handleAssignLayer}
-        className="h-12 focus-visible:ring-2 focus-visible:ring-brand"
+        surfaceRef={triggerRef}
+        surfaceProps={{
+          ...triggerHandlers,
+          'data-shortcut-id': asset.id,
+          onKeyDown: (event) => {
+            if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {
+              triggerHandlers.onKeyDown(event);
+            }
+          },
+          onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
+          onKeyDownCapture: (event) => {
+            if (isCollectionContextMenuShortcut(event)) props.onContextMenuTarget?.(asset.id);
+          },
+          onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
+        }}
       >
-        <SelectableRow.Leading>
-          <div className="relative h-10 w-10 overflow-hidden rounded bg-tertiary/40">
+        <ListRow.Leading>
+          <div className="relative size-8 overflow-hidden rounded-control bg-secondary">
             <MediaThumbnail asset={asset} />
           </div>
-        </SelectableRow.Leading>
-        <div className="flex min-w-0 flex-1 flex-col text-left">
-          <span className="truncate text-sm font-medium">{asset.name}</span>
-          <span className="truncate text-xs uppercase tracking-wide text-tertiary">{asset.type}</span>
-        </div>
-      </SelectableRow.Root>
+        </ListRow.Leading>
+        <ListRow.Content>
+          <Label.md>{asset.name}</Label.md>
+          <span className="text-annotation uppercase text-tertiary">{asset.type}</span>
+        </ListRow.Content>
+      </ListRow>
       <MediaContextMenuItems
         onReplaceSource={() => { void handleReplaceSource().catch(() => undefined); }}
         onDelete={() => { void handleDelete().catch(() => undefined); }}
@@ -51,3 +80,5 @@ export function MediaRowBody({ asset, isActive, onAssignLayer, onArmVideo }: Med
     </>
   );
 }
+
+export const MediaRow = withContextMenu(MediaRowBody, 'MediaRow');

@@ -11,12 +11,14 @@ export {
   type OverlayPlaybackMode,
   type OverlayPlaybackState,
   type OverlayRenderLayer,
-} from './overlay-playback';
+  type OverlayAnimationInput,
+  type OverlayPlaybackInput,
+} from './overlay-playback.js';
 
 export {
   resolveAdjacentAssetAllowingUnset,
   resolveAdjacentAssetRequiringCurrent,
-} from './playlist-navigation';
+} from './playlist-navigation.js';
 
 export {
   resolveLayerClearPlan,
@@ -24,7 +26,7 @@ export {
   type LayerClearPlan,
   type MediaLayerTarget,
   type PresentationLayerKey,
-} from './layer-transitions';
+} from './layer-transitions.js';
 
 export {
   resolveMediaResidencyPlan,
@@ -34,4 +36,16 @@ export {
   type MediaResidencySlide,
   type MediaResidencyStage,
   type MediaResidencyTier,
-} from './media-residency';
+} from './media-residency.js';
+
+export {
+  decideMediaActivation,
+  type MediaActivationDecision,
+  type MediaActivationInput,
+} from './media-activation.js';
+
+export {
+  projectMediaClockTime,
+  shouldSeekMediaClock,
+  type MediaClockProjectionInput,
+} from './media-clock.js';

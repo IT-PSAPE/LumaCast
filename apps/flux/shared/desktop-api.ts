@@ -9,20 +9,35 @@
 // user script that reads the bridge. Photo metadata and edit types come from
 // @lumacast/photo-model, which is renderer-safe by construction.
 import type { AgentSettings, Recipe } from '@lumacast/photo-model';
+import type { AppCommand } from './app-command';
+import type { PhotoCommand } from './photo-command';
+
+/** The only preview frame retained in a named main-process cache slot. */
+export type PreviewPurpose = 'compare-original';
+
+/** What the renderer is told after the catalog was restored from its backup. */
+export type RecoveryNotice = { damagedPath: string };
 
 export interface DesktopAPI {
-  command: (name: string, args?: unknown) => Promise<any>;
+  /** `process.platform`, for platform-correct shortcut labels. */
+  platform: string;
+  command: PhotoCommand;
   chooseImport: (folder?: boolean) => Promise<string[]>;
   chooseDirectory: () => Promise<string | null>;
   chooseRelink: () => Promise<string | null>;
+  /** Renders a viewer frame in main and resolves to a `lumaflux://preview/<token>` URL. */
   preview: (
     id: string,
     recipe?: Recipe,
     maxDimension?: number,
+    purpose?: PreviewPurpose,
   ) => Promise<string>;
   assetUrl: (id: string, revision: number) => string;
   pathsForFiles: (files: File[]) => string[];
   onChange: (callback: () => void) => () => void;
+  onMenuCommand: (callback: (command: AppCommand) => void) => () => void;
   settings: () => Promise<AgentSettings>;
   updateSettings: (enabled: boolean, roots: string[]) => Promise<AgentSettings>;
+  /** Resolves the restore notice once (null thereafter, or if no restore happened). */
+  takeRecoveryNotice: () => Promise<RecoveryNotice | null>;
 }

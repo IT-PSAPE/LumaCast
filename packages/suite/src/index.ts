@@ -6,6 +6,7 @@
 export * from './types';
 export {
   SUITE_ORGANIZATION,
+  SUITE_REPOSITORY,
   SUITE_APPS,
   SUITE_APP_IDS,
   LEGACY_MANAGED_IDENTITIES,
@@ -23,5 +24,16 @@ export {
   parseUpdateMetadata,
   updateMetadataFileNameFor,
 } from './catalog';
-export { selectInstallArtifact } from './artifacts';
+export { selectInstallArtifact, isSafeArtifactName } from './artifacts';
 export { deriveAppState } from './state';
+export {
+  MANIFEST_FILE_NAME,
+  MANIFEST_SCHEMA,
+  MANIFEST_MAX_BYTES,
+  MANIFEST_SIGNATURE_FILE_NAME,
+  MANIFEST_SIGNATURE_MAX_BYTES,
+  parseReleaseManifest,
+  manifestAsset,
+  type ManifestAsset,
+  type ReleaseManifest,
+} from './manifest';

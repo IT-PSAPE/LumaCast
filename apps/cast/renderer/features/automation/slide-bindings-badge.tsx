@@ -3,11 +3,11 @@ import type { MediaAsset } from '@lumacast/composition';
 import type { Cue, TriggerBinding } from '@lumacast/automation';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useAutomation } from './automation-context';
-import { CueIcon, MacroIcon } from './cue-icons';
+import { CueIcon, AutomationIcon } from './cue-icons';
 
 export function SlideBindingsBadge({ slideId }: { slideId: Id }) {
   const {
-    state: { cues, macros },
+    state: { cues, automations },
     actions: { getBindingsForSourceTriggers },
   } = useAutomation();
   const { mediaAssets } = useProjectContent();
@@ -16,16 +16,16 @@ export function SlideBindingsBadge({ slideId }: { slideId: Id }) {
   if (bindings.length === 0) return null;
 
   const cueById = new Map(cues.map((cue) => [cue.id, cue]));
-  const macroIds = new Set(macros.map((macro) => macro.id));
+  const automationIds = new Set(automations.map((automation) => automation.id));
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-[2px] bg-primary p-1 shadow-sm">
+    <span className="inline-flex items-center gap-1.5 rounded-hairline bg-primary p-1 shadow-sm">
       {bindings.map((binding) => (
         <SlideBindingBadgeIcon
           key={binding.id}
           binding={binding}
           cue={cueById.get(binding.targetId)}
-          macroExists={macroIds.has(binding.targetId)}
+          automationExists={automationIds.has(binding.targetId)}
           mediaAssets={mediaAssets}
         />
       ))}
@@ -33,15 +33,15 @@ export function SlideBindingsBadge({ slideId }: { slideId: Id }) {
   );
 }
 
-function SlideBindingBadgeIcon({ binding, cue, macroExists, mediaAssets }: {
+function SlideBindingBadgeIcon({ binding, cue, automationExists, mediaAssets }: {
   binding: TriggerBinding;
   cue: Cue | undefined;
-  macroExists: boolean;
+  automationExists: boolean;
   mediaAssets: Pick<MediaAsset, 'id' | 'type'>[];
 }) {
-  if (binding.targetType === 'macro') {
-    return macroExists ? <MacroIcon size={16} strokeWidth={1.9} className="text-secondary" /> : null;
+  if (binding.targetType === 'automation') {
+    return automationExists ? <AutomationIcon className="size-icon-md text-secondary" /> : null;
   }
   if (!cue) return null;
-  return <CueIcon cue={cue} mediaAssets={mediaAssets} size={16} strokeWidth={1.9} className="text-secondary" />;
+  return <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-md text-secondary" />;
 }

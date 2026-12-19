@@ -81,15 +81,6 @@ export function resolvePinnedLyricItemRef(
   return resolveCurrentPlaylistItemRef(currentItemRef, rows);
 }
 
-export function extractPlaylistItemRefs(rows: PlaylistRow[]): ItemRef[] {
-  const refs: ItemRef[] = [];
-  for (const row of rows) {
-    if (!isItemRow(row)) continue;
-    refs.push(getPlaylistEntryItemRef(row));
-  }
-  return refs;
-}
-
 /** Item rows only, in playlist order — separators never count as a "next"/"previous" stop for output advance. */
 function itemRowsOf(rows: PlaylistRow[]): PlaylistItemEntry[] {
   return rows.filter(isItemRow);
@@ -108,16 +99,6 @@ export function nextItemRow(rows: PlaylistRow[], currentRowId: Id | null): Playl
   if (index === -1 || index >= itemRows.length - 1) return null;
   const next = itemRows[index + 1];
   return { rowId: next.id, itemRef: getPlaylistEntryItemRef(next) };
-}
-
-export function previousItemRow(rows: PlaylistRow[], currentRowId: Id | null): PlaylistRowLookup | null {
-  const itemRows = itemRowsOf(rows);
-  if (itemRows.length === 0 || !currentRowId) return null;
-
-  const index = itemRows.findIndex((row) => row.id === currentRowId);
-  if (index <= 0) return null;
-  const previous = itemRows[index - 1];
-  return { rowId: previous.id, itemRef: getPlaylistEntryItemRef(previous) };
 }
 
 export function findCreatedId(previousIds: Set<Id>, currentIds: Id[]): Id | null {

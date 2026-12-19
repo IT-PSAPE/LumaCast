@@ -1,26 +1,36 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
+import { itemRefKey } from '../../contexts/use-project-content';
 import { ItemIcon } from '../../components/display/entity-icon';
-import { SelectableRow } from '../../components/display/selectable-row';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
-import { useContextMenuTrigger } from '../../components/overlays/context-menu';
+import { ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { writeItemDragData } from '../../utils/item-drag';
 import type { ItemLike, ItemProps } from './item-bin-types';
 import { ItemContextMenuItems } from './item-context-menu-items';
 import { useDeleteItem } from './use-delete-item';
 import { useDuplicateItem } from './use-duplicate-item';
 
-export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, slides, isSelected, isEditing, isFirst, isLast, onOpen, onRename, onMove }: ItemProps<T>) {
+export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, isMultiSelected = false, isEditing, onRenameStarted, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
   const renameRef = useRef<RenameFieldHandle>(null);
   const handleDelete = useDeleteItem(itemRef, item.title);
   const handleDuplicate = useDuplicateItem(itemRef, item.title);
-  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete(); } });
+  const targets = actionItemRefs?.length ? actionItemRefs : [itemRef];
+  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({
+    onDelete: () => {
+      if (targets.length > 1) void onDeleteItems?.(targets);
+      else void handleDelete();
+    },
+  });
 
   useEffect(() => {
-    if (isEditing) renameRef.current?.startEditing();
-  }, [isEditing]);
+    if (isEditing) {
+      renameRef.current?.startEditing();
+      onRenameStarted?.();
+    }
+  }, [isEditing, onRenameStarted]);
 
-  function handleOpen() {
-    onOpen(itemRef);
+  function handleOpen(event: React.MouseEvent<HTMLElement>) {
+    onOpen(itemRef, event);
   }
 
   function handleDragStart(event: React.DragEvent<HTMLElement>) {
@@ -33,25 +43,17 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, slides, isSe
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        ref={triggerRef}
-        selected={isSelected}
+      <ListRow
+        selected={isSelected || isMultiSelected}
         onClick={handleOpen}
-        className="h-9 cursor-grab focus-visible:ring-2 focus-visible:ring-brand"
-        draggable
-        onDragStart={handleDragStart}
+        surfaceRef={triggerRef}
+        surfaceProps={{ ...triggerHandlers, 'data-deck-item-key': itemRefKey(itemRef), draggable: true, onDragStart: handleDragStart, className: 'cursor-grab' }}
       >
-        <SelectableRow.Leading>
-          <ItemIcon entity={itemRef} size={14} strokeWidth={1.75} />
-        </SelectableRow.Leading>
-        <SelectableRow.Label>
-          <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" />
-        </SelectableRow.Label>
-        <SelectableRow.Trailing>
-          <span className="text-xs text-tertiary">{slides.length} {slides.length === 1 ? 'slide' : 'slides'}</span>
-        </SelectableRow.Trailing>
-      </SelectableRow.Root>
+        <ListRow.Leading><ItemIcon entity={itemRef} /></ListRow.Leading>
+        <ListRow.Content>
+          <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="text-label-sm" />
+        </ListRow.Content>
+      </ListRow>
       <ItemContextMenuItems
         itemRef={itemRef}
         renameRef={renameRef}
@@ -60,7 +62,12 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, slides, isSe
         onMove={onMove}
         onDelete={() => { void handleDelete(); }}
         onDuplicate={handleDuplicate ? () => { void handleDuplicate(); } : undefined}
+        actionItemRefs={actionItemRefs}
+        onDeleteItems={onDeleteItems}
+        onMoveItems={onMoveItems}
       />
     </>
   );
 }
+
+export const ItemBinRow = withContextMenu(ItemBinRowBody, 'ItemBinRow') as typeof ItemBinRowBody;

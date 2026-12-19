@@ -8,12 +8,23 @@
 // dependency — neither family needs anything from `@core/domain`.
 // ---------------------------------------------------------------------------
 
-export type NdiOutputName = 'audience' | 'stage';
+/**
+ * The NDI senders that can run at once. `audience` and `stage` belong to the output channels of those names; the others
+ * serve channels the operator adds.
+ */
+export const NDI_OUTPUT_NAMES = ['audience', 'stage', 'aux-1', 'aux-2'] as const;
+export type NdiOutputName = (typeof NDI_OUTPUT_NAMES)[number];
 
-export interface NdiOutputState {
-  audience: boolean;
-  stage: boolean;
+export function isNdiOutputName(value: unknown): value is NdiOutputName {
+  return (NDI_OUTPUT_NAMES as readonly unknown[]).includes(value);
 }
+
+/** One value per sender. */
+export function ndiOutputRecord<T>(create: (name: NdiOutputName) => T): Record<NdiOutputName, T> {
+  return Object.fromEntries(NDI_OUTPUT_NAMES.map((name) => [name, create(name)])) as Record<NdiOutputName, T>;
+}
+
+export type NdiOutputState = Record<NdiOutputName, boolean>;
 
 export type NdiSourceStatus = 'idle' | 'live';
 
@@ -51,8 +62,8 @@ export type NdiTakeReason =
   | 'sequential'
   | 'jump'
   | 'crossItem'
-  | 'macro';
-export const NDI_TAKE_REASONS = ['sequential', 'jump', 'crossItem', 'macro'] as const satisfies readonly NdiTakeReason[];
+  | 'automation';
+export const NDI_TAKE_REASONS = ['sequential', 'jump', 'crossItem', 'automation'] as const satisfies readonly NdiTakeReason[];
 
 export type NdiFrameDropReason =
   | 'backpressure'
@@ -210,6 +221,12 @@ export interface NdiDiagnostics {
   availabilityDrops: Record<NdiOutputName, NdiOutputAvailabilityDropCounts>;
   sourceStatus: NdiSourceStatus;
   lastError: string | null;
+  /** The output host exhausted its restart attempts. Restart the app to recover. */
+  hostRestartRequired?: boolean;
+  /** The output host is being restarted automatically. */
+  hostRestarting?: boolean;
+  /** Changes when the output host exits and existing direct transports become invalid. */
+  hostGeneration?: number;
 }
 
 export interface SystemProcessMetrics {
@@ -232,6 +249,17 @@ export interface SystemMetricsSnapshot {
   capturedAtMs: number;
   uptimeSeconds: number;
   main: SystemProcessMetrics;
+}
+
+/**
+ * Machine figures for the status bar: the app's CPU and memory across all of
+ * its processes, plus free space of the one volume the app is asked about.
+ */
+export interface SystemFigures {
+  cpuPercent: number;
+  memoryBytes: number;
+  /** Null when no volume is being watched or it cannot be read. */
+  diskFreeBytes: number | null;
 }
 
 export interface LogSessionSummary {

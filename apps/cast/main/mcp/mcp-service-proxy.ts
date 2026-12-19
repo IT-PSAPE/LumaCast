@@ -10,24 +10,24 @@ import {
   type AgentPrincipal,
   type AgentMcpClient,
 } from '@lumacast/protocol';
-import { ACTION_METADATA, type ActionId, type ActionRiskClass } from '@lumacast/commands';
+import type { ActionId } from '@lumacast/commands';
 import type { AgentActionBroker } from '../agent/action-broker';
 import type { AgentConfigStore } from '../agent/agent-config-store';
 import { EXCLUDED_ACTION_IDS, serialiseToolResult } from '../agent/agent-runtime';
-import { SessionGrants, decideAction, principalKey, resolvePrincipalPermissions } from '../agent/permission-policy';
+import { SessionGrants, decideToolAction, principalKey, resolvePrincipalPermissions } from '../agent/permission-policy';
 import type { AgentMcpServiceLike } from './mcp-service';
 import type { McpCallResult, McpHostClient, McpHostCommand, McpHostEvent, McpResourceSpec } from './mcp-host-protocol';
 
 /**
- * The main-process half of the MCP transport (ADR-0039): forks `mcp-host.js`
+ * The main-process half of the MCP transport: forks `mcp-host.js`
  * (bundled by `electron.vite.config.ts`'s utility-host plugin), keeps it fed
  * with the current tool/client roster, and answers every `call` event the
  * host forwards by running the *same* permission resolution and
- * `AgentActionBroker` dispatch the in-app assistant uses (ADR-0037/0038) —
+ * `AgentActionBroker` dispatch the in-app assistant uses —
  * there is no second execution path to keep in sync.
  *
  * Lifecycle mirrors the persistence/NDI utility-process hosts: fail-stop, no
- * auto-restart on an unexpected exit (ADR-0014). `start()`/`stop()` resolve
+ * auto-restart on an unexpected exit. `start()`/`stop()` resolve
  * once the fork (or its teardown) is under way; they do not wait for the
  * host's own `ready`/`stopped` round trip to update `status()`, matching how
  * the NDI proxy's construction does not block on its own `ready` event.
@@ -138,7 +138,9 @@ export class McpService implements AgentMcpServiceLike {
   private port: number | null = null;
   private endpoint: string | null = null;
   private lastError: string | null = null;
-  private stopping = false;
+  private startRequested = false;
+  private stopping: Promise<void> | null = null;
+  private readonly pendingCalls = new Map<AbortController, { clientId: string; requestId: string }>();
   private pendingStopResolve: (() => void) | null = null;
   private readonly statusListeners = new Set<(status: AgentMcpStatus) => void>();
 
@@ -152,7 +154,9 @@ export class McpService implements AgentMcpServiceLike {
   }
 
   async start(): Promise<void> {
-    if (this.host) return; // already forked (or forking)
+    this.startRequested = true;
+    if (this.stopping) await this.stopping;
+    if (!this.startRequested || this.host) return;
 
     let host: UtilityProcess;
     try {
@@ -171,8 +175,13 @@ export class McpService implements AgentMcpServiceLike {
     host.stderr?.on('data', (chunk: Buffer | string) => {
       console.error(`[mcp-host] ${String(chunk)}`);
     });
-    host.on('message', (event: McpHostEvent) => this.handleHostEvent(event));
-    host.on('exit', (code) => this.handleExit(code));
+    host.on('message', (event: McpHostEvent) => {
+      if (this.host !== host || (this.pendingStopResolve && event.type !== 'stopped')) return;
+      this.handleHostEvent(event);
+    });
+    host.on('exit', (code) => {
+      if (this.host === host) this.handleExit(code);
+    });
 
     const config = this.configStore.load();
     this.postToHost({
@@ -184,38 +193,40 @@ export class McpService implements AgentMcpServiceLike {
     });
   }
 
-  async stop(): Promise<void> {
-    const host = this.host;
-    if (!host) {
-      this.running = false;
-      this.port = null;
-      this.endpoint = null;
-      this.emitStatus();
-      return;
+  stop(): Promise<void> {
+    this.startRequested = false;
+    if (this.stopping) return this.stopping;
+    if (!this.host) return Promise.resolve();
+    this.stopping = this.stopHost(this.host).finally(() => { this.stopping = null; });
+    return this.stopping;
+  }
+
+  /** Revoke pending approvals immediately, including calls queued behind another prompt. */
+  cancelClientCalls(clientId?: string): void {
+    for (const [controller, call] of this.pendingCalls) {
+      if (clientId === undefined || clientId === call.clientId) controller.abort();
     }
+  }
 
-    this.stopping = true;
-    this.postToHost({ type: 'stop' });
-
+  private async stopHost(host: UtilityProcess): Promise<void> {
+    this.cancelClientCalls();
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pendingStopResolve = null;
-        resolve();
-      }, DEFAULT_STOP_TIMEOUT_MS);
+      const timer = setTimeout(resolve, DEFAULT_STOP_TIMEOUT_MS);
       this.pendingStopResolve = () => {
         clearTimeout(timer);
-        this.pendingStopResolve = null;
         resolve();
       };
+      this.postToHost({ type: 'stop' });
     });
-
+    this.pendingStopResolve = null;
+    // Detach before kill: the exit event can arrive after a replacement
+    // host has started and belongs only to this instance.
+    this.host = null;
     try {
       host.kill();
     } catch {
       // Already gone.
     }
-    this.host = null;
-    this.stopping = false;
     this.running = false;
     this.port = null;
     this.endpoint = null;
@@ -286,6 +297,11 @@ export class McpService implements AgentMcpServiceLike {
       case 'call':
         void this.handleCall(event);
         break;
+      case 'cancel-call':
+        for (const [controller, call] of this.pendingCalls) {
+          if (call.requestId === event.requestId) controller.abort();
+        }
+        break;
       case 'stopped':
         this.pendingStopResolve?.();
         break;
@@ -293,18 +309,16 @@ export class McpService implements AgentMcpServiceLike {
   }
 
   private handleExit(code: number | null): void {
-    const wasStopping = this.stopping;
+    if (this.pendingStopResolve) {
+      this.pendingStopResolve();
+      return;
+    }
+    this.cancelClientCalls();
     this.host = null;
     this.running = false;
     this.port = null;
     this.endpoint = null;
-    if (wasStopping) {
-      this.stopping = false;
-      this.pendingStopResolve?.();
-      this.emitStatus();
-      return;
-    }
-    // Fail-stop (ADR-0014 style): never auto-restarted. The user (or startup,
+    // Fail-stop: never auto-restarted. The user (or startup,
     // if `mcp.enabled`) triggers a fresh `start()`.
     this.lastError = `The MCP server stopped unexpectedly (exit code ${String(code)}).`;
     this.emitStatus();
@@ -322,12 +336,25 @@ export class McpService implements AgentMcpServiceLike {
   }
 
   private async handleCall(event: Extract<McpHostEvent, { type: 'call' }>): Promise<void> {
-    const result = await this.executeCall(event);
-    this.postToHost({ type: 'call-result', requestId: event.requestId, result });
+    const host = this.host;
+    const controller = new AbortController();
+    this.pendingCalls.set(controller, { clientId: event.clientId, requestId: event.requestId });
+    let result: McpCallResult;
+    try {
+      result = await this.executeCall(event, controller.signal);
+    } catch (error) {
+      result = { ok: false, error: error instanceof Error ? error.message : 'MCP call failed' };
+    } finally {
+      this.pendingCalls.delete(controller);
+    }
+    if (host === this.host && !this.stopping) {
+      this.postToHost({ type: 'call-result', requestId: event.requestId, result });
+    }
   }
 
-  private async executeCall(event: Extract<McpHostEvent, { type: 'call' }>): Promise<McpCallResult> {
+  private async executeCall(event: Extract<McpHostEvent, { type: 'call' }>, signal: AbortSignal): Promise<McpCallResult> {
     const config = this.configStore.load();
+    if (!config.mcp.enabled) return { ok: false, error: 'MCP is disabled' };
     const client = config.mcp.clients.find((candidate) => candidate.id === event.clientId);
     if (!client) return { ok: false, error: 'Unknown MCP client' };
 
@@ -337,7 +364,7 @@ export class McpService implements AgentMcpServiceLike {
     let rawParams: unknown;
     if (event.kind === 'tool') {
       const resolved = actionIdFromToolName(event.actionId ?? '');
-      if (!resolved) return { ok: false, error: `Unknown tool: ${event.actionId ?? ''}` };
+      if (!resolved || EXCLUDED_ACTION_IDS.has(resolved)) return { ok: false, error: `Unknown tool: ${event.actionId ?? ''}` };
       actionId = resolved;
       rawParams = event.params;
     } else {
@@ -359,8 +386,7 @@ export class McpService implements AgentMcpServiceLike {
     if (!permissions) return { ok: false, error: 'Unknown MCP client' };
 
     const key = principalKey(principal);
-    const risk: ActionRiskClass = ACTION_METADATA[actionId].risk;
-    const { decision, interlockEnabled } = decideAction(permissions, this.grants, key, risk);
+    const { decision, interlockEnabled, grantableRisk } = decideToolAction(permissions, this.grants, key, actionId);
     if (decision === 'deny') return { ok: false, error: 'Denied by permission settings' };
 
     const window = this.getWindow();
@@ -371,13 +397,15 @@ export class McpService implements AgentMcpServiceLike {
     const batchId = this.broker.beginBatch(principal);
     let response: AgentActionResponse;
     try {
-      response = await this.broker.request({ principal, actionId, params, decision, interlockEnabled, batchId });
+      response = await this.broker.request({ principal, actionId, params, decision, interlockEnabled, batchId }, { signal });
     } finally {
       this.broker.endBatch(batchId, principal);
     }
 
-    if ((response.outcome === 'succeeded' || response.outcome === 'failed') && response.alwaysAllow) {
-      this.grants.grant(key, response.alwaysAllow);
+    if (signal.aborted) return { ok: false, error: 'Cancelled' };
+    if (decision === 'ask' && grantableRisk && (response.outcome === 'succeeded' || response.outcome === 'failed')
+      && response.alwaysAllow === grantableRisk) {
+      this.grants.grant(key, grantableRisk);
     }
     if (response.outcome === 'succeeded') return mapSuccessResult(response.result);
     if (response.outcome === 'failed') return { ok: false, error: response.error };

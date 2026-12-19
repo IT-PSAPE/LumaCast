@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import { createId, nowIso } from '@lumacast/kernel';
-import type { ActionId, ActionRiskClass } from '@lumacast/commands';
+import type { ActionId } from '@lumacast/commands';
 import { ACTION_METADATA, ACTION_RISK_CLASSES } from '@lumacast/commands';
 import type {
   AgentActionResponse,
@@ -21,12 +21,12 @@ import type { AgentActionBroker } from './action-broker';
 import type { AgentConfigStore } from './agent-config-store';
 import type { AgentCredentialStore } from './credential-store';
 import type { AgentThreadStore } from './thread-store';
-import { SessionGrants, decideAction, principalKey, resolvePrincipalPermissions } from './permission-policy';
+import { SessionGrants, decideAction, decideToolAction, principalKey, resolvePrincipalPermissions } from './permission-policy';
 import { createProviderAdapter } from './providers';
 import type { AssistantPart, ProviderErrorCode, ProviderMessage, ProviderToolDefinition } from './providers';
 
 /**
- * The in-app assistant's model loop (ADR-0038).
+ * The in-app assistant's model loop.
  *
  * Everything a provider call needs — the API key, the base URL, the streamed
  * HTTP response — stays in main. The renderer sends text and renders the
@@ -34,7 +34,7 @@ import type { AssistantPart, ProviderErrorCode, ProviderMessage, ProviderToolDef
  * never talks to a provider.
  *
  * Effects run the other way: the loop turns a model's tool call into an
- * `AgentActionRequest` and lets the renderer execute it (ADR-0037), so an
+ * `AgentActionRequest` and lets the renderer execute it, so an
  * agent's writes land in the same undo history and the same mutation queue as
  * the user's own edits. One assistant turn's tool calls run sequentially
  * inside a single broker batch, which is what makes a twenty-action turn cost
@@ -246,11 +246,10 @@ export class AgentRuntime {
 
   /**
    * Starts a run and returns its id immediately; everything the run produces
-   * arrives as `AgentThreadEvent`s. Rejects only for failures that are the
-   * caller's fault and knowable synchronously (no such thread, a run already
-   * in flight). A misconfigured provider or a missing key is the *run's*
-   * failure, not the call's, so it is reported as a `run_error` event on the
-   * thread the user is looking at.
+   * arrives as `AgentThreadEvent`s. Rejects before starting a run if the
+   * thread is unavailable, a reply is already in flight, or the assistant
+   * cannot be configured to run. The initial user message must also be
+   * written successfully before the call is acknowledged.
    */
   async sendMessage(input: AgentSendMessageInput): Promise<{ runId: string }> {
     const { threadId, text } = input;
@@ -266,19 +265,34 @@ export class AgentRuntime {
 
     const precondition = this.checkPreconditions(thread, config);
     if (precondition) {
-      this.emit({ type: 'run_error', threadId, code: precondition.code, message: precondition.message });
-      this.emit({ type: 'run_finished', threadId, runId, reason: 'error' });
-      return { runId };
+      // No message has been persisted and no run has started. Reject so the
+      // caller can retain the draft and offer an explicit retry.
+      throw new Error(precondition.message);
     }
 
+    // A failed first write must reject the send so the renderer can recover
+    // the draft. Once this succeeds, later failures belong to the run.
+    this.deps.threadStore.appendMessage(threadId, {
+      role: 'user',
+      parts: [{ type: 'text', text }],
+      usage: null,
+    });
     const controller = new AbortController();
     this.active.set(threadId, { runId, controller });
     // Deliberately not awaited: the run outlives this call and reports
     // through events.
-    void this.run(thread, runId, text, config, controller).finally(() => {
-      const current = this.active.get(threadId);
-      if (current?.runId === runId) this.active.delete(threadId);
-    });
+    void this.run(thread, runId, config, controller)
+      .catch((error: unknown) => {
+        // The assistant placeholder can fail after the user message is saved.
+        // Report the failure and release the thread.
+        const message = error instanceof Error ? error.message : String(error);
+        this.emit({ type: 'run_error', threadId, code: 'internal', message });
+        this.emit({ type: 'run_finished', threadId, runId, reason: 'error' });
+      })
+      .finally(() => {
+        const current = this.active.get(threadId);
+        if (current?.runId === runId) this.active.delete(threadId);
+      });
 
     return { runId };
   }
@@ -286,6 +300,11 @@ export class AgentRuntime {
   /** Aborts the provider stream and any in-flight action request for this thread. No-op when nothing is running. */
   stopGeneration(threadId: Id): void {
     this.active.get(threadId)?.controller.abort();
+  }
+
+  /** Stops runs using an obsolete configuration, including pending permission prompts. */
+  stopAll(): void {
+    for (const run of this.active.values()) run.controller.abort();
   }
 
   // --- Preconditions -----------------------------------------------------
@@ -313,7 +332,6 @@ export class AgentRuntime {
   private async run(
     thread: AgentThread,
     runId: string,
-    text: string,
     config: AgentConfig,
     controller: AbortController,
   ): Promise<void> {
@@ -328,11 +346,6 @@ export class AgentRuntime {
     // registers the key with the log redactor.
     const apiKey = this.deps.credentialStore.getKey(provider) as string;
 
-    this.deps.threadStore.appendMessage(threadId, {
-      role: 'user',
-      parts: [{ type: 'text', text }],
-      usage: null,
-    });
     const assistant = this.deps.threadStore.appendMessage(threadId, {
       role: 'assistant',
       parts: [],
@@ -362,14 +375,14 @@ export class AgentRuntime {
 
       const adapter = this.createAdapter(provider, { apiKey, baseUrl: agentProviderBaseUrl(config, provider) });
       const tools = this.buildTools();
-      const system = await this.buildSystemPrompt(config, principal, controller.signal);
+      const system = await this.buildSystemPrompt(config, principal, permissions, controller.signal);
 
       const history = this.deps.threadStore.get(threadId);
       const messages: ProviderMessage[] = historyToProviderMessages(
         (history?.messages ?? []).filter((message) => message.id !== assistant.id),
       );
 
-      for (let iteration = 0; iteration < MAX_ITERATIONS && finish === null; iteration += 1) {
+      for (let iteration = 0; iteration < MAX_ITERATIONS && finish === null && !controller.signal.aborted; iteration += 1) {
         turnCount = iteration + 1;
         let currentText: Extract<AgentMessagePart, { type: 'text' }> | null = null;
         const turnCalls: PendingToolCall[] = [];
@@ -497,12 +510,17 @@ export class AgentRuntime {
         if (controller.signal.aborted) finish = 'stopped';
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      parts.push({ type: 'error', code: 'internal', message });
-      this.emit({ type: 'run_error', threadId, code: 'internal', message });
-      finish = 'error';
+      if (controller.signal.aborted) {
+        finish = 'stopped';
+      } else {
+        const message = error instanceof Error ? error.message : String(error);
+        parts.push({ type: 'error', code: 'internal', message });
+        this.emit({ type: 'run_error', threadId, code: 'internal', message });
+        finish = 'error';
+      }
     }
 
+    if (controller.signal.aborted && finish === null) finish = 'stopped';
     if (finish === null) finish = 'max_iterations';
 
     if (finish === 'stopped' || finish === 'error') {
@@ -560,6 +578,10 @@ export class AgentRuntime {
       return;
     }
     const actionId = call.actionId;
+    if (EXCLUDED_ACTION_IDS.has(actionId)) {
+      settle('denied', null, 'This tool is unavailable to the assistant');
+      return;
+    }
 
     // Invalid parameters are the model's mistake, not the user's: they are
     // answered as a tool error the model can correct on the next turn, and
@@ -577,8 +599,7 @@ export class AgentRuntime {
       return;
     }
 
-    const risk: ActionRiskClass = ACTION_METADATA[actionId].risk;
-    const { decision, interlockEnabled } = decideAction(context.permissions, this.grants, context.key, risk);
+    const { decision, interlockEnabled, grantableRisk: risk } = decideToolAction(context.permissions, this.grants, context.key, actionId);
 
     if (decision === 'deny') {
       settle('denied', null, 'Denied by permission settings');
@@ -602,12 +623,20 @@ export class AgentRuntime {
         { signal: context.signal },
       );
     } catch (error) {
+      if (context.signal.aborted) {
+        settle('cancelled', null, 'Cancelled');
+        return;
+      }
       settle('failed', null, error instanceof Error ? error.message : String(error));
       return;
     }
 
-    if (response.outcome !== 'denied' && response.outcome !== 'cancelled' && response.alwaysAllow) {
-      this.grants.grant(context.key, response.alwaysAllow);
+    if (context.signal.aborted) {
+      settle('cancelled', null, 'Cancelled');
+      return;
+    }
+    if (risk && decision === 'ask' && (response.outcome === 'succeeded' || response.outcome === 'failed') && response.alwaysAllow === risk) {
+      this.grants.grant(context.key, risk);
     }
 
     if (response.outcome === 'succeeded') {
@@ -644,29 +673,40 @@ export class AgentRuntime {
   private async buildSystemPrompt(
     config: AgentConfig,
     principal: AgentPrincipal,
+    permissions: NonNullable<ReturnType<typeof resolvePrincipalPermissions>>,
     signal: AbortSignal,
   ): Promise<string> {
     const sections = [SYSTEM_PREAMBLE];
     const instructions = config.instructions.trim();
     if (instructions.length > 0) sections.push(`User instructions:\n${instructions}`);
 
+    const actionId = 'project.getOverview';
+    const key = principalKey(principal);
+    const risk = ACTION_METADATA[actionId].risk;
+    const { decision, interlockEnabled } = decideAction(permissions, this.grants, key, risk);
+    if (decision === 'deny' || signal.aborted) return sections.join('\n\n');
+
     try {
       const response = await this.deps.broker.request(
         {
           principal,
-          actionId: 'project.getOverview' as ActionId,
+          actionId,
           params: {},
-          decision: 'auto',
-          interlockEnabled: false,
+          decision,
+          interlockEnabled,
           batchId: null,
         },
         { signal },
       );
+      if (signal.aborted) return sections.join('\n\n');
+      if (decision === 'ask' && (response.outcome === 'succeeded' || response.outcome === 'failed') && response.alwaysAllow === risk) {
+        this.grants.grant(key, risk);
+      }
       if (response.outcome === 'succeeded') {
         sections.push(`Current project:\n${serialiseToolResult(response.result)}`);
       }
     } catch (error) {
-      console.warn('[AgentRuntime] Could not read the project overview for the system prompt:', error);
+      if (!signal.aborted) console.warn('[AgentRuntime] Could not read the project overview for the system prompt:', error);
     }
 
     return sections.join('\n\n');

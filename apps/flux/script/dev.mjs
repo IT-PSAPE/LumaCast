@@ -24,6 +24,7 @@ function resolveElectron() {
   } catch (error) {
     throw new Error(
       `Cannot resolve Electron from apps/flux. Run an install at the workspace root. (${error.message})`,
+      { cause: error },
     );
   }
 }

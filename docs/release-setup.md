@@ -1,28 +1,38 @@
 # Release and signing setup
 
-LumaCast uses one reusable pipeline for every app: `.github/workflows/ci-release.yml`.
-One gating workflow, `.github/workflows/ci.yml`, runs on pull request, push to
-`main`, and manual dispatch; it detects which apps the change affects
-(`tool/ci/affected-apps.mjs`) and calls the pipeline with the `app` input once
-per affected app (ADR-0047).
+[CI](../.github/workflows/ci.yml) selects affected apps on pull requests and
+pushes to `main`. A manual run accepts `all`, `affected`, or a comma-separated
+list of apps. All seven use [shared validation](../.github/workflows/ci-validate.yml).
+Only Cast, Cloud, Flux, and Chord use the [publishing workflow](../.github/workflows/ci-release.yml).
 
-## Workflow
+## Validation
 
-Every pull request and every push to `main` runs the detector, then CI for each
-affected app. A manual dispatch chooses its apps through the `apps` input
-(`all`, `affected`, or a comma-separated list). Validation is
-`node tool/ci/run.mjs --app <app> --e2e`, the same command that reproduces it
-locally (`npm run ci -- --app <app>`):
+After installing dependencies, run `npm run ci -- --app cast --e2e` to
+reproduce Cast validation. This opens Electron and runs the browser test.
 
-1. dependency installation and native packages
-2. TypeScript (root plus the app workspace) and architecture checks
-3. unit tests scoped to the app, its packages, and the shared tool tests; NDI tests (Cast only)
-4. `npm run build:<app>` for the calling app (`@lumacast/cast`, `@lumacast/cloud`, `@lumacast/flux`, `@lumacast/chord`)
-5. Playwright end-to-end tests (Cast only)
+- Linux checks types, lint, architecture, scoped unit tests, the app build,
+  and startup with an isolated profile. Cast also checks NDI and Playwright.
+- macOS and Windows repeat typechecking, unit tests, the build, and startup.
+- The coverage job measures all workspaces together and verifies portable playback.
+- The Cast release workflow builds the native addon on all three platforms
+  and checks IOSurface transfer on macOS.
 
-Only a push to `main` can release, and only when the calling app's manifest
-`apps/<app>/package.json#version` is a stable `major.minor.patch` strictly
-greater than its baseline (the same file before the push):
+Electron 44 installs its binary lazily when required. CI explicitly prepares the
+selected app's runtime before native or end-to-end checks; Linux sandbox setup
+uses the helper beside that verified binary, including app-local npm layouts.
+Locally, `node tool/ci/run.mjs --app cast --only runtime` prepares just the runtime.
+Native, launch and end-to-end selections include this prerequisite automatically.
+
+The required CI result rejects failed detection, missing application jobs, and
+any selected app whose validation did not succeed. Skipped jobs are accepted
+only for apps that were not selected. Stream's OS audio helpers and Zoom SDK
+integrations require their separate platform checks; this shared validation
+does not exercise real capture devices or provider sessions.
+
+For release-enabled apps, a push to `main` can publish when the manifest
+`apps/<app>/package.json#version` is a stable release version strictly greater
+than its baseline (the same file before the push). Flux may additionally carry
+a numeric build revision (`major.minor.patch+<number>`).
 
 - An unchanged version stops after validation.
 - A missing baseline never auto-releases. Cloud and Flux have no history, so
@@ -34,13 +44,15 @@ greater than its baseline (the same file before the push):
   fails instead of handing the latest slot or feed to an old version.
 - An already published `<app>-v<version>` tag is a no-op for installers; the
   feed job still runs so it can heal.
-- A manual dispatch is CI-only and never packages.
+- A manual dispatch is CI-only unless `release` is checked. On `main`, that
+  request may publish an unpublished version without a baseline increase;
+  it still refuses versions older than the highest published release.
 
 There is no prerelease workflow; prerelease versions fail the gate.
 
 ## Releases and feeds
 
-All apps release from the same `IT-PSAPE/LumaCast` repository:
+Release-enabled apps publish from the same `IT-PSAPE/LumaCast` repository:
 
 - Each version release is an immutable `<app>-v<version>` tag carrying raw
   installers and raw `latest*.yml` updater metadata.
@@ -59,26 +71,109 @@ All apps release from the same `IT-PSAPE/LumaCast` repository:
   draft, uploaded, then published, so no empty visible feed ever appears.
 
 LumaCloud reads this same release list through the GitHub Releases API to
-offer installs, updates, and downgrades of every app (ADR-0044): a version is
+offer installs, updates, and downgrades of every app. A version is
 installable only when its `<app>-v<version>` (or legacy Cast `v<version>`)
 release is published, not a draft or prerelease, and carries `latest*.yml`.
 Feed releases are never installable from Cloud.
 
 ## Build matrix
 
-Every app packages Windows, macOS, and Linux with the same formula. The workflow
-pins Node.js `22.13.0` and runs `electron-builder --projectDir apps/<app>`
-with `--win`, `--mac`, or `--linux`.
+All seven apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
+The runtime requires 64-bit Windows 10 or newer, or a 64-bit Linux distribution
+supported by both Chromium and its vendor. Electron 44 removes Windows `ia32`
+and Linux `armv7l`; the existing x64 release matrix is unaffected. See the
+[versioned platform policy](https://github.com/electron/electron/blob/v44.10.2/README.md#platform-support).
+Keep every app's exact Electron dependency and Flux's explicit builder runtime
+pin aligned with the root lockfile. Resolve test binaries from the app's
+manifest so npm hoisting cannot select another app's runtime.
+
+Release-enabled apps package Windows, macOS, and Linux. The workflow pins
+Node.js through `.nvmrc` and runs electron-builder with `--win`, `--mac`, or
+`--linux`. Cast packages from its app directory after preparing its Stream resources.
 
 | Runner | Output | Architecture |
 | --- | --- | --- |
 | `windows-latest` | NSIS installer | x64 |
-| `macos-14` | DMG and ZIP | x64 |
+| `macos-15` | DMG and ZIP | Runner architecture |
 | `ubuntu-latest` | AppImage and DEB | x64 |
 
 Each platform uploads its installer, archive, blockmap, and `latest*.yml`
 metadata under an app-specific artifact name (`release-<app>-<platform>`). The
 version job combines them into one `<app>-v<version>` release.
+
+### Cast Stream resources
+
+Cast requires approved release bundles. Create a ZIP for each runner platform
+and architecture, review its redistribution rights, then pin its SHA-256 in
+repository variables. The ZIP root contains the following files.
+
+| Path | Contents |
+| --- | --- |
+| `bundle.json` | `{"format":1,"platform":"darwin","arch":"arm64"}`, matching the runner and target |
+| `ffmpeg/bin/ffmpeg` or `ffmpeg/bin/ffmpeg.exe` | LGPL FFmpeg with SRT and RIST output, AAC, and the platform encoders checked by `prepare-media-engine.mjs` |
+| `ffmpeg/bin/*.dll` | Windows shared-build DLLs, if applicable |
+| `ffmpeg/third-party/NOTICE.md` and `COPYING.LGPL` | Notices and applicable license for the exact build |
+| `ffmpeg/third-party/corresponding-source.tar.gz` and `build-materials.tar.gz` | Complete corresponding source and build materials for the exact binary and its dependencies |
+| `zoom-sdk/SDK/` | Windows x64 SDK root containing `h`, `lib/sdk.lib`, and `bin`, or the complete macOS `ZoomSDK` directory including companion frameworks and helpers |
+| `zoom-sdk/Plugins/ZoomAudioDevice.driver` | macOS audio plug-in from the same SDK |
+| `zoom-sdk/OSS-LICENSE.pdf` | Zoom SDK notices approved for redistribution |
+
+Use the Luma Suite Meeting SDK downloads from Zoom Marketplace. Preserve
+macOS framework symlinks in the ZIP. Windows and macOS require native SDKs.
+The Linux x64 SDK archive may be retained under `zoom-sdk/` in private build
+inputs. It is excluded from installers because the Linux SDK lacks the
+Production Studio sender interface used here. macOS FFmpeg must link only system libraries. Linux x64
+FFmpeg must link only the base C/C++ runtime, and the build checks its
+dependencies with `readelf`. Build against a compatible Linux baseline.
+Application audio and Zoom are unavailable on Linux. The release script builds
+the audio helper and Zoom addon on supported platforms using the native toolchain.
+
+Configure these repository variables before releasing Cast.
+
+- `CAST_WINDOWS_BUNDLE_URL`, `CAST_MACOS_BUNDLE_URL`, `CAST_LINUX_BUNDLE_URL`
+  contain HTTPS ZIP URLs.
+- `CAST_WINDOWS_BUNDLE_SHA256`, `CAST_MACOS_BUNDLE_SHA256`,
+  `CAST_LINUX_BUNDLE_SHA256` contain the corresponding 64-character digests.
+- `LUMASTREAM_GOOGLE_CLIENT_ID` is the public Google OAuth client ID.
+- `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
+  Windows and macOS builds.
+
+For GitHub assets, use the API URL
+`https://api.github.com/repos/OWNER/REPO/releases/assets/ID`. The workflow
+uses its own token for this repository. Draft assets require the packaging
+job's `contents: write` permission. Checkout does not persist credentials,
+and the preparation script removes the token before running native builds.
+Set `CAST_RELEASE_BUNDLE_TOKEN` only
+for a separate private repository, with read access to its release assets.
+Keep SDK archives private. Never publish the build-input draft or attach
+these ZIPs to a public release. Keep OAuth client secrets out of the build.
+
+For a manual preparation run, leave publishing unchecked.
+
+- Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from
+  [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
+  the media engine and its source and build materials for bundle assembly.
+- Select `cast,cloud` and `cast_resources=package` to check both sets of installers
+  on all three platforms without signing, uploading or publishing them.
+
+For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,
+then set exactly one of `CAST_RELEASE_BUNDLE_URL` or
+`CAST_RELEASE_BUNDLE_PATH` to the approved ZIP. Run
+`npm run build:ndi-native`, then `npm run dist:mac --workspace apps/cast` or
+the matching `dist:win` or `dist:linux` command on the target platform.
+Windows needs the .NET 8 SDK and
+Visual Studio build tools, macOS needs Xcode command line tools, and Linux
+needs `binutils`. Packaging checks the copied resources before creating
+installers. Missing configuration, mismatched checksums or architecture,
+unsupported FFmpeg features, and missing resources fail the release.
+Windows preserves the approved FFmpeg executable's original bytes during
+signing so the packaged checksum remains verifiable. The app and installer
+retain their configured signing behavior.
+
+The default Windows FFmpeg download used by the standalone Stream preparation
+script does not include the full corresponding source package. Do not
+distribute it until the applicable LGPL materials are provided. Cast releases
+use the approved bundle instead.
 
 Only Cast builds the native NDI addon (`npm run build:ndi-native`). Installer
 names and the Cast product ID (`com.lumacast.app`, `LumaCast-<version>-<mac|win|linux>.<ext>`)
@@ -93,9 +188,10 @@ YAML with `js-yaml`, which is a root devDependency.
 ## Repository permissions
 
 The reusable workflow defaults to `contents: read` and grants `contents: write`
-only to the version-release and feed jobs. Each app wrapper grants
+only to the version-release and feed jobs. Each release-enabled app wrapper grants
 `contents: write` on its reusable-call job and passes `secrets: inherit` so
-optional signing secrets reach packaging. The repository-level default may remain read-only.
+optional signing secrets reach packaging. Stream and Soundboard call only the
+read-only validation workflow. The repository-level default may remain read-only.
 
 Check the current setting with:
 
@@ -117,7 +213,7 @@ gh secret set APPLE_APP_SPECIFIC_PASSWORD
 gh secret set APPLE_TEAM_ID
 ```
 
-Without them, the workflow produces unsigned macOS artifacts.
+Without them, the workflow produces unsigned macOS artifacts, emits a CI warning, and the release notes flag macOS as unsigned. The release still publishes.
 
 ## Windows signing
 
@@ -129,7 +225,82 @@ gh secret set WIN_CSC_LINK
 gh secret set WIN_CSC_KEY_PASSWORD
 ```
 
-Without them, the workflow produces unsigned Windows artifacts. Linux artifacts are unsigned.
+Without them, the workflow produces unsigned Windows artifacts, emits a CI warning, and the release notes flag Windows as unsigned. The release still publishes. Linux artifacts are unsigned.
+
+## Cloud trust policy and signing parity
+
+LumaCloud's own signature is the trust anchor for everything it installs. While Cloud
+ships unsigned, managed apps install with an "Unverified publisher" label.
+**Once Cloud ships signed, the policy flips with no code change:**
+
+- Every managed app (Cast, Flux, Chord, Soundboard, Stream) must be signed by
+  the **same Apple Developer team** (macOS) and the **same Windows
+  publisher** (certificate common name), and macOS builds must be
+  **notarized**. A Developer ID build that is not notarized is refused by
+  Gatekeeper's `spctl` assessment.
+- Anything else is refused at install time: a different team or publisher, an
+  unsigned download, an invalid signature, or a signature Cloud cannot check.
+  Cloud also refuses to install if it cannot read its own signature.
+- Signing secrets are per workflow and optional, so one app released without
+  them (or with a different certificate) will not install from a signed Cloud.
+  Before enabling signing on Cloud, confirm all five apps' workflows have the
+  same `APPLE_*` and `WIN_CSC_*` secrets, then release every app once signed.
+
+Cloud's self-update feed pins the Windows publisher automatically:
+electron-builder writes the signing certificate's common name into the feed
+config as `publisherName`, and `electron-updater` rejects an update signed by
+anyone else.
+
+## Signed release manifest (pinned key)
+
+Cloud can prove a release is yours, without code-signing certificates, with an
+Ed25519 key you hold.
+Every version release then carries two extra assets:
+
+- `suite-manifest.json`: schema, app id, version, tag, `keyId`, and every asset's
+  name, size and SHA-512 (base64), plus the digest of each `latest*.yml`.
+- `suite-manifest.json.sig`: the base64 Ed25519 signature of the exact manifest
+  bytes.
+
+CI signs in the release job (`node tool/release/sign-manifest.mjs`) from the
+secret `SUITE_MANIFEST_SIGNING_KEY` (PKCS8 PEM). Without the secret the step
+warns and the release publishes without a manifest, matching the other signing
+steps.
+
+### Owner setup (two commands)
+
+```bash
+# 1. Create the keypair. The private key goes where you choose (outside the
+#    repository, or an ignored *.pem path); the script prints the public entry.
+node tool/release/generate-manifest-key.mjs ~/keys/lumacast-suite-manifest.pem
+
+# 2. Store the private key as the repository secret.
+gh secret set SUITE_MANIFEST_SIGNING_KEY < ~/keys/lumacast-suite-manifest.pem
+```
+
+Then paste the printed line (`{ id: '...', publicKey: '...' },`) into
+`TRUSTED_MANIFEST_KEYS` in `apps/cloud/main/trust-keys.ts`. Back the private key
+up offline; it never goes in the repository (`*.pem` and `*.key` are ignored).
+
+### Turning enforcement on
+
+While `TRUSTED_MANIFEST_KEYS` is empty, Cloud behaves as before. Once it lists a
+key, Cloud requires a valid manifest for every install, update and downgrade of
+every app, and for its own update, and fails closed with "Release signature
+missing or invalid". So, in this order:
+
+1. Set the secret (above) and release every managed app once, so each has a
+   signed manifest. Check a release carries `suite-manifest.json` and
+   `suite-manifest.json.sig`.
+2. Release Cloud itself signed, then ship the Cloud build that embeds the key.
+   Older releases without a manifest stop installing from that build.
+
+### Key rotation
+
+Add the new entry to `TRUSTED_MANIFEST_KEYS` beside the old one and ship Cloud.
+Replace the secret with the new private key so new releases are signed with it
+(the `keyId` in each manifest picks the matching entry). Remove the old entry
+only when no release you still want installable was signed with it.
 
 ## Cutting a release
 
@@ -155,9 +326,10 @@ version; it only heals the `<app>-feed` from the published release.
 
 ## Auto-update
 
-Packaged builds use `electron-updater` against their app's `<app>-feed`
-metadata. Cast wires the runtime updater end to end: installed builds check for
-updates after launch and expose `Check for Updates…` in the native application
-menu, and macOS auto-update requires a properly signed build. Cloud and Flux are
-blank shells: only generic packaging and feeds are configured for them, with no
-runtime updater yet.
+LumaCloud owns runtime update checks. Cast has no updater, startup check, or
+manual update-check menu. Cloud discovers managed-app versions through the
+release catalog and uses `electron-updater` against `cloud-feed` for itself.
+Its background checks only notify; downloads and installations require explicit
+user action. Cloud self-updates on macOS require a properly signed build.
+Keep each app's `<app>-feed` metadata publishing: release discovery and older
+shipped clients still use it.

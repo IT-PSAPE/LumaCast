@@ -4,7 +4,7 @@
 // `registerIpc` is the thin binding that wires it to real `ipcMain`, real
 // `shell` effects, and this window's push channels — mirroring
 // apps/flux/main/index.ts's sender-validated `ipcMain.handle` wrapper.
-import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { isSuiteAppId, type AppRelease, type SuiteAppId } from '@lumacast/suite';
 import type {
@@ -24,10 +24,7 @@ import {
 } from './ipc-channels';
 import { isApprovedExternalUrl } from './navigation-policy';
 
-// Narrow interfaces rather than the concrete SuiteManager/SelfUpdater classes:
-// a fake satisfying these shapes needs no Electron runtime, which is what
-// lets tests/apps/cloud/main/ipc.test.ts exercise `createIpcHandlers` under
-// plain Node/vitest.
+// Handlers depend only on the methods they call.
 export interface IpcSuiteManager {
   overview(): SuiteOverview;
   refresh(): Promise<SuiteOverview>;
@@ -56,6 +53,7 @@ export interface IpcSelfUpdater {
 export interface IpcEffects {
   showItemInFolder: (path: string) => void;
   openExternal: (url: string) => Promise<void>;
+  openLogs: () => Promise<void>;
 }
 
 export type IpcHandlerMap = Record<IpcChannel, (...args: unknown[]) => unknown>;
@@ -76,6 +74,7 @@ const operationIdSchema = z.string().min(1).max(128);
 const settingsPatchSchema = z.object({
   installScope: z.enum(['user', 'system']).optional(),
   checkOnLaunch: z.boolean().optional(),
+  checkInBackground: z.boolean().optional(),
 });
 
 const uninstallOptionsSchema = z.object({
@@ -138,6 +137,8 @@ export function createIpcHandlers(
       await effects.openExternal(url);
     },
 
+    [IPC_CHANNELS.openLogs]: async () => effects.openLogs(),
+
     [IPC_CHANNELS.checkForSelfUpdate]: async () => selfUpdater.check(),
 
     [IPC_CHANNELS.installSelfUpdate]: async () => {
@@ -159,6 +160,10 @@ export function registerIpc(options: RegisterIpcOptions): void {
       shell.showItemInFolder(path);
     },
     openExternal: (url) => shell.openExternal(url),
+    openLogs: async () => {
+      const failure = await shell.openPath(app.getPath('logs'));
+      if (failure) throw new Error(`Could not open the log folder: ${failure}`);
+    },
   };
   const handlers = createIpcHandlers(manager, selfUpdater, effects);
 

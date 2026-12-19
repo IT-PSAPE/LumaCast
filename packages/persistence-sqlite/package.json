@@ -4,5 +4,11 @@
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "description": "SQLite-backed persistence for the cast repository: schema migrations, the CastRepository store, and deterministic test-support helpers."
+  "description": "SQLite-backed persistence for the cast repository: schema migrations, the CastRepository store, and deterministic test-support helpers.",
+  "dependencies": {
+    "@lumacast/automation": "file:../automation",
+    "@lumacast/composition": "file:../composition",
+    "@lumacast/kernel": "file:../kernel",
+    "@lumacast/protocol": "file:../protocol"
+  }
 }

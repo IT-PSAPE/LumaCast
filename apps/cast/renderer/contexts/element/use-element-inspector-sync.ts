@@ -8,6 +8,8 @@ import { hasGeometryChange, payloadSignature } from '../../utils/element-context
 
 interface UseElementInspectorSyncInput {
   selectedElementId: Id | null;
+  sourceKey: Id | null;
+  isMultiSelection: boolean;
   baseElements: SlideElement[];
   isCanvasInteracting: boolean;
   draftElements: Record<Id, Partial<SlideElement>>;
@@ -48,8 +50,46 @@ function hasMatchingInspectorDraft(current: ElementInspectorDraft | null, select
   );
 }
 
+function inspectorDraftFromElement(element: SlideElement): ElementInspectorDraft {
+  return {
+    x: element.x,
+    y: element.y,
+    width: element.width,
+    height: element.height,
+    rotation: element.rotation,
+    opacity: element.opacity,
+    zIndex: element.zIndex,
+  };
+}
+
+function mergeInspectorDraftWithBase(
+  current: ElementInspectorDraft | null,
+  previousBase: SlideElement,
+  nextBase: SlideElement,
+  isMultiSelection: boolean,
+): ElementInspectorDraft {
+  if (!current) return inspectorDraftFromElement(nextBase);
+  const mergeValue = (currentValue: number, previousValue: number, nextValue: number): number =>
+    currentValue === previousValue ? nextValue : currentValue;
+
+  return {
+    // A batch position operation is authoritative while multiple elements
+    // are selected. Keeping the primary's pre-batch X/Y here would make its
+    // pending single-element autosave undo the selection move.
+    x: isMultiSelection ? nextBase.x : mergeValue(current.x, previousBase.x, nextBase.x),
+    y: isMultiSelection ? nextBase.y : mergeValue(current.y, previousBase.y, nextBase.y),
+    width: mergeValue(current.width, previousBase.width, nextBase.width),
+    height: mergeValue(current.height, previousBase.height, nextBase.height),
+    rotation: mergeValue(current.rotation, previousBase.rotation, nextBase.rotation),
+    opacity: mergeValue(current.opacity, previousBase.opacity, nextBase.opacity),
+    zIndex: mergeValue(current.zIndex, previousBase.zIndex, nextBase.zIndex),
+  };
+}
+
 export function useElementInspectorSync({
   selectedElementId,
+  sourceKey,
+  isMultiSelection,
   baseElements,
   isCanvasInteracting,
   draftElements,
@@ -63,13 +103,24 @@ export function useElementInspectorSync({
 
   const lastAutoSaveKeyRef = useRef('');
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const targetRef = useRef({ selectedElementId, sourceKey });
+  targetRef.current = { selectedElementId, sourceKey };
   const previousSelectedIdRef = useRef<Id | null>(null);
+  const previousSourceKeyRef = useRef<Id | null>(null);
+  const previousSyncedBaseElementRef = useRef<SlideElement | null>(null);
   const lastSelectedSyncKeyRef = useRef('');
   const wasCanvasInteractingRef = useRef(false);
   const lastCanvasInteractionEndRef = useRef(0);
   const selectedBaseElement = selectedElementId
     ? baseElements.find((element) => element.id === selectedElementId) ?? null
     : null;
+  const hasSelectedElementDraft = selectedElementId !== null && draftOwnerElementId === selectedElementId;
+  const selectedElementDraft = hasSelectedElementDraft
+    ? elementDraft
+    : selectedBaseElement ? inspectorDraftFromElement(selectedBaseElement) : null;
+  const selectedElementPayloadDraft = hasSelectedElementDraft && elementPayloadDraft
+    ? elementPayloadDraft
+    : selectedBaseElement?.payload ?? null;
 
   useEffect(() => {
     const wasCanvasInteracting = wasCanvasInteractingRef.current;
@@ -85,33 +136,39 @@ export function useElementInspectorSync({
       setElementPayloadDraft((current) => (current === null ? current : null));
       setDraftOwnerElementId((current) => (current === null ? current : null));
       previousSelectedIdRef.current = null;
+      previousSourceKeyRef.current = null;
+      previousSyncedBaseElementRef.current = null;
       lastSelectedSyncKeyRef.current = '';
       return;
     }
-    const selectionChanged = previousSelectedIdRef.current !== selectedBaseElement.id;
+    const selectionChanged = previousSelectedIdRef.current !== selectedBaseElement.id
+      || previousSourceKeyRef.current !== sourceKey;
     const nextSyncKey = `${selectedBaseElement.id}|${selectedBaseElement.x}|${selectedBaseElement.y}|${selectedBaseElement.width}|${selectedBaseElement.height}|${selectedBaseElement.rotation}|${selectedBaseElement.opacity}|${selectedBaseElement.zIndex}|${payloadSignature(selectedBaseElement.payload)}`;
     if (!selectionChanged && (isCanvasInteracting || nextSyncKey === lastSelectedSyncKeyRef.current)) return;
     previousSelectedIdRef.current = selectedBaseElement.id;
+    previousSourceKeyRef.current = sourceKey;
     lastSelectedSyncKeyRef.current = nextSyncKey;
+    const previousBase = previousSyncedBaseElementRef.current;
+    previousSyncedBaseElementRef.current = selectedBaseElement;
     setDraftOwnerElementId((current) => (current === selectedBaseElement.id ? current : selectedBaseElement.id));
-    setElementDraft((current) => {
-      if (hasMatchingInspectorDraft(current, selectedBaseElement)) return current;
-      return {
-        x: selectedBaseElement.x,
-        y: selectedBaseElement.y,
-        width: selectedBaseElement.width,
-        height: selectedBaseElement.height,
-        rotation: selectedBaseElement.rotation,
-        opacity: selectedBaseElement.opacity,
-        zIndex: selectedBaseElement.zIndex,
-      };
-    });
-    setElementPayloadDraft((current) => {
-      if (payloadSignature(current) === payloadSignature(selectedBaseElement.payload)) return current;
-      return JSON.parse(JSON.stringify(selectedBaseElement.payload)) as SlideElement['payload'];
-    });
+    if (!selectionChanged && previousBase?.id === selectedBaseElement.id) {
+      setElementDraft((current) => mergeInspectorDraftWithBase(current, previousBase, selectedBaseElement, isMultiSelection));
+      setElementPayloadDraft((current) => {
+        if (current && payloadSignature(current) !== payloadSignature(previousBase.payload)) return current;
+        return JSON.parse(JSON.stringify(selectedBaseElement.payload)) as SlideElement['payload'];
+      });
+    } else {
+      setElementDraft((current) => {
+        if (hasMatchingInspectorDraft(current, selectedBaseElement)) return current;
+        return inspectorDraftFromElement(selectedBaseElement);
+      });
+      setElementPayloadDraft((current) => {
+        if (payloadSignature(current) === payloadSignature(selectedBaseElement.payload)) return current;
+        return JSON.parse(JSON.stringify(selectedBaseElement.payload)) as SlideElement['payload'];
+      });
+    }
     if (selectionChanged) setLockAspectRatio(false);
-  }, [isCanvasInteracting, selectedBaseElement]);
+  }, [isCanvasInteracting, isMultiSelection, selectedBaseElement, sourceKey]);
 
   useEffect(() => {
     if (!selectedElementId || !elementDraft) return;
@@ -167,7 +224,10 @@ export function useElementInspectorSync({
     if (!base) return;
     const payloadChanged = payloadSignature(base.payload) !== payloadSignature(elementPayloadDraft);
     const geometryChanged = hasGeometryChange(base, elementDraft);
-    if (!payloadChanged && !geometryChanged) return;
+    if (!payloadChanged && !geometryChanged) {
+      lastAutoSaveKeyRef.current = '';
+      return;
+    }
     const saveKey = `${selectedElementId}|${elementDraft.x}|${elementDraft.y}|${elementDraft.width}|${elementDraft.height}|${elementDraft.rotation}|${elementDraft.opacity}|${elementDraft.zIndex}|${payloadSignature(elementPayloadDraft)}`;
     if (saveKey === lastAutoSaveKeyRef.current) return;
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
@@ -175,7 +235,9 @@ export function useElementInspectorSync({
     const capturedDraft = { ...elementDraft };
     const capturedPayload = elementPayloadDraft;
     const capturedId = selectedElementId;
-    autoSaveTimerRef.current = setTimeout(() => {
+    const saveCapturedDraft = () => {
+      if (!autoSaveTimerRef.current) return;
+      clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
       lastAutoSaveKeyRef.current = capturedKey;
       void saveElementUpdate({
@@ -188,26 +250,38 @@ export function useElementInspectorSync({
         opacity: clamp(capturedDraft.opacity, 0, 1),
         zIndex: Math.round(capturedDraft.zIndex),
         payload: capturedPayload,
+      }).catch(() => {
+        // A failed write can be retried when the draft changes. The mutation
+        // layer reports the failure to the user.
+        if (lastAutoSaveKeyRef.current === capturedKey) lastAutoSaveKeyRef.current = '';
       });
-    }, 120);
+    };
+    autoSaveTimerRef.current = setTimeout(saveCapturedDraft, 120);
     return () => {
       if (!autoSaveTimerRef.current) return;
+      // Flush the old target before its draft is replaced on selection or
+      // source changes. Ordinary rerenders and Strict Mode effect replay
+      // cancel the timer and let the next effect schedule the latest draft.
+      if (targetRef.current.selectedElementId !== capturedId || targetRef.current.sourceKey !== sourceKey) {
+        saveCapturedDraft();
+        return;
+      }
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     };
-  }, [baseElements, draftOwnerElementId, elementDraft, elementPayloadDraft, isCanvasInteracting, saveElementUpdate, selectedElementId]);
+  }, [baseElements, draftOwnerElementId, elementDraft, elementPayloadDraft, isCanvasInteracting, saveElementUpdate, selectedElementId, sourceKey]);
   return useMemo(() => ({
     draftElements,
-    elementDraft,
-    elementPayloadDraft,
+    elementDraft: selectedElementDraft,
+    elementPayloadDraft: selectedElementPayloadDraft,
     lockAspectRatio,
     setElementDraft,
     setElementPayloadDraft,
     setLockAspectRatio,
   }), [
     draftElements,
-    elementDraft,
-    elementPayloadDraft,
+    selectedElementDraft,
+    selectedElementPayloadDraft,
     lockAspectRatio,
     setElementDraft,
     setElementPayloadDraft,

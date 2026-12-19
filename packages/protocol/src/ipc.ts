@@ -1,18 +1,18 @@
 import type { Id } from '@lumacast/kernel';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
-import type { ItemRef, ItemType, LyricBlankSlideMode, SlideTag, ThemeOwnerType } from '@lumacast/composition';
+import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { ItemRef, ItemType, LyricBlankSlideMode, MediaAssetType, SlideTag, ThemeOwnerType } from '@lumacast/composition';
 import type {
   CueCreateInput,
   CueUpdateInput,
-  BundleExportOptions,
+  BundleExportSelection,
   ElementCreateInput,
   ElementUpdateInput,
   ExportTextFileInput,
   ItemListInput,
   ItemGetInput,
   LyricBlankSlidesUpdateInput,
-  MacroCreateInput,
-  MacroUpdateInput,
+  AutomationCreateInput,
+  AutomationUpdateInput,
   MediaAssetCreateInput,
   MediaAssetListInput,
   OverlayCreateInput,
@@ -38,7 +38,9 @@ import type {
 } from './rpc-inputs';
 import type {
   AppSnapshot,
-  BundleBrokenReferenceDecision,
+  BundleExportEstimate,
+  BundleImportInput,
+  BundleImportResult,
   BundleInspection,
   ItemDetail,
   ItemSummary,
@@ -62,12 +64,13 @@ import type {
   NdiOutputConfigMap,
   NdiOutputName,
   NdiOutputState,
+  SystemFigures,
   SystemMetricsSnapshot,
 } from './ndi-observability';
 import type { SnapshotPatch } from './snapshot-patch';
 import type { ProjectBackup } from './project-backup';
 import type { AgentActionCancelledEvent, AgentActionRequest, AgentActionResponse, AgentBatchEvent } from './agent-actions';
-import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
+import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
 import type { AgentThread, AgentThreadCreateInput, AgentThreadSummary } from './agent-threads';
 import type {
   AgentDocumentText,
@@ -133,26 +136,27 @@ interface RpcMethodSignatures {
   getInlineWindowMenuItems: () => Promise<InlineWindowMenuItem[]>;
   popupInlineWindowMenu: (menuId: string, bounds: InlineWindowMenuBounds) => Promise<void>;
   updateAppMenuState: (state: AppMenuState) => Promise<void>;
-  checkForAppUpdates: (manual?: boolean) => Promise<void>;
   getSnapshot: () => Promise<AppSnapshot>;
   applySnapshotPatch: (patch: SnapshotPatch) => Promise<void>;
   restoreFromSnapshot: (snapshot: AppSnapshot) => Promise<AppSnapshot>;
   chooseBundleExportPath: (suggestedName: string) => Promise<string | null>;
   chooseBundleImportPath: () => Promise<string | null>;
-  chooseImportReplacementMediaPath: () => Promise<string | null>;
-  exportBundle: (itemIds: Id[], filePath: string, options?: BundleExportOptions) => Promise<{ filePath: string; itemCount: number }>;
+  chooseImportReplacementMediaPath: (kind: MediaAssetType) => Promise<string | null>;
+  exportBundle: (filePath: string, selection: BundleExportSelection) => Promise<{ filePath: string; contentCount: number }>;
+  /** What `exportBundle` would write: the number of things and roughly how many bytes. */
+  estimateBundleExport: (selection: BundleExportSelection) => Promise<BundleExportEstimate>;
   /** Save-dialog-and-write in one round trip for a small renderer-generated text file (e.g. the audio-sync editor's lyric export). `null` when the user cancels the dialog. */
   exportTextFile: (input: ExportTextFileInput) => Promise<{ path: string } | null>;
   inspectImportBundle: (filePath: string) => Promise<BundleInspection>;
-  finalizeImportBundle: (filePath: string, decisions: BundleBrokenReferenceDecision[]) => Promise<AppSnapshot>;
+  finalizeImportBundle: (filePath: string, input: BundleImportInput) => Promise<BundleImportResult>;
   listCues: () => Promise<Cue[]>;
   createCue: (input: CueCreateInput) => Promise<SnapshotPatch>;
   updateCue: (input: CueUpdateInput) => Promise<SnapshotPatch>;
   deleteCue: (id: Id) => Promise<SnapshotPatch>;
-  listMacros: () => Promise<Macro[]>;
-  createMacro: (input: MacroCreateInput) => Promise<SnapshotPatch>;
-  updateMacro: (input: MacroUpdateInput) => Promise<SnapshotPatch>;
-  deleteMacro: (id: Id) => Promise<SnapshotPatch>;
+  listAutomations: () => Promise<Automation[]>;
+  createAutomation: (input: AutomationCreateInput) => Promise<SnapshotPatch>;
+  updateAutomation: (input: AutomationUpdateInput) => Promise<SnapshotPatch>;
+  deleteAutomation: (id: Id) => Promise<SnapshotPatch>;
   listTriggerBindings: () => Promise<TriggerBinding[]>;
   createTriggerBinding: (input: TriggerBindingCreateInput) => Promise<SnapshotPatch>;
   deleteTriggerBinding: (id: Id) => Promise<SnapshotPatch>;
@@ -199,13 +203,13 @@ interface RpcMethodSignatures {
   // Absolute-position list reorders, one per list panel that can be dragged.
   // All four take the drop index in the visible list and clamp out-of-range
   // targets, matching setPlaylistOrder/movePlaylistRow's remove-then-insert
-  // semantics. `setOverlayOrder`/`setMacroOrder` became possible with the v28
+  // semantics. `setOverlayOrder`/`setAutomationOrder` became possible with the v28
   // `list-order-index` migration; stages and themes have had an order column
   // since v8/v4 but nothing ever wrote it after creation.
   setOverlayOrder: (overlayId: Id, newOrder: number) => Promise<SnapshotPatch>;
   setStageOrder: (stageId: Id, newOrder: number) => Promise<SnapshotPatch>;
   setThemeOrder: (themeId: Id, themeType: ThemeOwnerType, newOrder: number) => Promise<SnapshotPatch>;
-  setMacroOrder: (macroId: Id, newOrder: number) => Promise<SnapshotPatch>;
+  setAutomationOrder: (automationId: Id, newOrder: number) => Promise<SnapshotPatch>;
   createElement: (input: ElementCreateInput) => Promise<SnapshotPatch>;
   createElementsBatch: (inputs: ElementCreateInput[]) => Promise<SnapshotPatch>;
   updateElement: (input: ElementUpdateInput) => Promise<SnapshotPatch>;
@@ -246,9 +250,12 @@ interface RpcMethodSignatures {
   deleteStage: (stageId: Id) => Promise<SnapshotPatch>;
   duplicateStage: (stageId: Id) => Promise<SnapshotPatch>;
   renamePlaylist: (id: Id, name: string) => Promise<SnapshotPatch>;
+  setPlaylistIcon: (id: Id, icon: string | null) => Promise<SnapshotPatch>;
   renamePresentation: (id: Id, title: string) => Promise<SnapshotPatch>;
   renameLyric: (id: Id, title: string) => Promise<SnapshotPatch>;
   setLyricBlankSlides: (input: LyricBlankSlidesUpdateInput) => Promise<SnapshotPatch>;
+  // Saves a whole lyric (create or update) in one repository transaction.
+  saveLyric: (input: LyricSaveInput) => Promise<LyricSaveResult>;
   // Per-type reorder (decision D1): each of the two item tables keeps its
   // own `order_index` sequence — there is no cross-type "deck order" left to
   // reorder within, so the old `moveDeckItem` splits one-for-one per table.
@@ -269,6 +276,7 @@ interface RpcMethodSignatures {
   obsGetCurrentLogPath: () => Promise<string | null>;
   obsOpenLogFolder: () => Promise<void>;
   obsGetSystemMetrics: () => Promise<SystemMetricsSnapshot>;
+  getSystemFigures: () => Promise<SystemFigures>;
   /**
    * Restores a validated project backup (#146). The pre-recovery database is
    * never deleted: the active database is retained as a timestamped
@@ -299,7 +307,7 @@ interface RpcMethodSignatures {
   // action protocol that is request/response — the three channels below it are
   // one-way events. See `agent-actions.ts` for why the renderer executes.
   agentRespondAction: (response: AgentActionResponse) => Promise<void>;
-  // In-app agent runtime (ADR-0038). The model loop, the provider
+  // In-app agent runtime. The model loop, the provider
   // credentials, and every agent-originated filesystem read live in main;
   // these are the renderer's controls over them. `agentSendMessage` returns
   // as soon as the run is accepted — its output streams over
@@ -314,7 +322,7 @@ interface RpcMethodSignatures {
   agentSendMessage: (input: AgentSendMessageInput) => Promise<{ runId: string }>;
   agentStopGeneration: (input: AgentThreadIdInput) => Promise<void>;
   agentGetConfig: () => Promise<AgentConfig>;
-  agentUpdateConfig: (update: AgentConfigUpdate) => Promise<AgentConfig>;
+  agentUpdateConfig: (update: AgentSettingsUpdate) => Promise<AgentConfig>;
   agentGetCredentialStatus: () => Promise<AgentCredentialStatus[]>;
   agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentCredentialStatus[]>;
   agentDeleteCredential: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
@@ -353,7 +361,7 @@ export type RpcOperations = {
   };
 };
 
-type RpcSurface = {
+export type RpcSurface = {
   [K in keyof RpcOperations]: (...args: RpcOperations[K]['input']) => Promise<RpcOperations[K]['output']>;
 };
 
@@ -367,7 +375,7 @@ export interface NdiEventPayloads {
 }
 
 export interface AppMenuEventPayloads {
-  command: AppMenuCommandId;
+  command: { commandId: AppMenuCommandId; source: 'menu' | 'accelerator' };
 }
 
 export interface MediaDerivativeEventPayloads {
@@ -399,28 +407,6 @@ export interface AgentActionEventPayloads {
   cancelled: AgentActionCancelledEvent;
 }
 
-type NdiEventSurface = {
-  onNdiOutputStateChanged: (callback: (state: NdiEventPayloads['outputStateChanged']) => void) => () => void;
-  onNdiDiagnosticsChanged: (callback: (diagnostics: NdiEventPayloads['diagnosticsChanged']) => void) => () => void;
-  onNdiFrameReleased: (callback: (release: NdiEventPayloads['frameReleased']) => void) => () => void;
-};
-
-type AppMenuEventSurface = {
-  onAppMenuCommand: (callback: (commandId: AppMenuEventPayloads['command']) => void) => () => void;
-};
-
-type MediaDerivativeEventSurface = {
-  onMediaDerivativeProgress: (callback: (progress: MediaDerivativeEventPayloads['progress']) => void) => () => void;
-};
-
-type MediaLibraryEventSurface = {
-  onMediaLibraryProgress: (callback: (progress: MediaLibraryEventPayloads['progress']) => void) => () => void;
-};
-
-type PersistenceEventSurface = {
-  onPersistenceProgress: (callback: (progress: PersistenceEventPayloads['progress']) => void) => () => void;
-};
-
 // In-app agent runtime events (main -> renderer, one-way). A run's output is
 // streamed rather than returned, and the MCP host's status changes without
 // anyone asking.
@@ -429,15 +415,21 @@ export interface AgentEventPayloads {
   mcpStatus: AgentMcpStatus;
 }
 
-type AgentEventSurface = {
-  onAgentThreadEvent: (callback: (event: AgentEventPayloads['threadEvent']) => void) => () => void;
-  onAgentMcpStatus: (callback: (status: AgentEventPayloads['mcpStatus']) => void) => () => void;
-};
+type Subscribe<T> = (callback: (payload: T) => void) => () => void;
 
-type AgentActionEventSurface = {
-  onAgentActionRequest: (callback: (request: AgentActionEventPayloads['request']) => void) => () => void;
-  onAgentBatch: (callback: (event: AgentActionEventPayloads['batch']) => void) => () => void;
-  onAgentActionCancelled: (callback: (event: AgentActionEventPayloads['cancelled']) => void) => () => void;
+type EventSurface = {
+  onNdiOutputStateChanged: Subscribe<NdiEventPayloads['outputStateChanged']>;
+  onNdiDiagnosticsChanged: Subscribe<NdiEventPayloads['diagnosticsChanged']>;
+  onNdiFrameReleased: Subscribe<NdiEventPayloads['frameReleased']>;
+  onAppMenuCommand: Subscribe<AppMenuEventPayloads['command']>;
+  onMediaDerivativeProgress: Subscribe<MediaDerivativeEventPayloads['progress']>;
+  onMediaLibraryProgress: Subscribe<MediaLibraryEventPayloads['progress']>;
+  onPersistenceProgress: Subscribe<PersistenceEventPayloads['progress']>;
+  onAgentActionRequest: Subscribe<AgentActionEventPayloads['request']>;
+  onAgentBatch: Subscribe<AgentActionEventPayloads['batch']>;
+  onAgentActionCancelled: Subscribe<AgentActionEventPayloads['cancelled']>;
+  onAgentThreadEvent: Subscribe<AgentEventPayloads['threadEvent']>;
+  onAgentMcpStatus: Subscribe<AgentEventPayloads['mcpStatus']>;
 };
 
 // High-frequency frame/message channel contracts (renderer -> main, one-way,
@@ -492,7 +484,7 @@ interface MainUtilApi {
 // mistyped member fails compilation there. `app/renderer/env.d.ts` types
 // `window.castApi` as `MainApi`, so existing renderer call sites stay typed
 // against exactly this shape.
-export type MainApi = RpcSurface & NdiEventSurface & AppMenuEventSurface & MediaDerivativeEventSurface & MediaLibraryEventSurface & PersistenceEventSurface & AgentActionEventSurface & AgentEventSurface & NdiFrameSurface & MainUtilApi;
+export type MainApi = RpcSurface & EventSurface & NdiFrameSurface & MainUtilApi;
 
 // #219 item-model refactor decision D8: replaces `DeckItemCreateWithThemeInput`
 // — no `collectionId`/`groupId` (collections and library-grouped playlists
@@ -510,8 +502,42 @@ export interface ItemCreateInput {
 
 // Atomic item creation returns the created item's id explicitly so the
 // renderer never has to infer it by diffing entity arrays before/after the
-// mutation (see docs/adr for the atomic-deck-creation ADR).
+// mutation.
 export interface ItemCreateResult {
+  itemId: Id;
+  patch: SnapshotPatch;
+}
+
+/** One slide of a lyric save. */
+export interface LyricSaveSlideInput {
+  /** The stored slide to keep. Null or omitted creates a slide. */
+  id?: Id | null;
+  /** Omit for a retained slide to leave its authored text and formatting untouched. Required for new slides. */
+  text?: string;
+  /** The resolved text element to edit on a retained slide whose theme is unchanged. */
+  textElementId?: Id;
+}
+
+/**
+ * Saves a whole lyric, create or update, in one repository transaction
+ * (all or nothing).
+ */
+export interface LyricSaveInput {
+  /** The lyric to update. Null or omitted creates one. */
+  lyricId?: Id | null;
+  /** Revision captured when editing opened. Required when updating a lyric. */
+  expectedRevision?: string;
+  title: string;
+  themeId: Id | null;
+  blankSlideMode: LyricBlankSlideMode;
+  /** The complete, ordered list of slides. Stored slides left out are deleted. */
+  slides: LyricSaveSlideInput[];
+  /** New lyrics only. */
+  playlistId?: Id | null;
+  position?: number;
+}
+
+export interface LyricSaveResult {
   itemId: Id;
   patch: SnapshotPatch;
 }
@@ -559,10 +585,12 @@ export interface MediaLibraryProgress {
   total: number;
   statusText: string | null;
   patch?: SnapshotPatch;
+  /** Managed URL before adoption, for rebasing history after concurrent edits. */
+  previousSrc?: string;
 }
 
 // What an explicit reclaim removed. Nothing in the media library is ever
-// deleted implicitly (ADR-0019), so this is only ever the result of the user
+// deleted implicitly, so this is only ever the result of the user
 // asking for the space back.
 export interface MediaLibraryReclaimResult {
   removedFiles: number;
@@ -594,7 +622,6 @@ export const IPC = {
   getInlineWindowMenuItems: 'cast:getInlineWindowMenuItems',
   popupInlineWindowMenu: 'cast:popupInlineWindowMenu',
   updateAppMenuState: 'cast:updateAppMenuState',
-  checkForAppUpdates: 'cast:checkForAppUpdates',
   getSnapshot: 'cast:getSnapshot',
   applySnapshotPatch: 'cast:applySnapshotPatch',
   restoreFromSnapshot: 'cast:restoreFromSnapshot',
@@ -602,6 +629,7 @@ export const IPC = {
   chooseBundleImportPath: 'cast:chooseBundleImportPath',
   chooseImportReplacementMediaPath: 'cast:chooseImportReplacementMediaPath',
   exportBundle: 'cast:exportBundle',
+  estimateBundleExport: 'cast:estimateBundleExport',
   exportTextFile: 'cast:exportTextFile',
   inspectImportBundle: 'cast:inspectImportBundle',
   finalizeImportBundle: 'cast:finalizeImportBundle',
@@ -609,10 +637,10 @@ export const IPC = {
   createCue: 'cast:createCue',
   updateCue: 'cast:updateCue',
   deleteCue: 'cast:deleteCue',
-  listMacros: 'cast:listMacros',
-  createMacro: 'cast:createMacro',
-  updateMacro: 'cast:updateMacro',
-  deleteMacro: 'cast:deleteMacro',
+  listAutomations: 'cast:listAutomations',
+  createAutomation: 'cast:createAutomation',
+  updateAutomation: 'cast:updateAutomation',
+  deleteAutomation: 'cast:deleteAutomation',
   listTriggerBindings: 'cast:listTriggerBindings',
   createTriggerBinding: 'cast:createTriggerBinding',
   deleteTriggerBinding: 'cast:deleteTriggerBinding',
@@ -647,7 +675,7 @@ export const IPC = {
   setOverlayOrder: 'cast:setOverlayOrder',
   setStageOrder: 'cast:setStageOrder',
   setThemeOrder: 'cast:setThemeOrder',
-  setMacroOrder: 'cast:setMacroOrder',
+  setAutomationOrder: 'cast:setAutomationOrder',
   createElement: 'cast:createElement',
   createElementsBatch: 'cast:createElementsBatch',
   updateElement: 'cast:updateElement',
@@ -678,9 +706,11 @@ export const IPC = {
   deleteStage: 'cast:deleteStage',
   duplicateStage: 'cast:duplicateStage',
   renamePlaylist: 'cast:renamePlaylist',
+  setPlaylistIcon: 'cast:setPlaylistIcon',
   renamePresentation: 'cast:renamePresentation',
   renameLyric: 'cast:renameLyric',
   setLyricBlankSlides: 'cast:setLyricBlankSlides',
+  saveLyric: 'cast:saveLyric',
   movePresentation: 'cast:movePresentation',
   moveLyric: 'cast:moveLyric',
   deletePlaylist: 'cast:deletePlaylist',
@@ -703,6 +733,7 @@ export const IPC = {
   obsGetCurrentLogPath: 'obs:getCurrentLogPath',
   obsOpenLogFolder: 'obs:openLogFolder',
   obsGetSystemMetrics: 'obs:getSystemMetrics',
+  getSystemFigures: 'system:getFigures',
   listPlaylists: 'cast:listPlaylists',
   getPlaylist: 'cast:getPlaylist',
   listItems: 'cast:listItems',
@@ -783,22 +814,16 @@ export const PERSISTENCE_CHANNELS = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// Channel classification completeness (issue #151 acceptance criterion:
-// "every current channel is classified exactly once").
-//
-// `IPC` above holds every request/response AND frame channel string. The four
-// frame channels are the only entries that are not request/response
-// operations; every other `IPC` key must have exactly one matching
-// `RpcOperations` entry, checked at compile time below. `app/core/ipc-
-// contract.test.ts` extends this with a runtime check that also folds in
-// `NDI_EVENTS`/`APP_MENU_EVENTS`, so the classification covers every channel
-// this module exports, not just the RPC/frame split.
-// ---------------------------------------------------------------------------
-
+// Each non-frame IPC channel must have a corresponding RpcOperations entry.
 export const NDI_FRAME_CHANNEL_NAMES = ['publishNdiGpuScene', 'requestNdiFrameTransport', 'requestNdiAudioTransport', 'sendNdiFrame', 'sendNdiAudio'] as const satisfies readonly (keyof typeof IPC)[];
 
 type FrameChannelName = (typeof NDI_FRAME_CHANNEL_NAMES)[number];
 type RpcChannelName = Exclude<keyof typeof IPC, FrameChannelName>;
+
+/** Every request/response operation name (all `IPC` keys except the frame channels). */
+export const RPC_CHANNEL_NAMES = (Object.keys(IPC) as (keyof typeof IPC)[]).filter(
+  (name): name is RpcChannelName => !(NDI_FRAME_CHANNEL_NAMES as readonly string[]).includes(name),
+);
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type AssertTrue<T extends true> = T;

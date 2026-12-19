@@ -1,0 +1,83 @@
+.recast-preview {
+  --stage-height: clamp(205px, 35vh, 390px);
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.recast-stage {
+  display: flex;
+  height: var(--stage-height);
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-container);
+  background: var(--background-color-surface-inset);
+}
+
+.recast-image-surface {
+  position: relative;
+  width: min(100%, calc(var(--stage-height) * var(--image-ratio)));
+  aspect-ratio: var(--image-ratio);
+  overflow: hidden;
+}
+
+.recast-image-surface img,
+.recast-image-surface canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.recast-image-surface[data-croppable] {
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.recast-crop-outline {
+  position: absolute;
+  border: var(--stroke-hairline) solid var(--color-white);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-brand), 0 0 0 100vmax var(--color-overlay-scrim);
+  pointer-events: none;
+}
+
+.recast-document {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.recast-video {
+  display: block;
+  width: 100%;
+  height: var(--stage-height);
+  object-fit: contain;
+  border-radius: var(--radius-container);
+  background: var(--background-color-surface-inset);
+}
+
+.recast-crop-outline[data-movable] {
+  pointer-events: auto;
+  cursor: move;
+}
+
+.recast-crop-outline [data-corner] {
+  position: absolute;
+  display: block;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--stroke-hairline) solid var(--color-brand);
+  background: var(--color-white);
+  pointer-events: auto;
+}
+
+.recast-crop-outline [data-corner^="top"] { top: 0; }
+.recast-crop-outline [data-corner^="bottom"] { bottom: 0; }
+.recast-crop-outline [data-corner$="left"] { left: 0; }
+.recast-crop-outline [data-corner$="right"] { right: 0; }
+.recast-crop-outline [data-corner="top-left"],
+.recast-crop-outline [data-corner="bottom-right"] { cursor: nwse-resize; }
+.recast-crop-outline [data-corner="top-right"],
+.recast-crop-outline [data-corner="bottom-left"] { cursor: nesw-resize; }

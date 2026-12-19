@@ -1,3 +1,4 @@
+import { isNdiOutputName } from './ndi-observability';
 import type { NdiOutputName } from './ndi-observability';
 
 export const NDI_AUDIO_TRANSPORT_VERSION = 1;
@@ -74,10 +75,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isOutputName(value: unknown): value is NdiOutputName {
-  return value === 'audience' || value === 'stage';
-}
-
 export function isNdiAudioTransportHandshake(
   value: unknown,
   expectedName: NdiOutputName,
@@ -94,7 +91,7 @@ export function isNdiAudioTransportPortAnnouncement(
   if (!isRecord(value)) return false;
   return value.type === NDI_AUDIO_TRANSPORT_WINDOW_MESSAGE
     && value.version === NDI_AUDIO_TRANSPORT_VERSION
-    && isOutputName(value.name);
+    && isNdiOutputName(value.name);
 }
 
 function isPositiveInteger(value: unknown): value is number {

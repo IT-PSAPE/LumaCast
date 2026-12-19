@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { migrateLegacyRecastStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
+import { installShortcutPreflight } from './application/shortcut-preflight';
 import './theme.css';
 
 async function start() {
@@ -15,10 +16,11 @@ async function start() {
     root.render(<NdiGpuView />);
     return;
   }
+  installShortcutPreflight();
   migrateLegacyRecastStorage();
   removeOrphanedLegacyStorage();
-  const { App } = await import('./App');
-  root.render(<React.StrictMode><App /></React.StrictMode>);
+  const [{ App }, { DuotoneIcons }] = await Promise.all([import('./App'), import('@lumacast/ui')]);
+  root.render(<React.StrictMode><DuotoneIcons><App /></DuotoneIcons></React.StrictMode>);
 }
 window.addEventListener('error', (event) => console.error('[Global error]', event.error));
 window.addEventListener('unhandledrejection', (event) => console.error('[Unhandled rejection]', event.reason));

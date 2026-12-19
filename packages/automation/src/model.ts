@@ -1,5 +1,5 @@
 // Domain primitives (#153, split from app/core/types.ts): the automation
-// family — cues, macros, and trigger bindings. Mutation input shapes
+// family — cues, automations and their steps, and trigger bindings. Mutation input shapes
 // (CueCreateInput and friends) are application contracts, not domain
 // primitives, and stay in app/core/types.ts pending #154.
 import type { Id } from '@lumacast/kernel';
@@ -21,15 +21,15 @@ export type CueKind =
   | 'layer.clearAll'
   | 'flow.lifecycle';
 export type TriggerType = 'slide.take' | 'slide.activate' | 'slide.exit' | 'app.startup';
-export type TriggerBindingTargetType = 'cue' | 'macro';
+export type TriggerBindingTargetType = 'cue' | 'automation';
 
-/** Level a macro's lifetime is bound to. The concrete context is captured from the trigger. */
+/** Level an automation's lifetime is bound to. The concrete context is captured from the trigger. */
 export type ScopeLevel = 'global' | 'item' | 'slide';
-/** What happens to a macro run when its bound scope context stops being live. */
+/** What happens to an automation run when its bound scope context stops being live. */
 export type OnScopeExit = 'cancel' | 'revert' | 'none';
 /** Lifecycle action a `flow.lifecycle` cue performs against targeted runs. */
 export type LifecycleAction = 'cancel' | 'revert';
-/** `'*'` targets all active runs; an Id targets every running instance of that macro. */
+/** `'*'` targets all active runs; an Id targets every running instance of that automation. */
 export type LifecycleTarget = Id | '*';
 
 export type CuePayload =
@@ -49,28 +49,63 @@ export interface Cue {
   updatedAt: string;
 }
 
-export interface MacroCue {
-  id: Id;
-  macroId: Id;
+/** A local time of day on a 24-hour clock, `HH:mm`. */
+export type ClockTime = string;
+
+/** What sends a run down a Decision path. Time of day is the only check there is. */
+export type TimeCondition =
+  | { kind: 'before'; time: ClockTime }
+  /** At this time or later, until midnight. */
+  | { kind: 'after'; time: ClockTime }
+  /** From is included and to is not. Passes midnight when `to` is earlier than `from`. */
+  | { kind: 'between'; from: ClockTime; to: ClockTime }
+  /** During this one minute. */
+  | { kind: 'at'; time: ClockTime };
+
+/** How a stored step points at its shared Cue. The editor swaps this for an unsaved cue draft. */
+export interface CueRef {
   cueId: Id;
-  cue: Cue;
-  orderIndex: number;
-  // Delays are per-occurrence (per macro step), not part of the shared cue
-  // identity — the same cue can appear with different delays in different macros.
-  delayBeforeMs: number;
-  delayAfterMs: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
-export interface Macro {
+export type CueStep<C = CueRef> = { id: Id; kind: 'cue' } & C;
+/** Pauses the list it is in, and nothing else. */
+export interface WaitStep {
+  id: Id;
+  kind: 'wait';
+  durationMs: number;
+}
+export interface ParallelBranch<C = CueRef> {
+  id: Id;
+  steps: AutomationStep<C>[];
+}
+/** Starts every branch together and waits for all of them. */
+export interface ParallelStep<C = CueRef> {
+  id: Id;
+  kind: 'parallel';
+  branches: ParallelBranch<C>[];
+}
+export interface DecisionPath<C = CueRef> {
+  id: Id;
+  when: TimeCondition;
+  steps: AutomationStep<C>[];
+}
+/** Follows exactly one path: the first whose condition holds, or `otherwise`. */
+export interface DecisionStep<C = CueRef> {
+  id: Id;
+  kind: 'decision';
+  paths: DecisionPath<C>[];
+  otherwise: AutomationStep<C>[];
+}
+export type AutomationStep<C = CueRef> = CueStep<C> | WaitStep | ParallelStep<C> | DecisionStep<C>;
+
+export interface Automation {
   id: Id;
   name: string;
   description: string;
-  cues: MacroCue[];
+  steps: AutomationStep[];
   /**
-   * Position in the macro list panel, dense and 0-based. Added with the v28
-   * `list-order-index` migration; before that macros were only ever ordered
+   * Position in the automation list panel, dense and 0-based. Added with the v28
+   * `list-order-index` migration; before that automations were only ever ordered
    * by `updatedAt` descending.
    */
   order: number;

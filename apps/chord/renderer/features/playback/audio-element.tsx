@@ -22,14 +22,32 @@ export function useAudioDuration(audioElement: HTMLAudioElement | null): void {
   }, [audioElement]);
 }
 
+/** A source that resolved to a URL but fails to load (file deleted since admission) is reported as missing. */
+export function useAudioMissingReport(audioElement: HTMLAudioElement | null): void {
+  useEffect(() => {
+    if (!audioElement) return;
+    function handleError() {
+      if (!audioElement!.getAttribute('src')) return;
+      useChordStore.getState().markMediaMissing('audio');
+    }
+    audioElement.addEventListener('error', handleError);
+    return () => audioElement.removeEventListener('error', handleError);
+  }, [audioElement]);
+}
+
 export function AudioElement() {
   const audioUrl = useChordStore((state) => state.media.audioUrl);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
 
   usePlaybackClock(audioElement);
   useAudioDuration(audioElement);
+  useAudioMissingReport(audioElement);
 
   return (
+    // The element is the hidden, aria-hidden playback engine: it is never
+    // shown, so there is nothing for a caption track to caption. The lyrics
+    // are the visible text of the audio, rendered by the preview canvas.
+    // eslint-disable-next-line jsx-a11y/media-has-caption
     <audio
       ref={setAudioElement}
       src={audioUrl ?? undefined}

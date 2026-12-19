@@ -1,34 +1,48 @@
-import { useCallback } from 'react';
-import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
+import { useMemo, useRef } from 'react';
+import { LAYER_PREVIEW_SLIDE, overlayToLayerElements } from '@lumacast/composition';
 import { useOverlayEditor } from '@renderer/contexts/asset-editor/asset-editor-context';
+import { ResourceList, type ResourceRowProps } from '../shared/resource-list';
+import { ResourceListItem } from '../shared/resource-list-item';
 import { useOverlayEditorScreen } from './screen-context';
-import { OverlayListItem } from './overlay-list-item';
 
-const overlayId = (overlay: ReturnType<typeof useOverlayEditorScreen>['state']['overlays'][number]) => overlay.id;
+type ListedOverlay = ReturnType<typeof useOverlayEditorScreen>['state']['overlays'][number];
+
+function OverlayRow({ overlay, ...row }: { overlay: ListedOverlay } & ResourceRowProps) {
+  const { duplicateOverlay, deleteOverlay, requestNameFocus } = useOverlayEditor();
+  // The preview depends only on background and elements; the latest overlay is read
+  // through a ref so unrelated row state (e.g. the name) does not rebuild it.
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
+  const elements = useMemo(
+    () => overlayToLayerElements({ ...overlayRef.current, elements: overlay.elements }),
+    [overlay.elements],
+  );
+  return (
+    <ResourceListItem
+      {...row}
+      id={overlay.id}
+      name={overlay.name}
+      noun="overlay"
+      preview={{ width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: overlay.background ?? null, elements }}
+      onDuplicate={duplicateOverlay}
+      onDelete={deleteOverlay}
+      onRename={requestNameFocus}
+    />
+  );
+}
 
 export function OverlayList() {
-  const { state } = useOverlayEditorScreen();
+  const { state, actions } = useOverlayEditorScreen();
   const { reorderOverlay } = useOverlayEditor();
-
-  const commitReorder = useCallback(
-    // Unguarded: a rejection is what reverts the optimistic order.
-    ({ id, toIndex }: SortableOrderCommit) => reorderOverlay(id, toIndex),
-    [reorderOverlay],
-  );
-
-  const { items: overlays, dnd } = useSortableOrder({
-    items: state.overlays,
-    getId: overlayId,
-    commit: commitReorder,
-  });
-
   return (
-    <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label="Library overlays">
-        {overlays.map((overlay, index) => (
-          <OverlayListItem key={overlay.id} overlay={overlay} index={index} isActive={state.currentOverlayId === overlay.id} />
-        ))}
-      </div>
-    </SortableList.Root>
+    <ResourceList
+      items={state.overlays}
+      currentId={state.currentOverlayId}
+      scope="overlay-editor"
+      ariaLabel="Library overlays"
+      reorder={reorderOverlay}
+      onOpen={actions.selectOverlay}
+      renderRow={(overlay, row) => <OverlayRow overlay={overlay} {...row} />}
+    />
   );
 }

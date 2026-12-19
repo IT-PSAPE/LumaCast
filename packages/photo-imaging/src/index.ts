@@ -10,3 +10,7 @@ export {
 } from './render.js';
 export { decodeRaw, configureRawDecoder, type DecodedRaw } from './raw.js';
 export { RenderPool } from './pool.js';
+export type {
+  RenderWorkerRequest,
+  RenderWorkerResponse,
+} from './worker-protocol.js';

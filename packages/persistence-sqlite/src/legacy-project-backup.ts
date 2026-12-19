@@ -21,8 +21,7 @@ import { buildProjectBackupTables } from './project-backup-io';
 // per owner and cloning talk themes, dropping collections/libraries, and
 // renaming the macro scope — this module materializes the document through
 // the REAL migrations: build a throwaway SQLite database, replay
-// migrations 1–22 (the same `applyMigrationsThroughVersion` pattern
-// schema-equivalence.test.ts uses to materialize a historical schema),
+// migrations 1–22,
 // insert the v1 rows verbatim, replay migrations 23..LATEST_SCHEMA_VERSION
 // over them, then read the result back out with the ordinary
 // `buildProjectBackupTables` query set. `CastRepository.restoreProjectBackup`
@@ -121,7 +120,7 @@ export function migrateLegacyProjectBackup(legacy: ProjectBackupV1): ProjectBack
 
     const insertAll = db.transaction(() => {
       for (const tableName of V1_TABLE_INSERT_ORDER) {
-        insertLegacyRows(db!, tableName, legacy.tables[tableName] as unknown as Record<string, unknown>[]);
+        insertLegacyRows(db!, tableName, legacy.tables[tableName].map((row) => ({ ...row })));
       }
     });
     insertAll();

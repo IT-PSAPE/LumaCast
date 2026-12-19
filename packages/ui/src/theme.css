@@ -1,7 +1,7 @@
 /* The shared LumaCast theme. Public export: `@lumacast/ui/theme.css`.
  *
  * Owns the design tokens (fonts, sizes, colours, radii) and the typography
- * utility classes every LumaCast surface renders with, so Cast, Cloud and Flux
+ * styles every LumaCast surface renders with, so Cast, Cloud and Flux
  * look the same without copying a stylesheet between apps.
  *
  * Tailwind's automatic source detection only scans the consuming app's tree,
@@ -15,102 +15,205 @@
 @source "./**/*.{ts,tsx}";
 
 @theme {
-    /* FONT FAMILY */
-    --font-body: var(--font-inter, "Open Sans"), -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    --font-display: var(--font-inter, "Open Sans"), -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    /* FONT FAMILY
+       One stack, and it must resolve to an installed face on Windows, macOS
+       and Linux without shipping a font file. `system-ui` is the OS UI face on
+       all three (San Francisco / Segoe UI / the distro default); the rest are
+       fallbacks for older engines. Every other family token aliases this, so
+       there is exactly one place to change it.
+       Previously there were three disagreeing stacks: `--font-family-sans` led
+       with 'Avenir Next' (macOS only, so Windows and Linux already differed),
+       while --font-body/--font-display referenced an undefined `--font-inter`
+       and fell through to "Open Sans", which is installed on none of the three. */
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
     --font-mono: ui-monospace, "Roboto Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-    --font-family-sans: 'Avenir Next', 'SF Pro Display', 'Segoe UI', sans-serif;
+    --font-family-sans: var(--font-sans);
+    --font-body: var(--font-sans);
+    --font-display: var(--font-sans);
 
-    /* FONT SIZE */
-    --text-sm: calc(var(--spacing) * 2.875);
-    --text-sm--line-height: calc(var(--spacing) * 3.75);
+    /* RADIUS
+       Four steps plus a circle, named by role. There were no radius tokens at
+       all before this, which is why eight different radii were in use.
 
-    --text-md: calc(var(--spacing) * 3.25);
-    --text-md--line-height: calc(var(--spacing) * 4);
+       `--radius-*: initial` deletes Tailwind's stock scale, so `rounded`,
+       `rounded-sm`, `-md`, `-lg`, `-xl` and `-2xl` no longer compile — they
+       emit no CSS.
 
-    --text-lg: calc(var(--spacing) * 3.5);
-    --text-lg--line-height: calc(var(--spacing) * 5.5);
+       hairline  2px  a mark nested inside another shape (meter segment, a
+                      chip on a thumbnail, a badge, a kbd hint)
+       control   4px  every interactive atom — button, input, select trigger,
+                      tab, menu item, row. THE DEFAULT.
+       container 6px  INLINE chrome that holds controls and sits in the
+                      layout — panel, tile, section, drop zone, inline toolbar
+       surface   8px  anything that FLOATS above the layout — modal, select
+                      popup, context menu, floating toolbar, chat popup
+       full           circles only — status dot, spinner, radio, range handle.
+                      Nothing longer than it is tall: no pill shapes
 
-    /* FIGMA TEXT STYLES */
-    --text-title-h1: 56px;
-    --text-title-h1--line-height: 1.1;
-    --text-title-h1--letter-spacing: -0.56px;
-    --text-title-h1--font-weight: 500;
+       Container vs surface is the float, not the size. That split is also
+       what makes the corners concentric: a floating panel wraps its 4px rows
+       in 4px of padding, and 4 + 4 = 8, so it has to be the larger step.
 
-    --text-title-h2: 48px;
-    --text-title-h2--line-height: 1.1;
-    --text-title-h2--letter-spacing: -0.48px;
-    --text-title-h2--font-weight: 500;
+       Rule: a parent's radius must be >= its child's radius + the padding
+       between them, or the corners visibly disagree. */
+    --radius-*: initial;
+    --radius-none: 0px;
+    --radius-hairline: 2px;
+    --radius-control: 4px;
+    --radius-container: 6px;
+    --radius-surface: 8px;
+    --radius-xl: 12px;
+    --radius-full: calc(infinity * 1px);
 
-    --text-title-h3: 40px;
-    --text-title-h3--line-height: 1.1;
-    --text-title-h3--letter-spacing: -0.4px;
-    --text-title-h3--font-weight: 500;
+    /* SPACING SCALE
+       Ten steps, and deliberately the same ten rungs Tailwind's own scale
+       uses, so `p-3` in a Tailwind-authored app and `var(--space-3)` in a
+       hand-written stylesheet are the same 12px and read as the same decision.
+       stream, flux and soundboard carry hand-written CSS that cannot reach the
+       utilities; without these they drifted onto a parallel 5px grid (47 uses
+       of 5px, 23 of 10px) alongside 7, 9, 11, 13, 15, 17, 18 and 19px.
 
-    --text-title-h4: 32px;
-    --text-title-h4--line-height: 1.1;
-    --text-title-h4--letter-spacing: -0.16px;
-    --text-title-h4--font-weight: 500;
+       Round to the nearest rung; on a tie round DOWN, which keeps dense chrome
+       dense. Spacing only — padding, margin, gap. Widths, heights and 1px
+       optical insets (a focus ring at `inset: -1px`) are not on this grid. */
+    --space-0-5: calc(var(--spacing) * 0.5);  /*  2px */
+    --space-1: calc(var(--spacing) * 1);      /*  4px */
+    --space-1-5: calc(var(--spacing) * 1.5);  /*  6px */
+    --space-2: calc(var(--spacing) * 2);      /*  8px */
+    --space-2-5: calc(var(--spacing) * 2.5);  /* 10px */
+    --space-3: calc(var(--spacing) * 3);      /* 12px */
+    --space-3-5: calc(var(--spacing) * 3.5);  /* 14px */
+    --space-4: calc(var(--spacing) * 4);      /* 16px */
+    --space-5: calc(var(--spacing) * 5);      /* 20px */
+    --space-6: calc(var(--spacing) * 6);      /* 24px */
+    --space-8: calc(var(--spacing) * 8);      /* 32px */
+    --space-12: calc(var(--spacing) * 12);    /* 48px */
 
-    --text-title-h5: 24px;
-    --text-title-h5--line-height: 1.1;
-    --text-title-h5--letter-spacing: 0px;
-    --text-title-h5--font-weight: 500;
+    /* Sidebar minimum height, bounded by the available parent height. */
+    --size-sidebar-min-height: 360px;
 
-    --text-title-h6: 20px;
-    --text-title-h6--line-height: 1.1;
-    --text-title-h6--letter-spacing: 0px;
-    --text-title-h6--font-weight: 500;
+    /* SIZE TOKENS (mirror the Figma Size and Layout collections)
+       They live in the `--spacing-*` namespace so `size-*`, `w-*`, `h-*`,
+       `min-*`, `max-*` and `translate-*` utilities accept them, e.g.
+       `size-icon-md`, `max-w-overlay-md`, `h-chrome-title`. */
+    --spacing-icon-sm: 12px;
+    --spacing-icon-md: 16px;
+    --spacing-icon-lg: 20px;
 
-    --text-label-lg: 24px;
-    --text-label-lg--line-height: 1.1;
-    --text-label-lg--letter-spacing: 0.36px;
-    --text-label-lg--font-weight: 500;
+    --spacing-width-xs: 160px;
+    --spacing-width-sm: 240px;
+    --spacing-width-md: 320px;
+    --spacing-width-lg: 480px;
+    --spacing-width-xl: 640px;
+    --spacing-width-2xl: 960px;
+    --spacing-empty-state-copy: 16rem;
 
-    --text-label-bg: 18px;
-    --text-label-bg--line-height: 1.1;
-    --text-label-bg--letter-spacing: 0.27px;
-    --text-label-bg--font-weight: 500;
+    --spacing-overlay-sm: 440px;
+    --spacing-overlay-md: 860px;
+    --spacing-overlay-lg: 1100px;
+    /* Tallest a dialog grows before its body scrolls, per size (before the vh cap). */
+    --spacing-overlay-height-sm: 520px;
+    --spacing-overlay-height-md: 620px;
+    --spacing-overlay-height-lg: 780px;
 
-    --text-label-md: 16px;
-    --text-label-md--line-height: 1.1;
-    --text-label-md--letter-spacing: 0.176px;
+    --spacing-chrome-title: 36px;
+    --spacing-chrome-status: 28px;
+
+    --spacing-toolbar-sm: 36px;
+    --spacing-toolbar-md: 48px;
+    --spacing-toolbar-lg: 64px;
+
+    --spacing-row-sm: 24px;
+    --spacing-row-md: 32px;
+    --spacing-row-lg: 40px;
+
+    --spacing-rating-sm: 14px;
+    --spacing-rating-md: 16px;
+    --spacing-menu-check: 14px;
+
+    --spacing-badge-md: 17px;
+    --spacing-badge-lg: 21px;
+
+    --spacing-switch-track-width: 36px;
+    --spacing-switch-track-height: 20px;
+    --spacing-switch-thumb: 16px;
+
+    --spacing-sidebar-min: 160px;
+    --spacing-sidebar-default: 220px;
+    --spacing-sidebar-max: 400px;
+
+    --spacing-indicator-sm: 4px;
+    --spacing-indicator-md: 6px;
+    --spacing-indicator-thumb: 12px;
+    --spacing-indicator-min: 48px;
+
+    /* STROKE WEIGHTS: `border-(length:--stroke-regular)`, `stroke-(--stroke-strong)`. */
+    --stroke-hairline: 1px;
+    --stroke-regular: 2px;
+    --stroke-strong: 4px;
+
+    /* TEXT STYLES
+       The Figma text styles, one token each: `text-heading-sm`,
+       `text-body-sm`, `text-label-sm`, `text-caption`, `text-annotation`.
+       Each sets size, line height, letter spacing and weight.
+
+       `--text-*: initial` deletes Tailwind's stock scale, so `text-xs`,
+       `text-sm`, `text-base` and the rest no longer compile. They emit nothing
+       and produce no warning.
+
+       Two styles take one more class: a strong label adds `font-semibold`,
+       and an annotation (a menu group heading) adds `uppercase`. */
+    --text-*: initial;
+
+    --text-heading-lg: 32px;
+    --text-heading-lg--line-height: 1.25;
+    --text-heading-lg--letter-spacing: 0px;
+    --text-heading-lg--font-weight: 500;
+
+    --text-heading-md: 24px;
+    --text-heading-md--line-height: calc(4 / 3);
+    --text-heading-md--letter-spacing: 0px;
+    --text-heading-md--font-weight: 500;
+
+    --text-heading-sm: 20px;
+    --text-heading-sm--line-height: 1.4;
+    --text-heading-sm--letter-spacing: 0px;
+    --text-heading-sm--font-weight: 500;
+
+    --text-body-lg: 16px;
+    --text-body-lg--line-height: 1.5;
+    --text-body-lg--letter-spacing: 0px;
+    --text-body-lg--font-weight: 400;
+
+    --text-body-md: 14px;
+    --text-body-md--line-height: calc(10 / 7);
+    --text-body-md--letter-spacing: 0px;
+    --text-body-md--font-weight: 400;
+
+    --text-body-sm: 12px;
+    --text-body-sm--line-height: calc(4 / 3);
+    --text-body-sm--letter-spacing: 0px;
+    --text-body-sm--font-weight: 400;
+
+    --text-label-md: 14px;
+    --text-label-md--line-height: calc(10 / 7);
+    --text-label-md--letter-spacing: 0px;
     --text-label-md--font-weight: 500;
 
-    --text-label-sm: 14px;
+    --text-label-sm: 12px;
     --text-label-sm--line-height: 1.1;
-    --text-label-sm--letter-spacing: 0.084px;
+    --text-label-sm--letter-spacing: 0px;
     --text-label-sm--font-weight: 500;
 
-    --text-label-xs: 12px;
-    --text-label-xs--line-height: 1.1;
-    --text-label-xs--letter-spacing: 0px;
-    --text-label-xs--font-weight: 500;
+    --text-caption: 11px;
+    --text-caption--line-height: 1.5;
+    --text-caption--letter-spacing: 0px;
+    --text-caption--font-weight: 400;
 
-    --text-paragraph-lg: 24px;
-    --text-paragraph-lg--line-height: 1.4;
-    --text-paragraph-lg--letter-spacing: -0.36px;
-    --text-paragraph-lg--font-weight: 400;
-
-    --text-paragraph-bg: 18px;
-    --text-paragraph-bg--line-height: 1.4;
-    --text-paragraph-bg--letter-spacing: -0.27px;
-    --text-paragraph-bg--font-weight: 400;
-
-    --text-paragraph-md: 16px;
-    --text-paragraph-md--line-height: 1.4;
-    --text-paragraph-md--letter-spacing: -0.176px;
-    --text-paragraph-md--font-weight: 400;
-
-    --text-paragraph-sm: 14px;
-    --text-paragraph-sm--line-height: 1.4;
-    --text-paragraph-sm--letter-spacing: -0.084px;
-    --text-paragraph-sm--font-weight: 400;
-
-    --text-paragraph-xs: 12px;
-    --text-paragraph-xs--line-height: 1.4;
-    --text-paragraph-xs--letter-spacing: 0px;
-    --text-paragraph-xs--font-weight: 400;
+    --text-annotation: 10px;
+    --text-annotation--line-height: 1.4;
+    --text-annotation--letter-spacing: 0.025em;
+    --text-annotation--font-weight: 600;
 
     /* BASE VALUES
        The only raw colours in the app. Every semantic token below points at
@@ -135,50 +238,125 @@
     --color-gray-900: #1A1A1A;
     --color-gray-950: #171717;
 
+    --color-brand-50: #E5F2FF;
     --color-brand-400: #33A7FF;
     --color-brand-500: #0091FF;
     --color-brand-600: #0074CC;
+    --color-brand-700: #0066B3;
+    --color-brand-800: #005599;
+    --color-brand-900: #102C42;
 
+    --color-red-100: #FDECEE;
     --color-red-400: #FD5F6A;
     --color-red-500: #F83341;
     --color-red-600: #E4313D;
+    --color-red-700: #B42332;
+    --color-red-900: #481E22;
 
+    --color-orange-100: #FFF2E6;
     --color-orange-400: #FF9960;
     --color-orange-500: #F86721;
     --color-orange-600: #DC5B1C;
+    --color-orange-700: #A8440A;
+    --color-orange-900: #3B281E;
 
+    --color-green-100: #E9F6EE;
     --color-green-400: #43D981;
     --color-green-500: #2CB763;
     --color-green-600: #28A459;
+    --color-green-700: #116B36;
+    --color-green-900: #173525;
+    --color-yellow-500: #FFF759;
+    --color-yellow-700: #999100;
 
     /* SEMANTIC TOKENS (light; dark overrides live in the @layer base block below)
-       Twelve tokens carry every colour meaning in the UI:
+       Neutral surfaces/text and semantic colours carry the UI's meaning:
          bg-primary / bg-secondary / bg-tertiary   app canvas, panels, controls
          text-primary / text-secondary / text-tertiary
          border-primary / border-secondary
          brand, error, warning, success           usable in any namespace:
-                                                  bg-brand, text-error, ring-brand,
-                                                  border-success/40, bg-error/15 …
-       States and tints are opacity modifiers on these (bg-brand/90 on hover,
-       bg-error/15 for a soft badge), not additional tokens. */
+                                                  bg-brand, text-error …
+       Tinted surfaces use named roles (bg-error-soft). Solid fills have
+       separate contrast-safe roles below: the brighter dark-theme semantic
+       colours are suitable for text, but not behind small white labels. */
     --background-color-primary: var(--color-white);
     --background-color-secondary: var(--color-gray-50);
     --background-color-tertiary: var(--color-gray-100);
+    --background-color-surface-hover: var(--color-gray-100);
+    --background-color-surface-pressed: var(--color-gray-200);
+    --background-color-surface-selected: var(--color-brand-50);
+    --background-color-surface-disabled: var(--color-gray-50);
+    --background-color-surface-floating: color-mix(in srgb, var(--color-white) 90%, transparent);
 
     --text-color-primary: var(--color-gray-900);
     --text-color-secondary: var(--color-gray-700);
     --text-color-tertiary: var(--color-gray-600);
+    --text-color-inverse: var(--color-white);
 
     --border-color-primary: var(--color-gray-300);
     --border-color-secondary: var(--color-gray-200);
+    --border-color-strong: var(--color-gray-600);
+    --border-color-hover: var(--color-gray-600);
 
-    --color-brand: var(--color-brand-600);
-    --color-error: var(--color-red-600);
-    --color-warning: var(--color-orange-600);
-    --color-success: var(--color-green-600);
+    --background-color-surface-raised: var(--color-white);
+    --background-color-surface-inset: var(--color-gray-50);
+    --text-color-disabled: var(--color-gray-600);
+
+    /* Third-party provider brand colour (Zoom), not a theme colour. */
+    --color-provider-zoom: #2d8cff;
+
+    --color-brand: var(--color-brand-700);
+    --color-error: var(--color-red-700);
+    --color-warning: var(--color-orange-700);
+    --color-success: var(--color-green-700);
+    --color-meter-warning: var(--color-yellow-700);
+    --color-overlay-scrim: color-mix(in srgb, var(--color-black) 60%, transparent);
+    --color-meter-post-fader: color-mix(in srgb, var(--color-overlay-scrim) 40%, transparent);
+    --spacing-scrollbar: calc(var(--spacing) * 2.5);
+    --spacing-control-sm: calc(var(--spacing) * 6);
+    --spacing-control-md: calc(var(--spacing) * 7);
+    --spacing-control-lg: calc(var(--spacing) * 8);
+    --spacing-textarea-min: 62px;
+    --spacing-button-sm: 22px;
+    --spacing-button-icon-sm: 20px;
+    --spacing-button-glyph: 14px;
+
+    /* SOLID FILLS
+       Keep white labels at >= 4.5:1 in both themes. These opaque roles do not
+       follow the brighter semantic text colours in dark mode; their hover
+       state darkens the fill rather than exposing the underlying surface. */
+    --color-brand-solid: var(--color-brand-700);
+    --color-brand-solid-hover: var(--color-brand-800);
+    --color-brand-solid-pressed: color-mix(in srgb, var(--color-brand-800) 80%, var(--color-black));
+    --color-error-solid: var(--color-red-700);
+    --color-success-solid: var(--color-green-700);
+    --color-warning-solid: var(--color-orange-700);
+    --color-on-solid: var(--color-white);
+
+    /* A foreground-derived focus mark stays distinct on neutral controls and
+       solid actions. Its inset placement survives clipped, dense chrome. */
+    --color-focus-ring: var(--text-color-primary);
+
+    /* ELEVATION, STACKING AND MOTION SCALES
+       New tokens only; they sit beside (and do not replace) Tailwind's
+       `shadow-*` defaults and the chat-specific motion below. Names avoid
+       Tailwind's own theme namespaces (`--ease-*`, `--duration-*`) so they never
+       change an existing utility. */
+    --shadow-popover: 0 8px 24px color-mix(in srgb, var(--color-black) 35%, transparent);
+    --shadow-modal: 0 22px 70px color-mix(in srgb, var(--color-black) 60%, transparent);
+
+    /* Stacking: the overlay portal root. Per-overlay slots are assigned in JS
+       from the overlay stack (overlay.tsx) and sit below this value. */
+    --z-overlay-root: 9000;
+
+    --motion-duration-fast: 120ms;
+    --motion-duration-base: 180ms;
+    --motion-duration-slow: 300ms;
+    --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --motion-ease-out: cubic-bezier(0, 0, 0.2, 1);
 
     /* MOTION (agent chat)
-       Small, named motion tokens for the assistant transcript (ADR-0038): a
+       Small, named motion tokens for the assistant transcript: a
        message/step settling in, the "Thinking…" shimmer, and the streaming
        text caret. Tailwind v4 resolves `@keyframes` declared inside `@theme`
        the same as top-level ones, so they stay next to the tokens that use them. */
@@ -202,6 +380,22 @@
     }
 }
 
+/* Resolve tint mixes at the point of use so a nested theme can override the
+   semantic hue without having to redeclare the tint roles. */
+@theme static inline {
+    --color-brand-subtle: color-mix(in srgb, var(--color-brand) 10%, transparent);
+    --color-brand-soft: color-mix(in srgb, var(--color-brand) 15%, transparent);
+    --color-brand-soft-hover: color-mix(in srgb, var(--color-brand) 25%, transparent);
+    --color-success-soft: color-mix(in srgb, var(--color-success) 15%, transparent);
+    --color-success-border: color-mix(in srgb, var(--color-success) 40%, transparent);
+    --color-warning-soft: color-mix(in srgb, var(--color-warning) 15%, transparent);
+    --color-warning-soft-hover: color-mix(in srgb, var(--color-warning) 25%, transparent);
+    --color-warning-border: color-mix(in srgb, var(--color-warning) 40%, transparent);
+    --color-error-soft: color-mix(in srgb, var(--color-error) 15%, transparent);
+    --color-error-soft-hover: color-mix(in srgb, var(--color-error) 25%, transparent);
+    --color-error-border: color-mix(in srgb, var(--color-error) 40%, transparent);
+}
+
 /* BASE STYLES */
 *,
 *::before,
@@ -209,9 +403,23 @@
   box-sizing: border-box;
 }
 
-*:focus,
-*:focus-visible {
-  outline: none;
+/* A fallback for every keyboard-focusable control, including app-owned ones.
+   Utilities can replace it with a control-specific ring or wrapper treatment;
+   pointer focus does not acquire an extra indicator. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: -2px;
+  }
+}
+
+/* Forced colours suppress box-shadow rings. Restore one system-colour outline
+   even on controls whose normal utility styling uses outline-none. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
 }
 
 html,
@@ -231,7 +439,7 @@ body,
 #overlay-root {
   position: fixed;
   inset: 0;
-  z-index: 9000;
+  z-index: var(--z-overlay-root, 9000);
   pointer-events: none;
 }
 
@@ -250,13 +458,23 @@ body,
   height: 6px;
 }
 
+/* ScrollArea and Select supply Base UI's scrollbar rule here so the packaged
+   Electron apps can keep their strict style-src policies. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--color-gray-300);
-  border-radius: 3px;
+  border-radius: var(--radius-hairline);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -277,19 +495,74 @@ body,
         --background-color-primary: var(--color-gray-950);
         --background-color-secondary: var(--color-gray-900);
         --background-color-tertiary: var(--color-gray-800);
+        --background-color-surface-hover: var(--color-gray-800);
+        --background-color-surface-pressed: var(--color-gray-700);
+        --background-color-surface-selected: var(--color-brand-900);
+        --background-color-surface-disabled: var(--color-gray-800);
+        --background-color-surface-floating: color-mix(in srgb, var(--color-gray-800) 90%, transparent);
 
         --text-color-primary: var(--color-gray-50);
         --text-color-secondary: var(--color-gray-300);
         --text-color-tertiary: var(--color-gray-400);
+        --text-color-inverse: var(--color-gray-900);
 
         --border-color-primary: var(--color-gray-700);
         --border-color-secondary: var(--color-gray-800);
+        --border-color-strong: var(--color-gray-400);
+        --border-color-hover: var(--color-gray-400);
+        --background-color-surface-raised: var(--color-gray-800);
+        --background-color-surface-inset: var(--color-gray-950);
+        --text-color-disabled: var(--color-gray-400);
+        --color-focus-ring: var(--text-color-primary);
 
-        --color-brand: var(--color-brand-500);
-        --color-error: var(--color-red-500);
-        --color-warning: var(--color-orange-500);
-        --color-success: var(--color-green-500);
+        --color-brand: var(--color-brand-400);
+        --color-error: var(--color-red-400);
+        --color-warning: var(--color-orange-400);
+        --color-success: var(--color-green-400);
+        --color-meter-warning: var(--color-yellow-500);
     }
+
+    /* A light region inside a dark window, such as a theme preview: the roles above at their @theme values. */
+    [data-theme="light"] {
+        --background-color-primary: var(--color-white);
+        --background-color-secondary: var(--color-gray-50);
+        --background-color-tertiary: var(--color-gray-100);
+        --background-color-surface-hover: var(--color-gray-100);
+        --background-color-surface-pressed: var(--color-gray-200);
+        --background-color-surface-selected: var(--color-brand-50);
+        --background-color-surface-disabled: var(--color-gray-50);
+        --background-color-surface-floating: color-mix(in srgb, var(--color-white) 90%, transparent);
+
+        --text-color-primary: var(--color-gray-900);
+        --text-color-secondary: var(--color-gray-700);
+        --text-color-tertiary: var(--color-gray-600);
+        --text-color-inverse: var(--color-white);
+
+        --border-color-primary: var(--color-gray-300);
+        --border-color-secondary: var(--color-gray-200);
+        --border-color-strong: var(--color-gray-600);
+        --border-color-hover: var(--color-gray-600);
+        --background-color-surface-raised: var(--color-white);
+        --background-color-surface-inset: var(--color-gray-50);
+        --text-color-disabled: var(--color-gray-600);
+        --color-focus-ring: var(--text-color-primary);
+
+        --color-brand: var(--color-brand-700);
+        --color-error: var(--color-red-700);
+        --color-warning: var(--color-orange-700);
+        --color-success: var(--color-green-700);
+        --color-meter-warning: var(--color-yellow-700);
+    }
+}
+
+/* Every app that imports this theme stops chrome motion for people who ask the OS for reduced motion: transitions, pulsing indicators, popovers. Content canvases render their own frames and are unaffected. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .scrollbar-hidden {
@@ -304,145 +577,51 @@ body,
 }
 
 @layer components {
-  .title-h1,
-  .title-h2,
-  .title-h3,
-  .title-h4,
-  .title-h5,
-  .title-h6 {
-    font-family: var(--font-title);
-    font-style: normal;
+  /* MODAL (modal.tsx)
+     Base UI mounts the backdrop and popup as siblings in one portal, so each is
+     positioned fixed. Reconciled from the app back-fills: Stream's chrome wins
+     (860px shell, 8px radius, blurred 60% backdrop, bordered heading, no body
+     padding) over Cloud/Chord's 32rem, padded, 50% backdrop, borderless heading.
+     Apps narrow or pad a dialog by layering their own rule on `.modal`. */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--color-overlay-scrim);
+    backdrop-filter: blur(5px);
   }
 
-  .title-h1 {
-    font-size: var(--text-title-h1);
-    font-weight: var(--text-title-h1--font-weight);
-    letter-spacing: var(--text-title-h1--letter-spacing);
-    line-height: var(--text-title-h1--line-height);
+  .modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    width: min(var(--spacing-overlay-md), 95vw);
+    max-height: min(var(--spacing-overlay-height-md), 88vh);
+    overflow: hidden;
+    border: 1px solid var(--border-color-primary);
+    border-radius: var(--radius-surface);
+    background: var(--background-color-primary);
+    color: var(--text-color-primary);
+    box-shadow: var(--shadow-modal);
+    outline: none;
   }
 
-  .title-h2 {
-    font-size: var(--text-title-h2);
-    font-weight: var(--text-title-h2--font-weight);
-    letter-spacing: var(--text-title-h2--letter-spacing);
-    line-height: var(--text-title-h2--line-height);
+  .modal > .modal-heading {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border-color-primary);
   }
 
-  .title-h3 {
-    font-size: var(--text-title-h3);
-    font-weight: var(--text-title-h3--font-weight);
-    letter-spacing: var(--text-title-h3--letter-spacing);
-    line-height: var(--text-title-h3--line-height);
+  .modal > .modal-heading h2 {
+    margin: 0;
   }
 
-  .title-h4 {
-    font-size: var(--text-title-h4);
-    font-weight: var(--text-title-h4--font-weight);
-    letter-spacing: var(--text-title-h4--letter-spacing);
-    line-height: var(--text-title-h4--line-height);
-  }
-
-  .title-h5 {
-    font-size: var(--text-title-h5);
-    font-weight: var(--text-title-h5--font-weight);
-    letter-spacing: var(--text-title-h5--letter-spacing);
-    line-height: var(--text-title-h5--line-height);
-  }
-
-  .title-h6 {
-    font-size: var(--text-title-h6);
-    font-weight: var(--text-title-h6--font-weight);
-    letter-spacing: var(--text-title-h6--letter-spacing);
-    line-height: var(--text-title-h6--line-height);
-  }
-
-  .label-lg,
-  .label-bg,
-  .label-md,
-  .label-sm,
-  .label-xs {
-    font-family: var(--font-label);
-    font-style: normal;
-  }
-
-  .label-lg {
-    font-size: var(--text-label-lg);
-    font-weight: var(--text-label-lg--font-weight);
-    letter-spacing: var(--text-label-lg--letter-spacing);
-    line-height: var(--text-label-lg--line-height);
-  }
-
-  .label-bg {
-    font-size: var(--text-label-bg);
-    font-weight: var(--text-label-bg--font-weight);
-    letter-spacing: var(--text-label-bg--letter-spacing);
-    line-height: var(--text-label-bg--line-height);
-  }
-
-  .label-md {
-    font-size: var(--text-label-md);
-    font-weight: var(--text-label-md--font-weight);
-    letter-spacing: var(--text-label-md--letter-spacing);
-    line-height: var(--text-label-md--line-height);
-  }
-
-  .label-sm {
-    font-size: var(--text-label-sm);
-    font-weight: var(--text-label-sm--font-weight);
-    letter-spacing: var(--text-label-sm--letter-spacing);
-    line-height: var(--text-label-sm--line-height);
-  }
-
-  .label-xs {
-    font-size: var(--text-label-xs);
-    font-weight: var(--text-label-xs--font-weight);
-    letter-spacing: var(--text-label-xs--letter-spacing);
-    line-height: var(--text-label-xs--line-height);
-  }
-
-  .paragraph-lg,
-  .paragraph-bg,
-  .paragraph-md,
-  .paragraph-sm,
-  .paragraph-xs {
-    font-family: var(--font-paragraph);
-    font-style: normal;
-  }
-
-  .paragraph-lg {
-    font-size: var(--text-paragraph-lg);
-    font-weight: var(--text-paragraph-lg--font-weight);
-    letter-spacing: var(--text-paragraph-lg--letter-spacing);
-    line-height: var(--text-paragraph-lg--line-height);
-  }
-
-  .paragraph-bg {
-    font-size: var(--text-paragraph-bg);
-    font-weight: var(--text-paragraph-bg--font-weight);
-    letter-spacing: var(--text-paragraph-bg--letter-spacing);
-    line-height: var(--text-paragraph-bg--line-height);
-  }
-
-  .paragraph-md {
-    font-size: var(--text-paragraph-md);
-    font-weight: var(--text-paragraph-md--font-weight);
-    letter-spacing: var(--text-paragraph-md--letter-spacing);
-    line-height: var(--text-paragraph-md--line-height);
-  }
-
-  .paragraph-sm {
-    font-size: var(--text-paragraph-sm);
-    font-weight: var(--text-paragraph-sm--font-weight);
-    letter-spacing: var(--text-paragraph-sm--letter-spacing);
-    line-height: var(--text-paragraph-sm--line-height);
-  }
-
-  .paragraph-xs {
-    font-size: var(--text-paragraph-xs);
-    font-weight: var(--text-paragraph-xs--font-weight);
-    letter-spacing: var(--text-paragraph-xs--letter-spacing);
-    line-height: var(--text-paragraph-xs--line-height);
-  }
 }
 
 .all-unset {

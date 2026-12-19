@@ -1,8 +1,8 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useOverlayEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useRenderScenes } from '../../contexts/canvas/canvas-context';
-import { useEditorLeftPanelNav } from '../../features/workbench/use-editor-left-panel-nav';
 import { createScreenContext } from '../../contexts/create-screen-context';
+import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
 interface OverlayEditorScreenContextValue {
   state: {
@@ -21,7 +21,7 @@ interface OverlayEditorScreenContextValue {
 const [OverlayEditorScreenContextProvider, useOverlayEditorScreen] = createScreenContext<OverlayEditorScreenContextValue>('OverlayEditorScreenContext');
 
 export function OverlayEditorScreenProvider({ children }: { children: ReactNode }) {
-  const { overlays, currentOverlayId, setCurrentOverlayId, createOverlay, hasPendingChanges, isPushingChanges, pushChanges } = useOverlayEditor();
+  const { overlays, currentOverlayId, setCurrentOverlayId, createOverlay, hasPendingChanges, isPushingChanges, pushChanges, canUndo, canRedo, undoDraft, redoDraft } = useOverlayEditor();
   const { commitProgramScene } = useRenderScenes();
 
   const handleSaveChanges = useCallback(async () => {
@@ -29,12 +29,7 @@ export function OverlayEditorScreenProvider({ children }: { children: ReactNode 
     await pushChanges();
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
-
-  useEditorLeftPanelNav({
-    items: overlays,
-    currentId: currentOverlayId,
-    activate: (id) => setCurrentOverlayId(id),
-  });
+  useEditorSaveShortcut('overlay-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
 
   const value = useMemo<OverlayEditorScreenContextValue>(() => ({
     state: {

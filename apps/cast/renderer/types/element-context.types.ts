@@ -3,6 +3,11 @@ import type { AlignEdge, AlignTarget, DistributeAxis, MediaAsset, RichBody, Slid
 import type { ElementUpdateInput } from '@lumacast/protocol';
 import type { ElementInspectorDraft } from './ui';
 
+export interface MediaImportOptions {
+  /** Reject when no files were imported, so a picker can remain open for retry. */
+  rejectOnNoImports?: boolean;
+}
+
 export interface ElementContextValue {
   selectedElementId: Id | null;
   selectedElementIds: Id[];
@@ -25,7 +30,7 @@ export interface ElementContextValue {
   setLockAspectRatio: React.Dispatch<React.SetStateAction<boolean>>;
   setCanvasInteracting: React.Dispatch<React.SetStateAction<boolean>>;
   commitElementUpdates: (updates: ElementUpdateInput[], withHistory?: boolean) => Promise<void>;
-  deleteSelected: () => Promise<void>;
+  deleteSelected: () => Promise<number>;
   toggleElementVisibility: (id: Id, visible: boolean) => Promise<void>;
   toggleElementLock: (id: Id, locked: boolean) => Promise<void>;
   renameElement: (id: Id, name: string) => Promise<void>;
@@ -35,19 +40,23 @@ export interface ElementContextValue {
   ungroupSelection: (groupId?: Id) => Promise<Id[]>;
   alignSelection: (edge: AlignEdge, target: AlignTarget, elementIds?: Id[]) => Promise<void>;
   distributeSelection: (axis: DistributeAxis, elementIds?: Id[]) => Promise<void>;
-  nudgeSelection: (dx: number, dy: number) => Promise<void>;
-  copySelection: () => void;
+  nudgeSelection: (dx: number, dy: number, historyBatchId?: string) => Promise<void>;
+  copySelection: (elementIds?: readonly Id[]) => boolean;
   cutSelection: () => Promise<void>;
   pasteSelection: () => Promise<void>;
   duplicateSelection: () => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string;
+  redoLabel: string;
   createText: () => Promise<void>;
   createShape: () => Promise<void>;
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
   createOverlay: () => Promise<void>;
   toggleOverlay: (overlayId: Id, enabled: boolean) => Promise<void>;
-  importMedia: (files: FileList | readonly File[]) => Promise<void>;
+  importMedia: (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => Promise<void>;
   deleteMedia: (id: Id) => Promise<void>;
   changeMediaSrc: (id: Id, file: File) => Promise<void>;
 }

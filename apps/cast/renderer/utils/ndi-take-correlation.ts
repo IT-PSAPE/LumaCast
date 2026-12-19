@@ -1,6 +1,6 @@
 import type { ItemRef } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
-import type { NdiOutputName, NdiTakeKind, NdiTakeReason } from '@lumacast/protocol';
+import { NDI_OUTPUT_NAMES, type NdiOutputName, type NdiTakeKind, type NdiTakeReason } from '@lumacast/protocol';
 
 interface PendingTakeCorrelation {
   sessionId: string;
@@ -33,7 +33,7 @@ export interface NoteNdiTakeCorrelationInput {
 
 const MAX_PENDING_CORRELATIONS = 64;
 const STALE_CORRELATION_MS = 2 * 60 * 1000;
-const OUTPUT_COUNT = 2;
+const OUTPUT_COUNT = NDI_OUTPUT_NAMES.length;
 const pending: PendingTakeCorrelation[] = [];
 let takeSequenceId = 0;
 const ndiTakeCorrelationSessionId = (() => {

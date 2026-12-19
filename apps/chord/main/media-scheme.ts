@@ -14,7 +14,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import type { ImportedFile, ImportKind } from '../shared/desktop-api';
+import type { ImportedFile, ImportKind, MediaFailureReason } from '../shared/desktop-api';
 
 export const MEDIA_SCHEME = 'lumachord';
 
@@ -23,6 +23,9 @@ export const MEDIA_SCHEME_PRIVILEGES = {
   standard: true,
   secure: true,
   supportFetchAPI: true,
+  // The renderer is a different origin (http://localhost in dev, file:// when
+  // packaged), so waveform analysis and export `fetch` these URLs cross-origin.
+  corsEnabled: true,
   stream: true,
   bypassCSP: false,
 } as const;
@@ -108,6 +111,12 @@ export function parseMediaUrl(url: string): string | null {
   }
 }
 
+/** CORS headers for every response: only admitted paths are ever served, and only inside this app. */
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-expose-headers': 'content-range, accept-ranges, content-length',
+} as const;
+
 export interface ByteRange {
   start: number;
   end: number;
@@ -139,6 +148,19 @@ export function parseByteRange(rangeHeader: string, fileSize: number): ByteRange
   return { start, end: Math.min(end, fileSize - 1) };
 }
 
+/** Why a path could not be admitted; `reason` is what the renderer shows the user. */
+export class MediaAdmissionError extends Error {
+  constructor(readonly reason: MediaFailureReason, message: string) {
+    super(message);
+    this.name = 'MediaAdmissionError';
+  }
+}
+
+/** The reason an admission rejection carries, or `unreadable` for anything unexpected. */
+export function mediaFailureReason(error: unknown): MediaFailureReason {
+  return error instanceof MediaAdmissionError ? error.reason : 'unreadable';
+}
+
 /**
  * The admitted-path allow-list. A path resolves on the `lumachord:` scheme
  * only after it passes through `admit` (from the open dialog, drag-drop, or a
@@ -160,23 +182,23 @@ export class MediaAdmissions {
    */
   async admit(filePath: string, kind: ImportKind): Promise<ImportedFile> {
     if (!path.isAbsolute(filePath)) {
-      throw new Error(`Refusing to admit a non-absolute path: ${filePath}`);
+      throw new MediaAdmissionError('unsupported', `Refusing to admit a non-absolute path: ${filePath}`);
     }
     if (!MEDIA_EXTENSIONS_BY_KIND[kind].includes(extensionOf(filePath))) {
-      throw new Error(`Refusing to admit ${filePath}: extension does not match kind "${kind}"`);
+      throw new MediaAdmissionError('unsupported', `Refusing to admit ${filePath}: extension does not match kind "${kind}"`);
     }
 
     let stats;
     try {
       stats = await stat(filePath);
     } catch {
-      throw new Error(`File does not exist: ${filePath}`);
+      throw new MediaAdmissionError('not-found', `File does not exist: ${filePath}`);
     }
     if (!stats.isFile()) {
-      throw new Error(`Not a regular file: ${filePath}`);
+      throw new MediaAdmissionError('unreadable', `Not a regular file: ${filePath}`);
     }
     if (stats.size > MAX_ADMITTED_FILE_SIZE_BYTES) {
-      throw new Error(`File exceeds the ${MAX_ADMITTED_FILE_SIZE_BYTES} byte import limit: ${filePath}`);
+      throw new MediaAdmissionError('too-large', `File exceeds the ${MAX_ADMITTED_FILE_SIZE_BYTES} byte import limit: ${filePath}`);
     }
 
     this.admittedKinds.set(filePath, kind);
@@ -215,19 +237,19 @@ export function createMediaProtocolHandler(
 ): (request: ProtocolRequest) => Promise<Response> {
   return async (request: ProtocolRequest): Promise<Response> => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response(null, { status: 405 });
+      return new Response(null, { status: 405, headers: CORS_HEADERS });
     }
 
     const filePath = parseMediaUrl(request.url);
     if (!filePath || !admissions.isAdmitted(filePath)) {
-      return new Response(null, { status: 403 });
+      return new Response(null, { status: 403, headers: CORS_HEADERS });
     }
 
     let stats;
     try {
       stats = await stat(filePath);
     } catch {
-      return new Response(null, { status: 404 });
+      return new Response(null, { status: 404, headers: CORS_HEADERS });
     }
 
     const contentType = contentTypeForPath(filePath);
@@ -238,12 +260,13 @@ export function createMediaProtocolHandler(
       if (!range) {
         return new Response(null, {
           status: 416,
-          headers: { 'content-range': `bytes */${stats.size}` },
+          headers: { ...CORS_HEADERS, 'content-range': `bytes */${stats.size}` },
         });
       }
 
       const { start, end } = range;
       const headers = {
+        ...CORS_HEADERS,
         'content-type': contentType,
         'accept-ranges': 'bytes',
         'content-length': String(end - start + 1),
@@ -259,6 +282,7 @@ export function createMediaProtocolHandler(
     }
 
     const headers = {
+      ...CORS_HEADERS,
       'content-type': contentType,
       'accept-ranges': 'bytes',
       'content-length': String(stats.size),

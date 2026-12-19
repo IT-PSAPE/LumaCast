@@ -2,17 +2,19 @@
 // own discovery and removal path: a deb package (system scope, dpkg-owned,
 // `/opt/<productName>`) and a portable AppImage (user scope only, a plain
 // file in `~/Applications` named by electron-builder's artifactName).
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
-import type { InstallScope } from '../../shared/desktop-api';
-import type {
-  InstallRequest,
-  PlatformAdapter,
-  PlatformAdapterDeps,
-  PlatformEnv,
-  UninstallRequest,
+import { compareVersions, isValidVersion, type InstalledApp, type SuiteAppDescriptor } from '@lumacast/suite';
+import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
+import {
+  AppRunningError,
+  type InstallRequest,
+  type PlatformAdapter,
+  type PlatformAdapterDeps,
+  type PlatformEnv,
+  type UninstallRequest,
 } from './adapter';
-import { assertInside, assertNotSelf } from './safety';
+import { assertInside, assertNotSelf, assertPlainFileName } from './safety';
 import { updaterCacheDir, userDataDirCandidates } from './user-data-names';
 
 function installLocations(env: PlatformEnv): Record<InstallScope, string> {
@@ -39,8 +41,194 @@ function appImagePattern(productName: string, withArch: boolean): RegExp {
     : new RegExp(`^${escaped}-(.+)-linux\\.AppImage$`);
 }
 
-function matchAppImage(app: SuiteAppDescriptor, fileName: string): RegExpExecArray | null {
-  return appImagePattern(app.productName, true).exec(fileName) ?? appImagePattern(app.productName, false).exec(fileName);
+interface AppImageName {
+  version: string;
+  arch: 'x64' | 'arm64' | null;
+}
+
+interface AppImageCandidate {
+  installed: InstalledApp;
+  arch: AppImageName['arch'];
+}
+
+function matchAppImage(app: SuiteAppDescriptor, fileName: string): AppImageName | null {
+  const specific = appImagePattern(app.productName, true).exec(fileName);
+  if (specific) {
+    return { version: specific[1]!, arch: specific[2] as 'x64' | 'arm64' };
+  }
+  const generic = appImagePattern(app.productName, false).exec(fileName);
+  return generic ? { version: generic[1]!, arch: null } : null;
+}
+
+function appImageCandidate(app: SuiteAppDescriptor, dir: string, fileName: string): AppImageCandidate | null {
+  try {
+    assertPlainFileName(fileName);
+  } catch {
+    return null;
+  }
+  const image = matchAppImage(app, fileName);
+  if (!image || !isValidVersion(image.version, app.versionScheme)) return null;
+  const location = path.posix.join(dir, fileName);
+  try {
+    assertInside(dir, location);
+  } catch {
+    return null;
+  }
+  return {
+    installed: { app: app.id, version: image.version, location, scope: 'user' },
+    arch: image.arch,
+  };
+}
+
+function isHostCompatible(candidate: AppImageCandidate, deps: PlatformAdapterDeps): boolean {
+  return candidate.arch === null || candidate.arch === deps.env.arch;
+}
+
+async function readCompatibleAppImages(
+  deps: PlatformAdapterDeps,
+  app: SuiteAppDescriptor,
+  options: { failOnInspectionError?: boolean } = {},
+): Promise<AppImageCandidate[]> {
+  const dir = installLocations(deps.env).user;
+  let entries: string[];
+  try {
+    entries = await deps.fs.readDir(dir);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+    throw error;
+  }
+  const candidates: AppImageCandidate[] = [];
+  for (const entry of entries) {
+    const candidate = appImageCandidate(app, dir, entry);
+    if (!candidate || !isHostCompatible(candidate, deps)) continue;
+    try {
+      if (await deps.fs.isFile(candidate.installed.location)) candidates.push(candidate);
+    } catch (error) {
+      // An entry whose type cannot be confirmed is neither discovered nor touched.
+      if (options.failOnInspectionError) throw error;
+    }
+  }
+  return candidates;
+}
+
+async function isPathRunning(deps: PlatformAdapterDeps, location: string): Promise<boolean> {
+  const result = await deps.exec('pgrep', ['-f', escapeForRegExp(location)]);
+  return result.code === 0;
+}
+
+function fsUidFromProcStatus(status: string): string | null {
+  const line = status.split('\n').find((entry) => entry.startsWith('Uid:'));
+  const uids = line?.slice('Uid:'.length).trim().split(/\s+/);
+  const fsUid = uids?.[3];
+  return fsUid && /^\d+$/.test(fsUid) ? fsUid : null;
+}
+
+function appImagePathFromProcEnvironment(environment: string): string | null {
+  for (const entry of environment.split('\0')) {
+    if (entry.startsWith('APPIMAGE=')) return entry.slice('APPIMAGE='.length);
+  }
+  return null;
+}
+
+async function appImagePathSpellings(deps: PlatformAdapterDeps, candidate: AppImageCandidate): Promise<string[]> {
+  const location = candidate.installed.location;
+  const spellings = new Set([location]);
+  try {
+    spellings.add(await deps.fs.realPath(location));
+  } catch {
+    // The target may not be published yet, as during install. Resolve its
+    // existing parent and append the already-validated plain file name.
+    try {
+      const realDirectory = await deps.fs.realPath(path.posix.dirname(location));
+      spellings.add(path.posix.join(realDirectory, path.posix.basename(location)));
+    } catch {
+      // Keep the lexical spelling when procfs or path resolution is restricted.
+    }
+  }
+  return [...spellings];
+}
+
+/**
+ * Type 2 runtimes exec AppRun from their temporary mount, so the payload's
+ * command line need not contain the original .AppImage path. The runtime
+ * passes that path in APPIMAGE; inspect only processes with our filesystem
+ * UID and compare the value exactly. Procfs restrictions and exit races are
+ * expected, so unreadable individual PIDs are skipped and the caller retains
+ * the exact-path pgrep fallback.
+ */
+async function appImageRunningInProcfs(
+  deps: PlatformAdapterDeps,
+  candidatePaths: string[],
+): Promise<boolean> {
+  if (candidatePaths.length === 0) return false;
+  const paths = new Set(candidatePaths);
+
+  let processEntries: string[];
+  let ownUid: string | null;
+  try {
+    [processEntries, ownUid] = await Promise.all([
+      deps.fs.readDir('/proc'),
+      deps.fs.readFile('/proc/self/status').then(fsUidFromProcStatus),
+    ]);
+  } catch {
+    return false;
+  }
+  if (!ownUid) return false;
+
+  for (const pid of processEntries) {
+    if (!/^\d+$/.test(pid)) continue;
+    let status: string;
+    try {
+      status = await deps.fs.readFile(`/proc/${pid}/status`);
+    } catch {
+      // hidepid, a process exit, or a changing procfs namespace can hide one PID.
+      continue;
+    }
+    if (fsUidFromProcStatus(status) !== ownUid) continue;
+
+    let environment: string;
+    try {
+      environment = await deps.fs.readFile(`/proc/${pid}/environ`);
+    } catch {
+      // Permission denial is not evidence that an AppImage is running.
+      continue;
+    }
+    const appImagePath = appImagePathFromProcEnvironment(environment);
+    if (appImagePath !== null && paths.has(appImagePath)) return true;
+  }
+  return false;
+}
+
+async function appImagesAreRunning(deps: PlatformAdapterDeps, candidates: AppImageCandidate[]): Promise<boolean> {
+  const unique = [...new Map(candidates.map((candidate) => [candidate.installed.location, candidate])).values()];
+  const spellings = await Promise.all(unique.map((candidate) => appImagePathSpellings(deps, candidate)));
+  if (await appImageRunningInProcfs(deps, spellings.flat())) return true;
+  // Keep the legacy exact-path check for wrappers that preserve AppImage argv0
+  // and as a fallback where procfs is unavailable or cannot expose APPIMAGE.
+  // Check both the caller-visible and symlink-resolved spellings.
+  for (const candidateSpellings of spellings) {
+    for (const location of candidateSpellings) {
+      if (await isPathRunning(deps, location)) return true;
+    }
+  }
+  return false;
+}
+
+async function assertNoRunningAppImages(
+  deps: PlatformAdapterDeps,
+  app: SuiteAppDescriptor,
+  candidates: AppImageCandidate[],
+): Promise<void> {
+  if (await appImagesAreRunning(deps, candidates)) throw new AppRunningError(app.productName);
+}
+
+function sortAppImages(candidates: AppImageCandidate[], deps: PlatformAdapterDeps, app: SuiteAppDescriptor): void {
+  candidates.sort((left, right) =>
+    compareVersions(right.installed.version, left.installed.version, app.versionScheme)
+      || Number(right.arch === deps.env.arch) - Number(left.arch === deps.env.arch)
+      || left.installed.location.localeCompare(right.installed.location),
+  );
 }
 
 async function discoverDeb(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
@@ -61,25 +249,14 @@ async function discoverDeb(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): 
 }
 
 async function discoverAppImage(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
-  const dir = installLocations(deps.env).user;
-  let entries: string[];
+  let candidates: AppImageCandidate[];
   try {
-    entries = await deps.fs.readDir(dir);
+    candidates = await readCompatibleAppImages(deps, app);
   } catch {
     return null;
   }
-  for (const entry of entries) {
-    const match = matchAppImage(app, entry);
-    if (match) {
-      return {
-        app: app.id,
-        version: match[1],
-        location: path.posix.join(dir, entry),
-        scope: 'user',
-      };
-    }
-  }
-  return null;
+  sortAppImages(candidates, deps, app);
+  return candidates[0]?.installed ?? null;
 }
 
 async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
@@ -90,42 +267,120 @@ async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Pro
   return discoverAppImage(deps, app);
 }
 
+/** AppImage and deb have no OS code-signing the platform can check. */
+const LINUX_UNVERIFIED: ArtifactVerification = {
+  trust: 'unverified',
+  signer: null,
+  message: 'Unverified publisher. Linux packages are not code signed; only the release checksum was verified.',
+};
+
+function randomSuffix(): string {
+  return randomUUID().slice(0, 8);
+}
+
 async function installAppImage(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
   const { app, artifact, artifactPath } = request;
+  const fileName = assertPlainFileName(artifact.name);
+  const image = appImageCandidate(app, installLocations(deps.env).user, fileName);
+  if (!image) {
+    throw new Error(`Refusing to install an AppImage with an invalid ${app.productName} version name: ${fileName}`);
+  }
+  if (!isHostCompatible(image, deps)) {
+    throw new Error(`Refusing to install an AppImage for ${image.arch} on ${deps.env.arch}`);
+  }
+  const installedArtifact = image.installed;
   const dir = installLocations(deps.env).user;
+  const existingImages = await readCompatibleAppImages(deps, app, { failOnInspectionError: true });
+  await assertNoRunningAppImages(deps, app, [...existingImages, image]);
   await deps.fs.mkdir(dir);
 
   // AppImage has no system-scope install: it always lands in the per-user
   // Applications dir regardless of `request.scope` (see the module comment).
-  const fileName = path.posix.basename(artifact.name);
   const targetPath = path.posix.join(dir, fileName);
   assertInside(dir, targetPath);
 
-  await deps.fs.copyFile(artifactPath, targetPath);
-  await deps.fs.chmod(targetPath, 0o755);
-
-  const entries = await deps.fs.readDir(dir).catch(() => [] as string[]);
-  for (const entry of entries) {
-    if (entry === fileName) {
-      continue;
-    }
-    if (matchAppImage(app, entry)) {
-      const stalePath = path.posix.join(dir, entry);
-      assertInside(dir, stalePath);
-      await deps.fs.remove(stalePath);
-    }
+  // Stage next to the target, then rename into place: a failed copy or chmod
+  // leaves the existing install untouched, and the rename is atomic.
+  const stagedPath = path.posix.join(dir, `.${fileName}.part-${randomSuffix()}`);
+  assertInside(dir, stagedPath);
+  try {
+    await deps.fs.copyFile(artifactPath, stagedPath);
+    await deps.fs.chmod(stagedPath, 0o755);
+    await deps.fs.rename(stagedPath, targetPath);
+  } catch (error) {
+    await deps.fs.remove(stagedPath).catch(() => undefined);
+    throw error;
   }
 
-  const installed = await discover(deps, app);
-  if (!installed) {
+  // Older versions are removed only after the new one is confirmed present.
+  if (!(await deps.fs.isFile(targetPath))) {
     throw new Error(`Install completed but ${fileName} was not found afterward`);
   }
-  return installed;
+  const siblings = await readCompatibleAppImages(deps, app, { failOnInspectionError: true });
+  const cleanupErrors: unknown[] = [];
+  for (const sibling of siblings) {
+    const stalePath = sibling.installed.location;
+    if (stalePath === targetPath) continue;
+    try {
+      await deps.fs.remove(stalePath);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  if (cleanupErrors.length > 0) {
+    const detail = cleanupErrors[0] instanceof Error ? `: ${cleanupErrors[0].message}` : '';
+    throw new Error(`Install completed but failed to remove ${cleanupErrors.length} stale AppImage file(s)${detail}`);
+  }
+  return installedArtifact;
+}
+
+/**
+ * Runs as root. $1 = downloaded .deb, $2 = expected Package name, $3 = expected
+ * SHA-512 (hex). Exit 3 = hash mismatch, 4 = wrong package, other = dpkg.
+ */
+export const PRIVILEGED_DEB_INSTALL_SCRIPT = [
+  'set -eu',
+  'umask 077',
+  'work=$(mktemp -d)',
+  'trap \'rm -rf "$work"\' EXIT',
+  'cp -- "$1" "$work/package.deb"',
+  'actual=$(sha512sum "$work/package.deb" | cut -d " " -f 1)',
+  '[ "$actual" = "$3" ] || { echo "package checksum changed after verification" >&2; exit 3; }',
+  '[ "$(dpkg-deb -f "$work/package.deb" Package)" = "$2" ] || { echo "unexpected package name" >&2; exit 4; }',
+  'dpkg -i "$work/package.deb"',
+].join('\n');
+
+/** The release metadata carries SHA-512 as base64; sha512sum prints hex. */
+function sha512Hex(base64: string): string {
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.length !== 64) {
+    throw new Error('Refusing to install: the release checksum is not a SHA-512 digest');
+  }
+  return bytes.toString('hex');
 }
 
 async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
   const { app, artifactPath, signal } = request;
-  const result = await deps.exec('pkexec', ['dpkg', '-i', artifactPath], { signal });
+  // Without a signature to check, at least confirm the package is the one
+  // this app expects before handing it to a privileged dpkg.
+  const control = await deps.exec('dpkg-deb', ['-f', artifactPath, 'Package'], { signal });
+  const packageName = control.stdout.trim();
+  if (control.code !== 0 || packageName !== app.linux.debPackageName) {
+    throw new Error(
+      `Refusing to install: the package is "${packageName || 'unknown'}", expected "${app.linux.debPackageName}"`,
+    );
+  }
+  // The artifact sits in a user-writable directory, so anything checked there
+  // can be swapped before root reads it. The privileged step therefore copies
+  // it into a root-owned (0700) temp dir and re-verifies the SHA-512 and the
+  // package name on that copy; dpkg only ever sees the copy. Values travel as
+  // positional arguments, never interpolated into the script text.
+  const expectedHex = sha512Hex(request.artifact.sha512);
+  const result = await deps.exec(
+    'pkexec',
+    ['/bin/sh', '-c', PRIVILEGED_DEB_INSTALL_SCRIPT, 'lumacloud-install', artifactPath, app.linux.debPackageName, expectedHex],
+    { signal },
+  );
   if (result.code !== 0) {
     throw new Error(`dpkg install failed (${result.code}): ${result.stderr}`);
   }
@@ -138,6 +393,10 @@ async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): P
 
 async function install(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
   assertNotSelf(request.app);
+  if (request.artifact.kind === 'linux-appimage' || request.artifact.kind === 'linux-deb') {
+    request.onStage?.('verifying');
+    request.onVerification?.(LINUX_UNVERIFIED);
+  }
   if (request.artifact.kind === 'linux-appimage') {
     return installAppImage(deps, request);
   }
@@ -147,14 +406,51 @@ async function install(deps: PlatformAdapterDeps, request: InstallRequest): Prom
   throw new Error(`linux adapter cannot install artifact kind ${request.artifact.kind}`);
 }
 
+async function uninstallAppImage(
+  deps: PlatformAdapterDeps,
+  app: SuiteAppDescriptor,
+  installed: InstalledApp,
+): Promise<void> {
+  if (installed.app !== app.id) {
+    throw new Error(`Refusing to remove an AppImage recorded for another app`);
+  }
+  const dir = installLocations(deps.env).user;
+  assertInside(dir, installed.location);
+  const fileName = path.posix.basename(installed.location);
+  const selected = appImageCandidate(app, dir, fileName);
+  if (!selected || selected.installed.location !== installed.location || !isHostCompatible(selected, deps)) {
+    throw new Error(`Refusing to remove an AppImage that does not belong to ${app.productName}`);
+  }
+  if (!(await deps.fs.isFile(installed.location))) {
+    throw new Error(`Refusing to remove a non-file AppImage: ${installed.location}`);
+  }
+
+  const siblings = await readCompatibleAppImages(deps, app, { failOnInspectionError: true });
+  if (!siblings.some((candidate) => candidate.installed.location === installed.location)) {
+    throw new Error(`Refusing to remove an AppImage that is no longer a regular file: ${installed.location}`);
+  }
+  await assertNoRunningAppImages(deps, app, siblings);
+
+  const failures: unknown[] = [];
+  for (const sibling of siblings) {
+    try {
+      await deps.fs.trash(sibling.installed.location);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    const detail = failures[0] instanceof Error ? `: ${failures[0].message}` : '';
+    throw new Error(`Failed to remove ${failures.length} AppImage file(s)${detail}`);
+  }
+}
+
 async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): Promise<void> {
   const { app, installed, removeUserData, signal } = request;
   assertNotSelf(app);
 
   if (installed.location.endsWith('.AppImage')) {
-    const dir = installLocations(deps.env).user;
-    assertInside(dir, installed.location);
-    await deps.fs.trash(installed.location);
+    await uninstallAppImage(deps, app, installed);
   } else {
     const result = await deps.exec('pkexec', ['dpkg', '-r', app.linux.debPackageName], { signal });
     if (result.code !== 0) {
@@ -176,6 +472,22 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   }
 }
 
+async function isRunning(
+  deps: PlatformAdapterDeps,
+  app: SuiteAppDescriptor,
+  installed: InstalledApp,
+): Promise<boolean> {
+  if (installed.location.endsWith('.AppImage')) {
+    const candidates = [
+      appImageCandidate(app, installLocations(deps.env).user, path.posix.basename(installed.location)),
+      ...(await readCompatibleAppImages(deps, app, { failOnInspectionError: true })),
+    ].filter((candidate): candidate is AppImageCandidate => candidate !== null && isHostCompatible(candidate, deps));
+    return appImagesAreRunning(deps, candidates);
+  }
+  const location = `${installed.location}/`;
+  return isPathRunning(deps, location);
+}
+
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
   if (!deps.spawnDetached) {
     throw new Error('linux adapter requires spawnDetached to launch apps');
@@ -194,6 +506,7 @@ export function createLinuxPlatformAdapter(deps: PlatformAdapterDeps): PlatformA
     discover: (app) => discover(deps, app),
     install: (request) => install(deps, request),
     uninstall: (request) => uninstall(deps, request),
+    isRunning: (app, installedApp) => isRunning(deps, app, installedApp),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
   };

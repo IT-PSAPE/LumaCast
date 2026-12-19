@@ -15,11 +15,11 @@ export function ReceiverHealthGroup({
     ? `${tally.onProgram ? 'PGM' : '—'} · ${tally.onPreview ? 'PVW' : '—'}`
     : 'unsupported';
   return (
-    <div className="mt-3 border-t border-secondary/40 pt-2">
-      <div className="pb-1 text-xs font-semibold uppercase tracking-wide text-tertiary">
+    <div className="mt-3 border-t border-secondary pt-2">
+      <div className="pb-1 text-annotation uppercase text-tertiary">
         Receiver health
       </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-3">
         <Stat label="Connections" value={connectionCount ?? 'unknown'} />
         <Stat label="Tally" value={tallyText} />
       </div>

@@ -14,18 +14,15 @@ export type {
   InactiveEditorSource,
   ActiveEditorSource,
 } from './editor-source';
-export { isEditorWorkbenchMode } from './editor-source';
 
 export type { ImageHandle, ImageCacheEntry, WarmImageHandle, WarmImageOptions, WarmImageTier } from './image-cache';
 export { warmImage, peekImageEntry, retainImage, getImageCacheStats, subscribeImageCacheStats } from './image-cache';
 
 export type { TextElementFit } from './inline-text-editor-utils';
-export { resolveInlineTextAlign, measureInlineTextHeight, fitTextElementToBody } from './inline-text-editor-utils';
-
-export { resolveKonvaTextStyle } from './resolve-konva-text-style';
+export { resolveInlineTextAlign, fitTextElementToBody } from './inline-text-editor-utils';
 
 export type { MediaDrawRect } from './resolve-media-cover';
-export { resolveMediaFit, resolveMediaCover } from './resolve-media-cover';
+export { resolveMediaFit } from './resolve-media-cover';
 
 export { bindFixedClientRect } from './scene-node-bounds';
 
@@ -43,10 +40,6 @@ export {
   measureTextLineLayoutHeight,
   textLineBleedPadding,
   textOverflowOffset,
-  computeAutoFitFontSize,
-  measureTextBlockHeight,
-  measureTextLayoutHeight,
-  verticalTextOffset,
 } from './text-layout';
 
 export { filterAllowedSelection, useElementSelection } from './use-element-selection';
@@ -93,3 +86,13 @@ export { SceneNodeText } from './scene-node-text';
 
 export { needsOpaqueBackdrop, SceneSlideBackground } from './scene-slide-background';
 export { SceneOutputStage } from './scene-output-stage';
+
+export {
+  SELECTION_ACCENT,
+  SELECTION_ACCENT_FILL,
+  SELECTION_ACCENT_HIGHLIGHT,
+  SELECTION_GUIDE,
+  SELECTION_ANCHOR_STROKE,
+} from './selection-colors';
+export { SceneVideoResourcesContext } from './scene-video-resources';
+export { authoredVideoOptions, BACKGROUND_VIDEO_OPTIONS } from './scene-video-options';

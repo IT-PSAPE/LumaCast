@@ -65,8 +65,6 @@ export type ProviderErrorCode = 'auth' | 'rate_limit' | 'invalid_model' | 'netwo
  */
 export type ProviderStreamEvent =
   | { type: 'text_delta'; text: string }
-  | { type: 'tool_call_start'; id: string; name: string }
-  | { type: 'tool_call_delta'; id: string; argumentsDelta: string }
   | { type: 'tool_call_end'; id: string; name: string; arguments: unknown; rawArguments: string; parseError: string | null }
   | { type: 'usage'; inputTokens: number | null; outputTokens: number | null }
   | { type: 'done'; stopReason: ProviderStopReason; assistant: AssistantPart[] }

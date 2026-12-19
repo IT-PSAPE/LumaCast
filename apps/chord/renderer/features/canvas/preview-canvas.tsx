@@ -10,12 +10,19 @@ import type Konva from 'konva';
 import { useChordStore } from '../../store';
 import { frameDurationMs } from '../../../shared/cue-model';
 import type { TextBox } from '../../../shared/project';
-import { buildFrameScene } from './build-frame-scene';
-import { ChordStage, computeStageFit, type StageFit } from './chord-stage';
+import { buildFrameScene } from '../../rendering/build-frame-scene';
+import { ChordStage, computeStageFit, type StageFit } from '../../rendering/chord-stage';
+import { formatClock } from '../../utils/format-time';
 import { useBackgroundVideoSync } from './use-background-video-sync';
 
 const PREVIEW_SLIDE_ID = 'chord-preview';
 const SAFE_AREA_INSET = 0.05; // 90% title-safe guide
+
+/** Konva paints to a canvas and cannot see CSS variables, so resolve the brand token once per mount. */
+function readBrandColor(): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim();
+  return value || 'currentColor';
+}
 
 interface ViewportSize {
   width: number;
@@ -78,12 +85,13 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
   const rectRef = useRef<Konva.Rect | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
 
+  const editableCueId = editable?.cueId;
   useEffect(() => {
     const transformer = transformerRef.current;
     if (!transformer) return;
-    transformer.nodes(editable && rectRef.current ? [rectRef.current] : []);
+    transformer.nodes(editableCueId !== undefined && rectRef.current ? [rectRef.current] : []);
     transformer.getLayer()?.batchDraw();
-  }, [editable?.cueId]);
+  }, [editableCueId]);
 
   const handleStageMouseDown = useCallback((event: Konva.KonvaEventObject<MouseEvent>) => {
     const target = event.target;
@@ -111,6 +119,8 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
     commitCueBox(editable.cueId, { x: rect.x(), y: rect.y(), width, height, rotation: rect.rotation() });
   }, [editable]);
 
+  const brandColor = useMemo(readBrandColor, []);
+
   return (
     <Stage width={viewport.width} height={viewport.height} className="absolute inset-0" onMouseDown={handleStageMouseDown}>
       <Layer>
@@ -123,8 +133,8 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
               width={editable.box.width}
               height={editable.box.height}
               rotation={editable.box.rotation}
-              fill="rgba(77,163,255,0.08)"
-              stroke="#4DA3FF"
+              fill="transparent"
+              stroke={brandColor}
               strokeWidth={Math.max(0.5, 1 / fit.scale)}
               draggable
               onDragStart={handleDragStart}
@@ -136,9 +146,9 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
             ref={transformerRef}
             rotateEnabled
             anchorSize={10}
-            borderStroke="#4DA3FF"
-            anchorStroke="#0F1A2A"
-            anchorFill="#4DA3FF"
+            borderStroke={brandColor}
+            anchorStroke={brandColor}
+            anchorFill={brandColor}
             boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 16 || Math.abs(newBox.height) < 16 ? oldBox : newBox)}
           />
         </Group>
@@ -170,9 +180,10 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
     [project, quantizedTimeMs, backgroundUrl],
   );
 
+  const { width: viewportWidth, height: viewportHeight } = viewport;
   const fit = useMemo(
-    () => computeStageFit({ width: scene.width, height: scene.height }, viewport),
-    [scene.width, scene.height, viewport.width, viewport.height],
+    () => computeStageFit({ width: scene.width, height: scene.height }, { width: viewportWidth, height: viewportHeight }),
+    [scene.width, scene.height, viewportWidth, viewportHeight],
   );
 
   useBackgroundVideoSync({
@@ -183,7 +194,7 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
   });
 
   const editable: EditableCue | null = useMemo(() => {
-    if (!scene.cue || !selection.includes(scene.cue.cueId)) return null;
+    if (!scene.cue || selection.length !== 1 || selection[0] !== scene.cue.cueId) return null;
     const element = scene.cue.node.element;
     return {
       cueId: scene.cue.cueId,
@@ -191,8 +202,18 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
     };
   }, [scene.cue, selection]);
 
+  // Text alternative for the Konva canvas. It names the cue showing and where
+  // it starts, not the playhead, so it stays stable while the same cue plays.
+  const description = useMemo(() => {
+    const index = scene.cue ? project.cues.findIndex((cue) => cue.id === scene.cue?.cueId) : -1;
+    const cue = project.cues[index];
+    return cue
+      ? `Lyric preview: cue ${index + 1} at ${formatClock(cue.startMs)}, "${cue.text || 'empty cue'}"`
+      : 'Lyric preview: no lyric showing at this time';
+  }, [scene.cue, project.cues]);
+
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
+    <div ref={containerRef} role="img" aria-label={description} className="relative h-full w-full overflow-hidden">
       <ChordStage scene={scene} viewport={viewport} />
       {showGuides ? (
         <div

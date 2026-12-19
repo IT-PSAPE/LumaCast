@@ -1,4 +1,5 @@
 import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess } from 'electron';
+import { ndiOutputRecord } from '@lumacast/protocol';
 import type {
   NdiDiagnostics,
   NdiGpuTransport,
@@ -15,6 +16,7 @@ import type {
   BlackoutFlushOptions,
   NdiHostCommand,
   NdiHostEvent,
+  NdiSenderNameHints,
   NdiServiceLike,
 } from '@lumacast/engine';
 
@@ -22,6 +24,9 @@ type StateChangeCallback = (state: NdiOutputState) => void;
 type DiagnosticsChangeCallback = (diagnostics: NdiDiagnostics) => void;
 type FrameReleasedCallback = (release: NdiFrameRelease) => void;
 const TEARDOWN_ACK_TIMEOUT_MS = 1_000;
+const HOST_RESTART_DELAY_MS = 500;
+const HOST_RESTART_WINDOW_MS = 60_000;
+const HOST_MAX_EXITS_IN_WINDOW = 3;
 
 export interface NdiServiceProxyOptions {
   outputConfigs: NdiOutputConfigMap;
@@ -30,12 +35,21 @@ export interface NdiServiceProxyOptions {
 }
 
 export class NdiServiceProxy implements NdiServiceLike {
-  private readonly host: UtilityProcess;
+  private host!: UtilityProcess;
+  private readonly hostModulePath: string;
+  private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostExitTimes: number[] = [];
+  private hostRestartsExhausted = false;
+  private hostGeneration = 0;
+  // Latest admitted intent, retained while the host is unavailable.
+  private desiredOutputState: NdiOutputState = ndiOutputRecord(() => false);
+  private outputIntentVersions = ndiOutputRecord(() => 0);
+  private senderNameHints: NdiSenderNameHints = {};
   private destroyed = false;
   private teardownStarted = false;
   private hostKilled = false;
   private teardownTimer: ReturnType<typeof setTimeout> | null = null;
-  private cachedOutputState: NdiOutputState = { audience: false, stage: false };
+  private cachedOutputState: NdiOutputState = ndiOutputRecord(() => false);
   private cachedOutputConfigs: NdiOutputConfigMap;
   private cachedDiagnostics: NdiDiagnostics;
   private readonly onOutputConfigsChanged: (configs: NdiOutputConfigMap) => void;
@@ -50,34 +64,112 @@ export class NdiServiceProxy implements NdiServiceLike {
     this.cachedOutputConfigs = options.outputConfigs;
     this.onOutputConfigsChanged = options.onOutputConfigsChanged;
     this.cachedDiagnostics = createInitialDiagnostics(options.outputConfigs);
-    console.log(`[NdiServiceProxy] Forking host at ${options.hostModulePath}`);
+    this.hostModulePath = options.hostModulePath;
+    this.startHost();
+  }
+
+  private startHost(): void {
+    console.log(`[NdiServiceProxy] Forking host at ${this.hostModulePath}`);
+    let host: UtilityProcess;
     try {
-      this.host = utilityProcess.fork(options.hostModulePath, [], {
+      host = utilityProcess.fork(this.hostModulePath, [], {
         serviceName: 'ndi-host',
         stdio: 'pipe',
       });
     } catch (error) {
-      console.error(`[NdiServiceProxy] Failed to fork host at ${options.hostModulePath}:`, error);
+      console.error(`[NdiServiceProxy] Failed to fork host at ${this.hostModulePath}:`, error);
       throw error;
     }
-    this.host.stdout?.on('data', (chunk: Buffer) => {
+    this.host = host;
+    this.hostExited = false;
+    host.stdout?.on('data', (chunk: Buffer) => {
       // Route through console so the file logger captures host stdout.
       console.log(`[ndi-host] ${stripTrailingNewline(chunk.toString())}`);
     });
-    this.host.stderr?.on('data', (chunk: Buffer) => {
+    host.stderr?.on('data', (chunk: Buffer) => {
       console.error(`[ndi-host] ${stripTrailingNewline(chunk.toString())}`);
     });
-    this.host.on('exit', (code) => {
-      this.hostExited = true;
-      this.gpuTransport = null;
-      for (const pending of this.gpuPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('NDI host exited before texture completion')); }
-      this.gpuPending.clear();
-      if (!this.destroyed) {
-        console.error(`[NdiServiceProxy] Host process exited unexpectedly with code ${code}`);
-      }
+    host.on('exit', (code) => this.handleHostExit(host, code));
+    host.on('message', (event: NdiHostEvent) => {
+      if (host === this.host && !this.hostExited) this.handleHostEvent(event);
     });
-    this.host.on('message', (event: NdiHostEvent) => this.handleHostEvent(event));
-    this.send({ type: 'init', outputConfigs: options.outputConfigs });
+    const senderNameHints: NdiSenderNameHints = {};
+    for (const name of Object.keys(this.desiredOutputState) as NdiOutputName[]) {
+      const hint = this.senderNameHints[name];
+      if (this.desiredOutputState[name] && hint && hint.requestedName === this.cachedOutputConfigs[name]?.senderName?.trim()) {
+        senderNameHints[name] = hint;
+      }
+    }
+    this.send({ type: 'init', outputConfigs: this.cachedOutputConfigs, senderNameHints });
+    for (const name of Object.keys(this.desiredOutputState) as NdiOutputName[]) {
+      if (this.desiredOutputState[name]) this.send({ type: 'setOutputEnabled', name, enabled: true });
+    }
+  }
+
+  private handleHostExit(host: UtilityProcess, code: number | null): void {
+    if (host !== this.host) return; // stale exit from a replaced host
+    this.hostExited = true;
+    this.gpuTransport = null;
+    for (const pending of this.gpuPending.values()) { clearTimeout(pending.timer); pending.reject(new Error('NDI host exited before texture completion')); }
+    this.gpuPending.clear();
+    if (this.destroyed || this.teardownStarted) return;
+    // Direct audio ports can silently accept messages after the host has died.
+    // Publish the invalidation immediately so capture returns to IPC and reconnects.
+    this.hostGeneration += 1;
+    this.cachedDiagnostics = {
+      ...this.cachedDiagnostics,
+      hostGeneration: this.hostGeneration,
+      hostRestarting: true,
+      runtimeLoaded: false,
+      runtimePath: null,
+      activeSender: null,
+      senders: ndiOutputRecord(() => null),
+      sourceStatus: 'idle',
+      lastError: null,
+    };
+    console.error(`[NdiServiceProxy] Host process exited unexpectedly with code ${code}`);
+    const now = Date.now();
+    this.hostExitTimes = [...this.hostExitTimes.filter((at) => now - at < HOST_RESTART_WINDOW_MS), now];
+    if (this.hostExitTimes.length >= HOST_MAX_EXITS_IN_WINDOW) {
+      this.giveUpRestarting();
+      return;
+    }
+    for (const listener of this.diagnosticsChangeListeners) listener(this.cachedDiagnostics);
+    this.restartTimer = setTimeout(() => this.restartHost(), HOST_RESTART_DELAY_MS);
+  }
+
+  private restartHost(): void {
+    this.restartTimer = null;
+    if (this.destroyed || this.teardownStarted) return;
+    try {
+      this.startHost();
+    } catch {
+      // startHost already logged; count the failed fork like a quick exit.
+      this.handleHostExit(this.host, null);
+    }
+  }
+
+  private giveUpRestarting(): void {
+    const message = `NDI host exited ${this.hostExitTimes.length} times within ${HOST_RESTART_WINDOW_MS / 1000}s; not restarting`;
+    console.error(`[NdiServiceProxy] ${message}`);
+    this.hostRestartsExhausted = true;
+    for (const name of Object.keys(this.outputIntentVersions) as NdiOutputName[]) this.outputIntentVersions[name] += 1;
+    this.desiredOutputState = ndiOutputRecord(() => false);
+    this.cachedOutputState = ndiOutputRecord(() => false);
+    this.cachedDiagnostics = {
+      ...this.cachedDiagnostics,
+      outputState: this.getOutputState(),
+      runtimeLoaded: false,
+      runtimePath: null,
+      activeSender: null,
+      senders: ndiOutputRecord(() => null),
+      sourceStatus: 'idle',
+      lastError: 'NDI output service stopped after repeated crashes. Restart LumaCast to use NDI outputs again.',
+      hostRestartRequired: true,
+      hostRestarting: false,
+    };
+    for (const listener of this.stateChangeListeners) listener(this.getOutputState());
+    for (const listener of this.diagnosticsChangeListeners) listener(this.cachedDiagnostics);
   }
 
   getOutputState(): NdiOutputState {
@@ -116,7 +208,7 @@ export class NdiServiceProxy implements NdiServiceLike {
   }
 
   createFrameTransport(name: NdiOutputName): MessagePortMain | null {
-    if (this.destroyed || this.teardownStarted) return null;
+    if (this.destroyed || this.teardownStarted || this.hostExited) return null;
     const { port1, port2 } = new MessageChannelMain();
     try {
       this.host.postMessage({ type: 'attachFramePort', name } satisfies NdiHostCommand, [port2]);
@@ -130,7 +222,7 @@ export class NdiServiceProxy implements NdiServiceLike {
   }
 
   createAudioTransport(name: NdiOutputName): MessagePortMain | null {
-    if (this.destroyed || this.teardownStarted) return null;
+    if (this.destroyed || this.teardownStarted || this.hostExited) return null;
     const { port1, port2 } = new MessageChannelMain();
     try {
       this.host.postMessage({ type: 'attachAudioPort', name } satisfies NdiHostCommand, [port2]);
@@ -144,17 +236,48 @@ export class NdiServiceProxy implements NdiServiceLike {
   }
 
   setOutputEnabled(name: NdiOutputName, enabled: boolean): NdiOutputState {
+    if (this.hostRestartsExhausted) {
+      // Reissue the failure when the user tries again, even if the toast was dismissed.
+      if (enabled) {
+        this.cachedDiagnostics = { ...this.cachedDiagnostics };
+        for (const listener of this.diagnosticsChangeListeners) listener(this.cachedDiagnostics);
+      }
+      return this.getOutputState();
+    }
+    const previousState = this.cachedOutputState[name];
+    const previousIntent = this.desiredOutputState[name];
+    const previousHint = this.senderNameHints[name];
+    const version = ++this.outputIntentVersions[name];
+    if (!enabled) delete this.senderNameHints[name];
     this.cachedOutputState = { ...this.cachedOutputState, [name]: enabled };
-    this.send({ type: 'setOutputEnabled', name, enabled });
+    this.desiredOutputState = { ...this.desiredOutputState, [name]: enabled };
+    this.cachedDiagnostics = { ...this.cachedDiagnostics, outputState: this.getOutputState() };
+    try {
+      this.send({ type: 'setOutputEnabled', name, enabled });
+    } catch (error) {
+      // A failed dispatch was never admitted by the host. Preserve a newer
+      // request for this output if one was made during dispatch.
+      if (this.outputIntentVersions[name] === version) {
+        this.cachedOutputState = { ...this.cachedOutputState, [name]: previousState };
+        this.desiredOutputState = { ...this.desiredOutputState, [name]: previousIntent };
+        if (previousHint) this.senderNameHints[name] = previousHint;
+        this.cachedDiagnostics = { ...this.cachedDiagnostics, outputState: this.getOutputState() };
+      }
+      throw error;
+    }
     return this.getOutputState();
   }
 
   updateOutputConfig(name: NdiOutputName, config: Partial<NdiOutputConfig>): NdiOutputConfigMap {
-    this.cachedOutputConfigs = {
+    if (this.destroyed || this.teardownStarted || this.hostRestartsExhausted) {
+      throw new Error('NDI host is unavailable');
+    }
+    const next = {
       ...this.cachedOutputConfigs,
       [name]: { ...this.cachedOutputConfigs[name], ...config },
     };
-    this.send({ type: 'updateOutputConfig', name, config });
+    this.postToHost({ type: 'updateOutputConfig', name, config });
+    this.cachedOutputConfigs = next;
     return this.getOutputConfigs();
   }
 
@@ -227,8 +350,15 @@ export class NdiServiceProxy implements NdiServiceLike {
     } catch (error) {
       console.error('[NdiServiceProxy] Failed to dispatch blackout:', error);
     }
-    if (target) {
-      this.cachedOutputState = { ...this.cachedOutputState, [target]: false };
+    if (options?.destroy !== false) {
+      for (const name of Object.keys(this.desiredOutputState) as NdiOutputName[]) {
+        if (target && name !== target) continue;
+        this.outputIntentVersions[name] += 1;
+        this.cachedOutputState = { ...this.cachedOutputState, [name]: false };
+        this.desiredOutputState = { ...this.desiredOutputState, [name]: false };
+        delete this.senderNameHints[name];
+      }
+      this.cachedDiagnostics = { ...this.cachedDiagnostics, outputState: this.getOutputState() };
     }
   }
 
@@ -251,6 +381,7 @@ export class NdiServiceProxy implements NdiServiceLike {
     this.stateChangeListeners = [];
     this.diagnosticsChangeListeners = [];
     this.frameReleasedListeners = [];
+    if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     this.teardownTimer = setTimeout(() => {
       this.finishDestroy();
     }, TEARDOWN_ACK_TIMEOUT_MS);
@@ -262,6 +393,8 @@ export class NdiServiceProxy implements NdiServiceLike {
   }
 
   private postToHost(cmd: NdiHostCommand): void {
+    // While the host is down the cached configs and desired state are replayed on restart.
+    if (this.hostExited) return;
     this.host.postMessage(cmd);
   }
 
@@ -274,23 +407,33 @@ export class NdiServiceProxy implements NdiServiceLike {
     switch (event.type) {
       case 'ready':
         this.gpuTransport = event.gpuTransport ?? null;
-        this.cachedOutputState = event.outputState;
-        this.cachedOutputConfigs = event.outputConfigs;
-        this.cachedDiagnostics = event.diagnostics;
-        for (const listener of this.stateChangeListeners) listener(event.outputState);
-        for (const listener of this.diagnosticsChangeListeners) listener(event.diagnostics);
+        // A new host starts with all outputs off. Its startup snapshot can arrive
+        // after commands have already been admitted by the proxy.
+        this.cachedDiagnostics = { ...event.diagnostics, hostGeneration: this.hostGeneration, hostRestarting: false, outputState: this.getOutputState() };
+        for (const listener of this.stateChangeListeners) listener(this.getOutputState());
+        for (const listener of this.diagnosticsChangeListeners) listener(this.cachedDiagnostics);
         break;
       case 'outputConfigsChanged':
-        this.cachedOutputConfigs = event.outputConfigs;
+        // The host may be acknowledging an earlier edit. Main retains the
+        // latest admitted preferences even while the live sender catches up.
         this.onOutputConfigsChanged(event.outputConfigs);
         break;
       case 'outputStateChanged':
-        this.cachedOutputState = event.outputState;
-        for (const listener of this.stateChangeListeners) listener(event.outputState);
+        // State events acknowledge earlier commands. Only setOutputEnabled and
+        // explicit teardown paths may change the user's latest intent.
+        for (const listener of this.stateChangeListeners) listener(this.getOutputState());
         break;
       case 'diagnosticsChanged':
-        this.cachedDiagnostics = event.diagnostics;
-        for (const listener of this.diagnosticsChangeListeners) listener(event.diagnostics);
+        // Keep acknowledged names across host failure. Startup diagnostics
+        // arrive one output at a time, so retain hints for outputs not yet restored.
+        for (const name of Object.keys(this.desiredOutputState) as NdiOutputName[]) {
+          const hint = event.senderNameHints?.[name];
+          if (this.desiredOutputState[name] && hint && hint.requestedName === this.cachedOutputConfigs[name]?.senderName?.trim()) {
+            this.senderNameHints[name] = hint;
+          }
+        }
+        this.cachedDiagnostics = { ...event.diagnostics, hostGeneration: this.hostGeneration, hostRestarting: this.cachedDiagnostics.hostRestarting, outputState: this.getOutputState() };
+        for (const listener of this.diagnosticsChangeListeners) listener(this.cachedDiagnostics);
         break;
       case 'frameReleased': {
         const pending = event.release.attemptId ? this.gpuPending.get(event.release.attemptId) : undefined;
@@ -310,6 +453,7 @@ export class NdiServiceProxy implements NdiServiceLike {
     if (this.hostKilled) return;
     this.hostKilled = true;
     this.destroyed = true;
+    if (this.restartTimer) { clearTimeout(this.restartTimer); this.restartTimer = null; }
     if (this.teardownTimer) {
       clearTimeout(this.teardownTimer);
       this.teardownTimer = null;
@@ -328,18 +472,17 @@ function stripTrailingNewline(text: string): string {
 
 function createInitialDiagnostics(configs: NdiOutputConfigMap): NdiDiagnostics {
   return {
-    outputState: { audience: false, stage: false },
+    outputState: ndiOutputRecord(() => false),
     outputConfig: { ...configs.audience },
     outputConfigs: { ...configs },
     runtimeLoaded: false,
     runtimePath: null,
     activeSender: null,
-    senders: { audience: null, stage: null },
-    availabilityDrops: {
-      audience: { outputDisabled: 0, senderUnavailable: 0 },
-      stage: { outputDisabled: 0, senderUnavailable: 0 },
-    },
+    senders: ndiOutputRecord(() => null),
+    availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
     sourceStatus: 'idle',
     lastError: null,
+    hostGeneration: 0,
+    hostRestarting: false,
   };
 }

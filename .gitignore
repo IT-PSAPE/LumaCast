@@ -5,14 +5,26 @@ dist
 .DS_Store
 *.db
 packages/ndi-native/build
-tests/packages/ndi-native/fixtures/libndi_mock.dylib
-tests/packages/ndi-native/fixtures/mock_report.json
-tests/packages/ndi-native/fixtures/mock_audio_report.jsonl
 .electron-dev-dist
 .npm-cache
+.env.local
+.env.*.local
 .local
+packages/stream-host/native/zoom/build/
+packages/stream-host/native/zoom/stage/
+/apps/stream/.pack-config-*/
 logs
 
 bun.lock
 test-results/
+playwright-report/
+blob-report/
+/apps/*/output/
 .playwright-mcp/
+/.playwright-cli/
+/output/
+coverage/
+
+# Release-manifest signing keys must never be committed
+*.pem
+*.key

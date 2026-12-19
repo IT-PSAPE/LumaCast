@@ -2,6 +2,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  Menu,
   protocol,
   shell,
   type OpenDialogOptions,
@@ -12,23 +13,28 @@ import path from 'node:path';
 import { PROJECT_FILE_EXTENSION } from '../shared/project';
 import type { CueFileFormat, ImportKind } from '../shared/desktop-api';
 import { APP_IDENTITY } from './app-identity';
-import { installApplicationMenu, rebuildRecentMenu, RELEASES_URL } from './application-menu';
+import { installApplicationMenu, rebuildRecentMenu, RELEASES_URL, setEditableFocus } from './application-menu';
 import { isApprovedExternalUrl } from './navigation-policy';
 import { ExportSinkRegistry } from './export-sink';
 import {
   DocumentDirtyTracker,
-  admitProjectMedia,
   createIpcHandlers,
+  ProjectPathGrants,
   registerIpc,
   sendMenuCommand,
-  sendOpenDocument,
+  sendOpenProjectRequest,
   type IpcDeps,
   type IpcDialogs,
 } from './ipc';
 import { MediaAdmissions, MEDIA_EXTENSIONS_BY_KIND, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, createMediaProtocolHandler } from './media-scheme';
 import { PROJECT_DIALOG_FILTERS, RecentProjectsStore, readProjectFile, readTextFileWithLimit, writeProjectFile, writeTextFile } from './project-io';
+import { RecoveryStore } from './recovery-store';
+import { PortableCopyJobRegistry } from './portable-project-copy';
+import { ChordWindowWork } from './window-work';
+import { PORTABLE_COPY_PROGRESS_CHANNEL } from './ipc-channels';
 import { resolveUserData } from './user-data';
 import { createMainWindow } from './window';
+import { WindowController } from './window-controller';
 
 // Registered before app.whenReady(): privileges cannot be granted afterwards.
 // `standard` keeps `lumachord://` same-origin with the renderer document
@@ -69,16 +75,35 @@ function extractProjectPathFromArgv(argv: string[]): string | null {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let mainWindow: BrowserWindow | null = null;
-  let pendingOpenPath: string | null = null;
-
   const admissions = new MediaAdmissions();
-  const exportSinks = new ExportSinkRegistry();
+  const windows = new WindowController({
+    createWindow: () => createMainWindow(),
+    createSinks: () => new ChordWindowWork(
+      new ExportSinkRegistry(),
+      new PortableCopyJobRegistry((progress) => {
+        const mainWindow = getWindow();
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(PORTABLE_COPY_PROGRESS_CHANNEL, progress);
+      }),
+    ),
+    sendCloseRequest: (window) => sendMenuCommand(window as BrowserWindow, 'close'),
+    sendOpenRequest: (window, filePath) => sendOpenProjectRequest(window as BrowserWindow, filePath),
+    quitApp: () => app.quit(),
+    onError: (message, error) => console.error(`[main] ${message}`, error),
+  });
+  // The controller returns the window it was handed; dialogs and menus need
+  // the concrete BrowserWindow.
+  const getWindow = () => windows.window as BrowserWindow | null;
+
+  const currentSinks = () => windows.sinks;
+  const currentPortableCopyJobs = () => (windows.sinks as ChordWindowWork).portableCopies;
   const dirtyTracker = new DocumentDirtyTracker();
+  const openGrants = new ProjectPathGrants();
   const recentStore = new RecentProjectsStore(path.join(userData.dir, 'recent-projects.json'));
+  const recoveryStore = new RecoveryStore(path.join(userData.dir, 'recovery'));
 
   const dialogs: IpcDialogs = {
     async showOpenProjectDialog() {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showOpenDialog(mainWindow, {
         properties: ['openFile'],
@@ -87,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.filePaths[0] ?? null;
     },
     async showSaveProjectDialog(suggestedName) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${PROJECT_FILE_EXTENSION}`,
@@ -94,7 +120,19 @@ if (!app.requestSingleInstanceLock()) {
       });
       return result.canceled ? null : (result.filePath ?? null);
     },
+    async showPortableCopyParentDialog(suggestedPath) {
+      const mainWindow = getWindow();
+      if (!mainWindow) return null;
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a folder for the portable project copy',
+        buttonLabel: 'Choose Folder',
+        defaultPath: suggestedPath ? path.dirname(suggestedPath) : app.getPath('documents'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
     async showOpenMediaDialog(kind) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       // A background is an image or a video; one picker offers both and the
       // handler admits whichever kind the chosen file actually is.
@@ -109,6 +147,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.filePaths[0] ?? null;
     },
     async showSaveCueDialog(suggestedName, format) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${format}`,
@@ -117,6 +156,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.canceled ? null : (result.filePath ?? null);
     },
     async showSaveExportDialog(suggestedName, extension) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${extension}`,
@@ -128,9 +168,17 @@ if (!app.requestSingleInstanceLock()) {
   const ipcDeps: IpcDeps = {
     dialogs,
     windowControl: {
-      setTitle: (title) => mainWindow?.setTitle(title),
+      documentNavigationReady: () => windows.documentNavigationReady(),
+      requestWindowClose: (approved) => windows.requestWindowClose(approved),
+      setTitle: (title) => getWindow()?.setTitle(title),
       setDocumentEdited: (edited) => {
-        if (process.platform === 'darwin') mainWindow?.setDocumentEdited(edited);
+        if (process.platform === 'darwin') getWindow()?.setDocumentEdited(edited);
+      },
+      setEditableFocus: (editable) => setEditableFocus(editable),
+      showApplicationMenu: (x, y) => {
+        const mainWindow = getWindow();
+        if (!mainWindow) return;
+        Menu.getApplicationMenu()?.popup({ window: mainWindow, x: Math.round(x), y: Math.round(y) });
       },
     },
     shellEffects: {
@@ -140,9 +188,27 @@ if (!app.requestSingleInstanceLock()) {
       read: (targetPath) => readProjectFile(targetPath),
       write: (targetPath, project) => writeProjectFile(targetPath, project),
     },
-    recentProjects: recentStore,
+    recovery: recoveryStore,
+    openGrants,
+    recentProjects: {
+      list: () => recentStore.list(),
+      push: async (entry) => {
+        const recent = await recentStore.push(entry);
+        rebuildRecentMenu(recent);
+        return recent;
+      },
+    },
     admissions,
-    exportSinks,
+    portableCopyJobs: {
+      run: (jobId, work) => currentPortableCopyJobs().run(jobId, work),
+      cancel: (jobId) => currentPortableCopyJobs().cancel(jobId),
+    },
+    exportSinks: {
+      open: (target) => currentSinks().open(target),
+      write: (id, position, bytes) => currentSinks().write(id, position, bytes),
+      close: (id) => currentSinks().close(id),
+      abort: (id) => currentSinks().abort(id),
+    },
     clock: {
       now: () => new Date().toISOString(),
       createId: () => randomUUID(),
@@ -156,51 +222,12 @@ if (!app.requestSingleInstanceLock()) {
 
   const ipcHandlers = createIpcHandlers(ipcDeps);
 
-  /**
-   * Reads, admits, and pushes a project to the renderer — shared by the OS
-   * open-file flow (macOS `open-file`, Windows/Linux argv/second-instance)
-   * and clicking an Open Recent menu item, since neither carries the path
-   * through a normal `openProject` IPC round trip.
-   */
-  async function handleOpenDocument(filePath: string): Promise<void> {
-    try {
-      const document = await readProjectFile(filePath);
-      await admitProjectMedia(admissions, document.project);
-      const recent = await recentStore.push({
-        path: filePath,
-        title: document.project.title,
-        openedAt: new Date().toISOString(),
-      });
-      rebuildRecentMenu(recent);
-
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        sendOpenDocument(mainWindow, document);
-        mainWindow.show();
-        mainWindow.focus();
-      }
-    } catch (error) {
-      console.error('[main] failed to open document', filePath, error);
-    }
-  }
-
-  function openDocumentPath(filePath: string): void {
-    if (!mainWindow) {
-      pendingOpenPath = filePath;
-      return;
-    }
-    // A cold start via file-open races the renderer's mount: the window
-    // exists but hasn't attached its onOpenDocument listener yet, so a push
-    // sent now would be silently lost. Deferring to did-finish-load is what
-    // keeps double-clicking a .lumachord file on a fresh launch reliable.
-    if (mainWindow.webContents.isLoading()) {
-      const targetWindow = mainWindow;
-      targetWindow.webContents.once('did-finish-load', () => {
-        void handleOpenDocument(filePath);
-      });
-      return;
-    }
-    void handleOpenDocument(filePath);
-  }
+  // OS-originated and menu-recent paths are the ones the renderer may ask
+  // `openProject` to read back; everything else must come from a dialog.
+  const openDocumentPath = (filePath: string) => {
+    openGrants.grant(filePath);
+    return windows.openDocumentPath(filePath);
+  };
 
   // Must be registered before app.whenReady(): macOS can deliver open-file
   // for a double-clicked project before the app has finished launching.
@@ -210,57 +237,11 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('second-instance', (_event, argv) => {
-    mainWindow?.show();
-    mainWindow?.focus();
+    getWindow()?.show();
+    getWindow()?.focus();
     const filePath = extractProjectPathFromArgv(argv);
     if (filePath) openDocumentPath(filePath);
   });
-
-  function openMainWindow(): void {
-    mainWindow = createMainWindow();
-
-    // Simplified close-confirmation flow (documented, not a full native save
-    // sheet): a dirty document blocks the close and prompts. "Save" cancels
-    // the close and asks the renderer to save via the same 'save' menu
-    // command the File menu uses; the renderer is responsible for calling
-    // setDocumentState({ dirty: false }) once the save completes and for
-    // closing the window again afterwards (e.g. the user's next close
-    // attempt, or the renderer calling window.close() itself). "Don't Save"
-    // clears the dirty flag and closes immediately; "Cancel" leaves the
-    // window open.
-    mainWindow.on('close', (event) => {
-      if (!dirtyTracker.get()) return;
-      event.preventDefault();
-
-      const choice = dialog.showMessageBoxSync(mainWindow!, {
-        type: 'question',
-        buttons: ["Don't Save", 'Cancel', 'Save'],
-        defaultId: 2,
-        cancelId: 1,
-        message: 'Save changes to this project before closing?',
-      });
-
-      if (choice === 2) {
-        sendMenuCommand(mainWindow, 'save');
-        return;
-      }
-      if (choice === 0) {
-        dirtyTracker.set(false);
-        mainWindow?.close();
-      }
-      // choice === 1 (Cancel) or the dialog was dismissed: stay open.
-    });
-
-    mainWindow.on('closed', () => {
-      if (mainWindow !== null) mainWindow = null;
-    });
-
-    if (pendingOpenPath) {
-      const filePath = pendingOpenPath;
-      pendingOpenPath = null;
-      openDocumentPath(filePath);
-    }
-  }
 
   app.whenReady().then(async () => {
     if (process.platform === 'win32') {
@@ -275,13 +256,13 @@ if (!app.requestSingleInstanceLock()) {
 
     protocol.handle(MEDIA_SCHEME, createMediaProtocolHandler(admissions));
 
-    registerIpc({ handlers: ipcHandlers, getWindow: () => mainWindow });
+    registerIpc({ handlers: ipcHandlers, getWindow });
 
     installApplicationMenu({
       platform: process.platform,
       isPackaged: app.isPackaged,
       recentProjects: await recentStore.list(),
-      emit: (command) => sendMenuCommand(mainWindow, command),
+      emit: (command) => sendMenuCommand(getWindow(), command),
       onOpenRecent: (recentPath) => openDocumentPath(recentPath),
       onOpenReleaseNotes: () => {
         // Defense in depth: RELEASES_URL is a fixed https://github.com/...
@@ -292,13 +273,14 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
 
-    openMainWindow();
+    windows.markInitialized();
+    await windows.open();
 
     // macOS keeps the process alive with no windows; clicking the dock icon
     // reopens the shell rather than doing nothing.
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        openMainWindow();
+        void windows.open().catch((error: unknown) => console.error('[main] window creation failed', error));
       }
     });
 
@@ -311,9 +293,13 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   });
 
+  app.on('before-quit', (event) => {
+    if (windows.quitAllowed) return;
+    event.preventDefault();
+    windows.beginQuit();
+  });
+
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
-      app.quit();
-    }
+    if (process.platform !== 'darwin') app.quit();
   });
 }

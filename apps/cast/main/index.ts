@@ -1,10 +1,19 @@
-import { app, BrowserWindow, Menu, nativeImage, protocol, shell, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { applyTitleBarOverlay, createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
+import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
-import { AppUpdater } from './app-updater';
 import { createApplicationMenu } from './application-menu';
-import { registerIpcHandlers } from './ipc';
+import { workbenchReloadHandlers } from './stream/workbench-reload';
+import { createWorkbenchWebPreferences } from './web-preferences';
+import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
+import { installPermissionPolicy } from './permissions';
+import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
+import { createOutputDisplays } from './output-displays';
+import { OutputShortcutBridge } from './output-shortcuts';
+import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
+import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
 import { NdiGpuOutput } from './ndi/ndi-gpu-output';
 import { stopWorkbenchNdi } from './ndi/workbench-ndi-lifecycle';
@@ -14,36 +23,37 @@ import { resolveAppIdentity } from './app-identity';
 import { PersistenceServiceProxy } from './persistence/persistence-service-proxy';
 import { startPersistenceShell } from './persistence/start-persistence-shell';
 import { forkPersistenceHost } from './persistence/utility-process-transport';
+import { describeLibraryFailure } from './persistence/library-failure';
 import {
   createForbiddenResponse,
   createNotFoundResponse,
   describeUrlSchemeForLogging,
   fetchLocalFileResponse,
+  getDevServerUrl,
   isApprovedExternalUrl,
   isTrustedWebContentsUrl,
   resolveTrustedCastMediaRequest,
 } from './security';
 
-protocol.registerSchemesAsPrivileged([{
-  scheme: 'cast-media',
-  privileges: { secure: true, supportFetchAPI: true, stream: true },
-}]);
-
-interface CliOptions {
-  rendererView: 'app' | 'ui-spec';
-  userDataDir: string | null;
-}
-
-type RendererView = CliOptions['rendererView'];
+// Electron allows one call: Cast's own scheme and the stream runtime's are registered together.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'cast-media',
+    privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+  ...STREAM_HOST_SCHEMES,
+]);
 
 const { name: APP_NAME, id: APP_ID } = resolveAppIdentity(import.meta.env);
-const cliOptions = resolveCliOptions(process.argv);
+const userDataOverride = process.argv.slice(2).reverse().find((arg) => arg.startsWith('--user-data-dir='))
+  ?.slice('--user-data-dir='.length).trim();
 app.setName(APP_NAME);
-if (cliOptions.userDataDir) {
-  app.setPath('userData', path.resolve(cliOptions.userDataDir));
+if (userDataOverride) {
+  app.setPath('userData', path.resolve(userDataOverride));
 }
 
-const documentsDataDir = path.join(app.getPath('documents'), APP_NAME);
+// The OS Documents folder can be independent of HOME and --user-data-dir.
+const documentsDataDir = path.join(process.env.LUMACAST_DOCUMENTS_DIR || app.getPath('documents'), APP_NAME);
 try {
   fs.mkdirSync(documentsDataDir, { recursive: true });
 } catch (error) {
@@ -58,26 +68,80 @@ console.log(`[main] logFile=${getLogFilePath()}`);
 console.log(`[main] argv=${process.argv.slice(1).join(' ')}`);
 
 let mainWindow: BrowserWindow | null = null;
-const WORKBENCH_MIN_WIDTH = 140 + 360 + 140;
+const NDI_BLACKOUT_TIMEOUT_MS = 3_000;
+const PERSISTENCE_DRAIN_TIMEOUT_MS = 3_000;
+// The widest screen's panel minimums (Stream: left + centre + right), so no panel is ever cut off.
+const WORKBENCH_MIN_WIDTH = 220 + 360 + 250;
 const WORKBENCH_MIN_HEIGHT = Math.max(360 + 96, 240 + 120) + 96;
 const ndiConfigStore = new NdiConfigStore(userDataPath);
 let ndiService: NdiServiceLike | null = null;
 let ndiGpuOutput: NdiGpuOutput | null = null;
 let ndiGpuResetPromise: Promise<void> | null = null;
+let ndiTeardownPromise: Promise<void> | null = null;
 let persistenceService: PersistenceServiceProxy | null = null;
 let latestPersistenceProgress: PersistenceProgress | null = null;
 let persistenceShutdownPromise: Promise<void> | null = null;
 let persistenceShutdownComplete = false;
 let isShuttingDown = false;
-const appUpdater = new AppUpdater({
-  getMainWindow: () => mainWindow,
+const recoveryState = createRecoveryStateStore();
+// Costs nothing until the renderer first opens Stream (`cast:stream:start`), then runs until quit.
+const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
+const outputDisplays = createOutputDisplays(() => mainWindow);
+const outputShortcuts = new OutputShortcutBridge(() => mainWindow, streamHost);
+const streamSaveErrorMessage = (error: unknown): string => (
+  error instanceof Error ? error.message : 'Stream work could not be saved. Try again.'
+);
+const showStreamSaveError = (error: unknown): void => {
+  dialog.showErrorBox(`${APP_NAME} could not save Stream work`, streamSaveErrorMessage(error));
+};
+/** Quit and window close may go ahead without saving, but only when the operator chooses to. */
+const confirmDiscardStreamWork = async (error: unknown): Promise<boolean> => {
+  const options = {
+    type: 'warning' as const,
+    title: APP_NAME,
+    message: `${APP_NAME} could not save Stream work`,
+    detail: `${streamSaveErrorMessage(error)}\n\nIf you continue, unsaved Stream changes will be lost.`,
+    buttons: ['Cancel', 'Continue Without Saving'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  };
+  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  return response === 1;
+};
+const reportStreamTeardownError = (error: unknown, suppressDialog = false): void => {
+  console.error('[Main process stream teardown failure]', error);
+  if (!quitGate.isForced && !suppressDialog) {
+    dialog.showErrorBox(`${APP_NAME} could not finish stopping Stream`, error instanceof Error ? error.message : 'Some Stream outputs could not be stopped. Check the recording directory before restarting.');
+  }
+};
+const quitGate = new QuitGate({
+  hasStreamRuntime: () => streamHost.started,
+  prepare: createStreamQuitPreparation(streamHost, confirmDiscardStreamWork),
+  flush: () => streamHost.flush(),
+  prepareForTermination: () => streamHost.prepareForTermination(),
+  onForceError: (error) => console.error('[Main process forced stream save failure]', error),
+  quit: () => app.quit(),
 });
+let unregisterStreamStart: (() => void) | null = null;
+let windowCloseTask: Promise<void> | null = null;
+let windowCloseApproved = false;
 
+/** Bounded NDI blackout shared by crash recovery and renderer-initiated reloads. */
+function blackoutNdiOutputs(): Promise<void> | undefined {
+  return ndiService
+    ? Promise.race([resetGpuOutput(), new Promise<void>((resolve) => setTimeout(resolve, NDI_BLACKOUT_TIMEOUT_MS).unref())])
+    : undefined;
+}
 function resetGpuOutput(): Promise<void> {
   if (ndiGpuResetPromise) return ndiGpuResetPromise;
   const output = ndiGpuOutput;
   ndiGpuOutput = null;
-  ndiGpuResetPromise = stopWorkbenchNdi(output, ndiService).finally(() => {
+  ndiGpuResetPromise = stopWorkbenchNdi(output, ndiService).catch((error: unknown) => {
+    // A lost device must not block recovery or a later macOS activation.
+    console.error('[Main process NDI blackout failed]', error);
+  }).finally(() => {
     ndiGpuResetPromise = null;
     if (!isShuttingDown && mainWindow && !mainWindow.isDestroyed() && ndiService instanceof NdiServiceProxy) {
       ndiGpuOutput = new NdiGpuOutput(ndiService, __dirname);
@@ -90,15 +154,17 @@ function teardownNdi(reason: string, error?: unknown) {
   if (error !== undefined) {
     console.error(`[Main process ${reason}]`, error);
   }
-  if (!ndiService) return;
+  if (!ndiService || ndiTeardownPromise) return;
+  const service = ndiService;
   console.log(`[Main process NDI teardown] reason=${reason}`);
-  try {
-    // destroy() now performs its own best-effort blackout burst before
-    // releasing the native sender, so receivers see a clean cutoff.
-    void (ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()).finally(() => ndiService?.destroy());
-  } catch (destroyError) {
-    console.error('[Main process NDI teardown failure]', destroyError);
-  }
+  ndiTeardownPromise = (async () => {
+    try {
+      await (ndiGpuOutput?.stop() ?? ndiGpuResetPromise);
+    } finally {
+      // Release the native sender even when the GPU device was lost.
+      service.destroy();
+    }
+  })().catch((error: unknown) => console.error('[Main process NDI teardown failure]', error));
 }
 
 function reportPersistenceProgress(progress: PersistenceProgress): void {
@@ -116,6 +182,7 @@ function quitAfterFatalMainProcessError(reason: string, error: unknown): void {
   if (isShuttingDown) {
     return;
   }
+  quitGate.approve();
   isShuttingDown = true;
   teardownNdi(reason, error);
 
@@ -138,6 +205,19 @@ function quitAfterFatalMainProcessError(reason: string, error: unknown): void {
   exit();
 }
 
+/** A library that cannot be used ends the app; the operator is told why instead of watching the window vanish. */
+function quitAfterLibraryFailure(error: unknown, databasePath: string): void {
+  if (!isShuttingDown) {
+    const { message, detail } = describeLibraryFailure(error, { appName: APP_NAME, databasePath, logPath: getLogFilePath() });
+    try {
+      dialog.showErrorBox(message, detail);
+    } catch (dialogError) {
+      console.error('[Main process library failure dialog]', dialogError);
+    }
+  }
+  quitAfterFatalMainProcessError('persistence host failure', error);
+}
+
 process.on('uncaughtException', (error) => {
   quitAfterFatalMainProcessError('uncaughtException', error);
 });
@@ -147,16 +227,15 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('exit', () => {
+  // app.exit() skips before-quit. A utility host exiting during teardown
+  // must not open a blocking library-failure dialog.
+  isShuttingDown = true;
+  streamHost.killAll();
   teardownNdi('exit');
 });
 
-if (process.platform !== 'win32') {
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(signal, () => {
-      teardownNdi(signal);
-      app.quit();
-    });
-  }
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => { if (!persistenceShutdownComplete) quitGate.forceQuit(); });
 }
 
 function getAppIcon(): string {
@@ -180,56 +259,28 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     show: false,
     backgroundColor: '#121212',
     icon: getAppIcon(),
-    ...(process.platform === 'win32'
-      ? {
-        titleBarStyle: 'hidden' as const,
-        titleBarOverlay: {
-          color: '#00000000',
-          symbolColor: '#d4d4d4',
-          height: 36,
-        },
-      }
-      : process.platform === 'darwin'
-        ? {
-          titleBarStyle: 'hidden' as const,
-          trafficLightPosition: { x: 13, y: 13 },
-        }
-        : {}),
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/preload.js'),
-      sandbox: false,
-      backgroundThrottling: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    // Hidden title bar on every platform; win32/linux render the menus inline
+    // in the renderer (inline-menu-bar.tsx) since no native menu bar remains.
+    ...windowChromeOptions(process.platform),
+    // The preload is one bundled file that needs only contextBridge,
+    // ipcRenderer, webUtils and process.platform, so the sandbox stays on.
+    webPreferences: createWorkbenchWebPreferences(path.join(__dirname, '../preload/preload.js')),
   };
-}
-
-function loadRendererView(window: BrowserWindow, view: RendererView): void {
-  if (process.env.ELECTRON_RENDERER_URL) {
-    const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL);
-    if (view !== 'app') {
-      targetUrl.searchParams.set('view', view);
-    }
-    void window.loadURL(targetUrl.toString());
-    return;
-  }
-
-  const rendererFile = path.join(__dirname, '../renderer/index.html');
-  if (view !== 'app') {
-    void window.loadFile(rendererFile, { query: { view } });
-    return;
-  }
-  void window.loadFile(rendererFile);
 }
 
 function createMainWindow(): void {
   const window = new BrowserWindow(createRendererWindowOptions(1680, 980));
   mainWindow = window;
   window.setTitle(APP_NAME);
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     window.setMenuBarVisibility(false);
   }
+  // Caption buttons follow the OS theme (Windows/Linux overlay; no-op on macOS).
+  // Same pattern as createAppWindow in @lumacast/desktop.
+  const syncOverlay = (): void => applyTitleBarOverlay(window, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+  syncOverlay();
+  nativeTheme.on('updated', syncOverlay);
+  window.once('closed', () => nativeTheme.off('updated', syncOverlay));
 
   let shown = false;
   const showWindow = (reason: string) => {
@@ -247,22 +298,51 @@ function createMainWindow(): void {
 
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame) return;
-    console.error('[renderer] did-fail-load', { errorCode, errorDescription, validatedURL });
+    console.error('[renderer] did-fail-load', { errorCode, errorDescription, scheme: describeUrlSchemeForLogging(validatedURL) });
     showWindow('did-fail-load');
   });
+  // The renderer is the source of NDI frames, so a crash or hang blacks out
+  // the receivers first, then recovers once automatically and prompts
+  // (Reload / Quit) if it fails again inside the loop window.
+  const recovery = createRendererRecovery({
+    now: () => Date.now(),
+    beforeRecovery: async () => { await blackoutNdiOutputs(); },
+    reload: () => {
+      recoveryState.markRecovered();
+      if (!window.isDestroyed()) window.webContents.reload();
+      showWindow('renderer-recovery');
+    },
+    forceCrash: () => {
+      if (!window.isDestroyed()) window.webContents.forcefullyCrashRenderer();
+    },
+    prompt: async () => {
+      showWindow('renderer-recovery-prompt');
+      const result = await dialog.showMessageBox(window, {
+        type: 'error',
+        title: APP_NAME,
+        message: `${APP_NAME} stopped responding and could not recover automatically.`,
+        detail: 'NDI outputs have been blanked. Reload the window to continue, or quit.',
+        buttons: ['Reload', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      return result.response === 0 ? 'reload' : 'quit';
+    },
+    quit: () => app.quit(),
+    isShuttingDown: () => isShuttingDown,
+    isWindowDestroyed: () => window.isDestroyed(),
+    log: (message, detail) => console.error(`[renderer-recovery] ${message}`, detail ?? ''),
+    setTimer: (callback, ms) => setTimeout(callback, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  window.once('closed', () => recovery.dispose());
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error('[renderer] render-process-gone', details);
-    // The renderer is the source of NDI frames — once it's gone, receivers
-    // would otherwise see whatever frame was in flight. Flush a quick
-    // blackout burst so the cutoff is visually clean.
-    if (ndiService) {
-      try {
-        void resetGpuOutput();
-      } catch (error) {
-        console.error('[Main process render-process-gone blackout]', error);
-      }
-    }
     showWindow('render-process-gone');
+    void recovery.onProcessGone(details).catch((error: unknown) => {
+      console.error('[renderer-recovery] failed', error);
+    });
   });
   window.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error('[renderer] preload-error', { preloadPath, message: error?.message, stack: error?.stack });
@@ -272,7 +352,9 @@ function createMainWindow(): void {
   });
   window.on('unresponsive', () => {
     console.warn('[window] unresponsive');
+    recovery.onUnresponsive();
   });
+  window.on('responsive', () => recovery.onResponsive());
 
   // Deny-by-default renderer trust boundary (issue #158): navigation may
   // only stay within the application's own origin, and new-window requests
@@ -286,20 +368,72 @@ function createMainWindow(): void {
     console.warn('[security] denied navigation to untrusted origin', { scheme: describeUrlSchemeForLogging(url) });
   });
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  // Output windows, and Stream's projector and multiview windows (blank, named, hardened), are the only windows the
+  // workbench may open. The stream host hardens every one of them.
+  // Attaching also ends Stream's outputs when this page reloads or crashes: it was drawing them.
+  streamHost.attachWindow(window);
+  outputDisplays.attachWindow(window);
+  outputShortcuts.attachWindow(window);
+  window.webContents.setWindowOpenHandler((details) => {
+    const outputWindow = outputDisplays.windowOpenPolicy(details);
+    if (outputWindow) return outputWindow;
+    const streamWindow = streamHost.windowOpenPolicy(details);
+    if (streamWindow.action === 'allow') return streamWindow;
+    const { url } = details;
     if (isApprovedExternalUrl(url)) {
-      void shell.openExternal(url);
+      void shell.openExternal(url).catch(() => {
+        console.warn('[window] failed to open external link', { scheme: describeUrlSchemeForLogging(url) });
+      });
     } else {
       console.warn('[security] denied window-open request', { scheme: describeUrlSchemeForLogging(url) });
     }
     return { action: 'deny' };
   });
 
-  loadRendererView(window, cliOptions.rendererView);
+  // Closing the window ends the stream runtime's outputs, so a live stream or recording is confirmed first.
+  window.on('close', (event) => {
+    if (windowCloseApproved || quitGate.approved || !streamHost.started) return;
+    event.preventDefault();
+    if (windowCloseTask) return;
+    windowCloseTask = quitGate.prepareWindowClose().then(async (proceed) => {
+      if (!proceed) return;
+      // Confirmed and saved: report any output that could not finish before closing.
+      await streamHost.teardown().catch((error: unknown) => reportStreamTeardownError(error, isShuttingDown));
+      if (quitGate.isForced) return;
+      windowCloseApproved = true;
+      if (!window.isDestroyed()) window.close();
+    }).catch((error: unknown) => {
+      console.error('[window] close preparation failed', error);
+    }).finally(() => { windowCloseTask = null; });
+  });
+  // Windows session shutdown can bypass before-quit unless the window defers it.
+  window.on('query-session-end', (event) => {
+    event.preventDefault();
+    if (!persistenceShutdownComplete) quitGate.forceQuit();
+  });
+  const requestReload = attachUnloadGate(window.webContents, streamHost, {
+    isApproved: () => windowCloseApproved || quitGate.approved,
+    isClosing: () => windowCloseTask !== null || quitGate.isPreparing,
+    onError: showStreamSaveError,
+    beforeReload: blackoutNdiOutputs,
+    onReload: () => recoveryState.markRecovered(),
+  });
+  workbenchReloadHandlers.set(window, requestReload);
+
+  const devServerUrl = getDevServerUrl();
+  const load = devServerUrl
+    ? window.loadURL(new URL(devServerUrl).toString())
+    : window.loadFile(path.join(__dirname, '../renderer/index.html'));
+  // Electron also rejects the load promise on did-fail-load or a cancelled
+  // navigation. Avoid escalating either to a fatal unhandled rejection.
+  void load.catch(() => showWindow('load-rejected'));
   window.on('closed', () => {
+    windowCloseApproved = false;
     if (mainWindow === window) {
       mainWindow = null;
-      void resetGpuOutput().finally(() => { if (process.platform !== 'darwin') app.quit(); });
+      if (!isShuttingDown) {
+        void resetGpuOutput().then(() => { if (process.platform !== 'darwin') app.quit(); });
+      }
     }
   });
 }
@@ -308,6 +442,21 @@ app.whenReady().then(() => {
   if (process.platform === 'win32') {
     app.setAppUserModelId(APP_ID);
   }
+
+  // Deny every Chromium permission except local-fonts for the app's own pages.
+  installPermissionPolicy(
+    session.defaultSession,
+    isTrustedWebContentsUrl,
+    (permission) => console.warn('[permissions] denied renderer permission', { permission }),
+    // Stream's camera, microphone, screen and speaker policy for the workbench window; denied until it starts.
+    streamHost.permissions,
+  );
+  session.defaultSession.setDisplayMediaRequestHandler(streamHost.displayMediaHandler);
+  // Before the window loads: a page cannot reach a scheme that is handled after it loaded.
+  streamHost.registerMediaProtocol();
+  unregisterStreamStart = registerStreamStartHandler(streamHost, () => (isShuttingDown ? null : mainWindow));
+  outputDisplays.start();
+  outputShortcuts.start();
 
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
@@ -328,7 +477,7 @@ app.whenReady().then(() => {
 
   const iconPngPath = path.join(
     app.isPackaged ? process.resourcesPath : path.join(__dirname, '../../resources'),
-    'icon.png',
+    process.platform === 'darwin' ? 'icon-mac.png' : 'icon.png',
   );
 
   if (process.platform === 'darwin') {
@@ -346,31 +495,31 @@ app.whenReady().then(() => {
   try {
     ndiService = new NdiServiceProxy({
       outputConfigs: initialNdiConfigs,
-      onOutputConfigsChanged: (configs) => {
-        ndiConfigStore.save(configs);
-        ndiGpuOutput?.invalidate();
-      },
+      onOutputConfigsChanged: () => ndiGpuOutput?.invalidate(),
       hostModulePath: path.join(__dirname, 'ndi-host.js'),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     console.error('[Main process NDI init failed — continuing without NDI]', error);
-    ndiService = new NoopNdiService(initialNdiConfigs, `NDI service unavailable: ${message}`);
+    ndiService = new NoopNdiService(initialNdiConfigs,
+      'NDI output service could not start. Restart LumaCast to use NDI outputs again.',
+      { hostRestartRequired: true });
   }
   if (ndiService instanceof NdiServiceProxy) ndiGpuOutput = new NdiGpuOutput(ndiService, __dirname);
+  const databasePath = path.join(userDataPath, 'lumacast.sqlite');
   persistenceService = startPersistenceShell({
     createService: () => {
       const service = new PersistenceServiceProxy({
         transport: forkPersistenceHost(path.join(__dirname, 'persistence-host.js')),
         repositoryOptions: {
-          dbPath: path.join(userDataPath, 'lumacast.sqlite'),
+          dbPath: databasePath,
           userDataPath,
           documentsPath: documentsDataDir,
         },
-        onFatal: (error) => quitAfterFatalMainProcessError('persistence host failure', error),
+        onFatal: (error) => quitAfterLibraryFailure(error, databasePath),
         onShutdownDelayed: () => {
           for (const window of BrowserWindow.getAllWindows()) {
-            if (!window.isDestroyed()) window.hide();
+            // Stream's projector, multiview and browser-source windows stay up until their outputs end.
+            if (!window.isDestroyed() && !streamHost.isHelperWindow(window)) window.hide();
           }
         },
       });
@@ -383,11 +532,13 @@ app.whenReady().then(() => {
       service,
       ndiService!,
       () => mainWindow,
-      appUpdater,
       {
         onPersistenceProgress: reportPersistenceProgress,
         getLatestPersistenceProgress: () => latestPersistenceProgress,
+        recoveryState,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
+        saveNdiOutputConfigs: (configs) => ndiConfigStore.save(configs),
+        getRecordingDirectory: () => streamHost.recordingDirectory(),
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy
             ? ndiService.createFrameTransport(name)
@@ -402,9 +553,6 @@ app.whenReady().then(() => {
     ),
     createWindow: createMainWindow,
   });
-  appUpdater.initialize();
-  appUpdater.scheduleStartupCheck();
-
   app.on('activate', () => {
     if (!mainWindow || mainWindow.isDestroyed()) {
       void (ndiGpuResetPromise ?? Promise.resolve()).then(() => {
@@ -423,13 +571,31 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
+  // Confirmation and the stream save come first: cancelling must leave NDI and every output running.
+  if (!quitGate.handleBeforeQuit(event)) return;
+  const wasShuttingDown = isShuttingDown;
   isShuttingDown = true;
   teardownNdi('before-quit');
   if (persistenceShutdownComplete) return;
   event.preventDefault();
   if (persistenceShutdownPromise) return;
 
-  persistenceShutdownPromise = Promise.all([persistenceService?.destroy(2_000) ?? Promise.resolve(), ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()]).then(() => undefined)
+  // Order matters for edit safety: stop producers of new writes (agent runs,
+  // MCP clients), let every request already accepted by the persistence proxy
+  // settle, and only then ask the host to close. `destroy` rejects new calls,
+  // so skipping the drain would drop an in-flight edit.
+  persistenceShutdownPromise = (async () => {
+    // Stream outputs end first (recordings finalize), then Cast's own drain.
+    await streamHost.teardown().catch((error: unknown) => {
+      reportStreamTeardownError(error, wasShuttingDown);
+    });
+    streamHost.killAll();
+    await disposeIpcHandlers().catch((error: unknown) => {
+      console.error('[Main process IPC shutdown failure]', error);
+    });
+    await persistenceService?.whenIdle(PERSISTENCE_DRAIN_TIMEOUT_MS);
+    await Promise.all([persistenceService?.destroy(2_000), ndiTeardownPromise]);
+  })()
     .catch((error) => {
       console.error('[Main process persistence shutdown failure]', error);
     })
@@ -440,24 +606,10 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  streamHost.killAll();
+  unregisterStreamStart?.();
+  outputDisplays.stop();
+  outputShortcuts.stop();
+  streamHost.unregister();
   teardownNdi('will-quit');
 });
-
-function resolveCliOptions(argv: string[]): CliOptions {
-  let rendererView: CliOptions['rendererView'] = 'app';
-  let userDataDir: string | null = null;
-
-  for (const arg of argv.slice(2)) {
-    if (arg === '--ui-spec') {
-      rendererView = 'ui-spec';
-      continue;
-    }
-
-    if (arg.startsWith('--user-data-dir=')) {
-      const value = arg.slice('--user-data-dir='.length).trim();
-      userDataDir = value ? value : null;
-    }
-  }
-
-  return { rendererView, userDataDir };
-}

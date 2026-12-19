@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ReacstButton } from '@lumacast/ui';
-import { useConfirm } from '@renderer/components/overlays/confirm-dialog';
+import { formatBytes } from '@lumacast/kernel';
+import { Button, useConfirm } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function MediaLibrarySettingsPanel() {
   const confirm = useConfirm();
@@ -12,13 +13,13 @@ export function MediaLibrarySettingsPanel() {
       title: 'Reclaim unused media?',
       description: 'Media files no longer used by any item, theme, overlay or stage are deleted from the library. Undoing back past a deletion will not find them again.',
       confirmLabel: 'Reclaim',
-      destructive: true,
+      tone: 'danger',
     });
     if (!confirmed) return;
 
     setInFlight(true);
     try {
-      const { removedFiles, freedBytes } = await window.castApi.reclaimMediaLibrary();
+      const { removedFiles, freedBytes } = await castApi.reclaimMediaLibrary();
       setResult(removedFiles === 0
         ? 'Nothing to reclaim'
         : `Removed ${removedFiles} file${removedFiles === 1 ? '' : 's'}, freed ${formatBytes(freedBytes)}`);
@@ -33,19 +34,12 @@ export function MediaLibrarySettingsPanel() {
   return (
     <section className="flex flex-col gap-3 border-b border-primary pb-5 last:border-b-0 last:pb-0">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-primary">Media library</h2>
-        <ReacstButton onClick={() => void handleReclaim()} disabled={inFlight}>
+        <h2 className="text-label-sm font-semibold text-primary">Media library</h2>
+        <Button onClick={() => void handleReclaim()} disabled={inFlight}>
           {inFlight ? 'Reclaiming…' : 'Reclaim unused media'}
-        </ReacstButton>
+        </Button>
       </header>
-      {result ? <p className="text-xs text-secondary">{result}</p> : null}
+      {result ? <p className="text-body-sm text-secondary">{result}</p> : null}
     </section>
   );
-}
-
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }

@@ -1,14 +1,11 @@
 // Editing for the selected cue(s): empty state, a single cue's text/timing/
 // detach controls (plus the full Text/Position/Transition override editor
 // once detached), or a bulk summary for several cues.
-import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
-  Italic, RotateCcw, Trash2, Underline,
-} from 'lucide-react';
-import { EmptyState, Label, ReacstButton, SegmentedControl } from '@lumacast/ui';
+import { TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, AlignCenterVertical, AlignBottom, AlignTop, TextItalic, ArrowCounterClockwise, Trash, TextUnderline } from '@phosphor-icons/react';
+import { Field, ColorField, EmptyState, Label, NumberField, Panel, Button, ScrollArea, Section, SegmentedControl, ToggleGroup, Select, Switch, Textarea } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { resolveCueStyle } from '../../../shared/cue-model';
+import { DEFAULT_CONTENT_BLACK } from '../../../shared/project';
 import type {
   ChordCue,
   CueOverride,
@@ -18,9 +15,7 @@ import type {
   TransitionKind,
 } from '../../../shared/project';
 import { useChordStore } from '../../store';
-import { AutoGrowTextarea, ColorField, NumberField, SelectField, SwitchField } from '../../components/field';
 import { TimecodeInput } from '../../components/timecode-input';
-import { Section } from './inspector-section';
 import { useSystemFonts } from './use-system-fonts';
 
 const TRANSITION_OPTIONS: Array<{ value: TransitionKind; label: string }> = [
@@ -45,9 +40,9 @@ const CASE_OPTIONS: Array<{ value: TextCaseTransform; label: string }> = [
 
 function ResetButton({ onClick }: { onClick: () => void }) {
   return (
-    <ReacstButton.Icon label="Reset to theme" onClick={onClick} className="ml-auto">
-      <RotateCcw size={12} />
-    </ReacstButton.Icon>
+    <Button.Icon label="Reset to theme" onClick={onClick} className="ml-auto">
+      <ArrowCounterClockwise size={12} />
+    </Button.Icon>
   );
 }
 
@@ -63,7 +58,8 @@ export function CueTab() {
   if (selected.length === 0) {
     return (
       <EmptyState.Root>
-        <EmptyState.Title>Select a lyric on the timeline</EmptyState.Title>
+        <EmptyState.Title>{cues.length === 0 ? 'No lyrics yet' : 'Select a lyric on the timeline'}</EmptyState.Title>
+        {cues.length === 0 ? <EmptyState.Description>Drop a lyric file or add a cue from the timeline.</EmptyState.Description> : null}
       </EmptyState.Root>
     );
   }
@@ -72,20 +68,22 @@ export function CueTab() {
     const anyLinked = selected.some((cue) => cue.override === null);
     const anyDetached = selected.some((cue) => cue.override !== null);
     return (
-      <div className="flex flex-1 flex-col overflow-y-auto">
-        <Section.Root className="border-b-0">
+      <Panel.Body>
+        <ScrollArea className="size-full" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:divide-y [&>div]:divide-primary">
+        <Section density="compact" className="px-3 py-3">
           <Section.Body>
-            <Label.xs className="text-secondary">{selected.length} cues selected</Label.xs>
+            <Label.sm tone="secondary">{selected.length} cues selected</Label.sm>
             <div className="flex gap-1.5">
-              {anyLinked ? <ReacstButton onClick={() => selected.forEach((cue) => detachCue(cue.id))}>Detach</ReacstButton> : null}
-              {anyDetached ? <ReacstButton onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</ReacstButton> : null}
+              {anyLinked ? <Button onClick={() => selected.forEach((cue) => detachCue(cue.id))}>Detach</Button> : null}
+              {anyDetached ? <Button onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</Button> : null}
             </div>
-            <ReacstButton variant="danger" onClick={() => deleteCues(selected.map((cue) => cue.id))}>
-              <Trash2 size={14} /> Delete {selected.length} cues
-            </ReacstButton>
+            <Button variant="danger" onClick={() => deleteCues(selected.map((cue) => cue.id))}>
+              <Trash size={14} /> Delete {selected.length} cues
+            </Button>
           </Section.Body>
-        </Section.Root>
-      </div>
+        </Section>
+        </ScrollArea>
+      </Panel.Body>
     );
   }
 
@@ -126,159 +124,356 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
   }
 
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto">
-      <Section.Root>
+    <Panel.Body>
+      <ScrollArea className="size-full" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:divide-y [&>div]:divide-primary">
+      <Section density="compact" className="px-3 py-3">
         <Section.Body>
-          <AutoGrowTextarea
-            value={cue.text}
-            ariaLabel="Cue text"
-            minRows={2}
+          {/* Focus events bubble: one undo step spans a whole editing session. */}
+          <div
+            data-ui-focus="cue-text"
+            data-cue-id={cue.id}
             onFocus={() => beginTransaction('Edit text')}
             onBlur={() => endTransaction()}
-            onChange={(value) => setCueText(cue.id, value)}
-          />
-          <Section.Row>
-            <TimecodeInput ms={cue.startMs} ariaLabel="Start" onCommit={(value) => value !== null && updateCue(cue.id, { startMs: value })} />
-            <TimecodeInput ms={cue.endMs} allowAuto ariaLabel="End" onCommit={(value) => updateCue(cue.id, { endMs: value })} />
-          </Section.Row>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Label.xs className="text-tertiary">Detach from theme</Label.xs>
-            <SwitchField checked={detached} onChange={(checked) => (checked ? detachCue(cue.id) : relinkCue(cue.id))} ariaLabel="Detach from theme" />
+          >
+            <Field labelPlacement="hidden">
+              <Field.Label>Cue text</Field.Label>
+              <Textarea
+                value={cue.text}
+                rows={2}
+                autoResize
+                onKeyDown={(event) => {
+                if (event.key !== 'Escape' || event.defaultPrevented) return;
+                // Escape leaves the text field for the cue it edits, so the
+                // keyboard flow (F2 to edit, Escape to return) is a loop.
+                const clip = document.querySelector<HTMLElement>(`[role="option"][data-cue-id="${CSS.escape(cue.id)}"]`);
+                if (!clip) return;
+                event.preventDefault();
+                event.stopPropagation();
+                clip.focus();
+              }}
+                onValueChange={(value) => setCueText(cue.id, value)}
+              />
+            </Field>
           </div>
+          <Section.Row columns={2}>
+            <TimecodeInput ms={cue.startMs} ariaLabel="Start" showLabel onCommit={(value) => value !== null && updateCue(cue.id, { startMs: value })} />
+            <TimecodeInput ms={cue.endMs} allowAuto ariaLabel="End" showLabel onCommit={(value) => updateCue(cue.id, { endMs: value })} />
+          </Section.Row>
+          <Field labelPlacement="inline">
+            <Field.Label>Detach from theme</Field.Label>
+            <Switch
+              checked={detached}
+              onCheckedChange={(checked) => (checked ? detachCue(cue.id) : relinkCue(cue.id))}
+            />
+          </Field>
         </Section.Body>
-      </Section.Root>
+      </Section>
 
       {detached ? (
         <>
-          <Section.Root>
-            <Section.Header>
-              <Label.xs className="text-tertiary">Text</Label.xs>
-              {cue.override?.text ? <ResetButton onClick={() => resetSection('text')} /> : null}
-            </Section.Header>
+          <Section density="compact" className="px-3 py-3">
+            <Section.Header>Text<Section.Actions>{cue.override?.text ? <ResetButton onClick={() => resetSection('text')} /> : null}</Section.Actions></Section.Header>
             <Section.Body>
-              <Section.Row>
-                <SelectField value={resolved.text.fontFamily} options={fontOptions} onChange={(value) => patchOverrideText({ fontFamily: value })} ariaLabel="Font family" />
-                <SelectField value={resolved.text.weight ?? '400'} options={WEIGHT_OPTIONS} onChange={(value) => patchOverrideText({ weight: value })} ariaLabel="Weight" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Font family</Field.Label>
+                  <Select
+                    value={resolved.text.fontFamily}
+                    onValueChange={(value) => patchOverrideText({ fontFamily: value })}
+                  >
+                    {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Weight</Field.Label>
+                  <Select
+                    value={resolved.text.weight ?? '400'}
+                    onValueChange={(value) => patchOverrideText({ weight: value })}
+                  >
+                    {WEIGHT_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
+                </Field>
               </Section.Row>
-              <Section.Row>
-                <NumberField value={resolved.text.fontSize} min={1} onCommit={(value) => patchOverrideText({ fontSize: value })} ariaLabel="Font size" suffix="px" />
-                <NumberField value={resolved.text.lineHeight ?? 1.2} step={0.05} min={0.5} max={4} onCommit={(value) => patchOverrideText({ lineHeight: value })} ariaLabel="Line height" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Font size</Field.Label>
+                  <NumberField
+                    value={resolved.text.fontSize}
+                    min={1}
+                    onValueChange={(value) => patchOverrideText({ fontSize: value })}
+                  >
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
+                  </NumberField>
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Line height</Field.Label>
+                  <NumberField
+                    value={resolved.text.lineHeight ?? 1.2}
+                    step={0.05}
+                    min={0.5}
+                    max={4}
+                    onValueChange={(value) => patchOverrideText({ lineHeight: value })}
+                  />
+                </Field>
               </Section.Row>
-              <Section.Row>
-                <NumberField value={resolved.text.letterSpacing ?? 0} step={0.5} onCommit={(value) => patchOverrideText({ letterSpacing: value })} ariaLabel="Letter spacing" />
-                <ColorField value={resolved.text.color} onChange={(value) => patchOverrideText({ color: value })} ariaLabel="Text colour" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Letter spacing</Field.Label>
+                  <NumberField
+                    value={resolved.text.letterSpacing ?? 0}
+                    step={0.5}
+                    onValueChange={(value) => patchOverrideText({ letterSpacing: value })}
+                  />
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Text colour</Field.Label>
+                  <ColorField
+                    value={resolved.text.color}
+                    onValueChange={(value) => patchOverrideText({ color: value })}
+                  />
+                </Field>
               </Section.Row>
-              <Section.Row>
-                <SelectField value={resolved.text.caseTransform ?? 'none'} options={CASE_OPTIONS} onChange={(value) => patchOverrideText({ caseTransform: value })} ariaLabel="Case" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Case</Field.Label>
+                  <Select
+                    value={resolved.text.caseTransform ?? 'none'}
+                    onValueChange={(value) => patchOverrideText({ caseTransform: value })}
+                  >
+                    {CASE_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
+                </Field>
               </Section.Row>
               <div className="flex gap-1.5">
-                <SegmentedControl
+                <ToggleGroup
                   aria-label="Text style"
-                  selectionMode="multiple"
-                  fill
+                  className="w-full"
                   value={[resolved.text.italic ? 'italic' : null, resolved.text.underline ? 'underline' : null].filter((v): v is string => v !== null)}
-                  onValueChange={(values) => {
-                    const list = values as string[];
+                  onValueChange={(list) => {
                     patchOverrideText({ italic: list.includes('italic'), underline: list.includes('underline') });
                   }}
                 >
-                  <SegmentedControl.Icon fill value="italic" title="Italic" aria-label="Italic"><Italic size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="underline" title="Underline" aria-label="Underline"><Underline size={14} /></SegmentedControl.Icon>
-                </SegmentedControl>
+                  <ToggleGroup.Icon value="italic" label="Italic" fullWidth><TextItalic size={14} /></ToggleGroup.Icon>
+                  <ToggleGroup.Icon value="underline" label="Underline" fullWidth><TextUnderline size={14} /></ToggleGroup.Icon>
+                </ToggleGroup>
               </div>
               <div className="flex gap-1.5">
                 <SegmentedControl aria-label="Horizontal alignment" fill className="w-full" value={resolved.text.alignment} onValueChange={(value) => patchOverrideText({ alignment: value as TextHorizontalAlign })}>
-                  <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><AlignLeft size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><AlignCenter size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><AlignRight size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><AlignJustify size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><TextAlignLeft size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><TextAlignCenter size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><TextAlignRight size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><TextAlignJustify size={14} /></SegmentedControl.Icon>
                 </SegmentedControl>
                 <SegmentedControl aria-label="Vertical alignment" fill className="w-full" value={resolved.text.verticalAlign ?? 'middle'} onValueChange={(value) => patchOverrideText({ verticalAlign: value as TextVerticalAlign })}>
-                  <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignVerticalJustifyStart size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignVerticalJustifyCenter size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignVerticalJustifyEnd size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignTop size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignCenterVertical size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignBottom size={14} /></SegmentedControl.Icon>
                 </SegmentedControl>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Label.xs className="text-tertiary">Auto-fit</Label.xs>
-                <SwitchField checked={resolved.text.autoFit ?? false} onChange={(checked) => patchOverrideText({ autoFit: checked })} ariaLabel="Auto-fit text" />
-              </div>
+              <Field labelPlacement="inline">
+                <Field.Label>Auto-fit</Field.Label>
+                <Switch
+                  checked={resolved.text.autoFit ?? false}
+                  onCheckedChange={(checked) => patchOverrideText({ autoFit: checked })}
+                />
+              </Field>
               {resolved.text.autoFit ? (
-                <NumberField value={resolved.text.autoFitMaxFontSize ?? resolved.text.fontSize} min={1} onCommit={(value) => patchOverrideText({ autoFitMaxFontSize: value })} ariaLabel="Max font size" suffix="px" />
+                <Field labelPlacement="hidden">
+                  <Field.Label>Max font size</Field.Label>
+                  <NumberField
+                    value={resolved.text.autoFitMaxFontSize ?? resolved.text.fontSize}
+                    min={1}
+                    onValueChange={(value) => patchOverrideText({ autoFitMaxFontSize: value })}
+                  >
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
+                  </NumberField>
+                </Field>
               ) : null}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Label.xs className="text-tertiary">Stroke</Label.xs>
-                <SwitchField checked={resolved.text.textStrokeEnabled ?? false} onChange={(checked) => patchOverrideText({ textStrokeEnabled: checked })} ariaLabel="Enable stroke" />
-              </div>
+              <Field labelPlacement="inline">
+                <Field.Label>Stroke</Field.Label>
+                <Switch
+                  checked={resolved.text.textStrokeEnabled ?? false}
+                  onCheckedChange={(checked) => patchOverrideText({ textStrokeEnabled: checked })}
+                />
+              </Field>
               {resolved.text.textStrokeEnabled ? (
-                <Section.Row>
-                  <ColorField value={resolved.text.textStrokeColor ?? '#000000'} onChange={(value) => patchOverrideText({ textStrokeColor: value })} ariaLabel="Stroke colour" />
-                  <NumberField value={resolved.text.textStrokeWidth ?? 2} min={0} onCommit={(value) => patchOverrideText({ textStrokeWidth: value })} ariaLabel="Stroke width" suffix="px" />
+                <Section.Row columns={2}>
+                  <Field labelPlacement="hidden">
+                    <Field.Label>Stroke colour</Field.Label>
+                    <ColorField
+                      value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK}
+                      onValueChange={(value) => patchOverrideText({ textStrokeColor: value })}
+                    />
+                  </Field>
+                  <Field labelPlacement="hidden">
+                    <Field.Label>Stroke width</Field.Label>
+                    <NumberField
+                      value={resolved.text.textStrokeWidth ?? 2}
+                      min={0}
+                      onValueChange={(value) => patchOverrideText({ textStrokeWidth: value })}
+                    >
+                      <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
+                    </NumberField>
+                  </Field>
                 </Section.Row>
               ) : null}
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <Label.xs className="text-tertiary">Shadow</Label.xs>
-                <SwitchField checked={resolved.text.textShadowEnabled ?? false} onChange={(checked) => patchOverrideText({ textShadowEnabled: checked })} ariaLabel="Enable shadow" />
-              </div>
+              <Field labelPlacement="inline">
+                <Field.Label>Shadow</Field.Label>
+                <Switch
+                  checked={resolved.text.textShadowEnabled ?? false}
+                  onCheckedChange={(checked) => patchOverrideText({ textShadowEnabled: checked })}
+                />
+              </Field>
               {resolved.text.textShadowEnabled ? (
                 <>
-                  <Section.Row>
-                    <ColorField value={resolved.text.textShadowColor ?? '#000000'} onChange={(value) => patchOverrideText({ textShadowColor: value })} ariaLabel="Shadow colour" />
-                    <NumberField value={resolved.text.textShadowBlur ?? 0} min={0} onCommit={(value) => patchOverrideText({ textShadowBlur: value })} ariaLabel="Shadow blur" suffix="px" />
+                  <Section.Row columns={2}>
+                    <Field labelPlacement="hidden">
+                      <Field.Label>Shadow colour</Field.Label>
+                      <ColorField
+                        value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK}
+                        onValueChange={(value) => patchOverrideText({ textShadowColor: value })}
+                      />
+                    </Field>
+                    <Field labelPlacement="hidden">
+                      <Field.Label>Shadow blur</Field.Label>
+                      <NumberField
+                        value={resolved.text.textShadowBlur ?? 0}
+                        min={0}
+                        onValueChange={(value) => patchOverrideText({ textShadowBlur: value })}
+                      >
+                        <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
+                      </NumberField>
+                    </Field>
                   </Section.Row>
-                  <Section.Row>
-                    <NumberField value={resolved.text.textShadowOffsetX ?? 0} onCommit={(value) => patchOverrideText({ textShadowOffsetX: value })} ariaLabel="Shadow offset X" />
-                    <NumberField value={resolved.text.textShadowOffsetY ?? 0} onCommit={(value) => patchOverrideText({ textShadowOffsetY: value })} ariaLabel="Shadow offset Y" />
+                  <Section.Row columns={2}>
+                    <Field labelPlacement="hidden">
+                      <Field.Label>Shadow offset X</Field.Label>
+                      <NumberField
+                        value={resolved.text.textShadowOffsetX ?? 0}
+                        onValueChange={(value) => patchOverrideText({ textShadowOffsetX: value })}
+                      />
+                    </Field>
+                    <Field labelPlacement="hidden">
+                      <Field.Label>Shadow offset Y</Field.Label>
+                      <NumberField
+                        value={resolved.text.textShadowOffsetY ?? 0}
+                        onValueChange={(value) => patchOverrideText({ textShadowOffsetY: value })}
+                      />
+                    </Field>
                   </Section.Row>
                 </>
               ) : null}
             </Section.Body>
-          </Section.Root>
+          </Section>
 
-          <Section.Root>
-            <Section.Header>
-              <Label.xs className="text-tertiary">Position</Label.xs>
-              {cue.override?.box ? <ResetButton onClick={() => resetSection('box')} /> : null}
-            </Section.Header>
+          <Section density="compact" className="px-3 py-3">
+            <Section.Header>Position<Section.Actions>{cue.override?.box ? <ResetButton onClick={() => resetSection('box')} /> : null}</Section.Actions></Section.Header>
             <Section.Body>
-              <Section.Row>
-                <NumberField value={resolved.box.x} onCommit={(value) => patchOverrideBox({ x: value })} ariaLabel="X" />
-                <NumberField value={resolved.box.y} onCommit={(value) => patchOverrideBox({ y: value })} ariaLabel="Y" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>X</Field.Label>
+                  <NumberField
+                    value={resolved.box.x}
+                    onValueChange={(value) => patchOverrideBox({ x: value })}
+                  />
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Y</Field.Label>
+                  <NumberField
+                    value={resolved.box.y}
+                    onValueChange={(value) => patchOverrideBox({ y: value })}
+                  />
+                </Field>
               </Section.Row>
-              <Section.Row>
-                <NumberField value={resolved.box.width} min={0} onCommit={(value) => patchOverrideBox({ width: value })} ariaLabel="Width" />
-                <NumberField value={resolved.box.height} min={0} onCommit={(value) => patchOverrideBox({ height: value })} ariaLabel="Height" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Width</Field.Label>
+                  <NumberField
+                    value={resolved.box.width}
+                    min={0}
+                    onValueChange={(value) => patchOverrideBox({ width: value })}
+                  />
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Height</Field.Label>
+                  <NumberField
+                    value={resolved.box.height}
+                    min={0}
+                    onValueChange={(value) => patchOverrideBox({ height: value })}
+                  />
+                </Field>
               </Section.Row>
-              <Section.Row>
-                <NumberField value={resolved.box.rotation} onCommit={(value) => patchOverrideBox({ rotation: value })} ariaLabel="Rotation" suffix="°" />
-                <NumberField value={resolved.box.opacity} min={0} max={1} step={0.05} onCommit={(value) => patchOverrideBox({ opacity: value })} ariaLabel="Opacity" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Rotation</Field.Label>
+                  <NumberField
+                    value={resolved.box.rotation}
+                    onValueChange={(value) => patchOverrideBox({ rotation: value })}
+                  >
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.sm>
+                  </NumberField>
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Opacity</Field.Label>
+                  <NumberField
+                    value={resolved.box.opacity}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    onValueChange={(value) => patchOverrideBox({ opacity: value })}
+                  />
+                </Field>
               </Section.Row>
             </Section.Body>
-          </Section.Root>
+          </Section>
 
-          <Section.Root className="border-b-0">
-            <Section.Header>
-              <Label.xs className="text-tertiary">Transition</Label.xs>
-              {cue.override?.transition ? <ResetButton onClick={() => resetSection('transition')} /> : null}
-            </Section.Header>
+          <Section density="compact" className="px-3 py-3">
+            <Section.Header>Transition<Section.Actions>{cue.override?.transition ? <ResetButton onClick={() => resetSection('transition')} /> : null}</Section.Actions></Section.Header>
             <Section.Body>
-              <Section.Row>
-                <SelectField value={resolved.transition.in} options={TRANSITION_OPTIONS} onChange={(value) => patchOverrideTransition({ in: value })} ariaLabel="Transition in" />
-                <SelectField value={resolved.transition.out} options={TRANSITION_OPTIONS} onChange={(value) => patchOverrideTransition({ out: value })} ariaLabel="Transition out" />
+              <Section.Row columns={2}>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Transition in</Field.Label>
+                  <Select
+                    value={resolved.transition.in}
+                    onValueChange={(value) => patchOverrideTransition({ in: value })}
+                  >
+                    {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Transition out</Field.Label>
+                  <Select
+                    value={resolved.transition.out}
+                    onValueChange={(value) => patchOverrideTransition({ out: value })}
+                  >
+                    {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
+                </Field>
               </Section.Row>
-              <NumberField value={resolved.transition.durationMs} min={0} step={50} onCommit={(value) => patchOverrideTransition({ durationMs: value })} ariaLabel="Transition duration" suffix="ms" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Transition duration</Field.Label>
+                <NumberField
+                  value={resolved.transition.durationMs}
+                  min={0}
+                  step={50}
+                  onValueChange={(value) => patchOverrideTransition({ durationMs: value })}
+                >
+                  <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.sm>
+                </NumberField>
+              </Field>
             </Section.Body>
-          </Section.Root>
+          </Section>
         </>
       ) : null}
 
-      <Section.Root className="border-b-0">
+      <Section density="compact" className="px-3 py-3">
         <Section.Body>
-          <ReacstButton variant="danger" onClick={() => deleteCues([cue.id])}>
-            <Trash2 size={14} /> Delete cue
-          </ReacstButton>
+          <Button variant="danger" onClick={() => deleteCues([cue.id])}>
+            <Trash size={14} /> Delete cue
+          </Button>
         </Section.Body>
-      </Section.Root>
-    </div>
+      </Section>
+      </ScrollArea>
+    </Panel.Body>
   );
 }

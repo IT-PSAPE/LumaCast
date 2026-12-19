@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import type { WheelEvent as ReactWheelEvent } from 'react';
 import { useChordStore } from '../../store';
-import { timelineEndMs } from '../playback';
+import { timelineEndMs } from '../../utils/timeline-end';
 import { AUDIO_TRACK_HEIGHT_PX, AudioTrack } from './audio-track';
 import { LYRIC_TRACK_HEIGHT_PX, LyricTrack } from './lyric-track';
 import { Playhead } from './playhead';
@@ -17,7 +17,13 @@ const TIMELINE_HEIGHT_PX = 220;
 const TRACKS_HEIGHT_PX = RULER_HEIGHT_PX + AUDIO_TRACK_HEIGHT_PX + LYRIC_TRACK_HEIGHT_PX;
 const WHEEL_ZOOM_FACTOR = 1.1;
 
-export function Timeline() {
+export interface TimelineProps {
+  onImportAudio: () => void;
+  /** Picks a replacement for missing audio; defaults to the import picker. */
+  onRelinkAudio?: () => void;
+}
+
+export function Timeline({ onImportAudio, onRelinkAudio }: TimelineProps) {
   useTimelineShortcuts();
 
   const view = useChordStore((state) => state.timeline);
@@ -41,13 +47,19 @@ export function Timeline() {
     return () => observer.disconnect();
   }, [setTimelineView]);
 
+  // Runs once per tick: re-deriving from the latest `view`/`durationMs` on
+  // every `timeMs` change (while playing) is the point, so they are read
+  // through a ref rather than being effect dependencies.
+  const latestRef = useRef({ view, durationMs, setTimelineView });
+  useEffect(() => {
+    latestRef.current = { view, durationMs, setTimelineView };
+  });
+
   useEffect(() => {
     if (!playing) return;
-    const nextScrollMs = clampScroll(autoScrollFollow(timeMs, view), durationMs, view);
-    if (nextScrollMs !== view.scrollMs) setTimelineView({ scrollMs: nextScrollMs });
-    // Runs once per tick: re-deriving from the latest `view`/`durationMs` on
-    // every `timeMs` change (while playing) is the point.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const { view: latestView, durationMs: latestDurationMs, setTimelineView: setView } = latestRef.current;
+    const nextScrollMs = clampScroll(autoScrollFollow(timeMs, latestView), latestDurationMs, latestView);
+    if (nextScrollMs !== latestView.scrollMs) setView({ scrollMs: nextScrollMs });
   }, [playing, timeMs]);
 
   function handleWheel(event: ReactWheelEvent<HTMLDivElement>) {
@@ -80,7 +92,7 @@ export function Timeline() {
       <div ref={scrollContainerRef} className="relative flex-1 overflow-y-auto overflow-x-hidden" onWheel={handleWheel}>
         <div className="relative" style={{ height: TRACKS_HEIGHT_PX }} data-ui-region="timeline-tracks">
           <TimeRuler />
-          <AudioTrack />
+          <AudioTrack onImportAudio={onImportAudio} onRelinkAudio={onRelinkAudio ?? onImportAudio} />
           <LyricTrack />
           <Playhead />
         </div>

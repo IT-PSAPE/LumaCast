@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaAsset } from '@lumacast/composition';
 import type { EnsureMediaDerivativeResult } from '@lumacast/protocol';
 import { useCast } from '../contexts/app-context';
 import { useVideoPoster } from './use-video-poster';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export type MediaDerivativeUiStatus = 'idle' | 'generating' | 'uploading' | 'ready' | 'missing' | 'error';
 
@@ -23,7 +24,7 @@ type FallbackIntent =
 
 const pendingEnsureTasks = new Map<string, EnsureTask>();
 
-function assetAttemptKey(asset: MediaAsset): string {
+function assetAttemptKey(asset: Pick<MediaAsset, 'id' | 'src' | 'updatedAt'>): string {
   return `${asset.id}\0${asset.src}\0${asset.updatedAt}`;
 }
 
@@ -44,7 +45,7 @@ function patchAsset(result: EnsureMediaDerivativeResult, assetId: string): Media
 function acquireEnsureTask(asset: MediaAsset, key: string): { promise: Promise<EnsureCacheEntry>; release: () => void } {
   let task = pendingEnsureTasks.get(key);
   if (!task) {
-    const promise = window.castApi.ensureMediaDerivative(asset.id)
+    const promise = castApi.ensureMediaDerivative(asset.id)
       .then((result) => ({ result, patchedAsset: patchAsset(result, asset.id) }))
       .finally(() => {
         const current = pendingEnsureTasks.get(key);
@@ -100,36 +101,46 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
   const [status, setStatus] = useState<MediaDerivativeUiStatus>(asset.thumbnailSrc ? 'ready' : 'idle');
   const [localAsset, setLocalAsset] = useState(asset);
   const [fallbackDisplaySrc, setFallbackDisplaySrc] = useState<string | null>(null);
-  const [fallbackIntent, setFallbackIntent] = useState<FallbackIntent | null>(null);
-  const attemptKey = useMemo(() => assetAttemptKey(asset), [asset.id, asset.src, asset.updatedAt]);
-  const stableAssetFields = [
-    asset.id,
-    asset.src,
-    asset.updatedAt,
-    asset.thumbnailSrc ?? '',
-    asset.name,
-    asset.width ?? -1,
-    asset.height ?? -1,
-    asset.duration ?? -1,
-    asset.codec ?? '',
-    asset.order,
-    asset.createdAt,
-  ] as const;
+  const [fallback, setFallback] = useState<{ attemptKey: string; intent: FallbackIntent } | null>(null);
+  const assetRef = useRef(asset);
+  useEffect(() => {
+    assetRef.current = asset;
+  });
+  const { id: assetId, src: assetSrc, updatedAt: assetUpdatedAt } = asset;
+  const attemptKey = useMemo(() => assetAttemptKey({ id: assetId, src: assetSrc, updatedAt: assetUpdatedAt }), [assetId, assetSrc, assetUpdatedAt]);
+  // A render for a new asset can precede the effect that clears old state.
+  // Never use the previous asset's upload credentials for the new source.
+  const fallbackIntent = visible && fallback?.attemptKey === attemptKey ? fallback.intent : null;
+  const thumbnailSrc = asset.thumbnailSrc ?? '';
+  const assetWidth = asset.width ?? -1;
+  const assetHeight = asset.height ?? -1;
+  const assetDuration = asset.duration ?? -1;
+  const assetCodec = asset.codec ?? '';
   const { posterSrc } = useVideoPoster(
     visible && fallbackIntent !== null && asset.type === 'video' && !localAsset.thumbnailSrc ? asset.src : null,
     visible,
   );
 
   useEffect(() => {
-    setLocalAsset(asset);
+    const current = assetRef.current;
+    setLocalAsset(current);
     setFallbackDisplaySrc(null);
-    setFallbackIntent(null);
-    setStatus(asset.thumbnailSrc ? 'ready' : 'idle');
-  }, stableAssetFields);
+    setFallback(null);
+    setStatus(current.thumbnailSrc ? 'ready' : 'idle');
+  }, [assetId, assetSrc, assetUpdatedAt, thumbnailSrc, asset.name, assetWidth, assetHeight, assetDuration, assetCodec, asset.order, asset.createdAt]);
+
+  useEffect(() => {
+    if (visible) return;
+    setFallback(null);
+    setFallbackDisplaySrc(null);
+    setStatus((current) => current === 'generating' || current === 'uploading'
+      ? localAsset.thumbnailSrc ? 'ready' : 'idle'
+      : current);
+  }, [visible, localAsset.thumbnailSrc]);
 
   useEffect(() => {
     if (!visible) return;
-    const { promise, release } = acquireEnsureTask(asset, attemptKey);
+    const { promise, release } = acquireEnsureTask(assetRef.current, attemptKey);
     let cancelled = false;
     setStatus((current) => current === 'ready' ? current : 'generating');
 
@@ -143,7 +154,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           setLocalAsset((current) => ({ ...current, ...entry.patchedAsset }));
         }
         if (entry.result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
           setStatus('ready');
           return;
         }
@@ -153,16 +164,19 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           && entry.result.sourceFingerprint
           && (asset.type === 'image' || asset.type === 'video')
         ) {
-          setFallbackIntent({
-            mode: 'upload',
-            generationToken: entry.result.generationToken,
-            sourceFingerprint: entry.result.sourceFingerprint,
+          setFallback({
+            attemptKey,
+            intent: {
+              mode: 'upload',
+              generationToken: entry.result.generationToken,
+              sourceFingerprint: entry.result.sourceFingerprint,
+            },
           });
           setStatus('uploading');
           return;
         }
         if (entry.result.status === 'failed' && (asset.type === 'image' || asset.type === 'video')) {
-          setFallbackIntent({ mode: 'local' });
+          setFallback({ attemptKey, intent: { mode: 'local' } });
           setStatus('error');
           return;
         }
@@ -171,7 +185,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
       .catch(() => {
         if (!cancelled) {
           if (asset.type === 'image' || asset.type === 'video') {
-            setFallbackIntent({ mode: 'local' });
+            setFallback({ attemptKey, intent: { mode: 'local' } });
           }
           setStatus('error');
         }
@@ -194,7 +208,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           setStatus('error');
           return;
         }
-        const result = await window.castApi.uploadMediaDerivativeFallback(
+        const result = await castApi.uploadMediaDerivativeFallback(
           asset.id,
           fallbackIntent.generationToken,
           fallbackIntent.sourceFingerprint,
@@ -207,7 +221,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           if (nextAsset) setLocalAsset((current) => ({ ...current, ...nextAsset }));
         }
         if (result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
         }
         setStatus(result.status === 'ready' ? 'ready' : 'error');
       })
@@ -229,7 +243,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
         cancelled = true;
       };
     }
-    void window.castApi.uploadMediaDerivativeFallback(
+    void castApi.uploadMediaDerivativeFallback(
       asset.id,
       fallbackIntent.generationToken,
       fallbackIntent.sourceFingerprint,
@@ -243,7 +257,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           if (nextAsset) setLocalAsset((current) => ({ ...current, ...nextAsset }));
         }
         if (result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
         }
         setStatus(result.status === 'ready' ? 'ready' : 'error');
       })

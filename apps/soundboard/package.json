@@ -19,9 +19,11 @@
     "dist:linux": "electron-vite build && electron-builder --linux"
   },
   "dependencies": {
-    "@base-ui/react": "^1.8.0",
+    "@lumacast/desktop": "file:../../packages/desktop",
+    "@lumacast/kernel": "file:../../packages/kernel",
+    "@lumacast/selection": "file:../../packages/selection",
     "@lumacast/ui": "file:../../packages/ui",
-    "lucide-react": "^1.7.0",
+    "@phosphor-icons/react": "2.1.10",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -31,11 +33,11 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "35.7.5",
-    "electron-builder": "^26.0.12",
+    "electron": "44.10.2",
+    "electron-builder": "^26.15.0",
     "electron-vite": "^3.1.0",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.8.2",
-    "vite": "^5.4.14"
+    "vite": "6.4.5"
   }
 }

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useMemo, type Key, type ReactNode } from 'react'
 import { Label } from '@lumacast/ui';
 import type { ResourceDrawerViewMode } from '../../types/ui';
 import { useBinScrollRoot } from './bin-shell';
-import { ThumbnailGrid } from './thumbnail-grid';
+import { normalizeGridColumns, ThumbnailGrid } from './thumbnail-grid';
 import { VirtualizedList } from './virtualized-list';
 
 export interface GroupedVirtualizedCollectionSection<T> {
@@ -40,7 +40,7 @@ const DEFAULT_EMPTY_ESTIMATE = 72;
 function GroupedCollectionHeader<T>({ section }: { section: GroupedVirtualizedCollectionSection<T> }) {
   return (
     <div className="pb-1.5">
-      <Label.xs className="px-1 text-tertiary">{section.label}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{section.label}</Label.sm>
     </div>
   );
 }
@@ -60,7 +60,7 @@ function GroupedCollectionGridRow<T>({ section, startIndex, gridItemSize, lastCh
   renderGridItem: (item: T, index: number, section: GroupedVirtualizedCollectionSection<T>) => ReactNode;
 }) {
   return (
-    <div className={lastChunk ? 'pb-3' : 'pb-1.5'}>
+    <div className={lastChunk ? 'pb-3' : 'pb-1'}>
       <ThumbnailGrid columns={gridItemSize} className="w-full">
         {section.items.slice(startIndex, startIndex + gridItemSize).map((item, chunkIndex) => renderGridItem(item, startIndex + chunkIndex, section))}
       </ThumbnailGrid>
@@ -106,7 +106,7 @@ function assertNever(value: never): never {
 export function GroupedVirtualizedCollection<T>({
   sections,
   mode = 'grid',
-  gridItemSize,
+  gridItemSize: requestedGridItemSize,
   renderListItem,
   renderGridItem,
   renderEmptyState,
@@ -117,6 +117,7 @@ export function GroupedVirtualizedCollection<T>({
   emptyEstimate = DEFAULT_EMPTY_ESTIMATE,
   overscan,
 }: GroupedVirtualizedCollectionProps<T>) {
+  const gridItemSize = normalizeGridColumns(requestedGridItemSize);
   const scrollRootRef = useBinScrollRoot();
   const getScrollElement = useCallback(() => scrollRootRef?.current ?? null, [scrollRootRef]);
 

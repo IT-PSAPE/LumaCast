@@ -1,24 +1,45 @@
 import type { Id } from '@lumacast/kernel';
-import type {
-  Lyric,
-  LyricTheme,
-  MediaAsset,
-  Overlay,
-  OverlayTheme,
-  Playlist,
-  PlaylistRow,
-  Presentation,
-  PresentationTheme,
-  Slide,
-  SlideElement,
-  SlideTag,
-  Stage,
-  Timer,
-} from '@lumacast/composition';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type { AppSnapshot } from './rpc-results';
 
 // ─── Types ──────────────────────────────────────────────────────────
+
+/**
+ * Every `AppSnapshot` table, in the order patches walk them. The single list
+ * the patch types, `applyPatch`, `invertPatch` and the wire decoders share.
+ *
+ * #219 item-model refactor decision D4/D5: `libraries`/`libraryBundles`/
+ * `collections` are gone — playlists ship as two ordinary flat-row families
+ * (`playlists`, `playlistEntries`) like every other table, not a derived
+ * tree. `themes` splits into three per-owner arrays (decision D2).
+ */
+export const SNAPSHOT_TABLE_KEYS = [
+  'presentations',
+  'lyrics',
+  'slides',
+  'slideElements',
+  'mediaAssets',
+  'overlays',
+  'presentationThemes',
+  'lyricThemes',
+  'overlayThemes',
+  'stages',
+  'playlists',
+  'playlistEntries',
+  'cues',
+  'automations',
+  'triggerBindings',
+  'playbackSchedules',
+  'slideTags',
+  'timers',
+] as const;
+
+type SnapshotTableKey = (typeof SNAPSHOT_TABLE_KEYS)[number];
+
+// Fails to compile if `AppSnapshot` gains a table that the list above omits.
+type AssertTrue<T extends true> = T;
+export type EveryTableIsListed = AssertTrue<[Exclude<keyof AppSnapshot, SnapshotTableKey>] extends [never] ? true : false>;
+
+type SnapshotTableRecordMap = { [K in SnapshotTableKey]: NonNullable<AppSnapshot[K]>[number] };
 
 /**
  * Differential update to an AppSnapshot. Emitted by the main process on
@@ -44,88 +65,9 @@ import type { AppSnapshot } from './rpc-results';
  */
 export interface SnapshotPatch {
   version: number;
-  upserts: {
-    presentations?: Presentation[];
-    lyrics?: Lyric[];
-    slides?: Slide[];
-    slideElements?: SlideElement[];
-    mediaAssets?: MediaAsset[];
-    overlays?: Overlay[];
-    presentationThemes?: PresentationTheme[];
-    lyricThemes?: LyricTheme[];
-    overlayThemes?: OverlayTheme[];
-    stages?: Stage[];
-    playlists?: Playlist[];
-    playlistEntries?: PlaylistRow[];
-    cues?: Cue[];
-    macros?: Macro[];
-    triggerBindings?: TriggerBinding[];
-    playbackSchedules?: PlaybackSchedule[];
-    slideTags?: SlideTag[];
-    timers?: Timer[];
-  };
-  deletes: {
-    presentations?: Id[];
-    lyrics?: Id[];
-    slides?: Id[];
-    slideElements?: Id[];
-    mediaAssets?: Id[];
-    overlays?: Id[];
-    presentationThemes?: Id[];
-    lyricThemes?: Id[];
-    overlayThemes?: Id[];
-    stages?: Id[];
-    playlists?: Id[];
-    playlistEntries?: Id[];
-    cues?: Id[];
-    macros?: Id[];
-    triggerBindings?: Id[];
-    playbackSchedules?: Id[];
-    slideTags?: Id[];
-    timers?: Id[];
-  };
+  upserts: { [K in SnapshotTableKey]?: SnapshotTableRecordMap[K][] };
+  deletes: { [K in SnapshotTableKey]?: Id[] };
 }
-
-type SnapshotTableKey =
-  | 'presentations'
-  | 'lyrics'
-  | 'slides'
-  | 'slideElements'
-  | 'mediaAssets'
-  | 'overlays'
-  | 'presentationThemes'
-  | 'lyricThemes'
-  | 'overlayThemes'
-  | 'stages'
-  | 'playlists'
-  | 'playlistEntries'
-  | 'cues'
-  | 'macros'
-  | 'triggerBindings'
-  | 'playbackSchedules'
-  | 'slideTags'
-  | 'timers';
-
-type SnapshotTableRecordMap = {
-  presentations: Presentation;
-  lyrics: Lyric;
-  slides: Slide;
-  slideElements: SlideElement;
-  mediaAssets: MediaAsset;
-  overlays: Overlay;
-  presentationThemes: PresentationTheme;
-  lyricThemes: LyricTheme;
-  overlayThemes: OverlayTheme;
-  stages: Stage;
-  playlists: Playlist;
-  playlistEntries: PlaylistRow;
-  cues: Cue;
-  macros: Macro;
-  triggerBindings: TriggerBinding;
-  playbackSchedules: PlaybackSchedule;
-  slideTags: SlideTag;
-  timers: Timer;
-};
 
 // ─── Utilities ──────────────────────────────────────────────────────
 
@@ -140,28 +82,12 @@ export function createEmptyPatch(version: number): SnapshotPatch {
  * rely on reference-equality for change detection.
  */
 export function applyPatch(snapshot: AppSnapshot, patch: SnapshotPatch): AppSnapshot {
-  const next: AppSnapshot = {
-    ...snapshot,
-    presentations: mergeTable(snapshot.presentations, patch.upserts.presentations, patch.deletes.presentations),
-    lyrics: mergeTable(snapshot.lyrics, patch.upserts.lyrics, patch.deletes.lyrics),
-    slides: mergeTable(snapshot.slides, patch.upserts.slides, patch.deletes.slides),
-    slideElements: mergeTable(snapshot.slideElements, patch.upserts.slideElements, patch.deletes.slideElements),
-    mediaAssets: mergeTable(snapshot.mediaAssets, patch.upserts.mediaAssets, patch.deletes.mediaAssets),
-    overlays: mergeTable(snapshot.overlays, patch.upserts.overlays, patch.deletes.overlays),
-    presentationThemes: mergeTable(snapshot.presentationThemes, patch.upserts.presentationThemes, patch.deletes.presentationThemes),
-    lyricThemes: mergeTable(snapshot.lyricThemes, patch.upserts.lyricThemes, patch.deletes.lyricThemes),
-    overlayThemes: mergeTable(snapshot.overlayThemes, patch.upserts.overlayThemes, patch.deletes.overlayThemes),
-    stages: mergeTable(snapshot.stages, patch.upserts.stages, patch.deletes.stages),
-    playlists: mergeTable(snapshot.playlists, patch.upserts.playlists, patch.deletes.playlists),
-    playlistEntries: mergeTable(snapshot.playlistEntries, patch.upserts.playlistEntries, patch.deletes.playlistEntries),
-    cues: mergeTable(snapshot.cues, patch.upserts.cues, patch.deletes.cues),
-    macros: mergeTable(snapshot.macros, patch.upserts.macros, patch.deletes.macros),
-    triggerBindings: mergeTable(snapshot.triggerBindings, patch.upserts.triggerBindings, patch.deletes.triggerBindings),
-    playbackSchedules: mergeTable(snapshot.playbackSchedules ?? [], patch.upserts.playbackSchedules, patch.deletes.playbackSchedules),
-    slideTags: mergeTable(snapshot.slideTags ?? [], patch.upserts.slideTags, patch.deletes.slideTags),
-    timers: mergeTable(snapshot.timers ?? [], patch.upserts.timers, patch.deletes.timers),
-  };
-  return next;
+  const next: Record<string, unknown> = { ...snapshot };
+  for (const key of SNAPSHOT_TABLE_KEYS) {
+    // Schedules, tags and timers are optional on older snapshots.
+    next[key] = mergeTable<{ id: Id }>(snapshot[key] ?? [], patch.upserts[key], patch.deletes[key]);
+  }
+  return next as unknown as AppSnapshot;
 }
 
 /**
@@ -172,26 +98,9 @@ export function applyPatch(snapshot: AppSnapshot, patch: SnapshotPatch): AppSnap
  */
 export function invertPatch(snapshot: AppSnapshot, patch: SnapshotPatch): SnapshotPatch {
   const inverse: SnapshotPatch = createEmptyPatch(patch.version);
-
-  invertTable(snapshot.presentations, patch.upserts.presentations, patch.deletes.presentations, inverse, 'presentations');
-  invertTable(snapshot.lyrics, patch.upserts.lyrics, patch.deletes.lyrics, inverse, 'lyrics');
-  invertTable(snapshot.slides, patch.upserts.slides, patch.deletes.slides, inverse, 'slides');
-  invertTable(snapshot.slideElements, patch.upserts.slideElements, patch.deletes.slideElements, inverse, 'slideElements');
-  invertTable(snapshot.mediaAssets, patch.upserts.mediaAssets, patch.deletes.mediaAssets, inverse, 'mediaAssets');
-  invertTable(snapshot.overlays, patch.upserts.overlays, patch.deletes.overlays, inverse, 'overlays');
-  invertTable(snapshot.presentationThemes, patch.upserts.presentationThemes, patch.deletes.presentationThemes, inverse, 'presentationThemes');
-  invertTable(snapshot.lyricThemes, patch.upserts.lyricThemes, patch.deletes.lyricThemes, inverse, 'lyricThemes');
-  invertTable(snapshot.overlayThemes, patch.upserts.overlayThemes, patch.deletes.overlayThemes, inverse, 'overlayThemes');
-  invertTable(snapshot.stages, patch.upserts.stages, patch.deletes.stages, inverse, 'stages');
-  invertTable(snapshot.playlists, patch.upserts.playlists, patch.deletes.playlists, inverse, 'playlists');
-  invertTable(snapshot.playlistEntries, patch.upserts.playlistEntries, patch.deletes.playlistEntries, inverse, 'playlistEntries');
-  invertTable(snapshot.cues, patch.upserts.cues, patch.deletes.cues, inverse, 'cues');
-  invertTable(snapshot.macros, patch.upserts.macros, patch.deletes.macros, inverse, 'macros');
-  invertTable(snapshot.triggerBindings, patch.upserts.triggerBindings, patch.deletes.triggerBindings, inverse, 'triggerBindings');
-  invertTable(snapshot.playbackSchedules ?? [], patch.upserts.playbackSchedules, patch.deletes.playbackSchedules, inverse, 'playbackSchedules');
-  invertTable(snapshot.slideTags ?? [], patch.upserts.slideTags, patch.deletes.slideTags, inverse, 'slideTags');
-  invertTable(snapshot.timers ?? [], patch.upserts.timers, patch.deletes.timers, inverse, 'timers');
-
+  for (const key of SNAPSHOT_TABLE_KEYS) {
+    invertTable(snapshot[key] ?? [], patch.upserts[key], patch.deletes[key], inverse, key);
+  }
   return inverse;
 }
 
@@ -233,147 +142,23 @@ function invertTable<K extends SnapshotTableKey>(
   key: K,
 ): void {
   const currentById = new Map(current.map((record) => [record.id, record] as const));
+  const inverseUpserts = (inverse.upserts[key] ??= []) as SnapshotTableRecordMap[K][];
+  const inverseDeletes = (inverse.deletes[key] ??= []) as Id[];
 
-  if (upserts) {
-    for (const record of upserts) {
-      const previous = currentById.get(record.id);
-      if (previous) {
-        appendInverseUpsert(inverse, key, previous);
-      } else {
-        appendInverseDelete(inverse, key, record.id);
-      }
-    }
+  for (const record of upserts ?? []) {
+    const previous = currentById.get(record.id);
+    if (previous) inverseUpserts.push(previous);
+    else inverseDeletes.push(record.id);
   }
 
-  if (deletes) {
-    for (const id of deletes) {
-      const previous = currentById.get(id);
-      if (!previous) continue;
-      appendInverseUpsert(inverse, key, previous);
-    }
+  for (const id of deletes ?? []) {
+    const previous = currentById.get(id);
+    if (previous) inverseUpserts.push(previous);
   }
-}
 
-function appendInverseUpsert<K extends SnapshotTableKey>(
-  inverse: SnapshotPatch,
-  key: K,
-  value: SnapshotTableRecordMap[K],
-): void {
-  switch (key) {
-    case 'presentations':
-      inverse.upserts.presentations = [...(inverse.upserts.presentations ?? []), value as Presentation];
-      return;
-    case 'lyrics':
-      inverse.upserts.lyrics = [...(inverse.upserts.lyrics ?? []), value as Lyric];
-      return;
-    case 'slides':
-      inverse.upserts.slides = [...(inverse.upserts.slides ?? []), value as Slide];
-      return;
-    case 'slideElements':
-      inverse.upserts.slideElements = [...(inverse.upserts.slideElements ?? []), value as SlideElement];
-      return;
-    case 'mediaAssets':
-      inverse.upserts.mediaAssets = [...(inverse.upserts.mediaAssets ?? []), value as MediaAsset];
-      return;
-    case 'overlays':
-      inverse.upserts.overlays = [...(inverse.upserts.overlays ?? []), value as Overlay];
-      return;
-    case 'presentationThemes':
-      inverse.upserts.presentationThemes = [...(inverse.upserts.presentationThemes ?? []), value as PresentationTheme];
-      return;
-    case 'lyricThemes':
-      inverse.upserts.lyricThemes = [...(inverse.upserts.lyricThemes ?? []), value as LyricTheme];
-      return;
-    case 'overlayThemes':
-      inverse.upserts.overlayThemes = [...(inverse.upserts.overlayThemes ?? []), value as OverlayTheme];
-      return;
-    case 'stages':
-      inverse.upserts.stages = [...(inverse.upserts.stages ?? []), value as Stage];
-      return;
-    case 'playlists':
-      inverse.upserts.playlists = [...(inverse.upserts.playlists ?? []), value as Playlist];
-      return;
-    case 'playlistEntries':
-      inverse.upserts.playlistEntries = [...(inverse.upserts.playlistEntries ?? []), value as PlaylistRow];
-      return;
-    case 'cues':
-      inverse.upserts.cues = [...(inverse.upserts.cues ?? []), value as Cue];
-      return;
-    case 'macros':
-      inverse.upserts.macros = [...(inverse.upserts.macros ?? []), value as Macro];
-      return;
-    case 'triggerBindings':
-      inverse.upserts.triggerBindings = [...(inverse.upserts.triggerBindings ?? []), value as TriggerBinding];
-      return;
-    case 'playbackSchedules':
-      inverse.upserts.playbackSchedules = [...(inverse.upserts.playbackSchedules ?? []), value as PlaybackSchedule];
-      return;
-    case 'slideTags':
-      inverse.upserts.slideTags = [...(inverse.upserts.slideTags ?? []), value as SlideTag];
-      return;
-    case 'timers':
-      inverse.upserts.timers = [...(inverse.upserts.timers ?? []), value as Timer];
-      return;
-  }
-}
-
-function appendInverseDelete(inverse: SnapshotPatch, key: SnapshotTableKey, id: Id): void {
-  switch (key) {
-    case 'presentations':
-      inverse.deletes.presentations = [...(inverse.deletes.presentations ?? []), id];
-      return;
-    case 'lyrics':
-      inverse.deletes.lyrics = [...(inverse.deletes.lyrics ?? []), id];
-      return;
-    case 'slides':
-      inverse.deletes.slides = [...(inverse.deletes.slides ?? []), id];
-      return;
-    case 'slideElements':
-      inverse.deletes.slideElements = [...(inverse.deletes.slideElements ?? []), id];
-      return;
-    case 'mediaAssets':
-      inverse.deletes.mediaAssets = [...(inverse.deletes.mediaAssets ?? []), id];
-      return;
-    case 'overlays':
-      inverse.deletes.overlays = [...(inverse.deletes.overlays ?? []), id];
-      return;
-    case 'presentationThemes':
-      inverse.deletes.presentationThemes = [...(inverse.deletes.presentationThemes ?? []), id];
-      return;
-    case 'lyricThemes':
-      inverse.deletes.lyricThemes = [...(inverse.deletes.lyricThemes ?? []), id];
-      return;
-    case 'overlayThemes':
-      inverse.deletes.overlayThemes = [...(inverse.deletes.overlayThemes ?? []), id];
-      return;
-    case 'stages':
-      inverse.deletes.stages = [...(inverse.deletes.stages ?? []), id];
-      return;
-    case 'playlists':
-      inverse.deletes.playlists = [...(inverse.deletes.playlists ?? []), id];
-      return;
-    case 'playlistEntries':
-      inverse.deletes.playlistEntries = [...(inverse.deletes.playlistEntries ?? []), id];
-      return;
-    case 'cues':
-      inverse.deletes.cues = [...(inverse.deletes.cues ?? []), id];
-      return;
-    case 'macros':
-      inverse.deletes.macros = [...(inverse.deletes.macros ?? []), id];
-      return;
-    case 'triggerBindings':
-      inverse.deletes.triggerBindings = [...(inverse.deletes.triggerBindings ?? []), id];
-      return;
-    case 'playbackSchedules':
-      inverse.deletes.playbackSchedules = [...(inverse.deletes.playbackSchedules ?? []), id];
-      return;
-    case 'slideTags':
-      inverse.deletes.slideTags = [...(inverse.deletes.slideTags ?? []), id];
-      return;
-    case 'timers':
-      inverse.deletes.timers = [...(inverse.deletes.timers ?? []), id];
-      return;
-  }
+  // A table the patch did not touch must stay absent from the inverse ("no change").
+  if (inverseUpserts.length === 0) delete inverse.upserts[key];
+  if (inverseDeletes.length === 0) delete inverse.deletes[key];
 }
 
 export function isSnapshotPatch(value: unknown): value is SnapshotPatch {

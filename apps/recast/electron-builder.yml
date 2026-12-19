@@ -1,0 +1,7 @@
+appId: com.lumacast.recast
+productName: Recast
+icon: resources/icon.png
+files:
+  - out/**/*
+mac:
+  category: public.app-category.utilities

@@ -1,4 +1,5 @@
 import type { Id } from '@lumacast/kernel';
+import type { LyricSaveInput } from '@lumacast/protocol';
 import type { ItemRef, ItemType, Lyric, LyricBlankSlideMode, PlaylistRow, Presentation } from '@lumacast/composition';
 
 // #219 item-model refactor decision D9: no `currentLibraryId`/
@@ -46,13 +47,14 @@ export interface NavigationActionsValue {
   clearRecentlyCreated: () => void;
   createPlaylist: () => Promise<void>;
   createPresentation: () => Promise<void>;
-  createEmptyLyric: () => Promise<void>;
   createItem: (input: ItemCreateOptions) => Promise<void>;
+  saveLyric: (input: LyricSaveInput) => Promise<void>;
   createSeparator: () => Promise<void>;
   renameSeparator: (id: Id, label: string) => Promise<void>;
   setSeparatorColor: (id: Id, colorKey: string | null) => Promise<void>;
   addItemToPlaylist: (playlistId: Id, itemRef: ItemRef, position?: number) => Promise<Id | null>;
   renamePlaylist: (id: Id, name: string) => Promise<void>;
+  setPlaylistIcon: (id: Id, icon: string | null) => Promise<void>;
   renameItem: (itemRef: ItemRef, title: string) => Promise<void>;
   deleteItem: (itemRef: ItemRef) => Promise<void>;
   moveItem: (itemRef: ItemRef, direction: 'up' | 'down') => Promise<void>;

@@ -2,8 +2,8 @@
 // refactor wave A). This package is the visual-document domain model: the
 // two independent item entities (Presentation/Lyric) and the global
 // playlists built from them, slide/element/theme/overlay/stage entities,
-// rich text, and the headless scene-normalization contract (RenderScene /
-// ResolvedRenderScene) every rendering surface — editor preview, NDI
+// rich text, and the headless scene-normalization contract (RenderScene)
+// every rendering surface — editor preview, NDI
 // capture, thumbnails — shares. There is no unified "deck item" concept, no
 // collections, and no library grouping playlists — see #219 decisions
 // D1/D3/D4 for why.
@@ -45,6 +45,7 @@ export * from './binding-values';
 export * from './clone';
 export * from './element-geometry';
 export * from './element-payload';
+export * from './element-text';
 export * from './items';
 export * from './playlist-item-reference';
 export * from './presentation-layers';

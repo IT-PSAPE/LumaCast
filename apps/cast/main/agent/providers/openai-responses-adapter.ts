@@ -3,11 +3,11 @@ import type {
   AssistantPart,
   ProviderAdapterOptions,
   ProviderChatRequest,
-  ProviderErrorCode,
   ProviderMessage,
   ProviderStopReason,
   ProviderStreamEvent,
 } from './types';
+import { classifySdkError, toolCallPart } from './sdk-shared';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RETRIES = 2;
@@ -39,34 +39,32 @@ function toResponsesInput(messages: ProviderMessage[]): OpenAI.Responses.Respons
   return input;
 }
 
-function parseArguments(rawArguments: string): { arguments: unknown; parseError: string | null } {
-  if (!rawArguments.trim()) return { arguments: {}, parseError: null };
-  try {
-    return { arguments: JSON.parse(rawArguments) as unknown, parseError: null };
-  } catch (error) {
-    return { arguments: null, parseError: error instanceof Error ? error.message : String(error) };
-  }
-}
+const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, OpenAI);
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof OpenAI.APIUserAbortError || (error instanceof Error && error.name === 'AbortError');
-}
-
-function classifyError(error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
-  const message = error instanceof Error ? error.message : String(error);
-  if (signal?.aborted || isAbortError(error)) return { code: 'aborted', message };
-  if (error instanceof OpenAI.AuthenticationError) return { code: 'auth', message };
-  if (error instanceof OpenAI.RateLimitError) return { code: 'rate_limit', message };
-  if (error instanceof OpenAI.NotFoundError) return { code: 'invalid_model', message };
-  if (error instanceof OpenAI.APIConnectionError) return { code: 'network', message };
-  return { code: 'provider', message };
-}
-
-function stopReason(response: OpenAI.Responses.Response): ProviderStopReason {
-  if (response.output.some((item) => item.type === 'function_call')) return 'tool_use';
+function stopReason(
+  response: OpenAI.Responses.Response,
+  completed: boolean,
+  assistant: AssistantPart[],
+  pendingCount: number,
+  sawRefusal: boolean,
+  sawIncompleteCall: boolean,
+): ProviderStopReason {
   if (response.incomplete_details?.reason === 'max_output_tokens') return 'max_tokens';
   if (response.incomplete_details?.reason === 'content_filter') return 'refusal';
-  return response.status === 'completed' ? 'end_turn' : 'other';
+  if (response.error || response.incomplete_details?.reason) return 'other';
+  if (sawRefusal || response.output.some((item) => item.type === 'message' && item.content.some((part) => part.type === 'refusal'))) return 'refusal';
+  if (!completed || response.status !== 'completed' || pendingCount > 0 || sawIncompleteCall) return 'other';
+  const calls = response.output.filter((item) => item.type === 'function_call');
+  const streamedCalls = assistant.filter((part) => part.type === 'tool_call');
+  if (calls.length !== streamedCalls.length || new Set(calls.map((call) => call.call_id)).size !== calls.length
+    || streamedCalls.some((part) => part.parseError !== null)
+    || calls.some((call) => {
+      const part = streamedCalls.find((candidate) => candidate.id === call.call_id);
+      return (call.status !== undefined && call.status !== 'completed') || !part || part.name !== call.name || part.rawArguments !== call.arguments;
+    })) {
+    return 'other';
+  }
+  return calls.length > 0 ? 'tool_use' : 'end_turn';
 }
 
 interface PendingToolCall {
@@ -106,6 +104,8 @@ export class OpenAiResponsesAdapter {
     const textChunks: string[] = [];
     const pending = new Map<string, PendingToolCall>();
     const assistant: AssistantPart[] = [];
+    let sawRefusal = false;
+    let sawIncompleteCall = false;
 
     try {
       const stream = await this.client.responses.create(params, { signal: request.signal });
@@ -115,23 +115,26 @@ export class OpenAiResponsesAdapter {
             textChunks.push(event.delta);
             yield { type: 'text_delta', text: event.delta };
             break;
+          case 'response.refusal.delta':
+          case 'response.refusal.done':
+            sawRefusal = true;
+            break;
           case 'response.output_item.added':
             if (event.item.type === 'function_call') {
               const itemId = event.item.id ?? event.item.call_id;
               pending.set(itemId, { callId: event.item.call_id, name: event.item.name, arguments: event.item.arguments ?? '' });
-              yield { type: 'tool_call_start', id: event.item.call_id, name: event.item.name };
             }
             break;
           case 'response.function_call_arguments.delta': {
             const toolCall = pending.get(event.item_id);
             if (toolCall) {
               toolCall.arguments += event.delta;
-              yield { type: 'tool_call_delta', id: toolCall.callId, argumentsDelta: event.delta };
             }
             break;
           }
           case 'response.output_item.done':
             if (event.item.type === 'function_call') {
+              if (event.item.status !== undefined && event.item.status !== 'completed') sawIncompleteCall = true;
               const itemId = event.item.id ?? event.item.call_id;
               const toolCall = pending.get(itemId) ?? {
                 callId: event.item.call_id,
@@ -139,25 +142,10 @@ export class OpenAiResponsesAdapter {
                 arguments: event.item.arguments,
               };
               const rawArguments = event.item.arguments || toolCall.arguments;
-              const parsed = parseArguments(rawArguments);
-              const part: Extract<AssistantPart, { type: 'tool_call' }> = {
-                type: 'tool_call',
-                id: toolCall.callId,
-                name: toolCall.name,
-                arguments: parsed.arguments,
-                rawArguments,
-                parseError: parsed.parseError,
-              };
+              const part = toolCallPart(toolCall.callId, toolCall.name, rawArguments);
               assistant.push(part);
               pending.delete(itemId);
-              yield {
-                type: 'tool_call_end',
-                id: part.id,
-                name: part.name,
-                arguments: part.arguments,
-                rawArguments: part.rawArguments,
-                parseError: part.parseError,
-              };
+              yield { ...part, type: 'tool_call_end' };
             }
             break;
           case 'response.completed':
@@ -171,7 +159,11 @@ export class OpenAiResponsesAdapter {
                 outputTokens: event.response.usage.output_tokens,
               };
             }
-            yield { type: 'done', stopReason: stopReason(event.response), assistant };
+            yield {
+              type: 'done',
+              stopReason: stopReason(event.response, event.type === 'response.completed', assistant, pending.size, sawRefusal, sawIncompleteCall),
+              assistant,
+            };
             return;
           }
           case 'error':

@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, WebContents } from 'electron';
 import { createId } from '@lumacast/kernel';
 import { AGENT_ACTION_EVENTS, type AgentActionRequest, type AgentActionResponse, type AgentPrincipal } from '@lumacast/protocol';
 
@@ -9,6 +9,9 @@ import { AGENT_ACTION_EVENTS, type AgentActionRequest, type AgentActionResponse,
  * police normal latency.
  */
 export const AGENT_ACTION_DEFAULT_TIMEOUT_MS = 120_000;
+
+/** Why every in-flight request was failed when the window's page went away. */
+export const AGENT_WINDOW_GONE_REASON = 'The application window reloaded or closed before the action could be answered.';
 
 export interface AgentActionRequestOptions {
   /**
@@ -22,7 +25,7 @@ export interface AgentActionRequestOptions {
 
 interface PendingRequest {
   settle: (response: AgentActionResponse) => void;
-  dispose: () => void;
+  contents: WebContents;
 }
 
 /**
@@ -43,6 +46,7 @@ interface PendingRequest {
  */
 export class AgentActionBroker {
   private readonly pending = new Map<string, PendingRequest>();
+  private readonly watched = new WeakSet<WebContents>();
 
   constructor(private readonly getWindow: () => BrowserWindow | null) {}
 
@@ -71,12 +75,15 @@ export class AgentActionBroker {
       });
     }
 
+    this.watchPage(target.webContents);
+
     return new Promise<AgentActionResponse>((resolve) => {
       let settled = false;
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
+      const contents = target.webContents;
       const onAbort = () => {
-        this.send(AGENT_ACTION_EVENTS.cancelled, { requestId });
+        this.send(AGENT_ACTION_EVENTS.cancelled, { requestId }, contents);
         settle({ requestId, outcome: 'cancelled' });
       };
 
@@ -93,7 +100,7 @@ export class AgentActionBroker {
         resolve(response);
       };
 
-      this.pending.set(requestId, { settle, dispose });
+      this.pending.set(requestId, { settle, contents });
       options.signal?.addEventListener('abort', onAbort, { once: true });
 
       // An `ask` request is blocked on a human, so it only gets a deadline if
@@ -101,6 +108,8 @@ export class AgentActionBroker {
       const timeoutMs = options.timeoutMs ?? (input.decision === 'ask' ? null : AGENT_ACTION_DEFAULT_TIMEOUT_MS);
       if (timeoutMs !== null) {
         timeoutId = setTimeout(() => {
+          // The renderer may still be showing a prompt for this request.
+          this.send(AGENT_ACTION_EVENTS.cancelled, { requestId }, contents);
           settle({
             requestId,
             outcome: 'failed',
@@ -109,7 +118,9 @@ export class AgentActionBroker {
         }, timeoutMs);
       }
 
-      target.webContents.send(AGENT_ACTION_EVENTS.request, request);
+      if (!this.send(AGENT_ACTION_EVENTS.request, request, contents)) {
+        settle({ requestId, outcome: 'failed', error: AGENT_WINDOW_GONE_REASON });
+      }
     });
   }
 
@@ -139,10 +150,29 @@ export class AgentActionBroker {
    * addressed to goes away, so nothing waits on a renderer that can no longer
    * answer.
    */
-  abandonAll(reason: string): void {
+  abandonAll(reason: string, contents?: WebContents): void {
     for (const [requestId, entry] of [...this.pending]) {
+      if (contents && entry.contents !== contents) continue;
+      // Tells a still-live renderer to close the prompt and never run the action.
+      this.send(AGENT_ACTION_EVENTS.cancelled, { requestId }, entry.contents);
       entry.settle({ requestId, outcome: 'failed', error: reason });
     }
+  }
+
+  /**
+   * A reload, main-frame navigation, crash or teardown discards the renderer's
+   * prompt queue, so nothing could ever answer what is pending. Attached lazily
+   * per web contents (a recreated window is picked up by its first request)
+   * and at most once; the listeners die with the web contents.
+   */
+  private watchPage(contents: WebContents): void {
+    if (this.watched.has(contents)) return;
+    this.watched.add(contents);
+    const abandon = () => this.abandonAll(AGENT_WINDOW_GONE_REASON, contents);
+    // A committed main-frame load only: a reload that beforeunload refuses keeps the page and its prompts.
+    contents.on('did-navigate', abandon);
+    contents.on('render-process-gone', abandon);
+    contents.once('destroyed', abandon);
   }
 
   private liveWindow(): BrowserWindow | null {
@@ -151,7 +181,15 @@ export class AgentActionBroker {
     return target;
   }
 
-  private send(channel: string, payload: unknown): void {
-    this.liveWindow()?.webContents.send(channel, payload);
+  private send(channel: string, payload: unknown, contents = this.liveWindow()?.webContents): boolean {
+    if (!contents) return false;
+    try {
+      contents.send(channel, payload);
+      return true;
+    } catch {
+      // A renderer can exit between the window check and sending a message.
+      // Failed delivery must never prevent timeout/abort cleanup.
+      return false;
+    }
   }
 }

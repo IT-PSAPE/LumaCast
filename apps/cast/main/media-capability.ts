@@ -7,12 +7,9 @@
 // (an unguessable reference main issued for one declared media use) instead of
 // a location it could edit into a different location.
 //
-// Storage is deliberately *not* migrated. The database keeps storing
-// `cast-media://<encodeURIComponent(absolutePath)>` in `media_assets.src`, in
-// slide/theme/overlay/stage backgrounds, and in image/video element payloads,
-// because that stored path is the asset's identity for the features that need
-// it main-side: broken-source detection, deck-bundle export/relink, import
-// dedupe, and the migration in `app/database/migrations/definitions.ts`.
+// Storage keeps durable library references and legacy encoded paths on
+// assets, backgrounds and element payloads. Main uses the stored source for
+// broken-source detection, deck-bundle export/relink and import deduplication.
 // Managed ids are session-scoped capabilities, not durable identifiers, so
 // persisting them would be wrong on its own terms (they would not survive a
 // restart, a backup, or a bundle export). The translation therefore happens at
@@ -25,20 +22,15 @@
 // keeps undo/redo (`restoreFromSnapshot`, which diffs a renderer-held snapshot
 // against the database) from seeing a spurious change on every media row.
 //
-// What is NOT generalized into this mechanism (per the issue's fixed
-// decisions): a file the user just picked in a native dialog or dropped onto
-// the window. That path reaches the renderer through `webUtils.getPathForFile`
-// / `chooseImportReplacementMediaPath` and is written back as a raw
-// `cast-media://<encoded path>` string. Those stay short-lived import
-// capabilities and pass through the inbound transform untouched; see
-// docs/adr/0007-renderer-navigation-trust.md for the residual exposure that
-// leaves and why closing it is separate work.
+// Import and replacement take a raw `cast-media://<encoded path>` only when
+// main recorded the same path from a picker or preload's dropped File.
+// Other renderer edits must use the managed URL returned after import.
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { MediaAsset, Slide, SlideBackground, SlideElement } from '@lumacast/composition';
-import type { SnapshotPatch } from '@lumacast/protocol';
-import { resolveLocalMediaSourcePath } from './media-source-path';
-import type { AppSnapshot } from '@lumacast/protocol';
+import type { AppSnapshot, RpcOperations, SnapshotPatch } from '@lumacast/protocol';
+import { isMediaLibraryReference, resolveLocalMediaSourcePath } from './media-source-path';
+import type { PathGrantRegistry } from './path-grants';
 
 /**
  * The declared media use a grant is issued for. Taken from the entity that
@@ -68,6 +60,7 @@ export type ManagedMediaFailure =
   | 'unsupported-scheme'
   | 'unknown-id'
   | 'revoked-id'
+  | 'ungranted-path'
   | 'use-mismatch';
 
 export type ManagedMediaResolution =
@@ -86,9 +79,7 @@ export type ManagedMediaResolution =
   | { ok: false; reason: ManagedMediaFailure };
 
 /**
- * Thrown when a renderer-supplied value *is* a managed reference but cannot be
- * resolved. The message deliberately carries only the failure reason: never
- * the id, never a path, never the offending string.
+ * Failed renderer lookups report only the reason. No path or id is echoed.
  */
 export class ManagedMediaError extends Error {
   readonly reason: ManagedMediaFailure;
@@ -105,6 +96,10 @@ interface ManagedMediaGrant {
   use: ManagedMediaUse;
   source: string;
   filePath: string;
+}
+
+function grantKey(source: string, use: ManagedMediaUse): string {
+  return `${use}\0${source}`;
 }
 
 /** `cast-media://<id>`. `encodeURIComponent` is identity for the id charset. */
@@ -152,10 +147,8 @@ export function parseManagedMediaReference(reference: string): ParsedReference {
 }
 
 /**
- * True when a string is shaped like a managed capability URL. Used by the
- * inbound transform to decide whether a `cast-media:` value must resolve
- * against the registry (a managed id) or passes through as a short-lived
- * user-selected import path.
+ * True when a string is shaped like a managed capability URL. Import paths
+ * require a separate picker or drop grant.
  */
 export function looksLikeManagedMediaReference(value: string): boolean {
   if (!value.startsWith(MANAGED_MEDIA_URL_PREFIX)) return false;
@@ -215,13 +208,13 @@ export class ManagedMediaRegistry {
     const filePath = normalizeGrantablePath(source);
     if (!filePath) return null;
 
-    const grantKey = `${use} ${source}`;
-    const existingId = this.#idsByGrantKey.get(grantKey);
+    const key = grantKey(source, use);
+    const existingId = this.#idsByGrantKey.get(key);
     if (existingId) return existingId;
 
     const id = `m${randomBytes(16).toString('hex')}`;
     this.#grantsById.set(id, { id, use, source, filePath });
-    this.#idsByGrantKey.set(grantKey, id);
+    this.#idsByGrantKey.set(key, id);
     return id;
   }
 
@@ -265,7 +258,7 @@ export class ManagedMediaRegistry {
     const grant = this.#grantsById.get(parsed.id);
     if (grant) {
       this.#grantsById.delete(grant.id);
-      this.#idsByGrantKey.delete(`${grant.use} ${grant.source}`);
+      this.#idsByGrantKey.delete(grantKey(grant.source, grant.use));
     }
     this.#revokedIds.add(parsed.id);
     return true;
@@ -286,9 +279,14 @@ export class ManagedMediaRegistry {
   }
 
   revokeGrant(source: string, use: ManagedMediaUse): boolean {
-    const existingId = this.#idsByGrantKey.get(`${use} ${source}`);
+    const existingId = this.#idsByGrantKey.get(grantKey(source, use));
     if (!existingId) return false;
     return this.revoke(existingId);
+  }
+
+  /** A backup can refer to the exact legacy source already granted to this session. */
+  hasGrantedSource(source: string): boolean {
+    return (['image', 'video', 'audio'] as const).some((use) => this.#idsByGrantKey.has(grantKey(source, use)));
   }
 
   /** Test/diagnostic hook: number of live (non-revoked) capabilities. */
@@ -506,23 +504,36 @@ export function maskManagedMediaResult(result: unknown): unknown {
 
 // ─── Inbound: managed capability -> stored source ───────────────────────────
 
-/**
- * Resolves one renderer-supplied string.
- *
- * A value shaped like a managed capability must resolve, or the whole
- * operation is rejected — silently storing an unresolvable id would write a
- * session-scoped token into the database. Anything else (a short-lived
- * user-selected import path, a `blob:`/`data:` URL, plain text) is returned
- * unchanged: this transform is a translator, not a validator, and the RPC
- * codecs in `app/contracts/codecs.ts` remain the validation boundary.
- */
-export function resolveManagedMediaSource(value: string): string {
-  if (!value.startsWith(MANAGED_MEDIA_URL_PREFIX)) return value;
-  if (!looksLikeManagedMediaReference(value)) return value;
+type InboundMediaPolicy = 'managed' | 'backup' | PathGrantRegistry;
 
-  const resolved = managedMediaRegistry.resolve(value);
-  if (!resolved.ok) throw new ManagedMediaError(resolved.reason);
-  return resolved.source;
+/** Only the import handlers may receive a picked file, and they adopt it immediately. */
+export function resolveManagedMediaSource(value: string, policy: InboundMediaPolicy = 'managed'): string {
+  if (looksLikeManagedMediaReference(value)) {
+    const resolved = managedMediaRegistry.resolve(value);
+    if (!resolved.ok) throw new ManagedMediaError(resolved.reason);
+    return resolved.source;
+  }
+  if (!/^(?:cast-media|file):/i.test(value) && !path.isAbsolute(value)) return value;
+
+  // Backups store durable sources. Only library filenames and exact sources
+  // already known to main can be restored without granting a new local file.
+  if (policy === 'backup' && (isMediaLibraryReference(value) || managedMediaRegistry.hasGrantedSource(value))) {
+    return value;
+  }
+  if (typeof policy === 'object' && value.startsWith(MANAGED_MEDIA_URL_PREFIX)) {
+    // A picker encodes exactly once. Pass the checked absolute path to the
+    // importer so legacy double decoding cannot reinterpret a literal '%xx'.
+    let selected: string;
+    try {
+      selected = decodeURIComponent(value.slice(MANAGED_MEDIA_URL_PREFIX.length));
+    } catch {
+      throw new ManagedMediaError('malformed-id');
+    }
+    if (path.isAbsolute(selected) && path.resolve(selected) === selected && policy.isGranted('replacement-media', selected)) {
+      return selected;
+    }
+  }
+  throw new ManagedMediaError('ungranted-path');
 }
 
 function stripRendererThumbnailSrcFromPatch(patch: SnapshotPatch): SnapshotPatch {
@@ -570,34 +581,58 @@ function stripRendererThumbnailSrc(value: unknown): unknown {
   return value;
 }
 
-function resolveDeep(value: unknown): unknown {
-  if (typeof value === 'string') return resolveManagedMediaSource(value);
+// Backup rows store backgrounds and element payloads as serialized JSON.
+// Preserve their exact bytes unless a managed URL actually needs translation.
+function resolveBackupJson(json: string): string {
+  let changed = false;
+  const parsed: unknown = JSON.parse(json, (key, value: unknown) => {
+    if (key !== 'src' || typeof value !== 'string') return value;
+    const resolved = resolveManagedMediaSource(value, 'backup');
+    if (resolved !== value) changed = true;
+    return resolved;
+  });
+  return changed ? JSON.stringify(parsed) : json;
+}
+
+function resolveDeep(value: unknown, policy: InboundMediaPolicy): unknown {
   if (Array.isArray(value)) {
-    const mapped = value.map(resolveDeep);
+    const mapped = value.map((entry) => resolveDeep(entry, policy));
     return mapped.some((item, index) => item !== value[index]) ? mapped : value;
   }
   if (!isPlainObject(value)) return value;
 
-  let changed = false;
-  const next: Record<string, unknown> = {};
-  // `Object.entries` keeps explicitly-undefined keys, which the structured
-  // clone across IPC preserved; dropping them would change payload shape.
+  let next = value;
   for (const [key, entry] of Object.entries(value)) {
-    const resolved = resolveDeep(entry);
-    if (resolved !== entry) changed = true;
+    let resolved: unknown;
+    if (key === 'src' && typeof entry === 'string') {
+      resolved = resolveManagedMediaSource(entry, policy);
+    } else if (policy === 'backup' && (key === 'background_json' || key === 'payload_json') && typeof entry === 'string') {
+      resolved = resolveBackupJson(entry);
+    } else {
+      resolved = resolveDeep(entry, policy);
+    }
+    if (resolved === entry) continue;
+    if (next === value) next = { ...value };
     next[key] = resolved;
   }
-  return changed ? next : value;
+  return next;
 }
 
 /**
- * Translates every managed capability anywhere in an RPC argument list back to
- * its stored source. Applied structurally rather than per-operation because
- * managed ids arrive in a dozen shapes — a bare `src` argument, a create
- * input's payload, whole `elements` arrays for themes/overlays/stages, and the
- * complete `AppSnapshot` undo/redo round-trips through `restoreFromSnapshot`
- * — and a per-operation list would silently miss the next one added.
+ * Check every src in edits, batches, nested groups, patches and snapshots.
+ * Other strings (notes, titles, dialog paths) are never media capabilities.
+ * updateMediaAssetSrc is the only mutation taking a positional src.
  */
-export function resolveManagedMediaArgs(args: readonly unknown[]): unknown[] {
-  return args.map((arg) => resolveDeep(stripRendererThumbnailSrc(arg)));
+export function resolveManagedMediaArgs(
+  args: readonly unknown[],
+  operation: keyof RpcOperations,
+  pathGrants: PathGrantRegistry,
+): unknown[] {
+  const policy = operation === 'createMediaAsset' ? pathGrants : operation === 'restoreProjectBackup' ? 'backup' : 'managed';
+  return args.map((arg, index) => {
+    if (operation === 'updateMediaAssetSrc' && index === 1 && typeof arg === 'string') {
+      return resolveManagedMediaSource(arg, pathGrants);
+    }
+    return resolveDeep(stripRendererThumbnailSrc(arg), policy);
+  });
 }

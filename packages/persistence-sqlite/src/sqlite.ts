@@ -38,6 +38,13 @@ function executeStatement<TResult>(method: (...parameters: never[]) => TResult, 
   return method(...(parameters as never[]));
 }
 
+/** Resolves to `never` for a Promise-like return, so an async callback fails to type-check. */
+export type SynchronousResult<T> = T extends PromiseLike<unknown> ? never : T;
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as { then?: unknown }).then === 'function';
+}
+
 export class SqliteStatement {
   constructor(private statement: StatementSync) {}
 
@@ -67,6 +74,7 @@ export class SqliteDatabase {
   }
 
   close(): void {
+    if (this.closed) return;
     this.statementCache.clear();
     this.closed = true;
     this.database.close();
@@ -122,17 +130,49 @@ export class SqliteDatabase {
     return row;
   }
 
-  transaction<TArgs extends unknown[], TResult>(callback: (...args: TArgs) => TResult): (...args: TArgs) => TResult {
+  private transactionDepth = 0;
+
+  /**
+   * Wraps `callback` in a transaction. The outermost call uses
+   * `BEGIN IMMEDIATE`; nested calls use SAVEPOINTs so transactional methods
+   * can safely call each other. A failing ROLLBACK never masks the original
+   * error: the original is rethrown with the rollback failure attached as
+   * `rollbackError`. The callback must be synchronous: a Promise-returning
+   * callback is a type error and, if one slips through a cast, a runtime
+   * `TypeError` that rolls the transaction back.
+   */
+  transaction<TArgs extends unknown[], TResult>(callback: (...args: TArgs) => SynchronousResult<TResult>): (...args: TArgs) => TResult {
     return (...args: TArgs) => {
-      this.database.exec('BEGIN IMMEDIATE');
+      const nested = this.transactionDepth > 0;
+      const savepoint = `lumacast_sp_${this.transactionDepth}`;
+      this.database.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+      this.transactionDepth += 1;
 
       try {
         const result = callback(...args);
-        this.database.exec('COMMIT');
+        // A thenable would COMMIT before its awaited work ran and never roll
+        // back on a later rejection; the type forbids it, this catches casts.
+        if (isThenable(result)) {
+          throw new TypeError('SqliteDatabase.transaction callbacks must be synchronous; got a thenable. Await outside the transaction.');
+        }
+        this.database.exec(nested ? `RELEASE SAVEPOINT ${savepoint}` : 'COMMIT');
         return result;
       } catch (error) {
-        this.database.exec('ROLLBACK');
+        try {
+          if (nested) {
+            this.database.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+            this.database.exec(`RELEASE SAVEPOINT ${savepoint}`);
+          } else {
+            this.database.exec('ROLLBACK');
+          }
+        } catch (rollbackError) {
+          if (error instanceof Error) {
+            (error as Error & { rollbackError?: unknown }).rollbackError = rollbackError;
+          }
+        }
         throw error;
+      } finally {
+        this.transactionDepth -= 1;
       }
     };
   }

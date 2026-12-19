@@ -62,12 +62,6 @@ export function runFontString(style: ResolvedRunStyle): string {
   return `${italic}${style.weight} ${style.fontSize}px ${family}`;
 }
 
-// Run width depends only on the font (family/size/weight/italic) — color and the
-// decorations do not change advance width.
-function styleFont(style: ResolvedRunStyle): string {
-  return runFontString(style);
-}
-
 function sameResolved(a: ResolvedRunStyle, b: ResolvedRunStyle): boolean {
   return (
     a.fontFamily === b.fontFamily &&
@@ -78,25 +72,6 @@ function sameResolved(a: ResolvedRunStyle, b: ResolvedRunStyle): boolean {
     a.underline === b.underline &&
     a.strikethrough === b.strikethrough
   );
-}
-
-// Width of a piece sequence: measure each maximal same-font run as one whole
-// string (preserving intra-font kerning) and sum. One-font input ⇒ one measure().
-export function measurePieces(pieces: RichPiece[], measure: MeasureText): number {
-  let total = 0;
-  let i = 0;
-  while (i < pieces.length) {
-    const font = styleFont(pieces[i].style);
-    let text = pieces[i].text;
-    let j = i + 1;
-    while (j < pieces.length && styleFont(pieces[j].style) === font) {
-      text += pieces[j].text;
-      j += 1;
-    }
-    total += measure(text, font);
-    i = j;
-  }
-  return total;
 }
 
 // Grapheme splitter mirroring Konva.Text's `stringToArray` so our line-breaking
@@ -146,10 +121,10 @@ function measureGraphemes(slice: StyledGrapheme[], measure: MeasureText, letterS
   let total = 0;
   let i = 0;
   while (i < slice.length) {
-    const font = styleFont(slice[i].style);
+    const font = runFontString(slice[i].style);
     let text = slice[i].g;
     let j = i + 1;
-    while (j < slice.length && styleFont(slice[j].style) === font) {
+    while (j < slice.length && runFontString(slice[j].style) === font) {
       text += slice[j].g;
       j += 1;
     }
@@ -351,6 +326,15 @@ export function prepareRichLayout(params: { body: RichBody; box: RichBoxStyle; w
   const { body, box, width, lineHeight, align } = params;
   const boxFont = runFontString(box);
   const letterSpacing = box.letterSpacing ?? 0;
+  // Letter spacing adds a fixed gap per grapheme; skip the grapheme split when there is none.
+  const advanceWidth = (text: string, font: string) => {
+    const base = sharedMeasurer(text, font);
+    return letterSpacing === 0 ? base : base + letterSpacing * stringToGraphemes(text).length;
+  };
+  // A line advances by the largest size resolved among its pieces; the box size
+  // anchors only empty paragraphs and list markers (the marker draws at the box
+  // font). Anchoring every line at the box size would leave an all-shrunken line
+  // spaced as if it were still box-sized.
   const lines: PreparedDrawLine[] = [];
   let maxFontSize = box.fontSize;
   let numberCounter = 0;
@@ -371,7 +355,7 @@ export function prepareRichLayout(params: { body: RichBody; box: RichBoxStyle; w
           fontSize: piece.style.fontSize,
           underline: piece.style.underline,
           strike: piece.style.strikethrough,
-          width: sharedMeasurer(piece.text, pieceFont) + letterSpacing * stringToGraphemes(piece.text).length,
+          width: advanceWidth(piece.text, pieceFont),
           spaceCount: 0,
           segments: [],
         };
@@ -382,7 +366,7 @@ export function prepareRichLayout(params: { body: RichBody; box: RichBoxStyle; w
           if (isSpace) prepared.spaceCount += 1;
           prepared.segments.push({
             text: segmentText,
-            width: sharedMeasurer(segmentText, pieceFont) + letterSpacing * stringToGraphemes(segmentText).length,
+            width: advanceWidth(segmentText, pieceFont),
             isSpace,
           });
         }

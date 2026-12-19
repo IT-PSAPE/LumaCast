@@ -3,7 +3,7 @@
 // this file may name Node, Electron, or a platform API.
 
 /** The workspace id of a managed app (`apps/<id>`). */
-export type SuiteAppId = 'cast' | 'cloud' | 'flux' | 'chord';
+export type SuiteAppId = 'cast' | 'cloud' | 'flux' | 'chord' | 'stream' | 'soundboard';
 
 export type HostPlatform = 'darwin' | 'win32' | 'linux';
 export type HostArch = 'x64' | 'arm64';
@@ -25,7 +25,7 @@ export interface SuiteAppDescriptor {
   /** One-line description shown on the app card. */
   summary: string;
   versionScheme: VersionScheme;
-  /** `<app>-v` — the per-app release tag prefix (ADR-0043). */
+  /** `<app>-v` — the per-app release tag prefix. */
   releaseTagPrefix: string;
   /**
    * The tag prefix of releases published before the per-app pipeline. Only
@@ -73,7 +73,7 @@ export interface AppRelease {
   app: SuiteAppId;
   version: string;
   tag: string;
-  /** True when the tag uses the pre-ADR-0043 `v<version>` form. */
+  /** True when the tag uses the legacy Cast `v<version>` form. */
   legacy: boolean;
   publishedAt: string | null;
   notesUrl: string;
@@ -93,6 +93,11 @@ export interface UpdateMetadata {
   path: string;
   sha512: string;
   releaseDate: string | null;
+  /**
+   * base64 SHA-512 of the metadata file's own bytes, set by the fetcher (not
+   * parsed from YAML) so a signed manifest can vouch for the file itself.
+   */
+  sourceSha512?: string;
 }
 
 export type InstallerKind = 'mac-zip' | 'mac-dmg' | 'win-nsis' | 'linux-appimage' | 'linux-deb';

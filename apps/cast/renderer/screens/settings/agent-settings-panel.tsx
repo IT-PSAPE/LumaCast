@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ActionRiskClass } from '@lumacast/commands';
 import { ACTION_RISK_CLASSES } from '@lumacast/commands';
 import { AGENT_PERMISSION_TIERS, matrixForTier, tierForMatrix } from '@lumacast/protocol';
@@ -10,12 +10,12 @@ import type {
   AgentPermissionDecision,
   AgentPermissionMatrix,
   AgentPermissionTier,
+  AgentPrincipalPermissions,
 } from '@lumacast/protocol';
-import { ReacstButton, SegmentedControl, Label } from '@lumacast/ui';
-import { FieldCheckbox, FieldInput, FieldSelect, FieldTextarea } from '@renderer/components/form/field';
-import { useConfirm } from '@renderer/components/overlays/confirm-dialog';
-import { AgentConnections } from './agent-connections';
-import { Section } from '@renderer/features/inspector/inspector-section';
+import { Button, SegmentedControl, Label, Select, Checkbox, TextField, Textarea, useConfirm, Field } from '@lumacast/ui';
+import { AgentConnections, waitForAgentConnectionWrites } from './agent-connections';
+import { Section } from '@renderer/components/layout/inspector-section';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const RISK_CLASS_LABELS: Record<ActionRiskClass, string> = {
   read: 'Read',
@@ -40,6 +40,44 @@ function truncateMiddle(value: string, max = 64): string {
 function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleString();
 }
+
+interface SettingWrites<T> {
+  confirmed: T;
+  version: number;
+  settledVersion: number;
+  pending: Promise<void>;
+}
+
+function settingWrites<T>(confirmed: T): SettingWrites<T> {
+  return { confirmed, version: 0, settledVersion: 0, pending: Promise.resolve() };
+}
+
+// Writes run in order so a later failure can restore the last value actually
+// accepted by the server, even when several edits were submitted together.
+function enqueueSettingWrite<T>(
+  writes: SettingWrites<T>,
+  save: () => Promise<T>,
+  onSuccess: (value: T) => void,
+  onFailure: (value: T, error: unknown) => void,
+): void {
+  const version = ++writes.version;
+  writes.pending = writes.pending.then(async () => {
+    try {
+      writes.confirmed = await save();
+      writes.settledVersion = version;
+      if (version === writes.version) onSuccess(writes.confirmed);
+    } catch (error) {
+      writes.settledVersion = version;
+      if (version === writes.version) onFailure(writes.confirmed, error);
+    }
+  });
+}
+
+// Settings can close and reopen while writes are still in flight. Keep the
+// queues across panel instances so a later panel cannot overtake older edits.
+const instructionWrites = settingWrites('');
+const permissionWrites = settingWrites<AgentPrincipalPermissions | null>(null);
+const mcpWrites = settingWrites<AgentMcpStatus | null>(null);
 
 export function AgentSettingsPanel() {
   const confirm = useConfirm();
@@ -66,12 +104,17 @@ export function AgentSettingsPanel() {
     let cancelled = false;
     async function load() {
       try {
+        await Promise.all([instructionWrites.pending, permissionWrites.pending, mcpWrites.pending, waitForAgentConnectionWrites()]);
+        if (cancelled) return;
         const [nextConfig, statuses, status] = await Promise.all([
-          window.castApi.agentGetConfig(),
-          window.castApi.agentGetCredentialStatus(),
-          window.castApi.agentGetMcpStatus(),
+          castApi.agentGetConfig(),
+          castApi.agentGetCredentialStatus(),
+          castApi.agentGetMcpStatus(),
         ]);
         if (cancelled) return;
+        instructionWrites.confirmed = nextConfig.instructions;
+        permissionWrites.confirmed = nextConfig.inApp;
+        mcpWrites.confirmed = status;
         setConfig(nextConfig);
         setInstructionsDraft(nextConfig.instructions);
         setCredentialStatuses(statuses);
@@ -84,13 +127,33 @@ export function AgentSettingsPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => window.castApi.onAgentMcpStatus(setMcpStatus), []);
+  const acceptMcpStatus = useCallback((status: AgentMcpStatus) => {
+    const writes = mcpWrites;
+    writes.confirmed = status;
+    setMcpStatus((current) => writes.settledVersion < writes.version && current
+      ? { ...status, enabled: current.enabled }
+      : status);
+  }, []);
+  useEffect(() => castApi.onAgentMcpStatus(acceptMcpStatus), [acceptMcpStatus]);
+
+  // Connection writes return a full config snapshot. Keep edits owned by
+  // other settings controls when applying that snapshot.
+  const acceptConnectionConfig = useCallback((next: AgentConfig) => {
+    setConfig((current) => current ? {
+      ...current,
+      provider: next.provider,
+      model: next.model,
+      baseUrl: next.baseUrl,
+      providerBaseUrls: next.providerBaseUrls,
+      composerModels: next.composerModels,
+    } : next);
+  }, []);
 
   if (!config) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm text-tertiary">Loading…</p>
-        {loadError ? <p role="alert" className="text-sm text-error">{loadError}</p> : null}
+        <p className="text-body-sm text-tertiary">Loading…</p>
+        {loadError ? <p role="alert" className="text-body-sm text-error">{loadError}</p> : null}
       </div>
     );
   }
@@ -101,16 +164,30 @@ export function AgentSettingsPanel() {
 
   function handleInstructionsBlur() {
     if (!config || instructionsDraft === config.instructions) return;
-    setConfig({ ...config, instructions: instructionsDraft });
+    const submitted = instructionsDraft;
+    setConfig((current) => current ? { ...current, instructions: submitted } : current);
     setInstructionsError(null);
-    window.castApi.agentUpdateConfig({ instructions: instructionsDraft }).catch((error) => setInstructionsError(errorMessage(error)));
+    enqueueSettingWrite(instructionWrites,
+      async () => (await castApi.agentUpdateConfig({ instructions: submitted })).instructions,
+      (instructions) => setConfig((current) => current ? { ...current, instructions } : current),
+      (instructions, error) => {
+        setConfig((current) => current ? { ...current, instructions } : current);
+        setInstructionsError(errorMessage(error));
+      });
   }
 
   function commitInApp(matrix: AgentPermissionMatrix, showSafetyInterlock: boolean) {
     if (!config) return;
-    setConfig({ ...config, inApp: { matrix, showSafetyInterlock } });
+    const submitted = { matrix, showSafetyInterlock };
+    setConfig((current) => current ? { ...current, inApp: submitted } : current);
     setPermissionsError(null);
-    window.castApi.agentUpdateConfig({ inApp: { matrix, showSafetyInterlock } }).catch((error) => setPermissionsError(errorMessage(error)));
+    enqueueSettingWrite(permissionWrites,
+      async () => (await castApi.agentUpdateConfig({ inApp: submitted })).inApp,
+      (inApp) => { if (inApp) setConfig((current) => current ? { ...current, inApp } : current); },
+      (inApp, error) => {
+        if (inApp) setConfig((current) => current ? { ...current, inApp } : current);
+        setPermissionsError(errorMessage(error));
+      });
   }
 
   function handleTierChange(value: string) {
@@ -140,8 +217,8 @@ export function AgentSettingsPanel() {
   async function handleAddFolder() {
     setFilesError(null);
     try {
-      const next = await window.castApi.agentGrantFilesystemRoot();
-      if (next) setConfig(next);
+      const next = await castApi.agentGrantFilesystemRoot();
+      if (next) setConfig((current) => current ? { ...current, filesystem: next.filesystem } : next);
     } catch (error) {
       setFilesError(errorMessage(error));
     }
@@ -150,7 +227,7 @@ export function AgentSettingsPanel() {
   async function handleRemoveFolder(path: string) {
     setFilesError(null);
     try {
-      await window.castApi.agentRevokeFilesystemRoot({ path });
+      await castApi.agentRevokeFilesystemRoot({ path });
       setConfig((prev) => prev ? { ...prev, filesystem: { allowedRoots: prev.filesystem.allowedRoots.filter((root) => root !== path) } } : prev);
     } catch (error) {
       setFilesError(errorMessage(error));
@@ -159,25 +236,31 @@ export function AgentSettingsPanel() {
 
   async function refreshMcpStatus() {
     try {
-      const status = await window.castApi.agentGetMcpStatus();
-      setMcpStatus(status);
+      const status = await castApi.agentGetMcpStatus();
+      acceptMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
     }
   }
 
   function handleMcpEnabledChange(checked: boolean) {
-    setMcpStatus((prev) => prev ? { ...prev, enabled: checked } : prev);
+    if (!mcpStatus) return;
+    setMcpStatus((current) => current ? { ...current, enabled: checked } : current);
     setMcpError(null);
-    window.castApi.agentSetMcpEnabled({ enabled: checked }).then(setMcpStatus).catch((error) => setMcpError(errorMessage(error)));
+    enqueueSettingWrite(mcpWrites, () => castApi.agentSetMcpEnabled({ enabled: checked }),
+      (status) => { if (status) acceptMcpStatus(status); },
+      (status, error) => {
+        setMcpStatus(status);
+        setMcpError(errorMessage(error));
+      });
   }
 
   function handleClientTierChange(client: AgentMcpClient, value: string) {
     if (value === CUSTOM_TIER) return;
     const permissions = { matrix: matrixForTier(value as AgentPermissionTier), showSafetyInterlock: client.permissions.showSafetyInterlock };
     setMcpError(null);
-    window.castApi.agentUpdateMcpClientPermissions({ clientId: client.id, permissions })
-      .then(setMcpStatus)
+    castApi.agentUpdateMcpClientPermissions({ clientId: client.id, permissions })
+      .then(acceptMcpStatus)
       .catch((error) => setMcpError(errorMessage(error)));
   }
 
@@ -186,13 +269,13 @@ export function AgentSettingsPanel() {
       title: `Revoke ${client.name}?`,
       description: 'This client loses access immediately and must be reconnected with a new token.',
       confirmLabel: 'Revoke',
-      destructive: true,
+      tone: 'danger',
     });
     if (!confirmed) return;
     setMcpError(null);
     try {
-      const status = await window.castApi.agentRevokeMcpClient({ clientId: client.id });
-      setMcpStatus(status);
+      const status = await castApi.agentRevokeMcpClient({ clientId: client.id });
+      acceptMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
     }
@@ -204,7 +287,7 @@ export function AgentSettingsPanel() {
     setMcpError(null);
     setCreatingClient(true);
     try {
-      const result = await window.castApi.agentCreateMcpClient({ name, tier: newClientTier });
+      const result = await castApi.agentCreateMcpClient({ name, tier: newClientTier });
       setRevealedClient({ token: result.token, configSnippet: result.configSnippet });
       setAddingClient(false);
       setNewClientName('');
@@ -217,52 +300,56 @@ export function AgentSettingsPanel() {
   }
 
   function handleCopyToken() {
-    if (revealedClient) void window.castApi.writeClipboardText(revealedClient.token);
+    if (revealedClient) void castApi.writeClipboardText(revealedClient.token);
   }
 
   function handleCopyConfig() {
-    if (revealedClient) void window.castApi.writeClipboardText(revealedClient.configSnippet);
+    if (revealedClient) void castApi.writeClipboardText(revealedClient.configSnippet);
   }
 
   function handleCopyMcpSetup() {
     if (!config) return;
     const endpoint = mcpStatus?.endpoint ?? `http://127.0.0.1:${config.mcp.port ?? 'PORT'}/mcp`;
     const token = revealedClient?.token ?? '<token>';
-    void window.castApi.writeClipboardText(buildMcpSetupInstructions({ endpoint, token }));
+    void castApi.writeClipboardText(buildMcpSetupInstructions({ endpoint, token }));
   }
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <AgentConnections config={config} onConfig={setConfig} statuses={credentialStatuses} onStatuses={setCredentialStatuses} />
+      <AgentConnections config={config} onConfig={acceptConnectionConfig} statuses={credentialStatuses} onStatuses={setCredentialStatuses} />
 
       <Section.Root>
-        <Section.Header><Label.xs>Custom instructions</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Custom instructions</Label.sm></Section.Header>
         <Section.Body>
-          <FieldTextarea
+          <Textarea
+            aria-label="Custom instructions"
             value={instructionsDraft}
-            onChange={setInstructionsDraft}
+            onValueChange={setInstructionsDraft}
             onBlur={handleInstructionsBlur}
             placeholder="e.g. Keep playlist names in Title Case."
             rows={6}
           />
-          {instructionsError ? <p role="alert" className="text-sm text-error">{instructionsError}</p> : null}
+          {instructionsError ? <p role="alert" className="text-body-sm text-error">{instructionsError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Permissions</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Permissions</Label.sm></Section.Header>
         <Section.Body>
-          <FieldSelect value={tierValue} onChange={handleTierChange} label="Permission tier">
-            {AGENT_PERMISSION_TIERS.map((tier) => (
-              <FieldSelect.Option key={tier.id} value={tier.id}>{tier.label}</FieldSelect.Option>
-            ))}
-            {currentTier === null ? <FieldSelect.Option value={CUSTOM_TIER}>Custom</FieldSelect.Option> : null}
-          </FieldSelect>
+          <Field>
+            <Field.Label>Permission tier</Field.Label>
+            <Select
+              value={tierValue}
+              onValueChange={handleTierChange}
+            >
+              {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(currentTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
+          </Field>
 
           <div className="flex flex-col gap-2">
             {ACTION_RISK_CLASSES.map((riskClass) => (
               <div key={riskClass} className="flex items-center justify-between gap-3">
-                <span className="text-sm text-secondary">{RISK_CLASS_LABELS[riskClass]}</span>
+                <span className="text-body-sm text-secondary">{RISK_CLASS_LABELS[riskClass]}</span>
                 <SegmentedControl
                   value={config.inApp.matrix[riskClass]}
                   onValueChange={(value) => handleMatrixRowChange(riskClass, value)}
@@ -278,7 +365,7 @@ export function AgentSettingsPanel() {
             ))}
 
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-secondary">Ask before broadcast while an output is live</span>
+              <span className="text-body-sm text-secondary">Ask before broadcast while an output is live</span>
               <SegmentedControl
                 value={config.inApp.showSafetyInterlock ? 'yes' : 'no'}
                 onValueChange={handleInterlockValueChange}
@@ -292,45 +379,45 @@ export function AgentSettingsPanel() {
             </div>
           </div>
 
-          {permissionsError ? <p role="alert" className="text-sm text-error">{permissionsError}</p> : null}
+          {permissionsError ? <p role="alert" className="text-body-sm text-error">{permissionsError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Folders the assistant can read</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Folders the assistant can read</Label.sm></Section.Header>
         <Section.Body>
           {config.filesystem.allowedRoots.length === 0 ? (
-            <p className="text-sm text-tertiary">No folders granted.</p>
+            <p className="text-body-sm text-tertiary">No folders granted.</p>
           ) : (
             <ul className="flex flex-col gap-1.5">
               {config.filesystem.allowedRoots.map((path) => (
                 <li key={path} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-mono text-sm text-secondary" title={path}>{truncateMiddle(path)}</span>
-                  <ReacstButton variant="danger" onClick={() => void handleRemoveFolder(path)}>Remove</ReacstButton>
+                  <span className="min-w-0 truncate font-mono text-body-sm text-secondary" title={path}>{truncateMiddle(path)}</span>
+                  <Button variant="danger" onClick={() => void handleRemoveFolder(path)}>Remove</Button>
                 </li>
               ))}
             </ul>
           )}
-          <ReacstButton onClick={() => void handleAddFolder()}>Add folder…</ReacstButton>
-          {filesError ? <p role="alert" className="text-sm text-error">{filesError}</p> : null}
+          <Button onClick={() => void handleAddFolder()}>Add folder…</Button>
+          {filesError ? <p role="alert" className="text-body-sm text-error">{filesError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
         <Section.Header>
           <div className="flex w-full items-center justify-between">
-            <Label.xs>MCP server</Label.xs>
-            <ReacstButton variant="ghost" onClick={handleCopyMcpSetup}>Copy setup</ReacstButton>
+            <Label.sm>MCP server</Label.sm>
+            <Button variant="ghost" onClick={handleCopyMcpSetup}>Copy setup</Button>
           </div>
         </Section.Header>
         <Section.Body>
-          <FieldCheckbox checked={mcpStatus?.enabled ?? false} onChange={handleMcpEnabledChange} label="Enable MCP server" />
+          <Checkbox checked={mcpStatus?.enabled ?? false} onCheckedChange={handleMcpEnabledChange} label="Enable MCP server" />
 
-          <p className="text-sm text-secondary">{mcpStatus?.running ? `Running on ${mcpStatus.endpoint}` : 'Stopped'}</p>
-          {mcpStatus?.lastError ? <p role="alert" className="text-sm text-error">{mcpStatus.lastError}</p> : null}
+          <p className="text-body-sm text-secondary">{mcpStatus?.running ? `Running on ${mcpStatus.endpoint}` : 'Stopped'}</p>
+          {mcpStatus?.lastError ? <p role="alert" className="text-body-sm text-error">{mcpStatus.lastError}</p> : null}
 
           {clients.length > 0 ? (
-            <table className="w-full text-sm">
+            <table className="w-full text-body-sm">
               <thead>
                 <tr className="text-left text-tertiary">
                   <th className="py-1 font-normal">Name</th>
@@ -347,17 +434,21 @@ export function AgentSettingsPanel() {
                     <tr key={client.id} className="border-t border-secondary" data-testid={`mcp-client-${client.id}`}>
                       <td className="py-1.5 text-primary">{client.name}</td>
                       <td className="py-1.5">
-                        <FieldSelect value={clientTier ?? CUSTOM_TIER} onChange={(value) => handleClientTierChange(client, value)}>
-                          {AGENT_PERMISSION_TIERS.map((tier) => (
-                            <FieldSelect.Option key={tier.id} value={tier.id}>{tier.label}</FieldSelect.Option>
-                          ))}
-                          {clientTier === null ? <FieldSelect.Option value={CUSTOM_TIER}>Custom</FieldSelect.Option> : null}
-                        </FieldSelect>
+                        <Field labelPlacement="hidden">
+                          <Field.Label>{`${client.name} permission tier`}</Field.Label>
+                          <Select
+                            value={clientTier ?? CUSTOM_TIER}
+                            onValueChange={(value) => handleClientTierChange(client, value)}
+                            className="w-full"
+                          >
+                            {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(clientTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                          </Select>
+                        </Field>
                       </td>
                       <td className="py-1.5 text-secondary">{formatTimestamp(client.createdAt)}</td>
                       <td className="py-1.5 text-secondary">{client.lastSeenAt ? formatTimestamp(client.lastSeenAt) : 'Never'}</td>
                       <td className="py-1.5 text-right">
-                        <ReacstButton variant="danger" onClick={() => void handleRevokeClient(client)}>Revoke</ReacstButton>
+                        <Button variant="danger" onClick={() => void handleRevokeClient(client)}>Revoke</Button>
                       </td>
                     </tr>
                   );
@@ -367,33 +458,49 @@ export function AgentSettingsPanel() {
           ) : null}
 
           {revealedClient ? (
-            <div className="flex flex-col gap-2 rounded border border-primary p-3">
-              <FieldInput label="Token" value={revealedClient.token} onChange={() => undefined} disabled inputClassName="font-mono" />
-              <p className="text-sm text-tertiary">This token won&apos;t be shown again.</p>
+            <div className="flex flex-col gap-2 rounded-control border border-primary p-3">
+              <Field>
+                <Field.Label>Token</Field.Label>
+                <TextField value={revealedClient.token} onValueChange={() => undefined} disabled />
+              </Field>
+              <p className="text-body-sm text-tertiary">This token won&apos;t be shown again.</p>
               <div className="flex items-center gap-2">
-                <ReacstButton onClick={handleCopyToken}>Copy token</ReacstButton>
-                <ReacstButton onClick={handleCopyConfig}>Copy config</ReacstButton>
-                <ReacstButton variant="ghost" onClick={() => setRevealedClient(null)}>Done</ReacstButton>
+                <Button onClick={handleCopyToken}>Copy token</Button>
+                <Button onClick={handleCopyConfig}>Copy config</Button>
+                <Button variant="ghost" onClick={() => setRevealedClient(null)}>Done</Button>
               </div>
             </div>
           ) : addingClient ? (
             <div className="flex items-center gap-2">
-              <FieldInput value={newClientName} onChange={setNewClientName} placeholder="Client name" ariaLabel="Client name" wrapperClassName="flex-1" />
-              <FieldSelect value={newClientTier} onChange={(value) => setNewClientTier(value as AgentPermissionTier)}>
-                {AGENT_PERMISSION_TIERS.map((tier) => (
-                  <FieldSelect.Option key={tier.id} value={tier.id}>{tier.label}</FieldSelect.Option>
-                ))}
-              </FieldSelect>
-              <ReacstButton onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
+              <Field labelPlacement="hidden">
+                <Field.Label>Client name</Field.Label>
+                <TextField
+                  value={newClientName}
+                  onValueChange={setNewClientName}
+                  placeholder="Client name"
+                  className="flex-1"
+                />
+              </Field>
+              <Field labelPlacement="hidden">
+                <Field.Label>Permission tier</Field.Label>
+                <Select
+                  value={newClientTier}
+                  onValueChange={(value) => setNewClientTier(value as AgentPermissionTier)}
+                  className="w-full"
+                >
+                  {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                </Select>
+              </Field>
+              <Button onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
                 {creatingClient ? 'Creating…' : 'Create'}
-              </ReacstButton>
-              <ReacstButton variant="ghost" onClick={() => { setAddingClient(false); setNewClientName(''); }}>Cancel</ReacstButton>
+              </Button>
+              <Button variant="ghost" onClick={() => { setAddingClient(false); setNewClientName(''); }}>Cancel</Button>
             </div>
           ) : (
-            <ReacstButton onClick={() => setAddingClient(true)}>Add client</ReacstButton>
+            <Button onClick={() => setAddingClient(true)}>Add client</Button>
           )}
 
-          {mcpError ? <p role="alert" className="text-sm text-error">{mcpError}</p> : null}
+          {mcpError ? <p role="alert" className="text-body-sm text-error">{mcpError}</p> : null}
         </Section.Body>
       </Section.Root>
     </div>

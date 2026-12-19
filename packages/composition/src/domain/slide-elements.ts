@@ -6,7 +6,7 @@ import type { Id } from '@lumacast/kernel';
 import type { SlideBackgroundFit } from './slides';
 import type { TimerFormat } from './timers';
 
-// Moved to ./timers (first-class timers, ADR-0042); re-exported here so
+// Moved to ./timers (first-class timers); re-exported here so
 // existing `TimerFormat` imports from this module keep working.
 export type { TimerFormat } from './timers';
 
@@ -113,6 +113,8 @@ export interface TextElementPayload extends ElementVisualPayload {
 
 export interface ImageElementPayload extends ElementVisualPayload {
   src: string;
+  /** The selected library asset, when this element was created from the media bin. */
+  mediaAssetId?: Id | null;
   /** Object-fit mode for the image inside its element bounds. Default 'cover'. */
   fit?: SlideBackgroundFit;
   /** Optional normalized source rectangle. Null explicitly clears an inherited crop. */
@@ -123,6 +125,8 @@ export interface ImageElementPayload extends ElementVisualPayload {
 
 export interface VideoElementPayload extends ElementVisualPayload {
   src: string;
+  /** The selected library asset, when this element was created from the media bin. */
+  mediaAssetId?: Id | null;
   autoplay: boolean;
   loop: boolean;
   muted?: boolean;
@@ -180,4 +184,28 @@ export interface SlideElement extends SlideElementBase {
    * and bundle export/import.
    */
   themeOverrideKeys?: string[] | null;
+}
+
+/**
+ * A `SlideElement` whose `type` discriminates its `payload`. `SlideElement`
+ * keeps the two fields independent (persisted rows and wire values are only
+ * validated field by field); this view lets exhaustive `switch`es narrow the
+ * payload without per-site casts.
+ */
+export type TypedSlideElement = Omit<SlideElement, 'type' | 'payload'> &
+  (
+    | { type: 'text'; payload: TextElementPayload }
+    | { type: 'image'; payload: ImageElementPayload }
+    | { type: 'video'; payload: VideoElementPayload }
+    | { type: 'shape'; payload: ShapeElementPayload }
+    | { type: 'group'; payload: GroupElementPayload }
+  );
+
+/**
+ * Views a validated `SlideElement` as its discriminated form. The type/payload
+ * pairing is an invariant of every persisted and decoded element (the codecs
+ * check the payload against `type`), so this is a re-typing, not a conversion.
+ */
+export function asTypedSlideElement(element: SlideElement): TypedSlideElement {
+  return element as TypedSlideElement;
 }

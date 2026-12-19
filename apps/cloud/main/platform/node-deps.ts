@@ -4,8 +4,9 @@
 // this is the only file allowed to import Node builtins that touch the
 // filesystem or spawn processes — the adapters stay pure over whatever the
 // tests inject.
-import { constants as fsConstants } from 'node:fs';
-import { access, chmod, copyFile, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { constants as fsConstants, createReadStream } from 'node:fs';
+import { access, chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import type { ExecFn, ExecResult, PlatformAdapterDeps, PlatformEnv, PlatformFs } from './adapter';
 
@@ -74,6 +75,16 @@ function createPlatformFs(trash: (path: string) => Promise<void>): PlatformFs {
         return false;
       }
     },
+    isFile: async (path) => {
+      try {
+        return (await lstat(path)).isFile();
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+        throw error;
+      }
+    },
+    realPath: (path) => realpath(path),
     readFile: (path) => readFile(path, 'utf8'),
     readDir: (path) => readdir(path),
     mkdir: async (path) => {
@@ -94,6 +105,11 @@ function createPlatformFs(trash: (path: string) => Promise<void>): PlatformFs {
     // Wired by main to Electron's `shell.trashItem`, which this module — the
     // sole Node-builtin-with-side-effects seam — does not import itself.
     trash,
+    sha512Base64: async (path) => {
+      const hash = createHash('sha512');
+      for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+      return hash.digest('base64');
+    },
   };
 }
 

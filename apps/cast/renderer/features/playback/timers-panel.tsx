@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, Pause, Play, Trash } from '@phosphor-icons/react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, useAccordionItem } from '@renderer/components/display/accordion';
-import { EmptyState, ReacstButton, cn } from '@lumacast/ui';
-import { useBinControls } from '@renderer/components/controls/bin-controls';
+import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field, Panel, ArrowCounterClockwise, DotsThree, Plus } from '@lumacast/ui';
+import { BinControlsSearchField, useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
-import { Dropdown } from '@renderer/components/form/dropdown';
-import { FieldCheckbox, FieldColor, FieldInput, FieldSelect } from '@renderer/components/form/field';
+import { FieldInput } from '@renderer/components/form/field';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
-import { ContextMenu, useContextMenuTrigger } from '@renderer/components/overlays/context-menu';
-import { useConfirmDelete } from '@renderer/components/overlays/confirm-dialog';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { filterByText } from '../../utils/filter-by-text';
 import { formatDurationInput, parseDurationSeconds } from './timer-duration-input';
@@ -21,50 +17,106 @@ export function TimersPanel() {
   const { timers, runStates, readings, createTimer, updateTimer, deleteTimer, duplicateTimer, toggle, reset, pauseAll, resetAll } = useTimers();
   const { state: { searchValue } } = useBinControls();
   const [openIds, setOpenIds] = useState<string[]>([]);
-  const confirmDelete = useConfirmDelete();
+  const [editTarget, setEditTarget] = useState<{ id: Id } | null>(null);
+  const rowIdPrefix = useId();
+  const confirm = useConfirm();
 
   const filtered = useMemo(
     () => filterByText(timers, searchValue, (timer: Timer) => [timer.name]),
     [timers, searchValue],
   );
+  const timerNameCounts = new Map<string, number>();
+  for (const { name } of filtered) {
+    timerNameCounts.set(name, (timerNameCounts.get(name) ?? 0) + 1);
+  }
+
+  useEffect(() => {
+    if (!editTarget) return;
+    let cancelled = false;
+    let frame = requestAnimationFrame(() => {
+      const row = document.getElementById(`${rowIdPrefix}-${editTarget.id}`);
+      const trigger = row?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]');
+      if (!row || !trigger) return;
+      const reveal = () => row.scrollIntoView?.({ block: 'start' });
+      trigger.focus({ preventScroll: true });
+      reveal();
+
+      // A row at the bottom can move farther up once its settings finish expanding.
+      const panelId = trigger.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
+      frame = requestAnimationFrame(() => {
+        const animations = panel?.getAnimations?.() ?? [];
+        void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+          if (!cancelled && document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'true') {
+            reveal();
+          }
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [editTarget, rowIdPrefix]);
 
   async function handleDelete(timer: Timer) {
-    const ok = await confirmDelete(`"${timer.name}"`);
+    const ok = await confirm({
+      title: `Delete "${timer.name}"?`,
+      description: 'This action cannot be undone.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
     // deleteTimer may race a concurrent delete of the same row; the store
     // layer has already surfaced the failure, so absorb the rethrow here.
     if (ok) await deleteTimer(timer.id).catch(() => undefined);
   }
 
+  function handleEditTimer(timerId: Id) {
+    setOpenIds((ids) => ids.includes(timerId) ? ids : [...ids, timerId]);
+    setEditTarget({ id: timerId });
+  }
+
   return (
     <BinShell>
-      <div className="flex w-full shrink-0 items-center justify-end gap-1 border-b border-secondary px-1.5 py-1">
-        <Dropdown>
-          <Dropdown.Trigger aria-label="More timer actions" className="cursor-pointer rounded-sm bg-transparent p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary [&>svg]:size-4">
-            <Ellipsis />
-          </Dropdown.Trigger>
-          <Dropdown.Panel placement="bottom-end">
-            <Dropdown.Item onClick={resetAll}>
-              <RotateCcw size={14} strokeWidth={1.5} /> Reset all
-            </Dropdown.Item>
-            <Dropdown.Item onClick={pauseAll}>
-              <Pause size={14} strokeWidth={1.5} /> Pause all
-            </Dropdown.Item>
-          </Dropdown.Panel>
-        </Dropdown>
-        <ReacstButton.Icon label="Add timer" onClick={() => { void createTimer(); }}>
-          <Plus />
-        </ReacstButton.Icon>
-      </div>
-      <BinShell.Content className={timers.length === 0 ? undefined : 'px-0 py-0'}>
+      <Panel.Subheader>
+        <div className="ml-auto w-full min-w-0 max-w-width-md">
+          <BinControlsSearchField placeholder="Search timers…" />
+        </div>
+        <div className="flex shrink-0 items-center gap-1" data-shortcuts-scope="ignore">
+          <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
+            <Plus />
+          </Button.Icon>
+          <DropdownMenu
+            align="end"
+            trigger={<Button.Icon label="More timer actions" variant="ghost" size="md"><DotsThree /></Button.Icon>}
+          >
+            <DropdownMenu.Submenu label="Edit timer" disabled={filtered.length === 0}>
+              {filtered.map((timer, index) => (
+                <DropdownMenu.Item
+                  key={timer.id}
+                  id={timer.id}
+                  label={(timerNameCounts.get(timer.name) ?? 0) > 1 ? `Row ${index + 1} · ${timer.name}` : timer.name}
+                  onSelect={() => handleEditTimer(timer.id)}
+                />
+              ))}
+            </DropdownMenu.Submenu>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item label="Reset all" icon={<ArrowCounterClockwise />} onSelect={resetAll} />
+            <DropdownMenu.Item label="Pause all" icon={<Pause />} onSelect={pauseAll} />
+          </DropdownMenu>
+        </div>
+      </Panel.Subheader>
+      <BinShell.Content data-shortcuts-scope="ignore">
         {timers.length === 0 ? (
-          <EmptyState.Root>
+          <EmptyState.Root fill>
             <EmptyState.Title>No timers yet.</EmptyState.Title>
           </EmptyState.Root>
         ) : (
-          <Accordion type="multiple" value={openIds} onValueChange={(value) => setOpenIds(value as string[])}>
+          <Accordion multiple value={openIds} onValueChange={setOpenIds}>
             {filtered.map((timer) => (
               <ContextMenu.Root key={timer.id}>
                 <TimerRow
+                  rowId={`${rowIdPrefix}-${timer.id}`}
                   timer={timer}
                   runStatus={runStates[timer.id]?.status ?? 'idle'}
                   reading={readings[timer.id] ?? null}
@@ -87,6 +139,7 @@ export function TimersPanel() {
 // ─── Row ─────────────────────────────────────────────────
 
 interface TimerRowProps {
+  rowId: string;
   timer: Timer;
   runStatus: TimerRunState['status'];
   reading: TimerReading | null;
@@ -98,7 +151,7 @@ interface TimerRowProps {
   onDelete: () => void;
 }
 
-function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
+function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
   const renameRef = useRef<RenameFieldHandle>(null);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete });
   const isCountdownToTime = timer.kind === 'countdown-to-time';
@@ -107,45 +160,61 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
 
   return (
     <>
-      <Accordion.Item value={timer.id} className="border-b border-secondary/60 last:border-b-0">
+      <Accordion.Item value={timer.id} className="border-b border-secondary last:border-b-0">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable timer row owns its shortcuts. */}
         <div
           {...triggerHandlers}
+          id={rowId}
           ref={triggerRef}
+          role="group"
+          aria-label={timer.name}
+          data-shortcut-id={timer.id}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            triggerHandlers.onKeyDown(event);
+            if (event.defaultPrevented || event.nativeEvent.isComposing
+              || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            if (event.key === 'F2' || event.key === ' ') {
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.repeat) return;
+              if (event.key === 'F2') renameRef.current?.startEditing();
+              else if (!isCountdownToTime) onToggle();
+            }
+          }}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Accordion.Trigger
             aria-label="Toggle timer settings"
-            className="w-auto shrink-0 rounded-sm p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
-          >
-            <DisclosureChevron />
-          </Accordion.Trigger>
-          <div className="min-w-0 flex-1" onClick={() => renameRef.current?.startEditing()}>
-            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} className="label-xs" />
+            headerClassName="flex-none"
+            className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
+          />
+          <div className="min-w-0 flex-1">
+            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} label="Timer name" className="text-label-sm" />
           </div>
           <span
             className={cn(
-              'shrink-0 font-mono text-sm tabular-nums',
+              'shrink-0 font-mono text-body-sm tabular-nums',
               !readoutColor && phase === 'idle' && 'text-tertiary',
-              !readoutColor && (phase === 'overrun' || phase === 'finished') && 'font-semibold text-error',
+              !readoutColor && (phase === 'overrun' || phase === 'finished') && 'text-error',
               !readoutColor && (phase === 'running' || phase === 'paused') && 'text-primary',
             )}
             style={readoutColor ? { color: readoutColor } : undefined}
           >
             {reading?.text ?? '--:--'}
           </span>
-          <ReacstButton.Icon
+          <Button.Icon
             label={runStatus === 'running' ? 'Pause' : 'Start'}
-            variant={runStatus === 'running' ? 'default' : 'take'}
             disabled={isCountdownToTime}
             onClick={onToggle}
           >
             {runStatus === 'running' ? <Pause /> : <Play />}
-          </ReacstButton.Icon>
-          <ReacstButton.Icon label="Reset" variant="ghost" onClick={onReset}>
-            <RotateCcw />
-          </ReacstButton.Icon>
+          </Button.Icon>
+          <Button.Icon label="Reset" variant="ghost" onClick={onReset}>
+            <ArrowCounterClockwise />
+          </Button.Icon>
         </div>
-        <Accordion.Content>
+        <Accordion.Content keepMounted className="p-0">
           <TimerConfig timer={timer} onUpdate={onUpdate} />
         </Accordion.Content>
       </Accordion.Item>
@@ -153,11 +222,11 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
         <ContextMenu.Menu>
           <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={onDuplicate}>
-            <span className="inline-flex items-center gap-1.5"><Copy className="size-3.5" />Duplicate</span>
+            <span className="inline-flex items-center gap-1.5"><Copy className="size-icon-md" />Duplicate</span>
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={onDelete}>
-            <span className="inline-flex items-center gap-1.5"><Trash2 className="size-3.5" />Delete</span>
+            <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Delete</span>
           </ContextMenu.Item>
         </ContextMenu.Menu>
       </ContextMenu.Portal>
@@ -165,20 +234,20 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
   );
 }
 
-function DisclosureChevron() {
-  const { isOpen } = useAccordionItem();
-  return <ChevronRight className={cn('size-4 transition-transform', isOpen && 'rotate-90')} />;
-}
+// Persisted data, not chrome: a new threshold is stored with this explicit hex
+// (a CSS variable cannot be saved into a project), chosen to read as "warning".
+const DEFAULT_THRESHOLD_COLOR = '#facc15';
 
 // ─── Expanded config ─────────────────────────────────────
 
 function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: TimerPatch) => void }) {
+  const targetTimeId = useId();
   const durationDraft = useDurationDraft(timer.durationSeconds, (next) => onUpdate({ durationSeconds: next }));
   const elapsedStartDraft = useDurationDraft(timer.elapsedStartSeconds, (next) => onUpdate({ elapsedStartSeconds: next }));
   const elapsedEndDraft = useOptionalDurationDraft(timer.elapsedEndSeconds, (next) => onUpdate({ elapsedEndSeconds: next }));
 
   function handleAddThreshold() {
-    const next: TimerThreshold = { id: createId(), atSeconds: 30, color: '#facc15' };
+    const next: TimerThreshold = { id: createId(), atSeconds: 30, color: DEFAULT_THRESHOLD_COLOR };
     onUpdate({ thresholds: sortThresholds([...timer.thresholds, next]) });
   }
 
@@ -196,11 +265,17 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
 
   return (
     <div className="flex flex-col gap-2 px-1.5 pb-2 pt-1">
-      <FieldSelect value={timer.kind} onChange={(value) => onUpdate({ kind: value as TimerKind })} label="Kind">
-        <FieldSelect.Option value={'countdown' satisfies TimerKind}>Countdown</FieldSelect.Option>
-        <FieldSelect.Option value={'countdown-to-time' satisfies TimerKind}>Countdown to time</FieldSelect.Option>
-        <FieldSelect.Option value={'elapsed' satisfies TimerKind}>Elapsed</FieldSelect.Option>
-      </FieldSelect>
+      <Field>
+        <Field.Label>Kind</Field.Label>
+        <Select
+          value={timer.kind}
+          onValueChange={(value) => onUpdate({ kind: value as TimerKind })}
+        >
+          <Select.Option value="countdown">Countdown</Select.Option>
+          <Select.Option value="countdown-to-time">Countdown to time</Select.Option>
+          <Select.Option value="elapsed">Elapsed</Select.Option>
+        </Select>
+      </Field>
 
       {timer.kind === 'countdown' && (
         <FieldInput
@@ -213,14 +288,15 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
       )}
 
       {timer.kind === 'countdown-to-time' && (
-        <label className="flex min-w-0 flex-col gap-0.5 text-sm text-secondary">
+        <label htmlFor={targetTimeId} className="flex min-w-0 flex-col gap-0.5 text-body-sm text-secondary">
           <span className="truncate">Target time</span>
-          <input
+          <Input
+            id={targetTimeId}
             type="time"
             step={1}
             value={timer.targetTime ?? ''}
             onChange={(event) => onUpdate({ targetTime: event.target.value === '' ? null : event.target.value })}
-            className="min-h-8 w-full min-w-0 rounded bg-tertiary px-2 text-sm text-primary outline-none transition-colors focus:ring-1 focus:ring-brand"
+            className="w-full"
           />
         </label>
       )}
@@ -245,14 +321,20 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
         </div>
       )}
 
-      <FieldSelect value={timer.format} onChange={(value) => onUpdate({ format: value as TimerFormat })} label="Format">
-        <FieldSelect.Option value={'mm:ss' satisfies TimerFormat}>MM:SS</FieldSelect.Option>
-        <FieldSelect.Option value={'hh:mm:ss' satisfies TimerFormat}>HH:MM:SS</FieldSelect.Option>
-      </FieldSelect>
+      <Field>
+        <Field.Label>Format</Field.Label>
+        <Select
+          value={timer.format}
+          onValueChange={(value) => onUpdate({ format: value as TimerFormat })}
+        >
+          <Select.Option value="mm:ss">MM:SS</Select.Option>
+          <Select.Option value="hh:mm:ss">HH:MM:SS</Select.Option>
+        </Select>
+      </Field>
 
-      <FieldCheckbox checked={timer.allowOverrun} label="Allow overrun" onChange={(checked) => onUpdate({ allowOverrun: checked })} />
+      <Checkbox checked={timer.allowOverrun} label="Allow overrun" onCheckedChange={(checked) => onUpdate({ allowOverrun: checked })} />
 
-      <div className="flex flex-col gap-1.5 border-t border-secondary/60 pt-2">
+      <div className="flex flex-col gap-1.5 border-t border-secondary pt-2">
         {timer.thresholds.map((threshold) => (
           <ThresholdRow
             key={threshold.id}
@@ -262,9 +344,9 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
             onRemove={() => handleRemoveThreshold(threshold.id)}
           />
         ))}
-        <ReacstButton variant="ghost" className="self-start" onClick={handleAddThreshold}>
-          <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" />Add threshold</span>
-        </ReacstButton>
+        <Button variant="ghost" className="self-start" onClick={handleAddThreshold}>
+          <span className="inline-flex items-center gap-1.5"><Plus className="size-icon-md" />Add threshold</span>
+        </Button>
       </div>
     </div>
   );
@@ -287,10 +369,19 @@ function ThresholdRow({ threshold, onCommitSeconds, onColorChange, onRemove }: {
         onBlur={draft.commit}
         onKeyDown={draft.handleKeyDown}
       />
-      <FieldColor value={threshold.color} onChange={onColorChange} />
-      <ReacstButton.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
-        <Trash2 />
-      </ReacstButton.Icon>
+      <Field labelPlacement="hidden">
+        <Field.Label>Threshold colour</Field.Label>
+        <ColorField
+          value={threshold.color}
+          onValueChange={onColorChange}
+          allowAlpha={false}
+          size="lg"
+          className="w-28 shrink-0"
+        />
+      </Field>
+      <Button.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
+        <Trash />
+      </Button.Icon>
     </div>
   );
 }

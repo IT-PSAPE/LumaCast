@@ -20,22 +20,11 @@ import type {
 // …) so the mapping is unambiguous; JSON-valued columns are stored as their
 // raw serialized strings, exactly as persisted. `format`/`version` identify
 // the backup document contract; `schemaVersion` records the database
-// `PRAGMA user_version` at export time (see ADR-0006). The envelope carries no
+// `PRAGMA user_version` at export time. The envelope carries no
 // timestamp, so two exports of unchanged data serialize byte-for-byte
 // identically.
 //
-// Category decision (#215, parent #116/#153): despite the SQL-mirroring row
-// shape, this family is not a persistence DTO — it is consumed as a
-// type-level dependency by app/core/deck-bundles.ts (validateProjectBackup,
-// ProjectBackupTableKey), by the IPC contract (app/core/ipc.ts), and by
-// app/main (deck-bundle-archive.ts, ipc.ts, preload.ts), in addition to the
-// database layer that produces and restores it (app/database/store.ts).
-// core-purity forbids core from importing app/database, so app/database/dto/
-// is architecturally unreachable for a family core must validate. It lives
-// here instead, in app/contracts/ — the neutral serialization-contract
-// boundary every zone may import (issue #149) — alongside the codecs that
-// already decode/validate other wire formats. See docs/ARCHITECTURE.md
-// ("Dependency Boundaries" / "Project Backup") for the recorded rationale.
+// The file format lives with the protocol so readers can validate it without SQLite.
 //
 // #219 item-model refactor: format version 3 at schema version 35 contains
 // presentations and lyrics only. No `libraries`, no `playlist_groups`, no
@@ -111,6 +100,8 @@ export interface ProjectBackupSlideElementRow {
 export interface ProjectBackupPlaylistRow {
   id: Id;
   name: string;
+  /** Kebab-case icon name, or null for the default (schema 37+; absent in older documents, normalized to null on import). */
+  icon: string | null;
   order_index: number;
   created_at: string;
   updated_at: string;
@@ -190,7 +181,7 @@ export interface ProjectBackupSlideTagRow {
   updated_at: string;
 }
 
-/** ADR-0042: `thresholds_json` is the serialized `TimerThreshold[]`, stored as raw text exactly as persisted. */
+/** `thresholds_json` is the serialized `TimerThreshold[]`, stored as raw text exactly as persisted. */
 export interface ProjectBackupTimerRow {
   id: Id;
   name: string;
@@ -216,7 +207,7 @@ export interface ProjectBackupCueRow {
   updated_at: string;
 }
 
-export interface ProjectBackupMacroRow {
+export interface ProjectBackupAutomationRow {
   id: Id;
   name: string;
   description: string;
@@ -224,22 +215,9 @@ export interface ProjectBackupMacroRow {
   on_scope_exit: OnScopeExit;
   loop_enabled: number;
   loop_count: number | null;
+  /** The step tree as JSON (schema 38+). Older documents carried `actions` and `action_steps` instead and are converted on import. */
+  steps_json: string;
   order_index: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProjectBackupMacroStepRow {
-  id: Id;
-  action_id: Id;
-  kind: CueKind;
-  payload_json: string;
-  failure_policy: CueFailurePolicy;
-  /** Nullable in v22: the physical column has no NOT NULL constraint, so direct or externally maintained database state may contain null. */
-  cue_id: Id | null;
-  order_index: number;
-  delay_before_ms: number;
-  delay_after_ms: number;
   created_at: string;
   updated_at: string;
 }
@@ -295,8 +273,7 @@ export interface ProjectBackupTables {
   overlay_themes: ProjectBackupThemeRow[];
   stages: ProjectBackupStageRow[];
   cues: ProjectBackupCueRow[];
-  actions: ProjectBackupMacroRow[];
-  action_steps: ProjectBackupMacroStepRow[];
+  automations: ProjectBackupAutomationRow[];
   trigger_bindings: ProjectBackupTriggerBindingRow[];
   playback_schedules: ProjectBackupPlaybackScheduleRow[];
 }
@@ -476,10 +453,10 @@ export interface ProjectBackupV1CueRow {
   updated_at: string;
 }
 
-/** The v1 macro scope domain: `'deckItem'`, renamed to `'item'` by migration v27 (decision D6). */
+/** The v1 automation scope domain: `'deckItem'`, renamed to `'item'` by migration v27 (decision D6). */
 export type ProjectBackupV1ScopeLevel = 'global' | 'deckItem' | 'slide';
 
-export interface ProjectBackupV1MacroRow {
+export interface ProjectBackupV1AutomationRow {
   id: Id;
   name: string;
   description: string;
@@ -492,7 +469,7 @@ export interface ProjectBackupV1MacroRow {
   updated_at: string;
 }
 
-export interface ProjectBackupV1MacroStepRow {
+export interface ProjectBackupV1AutomationStepRow {
   id: Id;
   action_id: Id;
   kind: CueKind;
@@ -547,8 +524,8 @@ export interface ProjectBackupV1Tables {
   themes: ProjectBackupV1ThemeRow[];
   stages: ProjectBackupV1StageRow[];
   cues: ProjectBackupV1CueRow[];
-  actions: ProjectBackupV1MacroRow[];
-  action_steps: ProjectBackupV1MacroStepRow[];
+  actions: ProjectBackupV1AutomationRow[];
+  action_steps: ProjectBackupV1AutomationStepRow[];
   trigger_bindings: ProjectBackupV1TriggerBindingRow[];
   deck_collections: ProjectBackupV1CollectionRow[];
   image_collections: ProjectBackupV1CollectionRow[];

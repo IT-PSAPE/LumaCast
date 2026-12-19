@@ -1,3 +1,4 @@
+import { NDI_OUTPUT_NAMES, ndiOutputRecord } from './ndi-observability';
 import type { NdiOutputConfig, NdiOutputConfigMap, NdiOutputName } from './ndi-observability';
 
 export const NDI_OUTPUT_WIDTH = 1920;
@@ -13,36 +14,28 @@ export interface NdiOutputDefinition extends NdiOutputConfig {
   height: number;
 }
 
-export const NDI_OUTPUT_DEFINITIONS: Record<NdiOutputName, NdiOutputDefinition> = {
-  audience: {
-    output: 'audience',
-    senderName: 'LumaCast - Audience',
-    width: NDI_OUTPUT_WIDTH,
-    height: NDI_OUTPUT_HEIGHT,
-    withAlpha: false,
-  },
-  stage: {
-    output: 'stage',
-    senderName: 'LumaCast - Stage',
-    width: NDI_OUTPUT_WIDTH,
-    height: NDI_OUTPUT_HEIGHT,
-    withAlpha: false,
-  },
+const DEFAULT_SENDER_NAMES: Record<NdiOutputName, string> = {
+  audience: 'LumaCast - Audience',
+  stage: 'LumaCast - Stage',
+  'aux-1': 'LumaCast - Output 3',
+  'aux-2': 'LumaCast - Output 4',
 };
 
-export const NDI_OUTPUT_ORDER: NdiOutputName[] = ['audience', 'stage'];
+export const NDI_OUTPUT_DEFINITIONS: Record<NdiOutputName, NdiOutputDefinition> = ndiOutputRecord((output) => ({
+  output,
+  senderName: DEFAULT_SENDER_NAMES[output],
+  width: NDI_OUTPUT_WIDTH,
+  height: NDI_OUTPUT_HEIGHT,
+  withAlpha: false,
+}));
+
+export const NDI_OUTPUT_ORDER: readonly NdiOutputName[] = NDI_OUTPUT_NAMES;
 
 export function createDefaultNdiOutputConfigs(): NdiOutputConfigMap {
-  return {
-    audience: {
-      senderName: NDI_OUTPUT_DEFINITIONS.audience.senderName,
-      withAlpha: NDI_OUTPUT_DEFINITIONS.audience.withAlpha,
-    },
-    stage: {
-      senderName: NDI_OUTPUT_DEFINITIONS.stage.senderName,
-      withAlpha: NDI_OUTPUT_DEFINITIONS.stage.withAlpha,
-    },
-  };
+  return ndiOutputRecord((name) => ({
+    senderName: NDI_OUTPUT_DEFINITIONS[name].senderName,
+    withAlpha: NDI_OUTPUT_DEFINITIONS[name].withAlpha,
+  }));
 }
 
 function normalizeOutputConfigEntry(
@@ -60,22 +53,13 @@ function normalizeOutputConfigEntry(
 
 export function normalizeNdiOutputConfigs(configs?: PartialNdiOutputConfigMap | null): NdiOutputConfigMap {
   const defaults = createDefaultNdiOutputConfigs();
-  return {
-    audience: normalizeOutputConfigEntry(configs?.audience, defaults.audience),
-    stage: normalizeOutputConfigEntry(configs?.stage, defaults.stage),
-  };
+  return ndiOutputRecord((name) => normalizeOutputConfigEntry(configs?.[name], defaults[name]));
 }
 
 export function migrateLegacyNdiOutputConfigs(configs?: PartialNdiOutputConfigMap | null): NdiOutputConfigMap {
   const normalized = normalizeNdiOutputConfigs(configs);
-  return {
-    audience: {
-      senderName: normalized.audience.senderName,
-      withAlpha: NDI_OUTPUT_DEFINITIONS.audience.withAlpha,
-    },
-    stage: {
-      senderName: normalized.stage.senderName,
-      withAlpha: NDI_OUTPUT_DEFINITIONS.stage.withAlpha,
-    },
-  };
+  return ndiOutputRecord((name) => ({
+    senderName: normalized[name].senderName,
+    withAlpha: NDI_OUTPUT_DEFINITIONS[name].withAlpha,
+  }));
 }

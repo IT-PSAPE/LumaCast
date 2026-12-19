@@ -5,6 +5,13 @@
 import type { SuiteAppDescriptor, SuiteAppId } from './types';
 
 /**
+ * The one GitHub repository every suite release is published to. Cloud pins
+ * every API and download URL to this path; a test keeps it equal to the root
+ * package.json `repository`.
+ */
+export const SUITE_REPOSITORY = Object.freeze({ owner: 'IT-PSAPE', repo: 'LumaCast' });
+
+/**
  * The organization prefix every current-generation bundle id/AppUserModelID
  * shares. `isManagedIdentity` uses this to recognize a suite app on disk even
  * when the descriptor for it has not been consulted yet.
@@ -60,6 +67,32 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     mac: { bundleName: 'LumaChord.app' },
     win: { executableName: 'LumaChord.exe', displayName: 'LumaChord' },
     linux: { executableName: 'lumachord', debPackageName: 'lumachord' },
+  },
+  {
+    id: 'stream',
+    productName: 'LumaStream',
+    bundleId: 'com.lumacast.stream',
+    summary: 'Live production, streaming, and recording',
+    versionScheme: 'semver',
+    releaseTagPrefix: 'stream-v',
+    legacyTagPrefix: null,
+    feedTag: 'stream-feed',
+    mac: { bundleName: 'LumaStream.app' },
+    win: { executableName: 'LumaStream.exe', displayName: 'LumaStream' },
+    linux: { executableName: 'lumastream', debPackageName: 'lumastream' },
+  },
+  {
+    id: 'soundboard',
+    productName: 'LumaSoundboard',
+    bundleId: 'com.lumacast.soundboard',
+    summary: 'Named boards with independent sound playback',
+    versionScheme: 'semver',
+    releaseTagPrefix: 'soundboard-v',
+    legacyTagPrefix: null,
+    feedTag: 'soundboard-feed',
+    mac: { bundleName: 'LumaSoundboard.app' },
+    win: { executableName: 'LumaSoundboard.exe', displayName: 'LumaSoundboard' },
+    linux: { executableName: 'lumasoundboard', debPackageName: 'lumasoundboard' },
   },
   {
     id: 'cloud',

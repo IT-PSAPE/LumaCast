@@ -1,14 +1,15 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
 import { useMediaDerivative } from '../../../hooks/use-media-derivative';
 import { useElements } from '../../../contexts/canvas/canvas-context';
-import { useContextMenuTrigger, ContextMenu } from '../../../components/overlays/context-menu';
-import { useConfirm } from '../../../components/overlays/confirm-dialog';
+import { useContextMenuTrigger, ContextMenu, Label, ListRow, useConfirm } from '@lumacast/ui';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
-import { SelectableRow } from '../../../components/display/selectable-row';
 import type { AudioRowProps } from './audio-bin-types';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
-export function AudioRowBody({ asset, isActive, onArm }: AudioRowProps) {
+export function AudioRowBody(props: AudioRowProps) {
+  const { asset, isActive, onArm } = props;
   const [visible, setVisible] = useState(false);
   const rowRef = useRef<HTMLElement | null>(null);
   const scrollRootRef = useBinScrollRoot();
@@ -48,46 +49,64 @@ export function AudioRowBody({ asset, isActive, onArm }: AudioRowProps) {
     };
   }, [scrollRootRef]);
 
-  function handleArm() {
-    onArm(asset.id);
-  }
-
-  // deleteMedia → deleteMediaAsset rejects when the asset no longer exists
-  // (#214); mutatePatch has already reported the failure (#221), so the
-  // rethrow is absorbed at the call sites below.
   async function handleDelete() {
+    if (props.onDeleteResource) {
+      await props.onDeleteResource(asset.id);
+      return;
+    }
     const ok = await confirm({
       title: `Delete "${asset.name}"?`,
       description: 'This audio will be permanently removed.',
       confirmLabel: 'Delete',
-      destructive: true,
+      tone: 'danger',
     });
     if (ok) await deleteMedia(asset.id);
   }
 
+  function handleArm(event: React.MouseEvent<HTMLElement>) {
+    const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    const selectionOnly = props.onSelectionClick?.(asset.id, modifiers) ?? false;
+    if (selectionOnly) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    onArm(asset.id);
+  }
+
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        ref={setRowHostRef}
-        selected={isActive}
+      <ListRow
+        selected={isActive || Boolean(props.isResourceSelected)}
         onClick={handleArm}
-        className="h-9 focus-visible:ring-2 focus-visible:ring-brand"
+        surfaceRef={setRowHostRef}
+        surfaceProps={{
+          ...triggerHandlers,
+          'data-shortcut-id': asset.id,
+          onKeyDown: (event) => {
+            if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {
+              triggerHandlers.onKeyDown(event);
+            }
+          },
+          onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
+          onKeyDownCapture: (event) => {
+            if (isCollectionContextMenuShortcut(event)) props.onContextMenuTarget?.(asset.id);
+          },
+          onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
+        }}
       >
-        <SelectableRow.Leading>
+        <ListRow.Leading>
           {displaySrc ? (
-            <img src={displaySrc} alt="" className="h-6 w-6 rounded object-cover" />
+            <img src={displaySrc} alt="" className="size-6 rounded-control object-cover" />
           ) : (
             <MediaAssetIcon
               asset={resolvedAsset}
-              size={14}
-              strokeWidth={1.75}
-              className={status === 'generating' || status === 'uploading' ? 'shrink-0 animate-pulse text-tertiary' : 'shrink-0 text-tertiary'}
+              className={status === 'generating' || status === 'uploading' ? 'shrink-0 animate-pulse' : 'shrink-0'}
             />
           )}
-        </SelectableRow.Leading>
-        <SelectableRow.Label>{asset.name}</SelectableRow.Label>
-      </SelectableRow.Root>
+        </ListRow.Leading>
+        <ListRow.Content><Label.md>{asset.name}</Label.md></ListRow.Content>
+      </ListRow>
       <ContextMenu.Portal>
         <ContextMenu.Menu>
           <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete().catch(() => undefined); }}>Delete</ContextMenu.Item>
@@ -96,3 +115,5 @@ export function AudioRowBody({ asset, isActive, onArm }: AudioRowProps) {
     </>
   );
 }
+
+export const AudioRow = withContextMenu(AudioRowBody, 'AudioRow');

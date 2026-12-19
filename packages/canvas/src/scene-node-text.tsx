@@ -1,20 +1,23 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { Rect, Shape } from 'react-konva';
 import type { Context } from 'konva/lib/Context';
 import type { Shape as KonvaShape } from 'konva/lib/Shape';
 import type { TextCaseTransform, TextElementPayload, TextHorizontalAlign } from '@lumacast/composition';
 import {
+  type PreparedRichLayout,
   type RichBody,
   type RichBoxStyle,
+  alignRichLayout,
   boxStyleFromPayload,
-  textToRichBody,
+  buildBoxWithAutoFit,
+  computeAutoFitRichTextFontSize,
   createCanvasMeasurer,
-  runFontString,
+  prepareRichLayout,
   stringToGraphemes,
-  wrapRuns,
+  textToRichBody,
   type RenderNode,
 } from '@lumacast/composition';
-import { measureTextLineLayoutHeight, measureTextLineStackHeight, textLineBleedPadding, textOverflowOffset } from './text-layout';
+import { textLineBleedPadding, textOverflowOffset } from './text-layout';
 import { useResolvedText } from './use-resolved-text';
 import { useFontAvailabilityEpoch } from './use-font-availability-epoch';
 
@@ -49,30 +52,11 @@ function applyCaseToBody(body: RichBody, mode: TextCaseTransform): RichBody {
 // rich — flows through here so there is exactly one Konva node per element.
 
 const sharedMeasurer = createCanvasMeasurer();
-let fontMetricsContext: CanvasRenderingContext2D | null | undefined;
-
-function getFontMetricsContext(): CanvasRenderingContext2D | null {
-  if (fontMetricsContext !== undefined) return fontMetricsContext;
-  if (typeof document === 'undefined') {
-    fontMetricsContext = null;
-    return fontMetricsContext;
-  }
-  fontMetricsContext = document.createElement('canvas').getContext('2d');
-  return fontMetricsContext;
-}
 
 interface RichStrokeSpec {
   color: string;
   width: number;
   fillAfter: boolean; // outside stroke draws stroke-then-fill; center draws fill-then-stroke
-}
-
-interface RichContentParams {
-  body: RichBody;
-  box: RichBoxStyle; // box.fontSize is the effective (auto-fit) size every run draws with
-  width: number;
-  lineHeight: number;
-  align: 'left' | 'center' | 'right' | 'justify';
 }
 
 interface RichPaintParams {
@@ -81,245 +65,8 @@ interface RichPaintParams {
   letterSpacing?: number;
 }
 
-interface DrawPiece {
-  text: string;
-  color: string;
-  font: string;
-  fontSize: number;
-  underline: boolean;
-  strike: boolean;
-}
-
-interface DrawSegment {
-  text: string;
-  width: number;
-  isSpace: boolean;
-}
-
-interface PreparedDrawPiece extends DrawPiece {
-  width: number;
-  spaceCount: number;
-  segments: DrawSegment[];
-}
-
-interface PreparedDrawLine {
-  pieces: PreparedDrawPiece[];
-  width: number;
-  groupX: number;
-  startX: number;
-  indentX: number;
-  marker?: string;
-  markerColor?: string;
-  markerFont?: string;
-  lastInParagraph: boolean;
-  spaceCount: number;
-  maxFontSize: number;
-  lineHeightPx: number;
-  translateY: number;
-}
-
-interface PreparedRichLayout {
-  width: number;
-  align: 'left' | 'center' | 'right' | 'justify';
-  contentHeight: number;
-  layoutHeight: number;
-  maxFontSize: number;
-  lines: PreparedDrawLine[];
-}
-
 function buildBoxWithFontSize(box: RichBoxStyle, fontSize: number): RichBoxStyle {
   return { ...box, fontSize };
-}
-
-function buildBoxWithAutoFit(box: RichBoxStyle, fontSize: number, authoredFontSize: number): RichBoxStyle {
-  const scale = authoredFontSize ? fontSize / authoredFontSize : 1;
-  // Letter spacing is authored in px at the authored font size; auto-fit must
-  // scale it down with the font or it visually balloons as the text shrinks.
-  return { ...box, fontSize, fontScale: scale, letterSpacing: (box.letterSpacing ?? 0) * scale };
-}
-
-function richBodyHasRenderableText(body: RichBody): boolean {
-  return body.some((block) => block.runs.some((run) => run.text.trim().length > 0));
-}
-
-interface AutoFitRichTextInput {
-  body: RichBody;
-  box: RichBoxStyle;
-  width: number;
-  height: number;
-  lineHeight: number;
-  maxFontSize: number;
-}
-
-function measureFontMetrics(font: string, fontSize: number): { ascent: number; descent: number } {
-  const context = getFontMetricsContext();
-  const scale = fontSize / 100;
-  if (!context) {
-    return {
-      ascent: 91 * scale,
-      descent: 21 * scale,
-    };
-  }
-  context.font = font;
-  const metrics = context.measureText('M');
-  return {
-    ascent: metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? 91 * scale,
-    descent: metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? 21 * scale,
-  };
-}
-
-// `letterSpacing` adds a fixed px gap per grapheme, mirroring Konva.Text's own
-// `_getTextWidth` (`measureText(text).width + letterSpacing * length`) — folded
-// into every piece/segment width here so wrapping and alignment (which read
-// these widths, not the draw step) already account for it.
-function measureAdvanceWidth(text: string, font: string, letterSpacing: number): number {
-  const base = sharedMeasurer(text, font);
-  return letterSpacing === 0 ? base : base + letterSpacing * stringToGraphemes(text).length;
-}
-
-function prepareDrawPiece(piece: DrawPiece, letterSpacing: number): PreparedDrawPiece {
-  const segments: DrawSegment[] = [];
-  let spaceCount = 0;
-
-  for (const segmentText of piece.text.split(/( )/)) {
-    if (!segmentText) continue;
-    const isSpace = segmentText === ' ';
-    if (isSpace) spaceCount += 1;
-    segments.push({
-      text: segmentText,
-      width: measureAdvanceWidth(segmentText, piece.font, letterSpacing),
-      isSpace,
-    });
-  }
-
-  return {
-    ...piece,
-    width: measureAdvanceWidth(piece.text, piece.font, letterSpacing),
-    spaceCount,
-    segments,
-  };
-}
-
-function prepareRichLayout(params: RichContentParams): PreparedRichLayout {
-  const { body, box, width, lineHeight, align } = params;
-  const boxFont = runFontString(box);
-  const letterSpacing = box.letterSpacing ?? 0;
-
-  // A line advances by the largest size actually resolved among its pieces; the
-  // box size anchors only empty paragraphs and list markers (the marker draws at
-  // the box font). Anchoring every line at the box size instead would leave an
-  // all-shrunken line spaced as if it were still box-sized. For content with no
-  // size override every piece resolves to the box size, so each line's max IS the
-  // box size and all the arithmetic below reduces to the uniform form the
-  // Konva-parity render has always used.
-  const lines: PreparedDrawLine[] = [];
-  let maxFontSize = box.fontSize;
-  let numberCounter = 0;
-  for (const block of body) {
-    const isNumber = block.listType === 'number';
-    const isBullet = block.listType === 'bullet';
-    numberCounter = isNumber ? numberCounter + 1 : 0;
-    const marker = isBullet ? '• ' : isNumber ? `${numberCounter}. ` : undefined;
-    const markerWidth = marker ? sharedMeasurer(marker, boxFont) : 0;
-    const wrapped = wrapRuns(block.runs, box, { width: Math.max(1, width - markerWidth), measure: sharedMeasurer });
-    wrapped.forEach((line, index) => {
-      const pieces = line.pieces.map((piece) => prepareDrawPiece({
-        text: piece.text,
-        color: piece.style.color,
-        font: runFontString(piece.style),
-        fontSize: piece.style.fontSize,
-        underline: piece.style.underline,
-        strike: piece.style.strikethrough,
-      }, letterSpacing));
-      const contentWidth = markerWidth + line.width;
-      let groupX = 0;
-      if (align !== 'justify') {
-        if (align === 'right') groupX = width - contentWidth;
-        else if (align === 'center') groupX = (width - contentWidth) / 2;
-      }
-      const lineMarker = index === 0 ? marker : undefined;
-      const pieceMax = pieces.reduce((largest, piece) => Math.max(largest, piece.fontSize), 0);
-      const lineMax = pieces.length === 0 || lineMarker !== undefined
-        ? Math.max(pieceMax, box.fontSize)
-        : pieceMax;
-      const lineHeightPx = measureTextLineLayoutHeight(1, lineMax, lineHeight);
-      // Metrics come from the BOX font at the line's max size, not from the
-      // largest piece's own font: a line containing a bold run must not start
-      // measuring bold ascent/descent, or every render that exists today shifts.
-      const { ascent, descent } = measureFontMetrics(runFontString({ ...box, fontSize: lineMax }), lineMax);
-      maxFontSize = Math.max(maxFontSize, lineMax);
-      lines.push({
-        pieces,
-        width: line.width,
-        groupX,
-        startX: groupX + markerWidth,
-        indentX: markerWidth,
-        marker: lineMarker,
-        markerColor: index === 0 ? box.color : undefined,
-        markerFont: index === 0 ? boxFont : undefined,
-        lastInParagraph: line.lastInParagraph,
-        spaceCount: pieces.reduce((total, piece) => total + piece.spaceCount, 0),
-        maxFontSize: lineMax,
-        lineHeightPx,
-        translateY: (ascent - descent) / 2 + lineHeightPx / 2,
-      });
-    });
-  }
-
-  // `layoutHeight` is the full stack of line boxes; `contentHeight` trades the
-  // last line's box for its glyph height - the per-line generalizations of the
-  // uniform `n * size * lineHeight` and `size + (n - 1) * size * lineHeight`.
-  const lastLine = lines[lines.length - 1];
-  const layoutHeight = lastLine
-    ? lines.reduce((total, line) => total + line.lineHeightPx, 0)
-    : measureTextLineLayoutHeight(1, box.fontSize, lineHeight);
-  const contentHeight = lastLine
-    ? layoutHeight - lastLine.lineHeightPx + lastLine.maxFontSize
-    : measureTextLineStackHeight(1, box.fontSize, lineHeight);
-
-  return {
-    width,
-    align,
-    contentHeight,
-    layoutHeight,
-    maxFontSize,
-    lines,
-  };
-}
-
-function alignRichLayout(layout: PreparedRichLayout, frameHeight: number, verticalAlign: 'top' | 'middle' | 'bottom') {
-  let alignY = 0;
-  if (verticalAlign === 'middle') alignY = (frameHeight - layout.layoutHeight) / 2;
-  else if (verticalAlign === 'bottom') alignY = frameHeight - layout.layoutHeight;
-  return { ...layout, alignY };
-}
-
-function computeAutoFitRichTextFontSize({ body, box, width, height, lineHeight, maxFontSize }: AutoFitRichTextInput): number {
-  const cap = Math.max(1, maxFontSize);
-  if (width <= 0 || height <= 0 || !richBodyHasRenderableText(body)) return cap;
-  const authoredFontSize = box.fontSize;
-
-  const fits = (fontSize: number): boolean => {
-    const layout = prepareRichLayout({
-      body,
-      box: buildBoxWithAutoFit(box, fontSize, authoredFontSize),
-      width: Math.max(1, width),
-      lineHeight,
-      align: 'left',
-    });
-    return layout.layoutHeight <= height;
-  };
-
-  if (fits(cap)) return cap;
-
-  let lo = 1;
-  let hi = cap;
-  for (let i = 0; i < 20; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (fits(mid)) lo = mid;
-    else hi = mid;
-  }
-  return Math.max(1, Math.floor(lo * 100) / 100);
 }
 
 function drawRichBody(ctx: CanvasRenderingContext2D, layout: PreparedRichLayout & { alignY: number }, paintParams: RichPaintParams): void {
@@ -443,8 +190,23 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
   // other binding (and an idle/thresholdless timer) keeps the element's own
   // authored fill.
   const timerThresholdFill = payload.binding?.kind === 'timer' ? bindingFill : null;
+  // The box style derives only from the formatting fields passed explicitly
+  // below (and listed in the deps); the rest of the payload is read through a
+  // ref so unrelated payload edits (text, geometry, ...) don't mint a new box
+  // and invalidate the layout memos.
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
   const baseBox = useMemo<RichBoxStyle>(() => {
-    const resolved = boxStyleFromPayload(payload);
+    const resolved = boxStyleFromPayload({
+      ...payloadRef.current,
+      color: payload.color,
+      fontSize: payload.fontSize,
+      italic: payload.italic,
+      strikethrough: payload.strikethrough,
+      underline: payload.underline,
+      weight: payload.weight,
+      letterSpacing: payload.letterSpacing,
+    });
     resolved.fontFamily = fontFamily;
     if (timerThresholdFill) resolved.color = timerThresholdFill;
     return resolved;
@@ -462,16 +224,20 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
   const autoFitEnabled = payload.autoFit ?? false;
   const autoFitMaxFontSize = payload.autoFitMaxFontSize ?? payload.fontSize;
   const fontSize = useMemo(
-    () => (autoFitEnabled
-      ? computeAutoFitRichTextFontSize({
-          body,
-          box: baseBox,
-          width: element.width,
-          height: element.height,
-          lineHeight,
-          maxFontSize: autoFitMaxFontSize,
-        })
-      : payload.fontSize),
+    () => {
+      // Measurement reads global font state: `fontEpoch` re-fits once web fonts finish loading.
+      void fontEpoch;
+      return autoFitEnabled
+        ? computeAutoFitRichTextFontSize({
+            body,
+            box: baseBox,
+            width: element.width,
+            height: element.height,
+            lineHeight,
+            maxFontSize: autoFitMaxFontSize,
+          })
+        : payload.fontSize;
+    },
     [autoFitEnabled, autoFitMaxFontSize, body, baseBox, element.width, element.height, lineHeight, payload.fontSize, fontEpoch],
   );
 
@@ -486,7 +252,11 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
 
   const align = textAlign(payload.alignment ?? 'left');
   const preparedRichContent = useMemo(
-    () => prepareRichLayout({ body, box, width: element.width, lineHeight, align }),
+    () => {
+      // Measurement reads global font state: `fontEpoch` re-measures once web fonts finish loading.
+      void fontEpoch;
+      return prepareRichLayout({ body, box, width: element.width, lineHeight, align });
+    },
     [body, box, element.width, lineHeight, align, fontEpoch],
   );
   const textBleedPadding = textLineBleedPadding(preparedRichContent.maxFontSize, lineHeight);

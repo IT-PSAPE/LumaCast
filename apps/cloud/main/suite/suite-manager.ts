@@ -30,6 +30,8 @@ import type {
 import type { PlatformAdapter } from '../platform/adapter';
 import { assertGranted } from './permissions';
 import { OperationQueue } from './operations';
+import type { ReleaseTrust } from './release-trust';
+import { describeError, type AppLog } from '../app-log';
 
 const TERMINAL_OPERATION_STATUSES: ReadonlySet<OperationSnapshot['status']> = new Set([
   'done',
@@ -67,19 +69,15 @@ export interface SuiteManagerDeps {
   selfLocation: string;
   selfUpdate: () => SelfUpdateState;
   downloadsDir: string;
+  /** The signed-manifest gate; see OperationQueueDeps.trust. */
+  trust?: ReleaseTrust;
   fetch?: typeof globalThis.fetch;
   now?: () => Date;
   idFactory?: () => string;
+  log?: AppLog;
 }
 
-export declare interface SuiteManager {
-  on(event: 'overview-change', listener: (overview: SuiteOverview) => void): this;
-  on(event: 'operation-change', listener: (operation: OperationSnapshot) => void): this;
-  off(event: 'overview-change', listener: (overview: SuiteOverview) => void): this;
-  off(event: 'operation-change', listener: (operation: OperationSnapshot) => void): this;
-}
-
-export class SuiteManager extends EventEmitter {
+export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOverview]; 'operation-change': [OperationSnapshot] }> {
   private readonly operationQueue: OperationQueue;
   private appStates: AppState[] = [];
   private systemScopeWritableCache = false;
@@ -99,8 +97,10 @@ export class SuiteManager extends EventEmitter {
       arch: this.deps.arch,
       downloadsDir: this.deps.downloadsDir,
       fetch: this.deps.fetch,
+      trust: this.deps.trust,
       now: this.deps.now,
       idFactory: this.deps.idFactory,
+      log: this.deps.log,
     });
 
     this.operationQueue.on('change', (operation) => {
@@ -117,6 +117,7 @@ export class SuiteManager extends EventEmitter {
         void this.rescanInstalls()
           .catch((error) => {
             console.error('[suite-manager] rescan after operation failed', error);
+            this.deps.log?.error('rescan.failed', describeError(error));
           })
           .then(() => {
             this.emit('operation-change', operation);
@@ -134,6 +135,7 @@ export class SuiteManager extends EventEmitter {
       await this.rescanInstalls();
     } catch (error) {
       console.error('[suite-manager] initial install scan failed', error);
+      this.deps.log?.error('initial-scan.failed', describeError(error));
     }
     return this.overview();
   }

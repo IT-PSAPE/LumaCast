@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Unlink } from 'lucide-react';
 import { getItemTypeLabel } from '@lumacast/composition';
-import { ReacstButton, Label } from '@lumacast/ui';
-import { FieldInput, FieldSelect } from '../../components/form/field';
-import { useConfirm } from '../../components/overlays/confirm-dialog';
+import { MusicNotes, Presentation } from '@phosphor-icons/react';
+import { Button, EmptyState, InspectorField, InspectorHeading, InspectorSection, Label, Select, useConfirm, LinkBreak } from '@lumacast/ui';
+import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
-import { Section } from './inspector-section';
 
 const NO_TEMPLATE_VALUE = '';
 
@@ -75,7 +73,7 @@ export function ItemInspector() {
       title: `Reset "${currentItem.title}" to theme?`,
       description: 'This replaces every slide’s content with the theme’s elements. Elements you added yourself will be removed.',
       confirmLabel: 'Reset',
-      destructive: true,
+      tone: 'danger',
     });
     if (!ok) return;
     try {
@@ -107,7 +105,11 @@ export function ItemInspector() {
   }
 
   if (!currentItemRef || !currentItem) {
-    return <div className="text-sm text-tertiary">No item selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No item selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   const itemLabel = getItemTypeLabel(currentItemRef.type);
@@ -115,52 +117,50 @@ export function ItemInspector() {
 
   return (
     <>
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>{itemLabel}</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <FieldInput type="text" value={titleDraft} onChange={handleTitleChange} onBlur={handleTitleBlur} />
-        </Section.Body>
-      </Section.Root>
+      <InspectorHeading icon={currentItemRef.type === 'presentation' ? <Presentation /> : <MusicNotes />} name={itemLabel} />
 
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Theme</Label.xs>
-        </Section.Header>
-        <Section.Body>
+      <InspectorSection>
+        <InspectorSection.Body>
+          <InspectorField label="Name">
+            <FieldInput type="text" ariaLabel="Name" value={titleDraft} onChange={handleTitleChange} onBlur={handleTitleBlur} />
+          </InspectorField>
           {assignedTheme ? (
             <>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-tertiary uppercase tracking-wider">Assigned Theme</span>
-                <p className="m-0 text-sm text-secondary">{assignedTheme.name}</p>
-              </div>
-              <div className="flex gap-2">
-                <ReacstButton onClick={() => { void handleResetToTheme(); }} className="flex-1">Reset To Theme</ReacstButton>
-                <ReacstButton.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <Unlink size={14} />
-                </ReacstButton.Icon>
-              </div>
+              <InspectorField label="Theme">
+                <Label.sm tone="primary" className="min-w-0 truncate" title={assignedTheme.name}>{assignedTheme.name}</Label.sm>
+              </InspectorField>
+              <InspectorSection.Row>
+                <Button onClick={() => { void handleResetToTheme(); }} className="min-w-0 flex-1">Reset to theme</Button>
+                <Button.Icon variant="ghost" size="md" label="Remove theme" onClick={handleDetachTheme}>
+                  <LinkBreak className="size-icon-md" />
+                </Button.Icon>
+              </InspectorSection.Row>
             </>
           ) : hasThemeId ? (
             <>
-              <p className="m-0 text-sm text-tertiary">Assigned theme unavailable.</p>
-              <div className="flex gap-2">
-                <div className="flex-1 min-w-0">
-                  <FieldSelect value={NO_TEMPLATE_VALUE} onChange={handleApplyTheme} options={themeOptions} />
-                </div>
-                <ReacstButton.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <Unlink size={14} />
-                </ReacstButton.Icon>
-              </div>
+              <InspectorField label="Theme">
+                <Select value={NO_TEMPLATE_VALUE} onValueChange={handleApplyTheme} className="w-full">
+                  {themeOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                </Select>
+              </InspectorField>
+              <Label.sm tone="muted">Assigned theme unavailable.</Label.sm>
+              <InspectorSection.Row>
+                <Button onClick={handleDetachTheme} className="min-w-0 flex-1">Remove theme</Button>
+              </InspectorSection.Row>
             </>
           ) : compatibleThemes.length === 0 ? (
-            <p className="m-0 text-sm text-tertiary">No compatible themes available.</p>
+            <InspectorField label="Theme">
+              <Label.sm tone="muted">No compatible themes available.</Label.sm>
+            </InspectorField>
           ) : (
-            <FieldSelect value={NO_TEMPLATE_VALUE} onChange={handleApplyTheme} options={themeOptions} />
+            <InspectorField label="Theme">
+              <Select value={NO_TEMPLATE_VALUE} onValueChange={handleApplyTheme} className="w-full">
+                {themeOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
+            </InspectorField>
           )}
-        </Section.Body>
-      </Section.Root>
+        </InspectorSection.Body>
+      </InspectorSection>
     </>
   );
 }

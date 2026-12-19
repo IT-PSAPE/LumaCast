@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { lensProfileSchema } from "./lens-profile.js";
 
+export const MAX_PHOTO_BATCH_SIZE = 10_000;
+
 export const adjustmentControls = [
   ["exposure", "Exposure", -5, 5, 0.05, "Light"],
   ["brightness", "Brightness", -100, 100, 1, "Light"],
@@ -79,7 +81,14 @@ const patchShape = Object.fromEntries(
   ]),
 ) as PatchShape;
 export const patchSchema = z.object(patchShape).strict();
+export const metadataPatchSchema = z
+  .object({
+    rating: z.number().int().min(0).max(5).optional(),
+    favorite: z.boolean().optional(),
+  })
+  .strict();
 export type Recipe = z.infer<typeof recipeSchema>;
+export type MetadataPatch = z.infer<typeof metadataPatchSchema>;
 export const neutralRecipe = (): Recipe => recipeSchema.parse({});
 export type AdjustmentKey = (typeof adjustmentControls)[number][0];
 export type ImageInfo = {
@@ -138,6 +147,32 @@ export type AppState = {
   jobs: ExportJob[];
   activity: Activity[];
 };
+/**
+ * What changed since a catalog `version`, so a client holding that version can
+ * update its photos without re-reading the catalog. `full` carries the whole
+ * state when the client has none or its version is no longer covered.
+ */
+export type AppDelta = {
+  version: number;
+  full: AppState | null;
+  /** Photos added or changed since `since` (latest values). */
+  upserts: Photo[];
+  removed: string[];
+  /** The full catalog order, present only when photos were added, removed or reordered. */
+  order: string[] | null;
+  selection: string[];
+  jobs: ExportJob[];
+  activity: Activity[];
+};
+/** A removal that can still be undone, newest batch first in listings. */
+export type RemovedBatch = {
+  id: string;
+  /** ISO time of the removal. */
+  removedAt: string;
+  photoIds: string[];
+  /** Names of the first few photos, for display. */
+  names: string[];
+};
 export type AgentSettings = {
   enabled: boolean;
   roots: string[];
@@ -152,3 +187,28 @@ export type RenderOptions = {
   format?: "jpeg" | "png" | "webp";
   quality?: number;
 };
+
+/** The recipe fields that change the image geometry; changing one invalidates the crop. */
+export const geometryFields = [
+  "rotation",
+  "straighten",
+  "flipX",
+  "flipY",
+  "lensProfile",
+  "lensDistortion",
+  "lensRed",
+  "lensBlue",
+] as const satisfies readonly (keyof Recipe)[];
+
+/** Stable identity of the geometry fields; equal keys mean equal geometry. */
+export function geometryKey(recipe: Recipe | undefined): string {
+  if (!recipe) return "";
+  return geometryFields.map((field) => JSON.stringify(recipe[field])).join("|");
+}
+
+/** Whether applying `patch` to `recipe` changes any geometry field. */
+export function geometryChanged(patch: Partial<Recipe>, recipe: Recipe): boolean {
+  return geometryFields.some(
+    (field) => field in patch && JSON.stringify(patch[field]) !== JSON.stringify(recipe[field]),
+  );
+}

@@ -15,6 +15,8 @@
 // `@lumacast/composition`, `@lumacast/automation`, `@lumacast/kernel`, or
 // this package.
 export * from './codecs';
+export * as decoders from './decoder';
+export type { Decoder, Infer } from './decoder';
 export * from './deck-bundle-manifest';
 export * from './deck-bundles';
 export * from './ndi';
@@ -26,6 +28,7 @@ export * from './project-backup';
 export * from './rpc-inputs';
 export * from './rpc-results';
 export * from './ipc';
+export * from './lyric-save-revision';
 export * from './snapshot-patch';
 export * from './agent';
 export * from './schema';

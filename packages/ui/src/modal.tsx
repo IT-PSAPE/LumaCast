@@ -1,61 +1,84 @@
-import type { ReactNode } from 'react';
+import { X } from './icons';
+import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
+import { cn } from './cn';
+import { Button } from './button';
+import { useOverlayContainer, useOverlayStackEntry } from './overlay';
+import { Body as BodyText, Heading } from './text';
 
-// The close glyph is inlined rather than pulled from an icon package: @lumacast/ui
-// may depend only on `@lumacast/kernel`, so the markup is written here. The paths
-// and stroke geometry match lucide's `X` at 24x24 / stroke-width 2, so the icon
-// renders identically at the 18px size the app stylesheet expects.
-function CloseIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </svg>
-  );
-}
+export type ModalSize = 'sm' | 'md' | 'lg';
+export type ModalPlacement = 'center' | 'top';
+
+const SIZE_CLASS: Record<ModalSize, string | undefined> = {
+  sm: 'w-[min(var(--spacing-overlay-sm),95vw)] max-h-[min(var(--spacing-overlay-height-sm),88vh)]', md: undefined,
+  lg: 'w-[min(var(--spacing-overlay-lg),95vw)] max-h-[min(var(--spacing-overlay-height-lg),92vh)]',
+};
+const PLACEMENT_CLASS: Record<ModalPlacement, string | undefined> = {
+  center: undefined, top: 'top-[12vh] [transform:translate(-50%,0)]',
+};
 
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
-  title: string;
-  children: ReactNode;
+  children?: ReactNode;
+  closeDisabled?: boolean;
+  size?: ModalSize;
+  className?: string;
+  dismissible?: boolean;
+  initialFocus?: RefObject<HTMLElement | null>;
+  role?: 'dialog' | 'alertdialog';
+  placement?: ModalPlacement;
 }
 
-// Modal is the app's dialog surface. The class names are part of the Flux
-// stylesheet contract (`.modal`, `.modal-backdrop`, `.modal-heading`) and are
-// intentionally not restyled here.
-export function Modal({ open, onClose, title, children }: ModalProps) {
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) onClose();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="modal-backdrop" />
-        <Dialog.Popup className="modal">
-          <div className="modal-heading">
-            <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close className="btn icon" aria-label="Close dialog">
-              <CloseIcon size={18} />
-            </Dialog.Close>
-          </div>
-          {children}
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+interface ModalConfig { dismissible: boolean; closeDisabled: boolean }
+const ModalContext = createContext<ModalConfig>({ dismissible: true, closeDisabled: false });
+
+function Header({ children }: { children: ReactNode }) {
+  const { dismissible, closeDisabled } = useContext(ModalContext);
+  return <div className="modal-heading">
+    <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
+    {dismissible ? <Dialog.Close render={<Button.Icon variant="ghost" size="md" label="Close dialog" disabled={closeDisabled}><X aria-hidden="true" className="size-icon-sm" /></Button.Icon>} /> : null}
+  </div>;
 }
+
+function Title({ children, className }: { children: ReactNode; className?: string }) {
+  return <Dialog.Title render={<Heading.md tone="primary" />} className={cn('modal-title', className)}>{children}</Dialog.Title>;
+}
+
+function Description({ children }: { children: ReactNode }) {
+  return <Dialog.Description render={<BodyText.md tone="secondary" />} className="modal-description mt-0.5">{children}</Dialog.Description>;
+}
+
+function Body({ children, className }: { children?: ReactNode; className?: string }) {
+  return <div className={cn('min-h-0 flex-1', className)}>{children}</div>;
+}
+
+function Footer({ children, className }: { children?: ReactNode; className?: string }) {
+  return <div className={cn('flex flex-none items-center justify-end gap-2 border-t border-primary px-4 py-3', className)}>{children}</div>;
+}
+
+function ModalRoot({
+  open, onClose, children, closeDisabled = false, size = 'md', className,
+  dismissible = true, initialFocus, role = 'dialog', placement = 'center',
+}: ModalProps) {
+  const { zIndex, backdropZIndex, isTopmost } = useOverlayStackEntry(open, 'modal');
+  const container = useOverlayContainer();
+  return <Dialog.Root open={open} onOpenChange={(v, details) => {
+    if (v || closeDisabled) return;
+    if (!dismissible && (details.reason === 'escape-key' || details.reason === 'outside-press')) return;
+    if (details.reason === 'escape-key' && !isTopmost) return;
+    onClose();
+  }}>
+    <Dialog.Portal container={container}>
+      <Dialog.Backdrop className="modal-backdrop pointer-events-auto" style={{ zIndex: backdropZIndex }} />
+      <Dialog.Popup className={cn('modal pointer-events-auto', SIZE_CLASS[size], PLACEMENT_CLASS[placement], className)}
+        style={{ zIndex }} initialFocus={initialFocus} role={role}>
+        <ModalContext.Provider value={{ dismissible, closeDisabled }}>
+          {children}
+        </ModalContext.Provider>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+export const Modal = Object.assign(ModalRoot, { Header, Title, Description, Body, Footer });

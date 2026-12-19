@@ -1,25 +1,31 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useMemo, useRef } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { Stage } from '@lumacast/composition';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
-import { ContextMenu, useContextMenuTrigger } from '../../../components/overlays/context-menu';
-import { useConfirm } from '../../../components/overlays/confirm-dialog';
+import { ContextMenu, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '../../../components/form/rename-field';
 import { Thumbnail } from '../../../components/display/thumbnail';
 import { SceneFrame } from '../../../components/display/scene-frame';
-import { buildRenderScene } from '../../canvas/build-render-scene';
+import { buildRenderScene } from '../../../rendering/build-render-scene';
 import { useStageEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useMediaProxyMap } from '../../../hooks/use-media-proxy-map';
+import type { SelectionModifiers } from '@lumacast/selection';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export interface StageCardProps {
   stage: Stage;
-  index: number;
   isActive: boolean;
+  isResourceSelected?: boolean;
   onActivate: (id: Id | null) => void;
   onEdit: (id: Id) => void;
+  onSelectionClick?: (id: Id, modifiers: SelectionModifiers) => boolean;
+  onContextMenuTarget?: (id: Id) => void;
+  onDeleteResource?: (id: Id) => Promise<void> | void;
+  onDuplicateResource?: (id: Id) => Promise<void> | void;
 }
 
-export function StageCardBody({ stage, index, isActive, onActivate, onEdit }: StageCardProps) {
+export function StageCardBody({ stage, isActive, isResourceSelected, onActivate, onEdit, onSelectionClick, onContextMenuTarget, onDeleteResource, onDuplicateResource }: StageCardProps) {
   const { updateStageDraft, deleteStage, duplicateStage } = useStageEditor();
   const mediaProxyBySource = useMediaProxyMap();
   const scene = useMemo(
@@ -32,14 +38,29 @@ export function StageCardBody({ stage, index, isActive, onActivate, onEdit }: St
   );
   const renameRef = useRef<RenameFieldHandle>(null);
   const confirm = useConfirm();
-  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete(); } });
+  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
 
-  function handleActivate() {
+  function handleActivate(event: React.MouseEvent<HTMLDivElement>) {
+    const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    if (onSelectionClick?.(stage.id, modifiers)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     onActivate(isActive ? null : stage.id);
   }
 
-  function handleEdit() {
+  function openEditor() {
     onEdit(stage.id);
+  }
+
+  function handleEdit(event: React.MouseEvent<HTMLDivElement>) {
+    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    openEditor();
   }
 
   function handleRename(next: string) {
@@ -47,41 +68,75 @@ export function StageCardBody({ stage, index, isActive, onActivate, onEdit }: St
   }
 
   async function handleDelete() {
+    if (onDeleteResource) {
+      await onDeleteResource(stage.id);
+      return;
+    }
     const ok = await confirm({
       title: `Delete "${stage.name}"?`,
       description: 'This stage layout will be permanently removed.',
       confirmLabel: 'Delete',
-      destructive: true,
+      tone: 'danger',
     });
     if (ok) await deleteStage(stage.id);
   }
 
+  async function handleDuplicate() {
+    if (onDuplicateResource) {
+      await onDuplicateResource(stage.id);
+      return;
+    }
+    await duplicateStage(stage.id);
+  }
+
   return (
     <>
-      <div {...triggerHandlers} ref={triggerRef} className="rounded-xs focus-visible:ring-2 focus-visible:ring-brand">
-        <Thumbnail.Tile onClick={handleActivate} onDoubleClick={handleEdit} selected={isActive}>
+      <div
+        {...triggerHandlers}
+        ref={triggerRef}
+        tabIndex={-1}
+        onContextMenuCapture={() => onContextMenuTarget?.(stage.id)}
+        onKeyDownCapture={(event) => {
+          if (isCollectionContextMenuShortcut(event)) onContextMenuTarget?.(stage.id);
+        }}
+        onTouchStartCapture={() => onContextMenuTarget?.(stage.id)}
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
+      >
+        <Thumbnail.Tile
+          data-context-menu-delete-trigger=""
+          data-shortcut-id={stage.id}
+          onClick={handleActivate}
+          onDoubleClick={handleEdit}
+          onKeyDown={(event) => {
+            if (!handleCollectionItemShortcut(event, {
+              onToggle: () => { onSelectionClick?.(stage.id, { ctrlKey: true }); },
+              onRename: () => renameRef.current?.startEditing(),
+              onDuplicate: () => { void handleDuplicate().catch(() => undefined); },
+            })) triggerHandlers.onKeyDown(event);
+          }}
+          selected={isActive || Boolean(isResourceSelected)}
+        >
           <Thumbnail.Body>
             <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
               <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />
             </SceneFrame>
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-sm font-semibold tabular-nums text-secondary">{index + 1}</span>
-              <RenameField ref={renameRef} value={stage.name} onValueChange={handleRename} className="label-xs" />
-            </div>
+            <RenameField ref={renameRef} value={stage.name} onValueChange={handleRename} className="text-label-sm" />
           </Thumbnail.Caption>
         </Thumbnail.Tile>
       </div>
       <ContextMenu.Portal>
         <ContextMenu.Menu>
-          <ContextMenu.Item onSelect={handleEdit}>Edit</ContextMenu.Item>
+          <ContextMenu.Item onSelect={openEditor}>Edit</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => { duplicateStage(stage.id); }}>Duplicate</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => { void handleDuplicate().catch(() => undefined); }}>Duplicate</ContextMenu.Item>
           <ContextMenu.Separator />
-          <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete(); }}>Delete</ContextMenu.Item>
+          <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete().catch(() => undefined); }}>Delete</ContextMenu.Item>
         </ContextMenu.Menu>
       </ContextMenu.Portal>
     </>
   );
 }
+
+export const StageCard = withContextMenu(StageCardBody, 'StageCard', { memo: true });

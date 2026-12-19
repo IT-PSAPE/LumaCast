@@ -56,7 +56,7 @@ export interface StagePanelControllerDeps {
   selectedElement: SlideElement | null;
   elementDraft: StagePanelElementDraft | null;
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
-  importMedia: (files: FileList) => Promise<void>;
+  importMedia: (files: FileList, kind?: 'image' | 'video') => Promise<void>;
   mediaAssets: MediaAsset[];
 }
 
@@ -104,8 +104,8 @@ export function useStagePanelController({
     }
   }, [createFromMedia]);
 
-  const importAssets = useCallback(async (files: FileList) => {
-    await importMedia(files);
+  const importAssets = useCallback(async (files: FileList, kind?: 'image' | 'video') => {
+    await importMedia(files, kind);
   }, [importMedia]);
 
   return {

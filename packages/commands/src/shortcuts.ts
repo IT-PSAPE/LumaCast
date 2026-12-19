@@ -34,6 +34,10 @@ export type ShortcutActionId =
   | 'globalUndo'
   | 'globalRedo'
   | 'openCommandPalette'
+  | 'openSettings'
+  | 'openShortcuts'
+  | 'switchWorkbenchMode'
+  | 'focusNextPanel'
   | 'setSlideBrowserMode'
   | 'takeSlide'
   | 'deleteSelected'
@@ -43,6 +47,7 @@ export type ShortcutActionId =
   | 'nudgeUp'
   | 'nudgeDown'
   | 'activateSlide'
+  | 'clearAllLayers'
   | 'groupSelection'
   | 'ungroupSelection';
 
@@ -139,13 +144,29 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     accelerator: { mac: 'Cmd+K', other: 'Ctrl+K' },
   },
   {
+    id: 'openSettings', label: 'Open settings', category: 'navigation', context: 'always',
+    key: ',', modifiers: { meta: true }, accelerator: { mac: 'Cmd+,', other: 'Ctrl+,' },
+  },
+  {
+    id: 'openShortcuts', label: 'Open shortcuts', category: 'navigation', context: 'always',
+    key: '/', modifiers: { meta: true }, accelerator: { mac: 'Cmd+/', other: 'Ctrl+/' },
+  },
+  {
+    id: 'switchWorkbenchMode', label: 'Switch page', category: 'view', context: 'always',
+    key: '1-7', modifiers: { meta: true }, accelerator: { mac: 'Cmd+1–7', other: 'Ctrl+1–7' },
+  },
+  {
+    id: 'focusNextPanel', label: 'Move focus to next panel', category: 'navigation', context: 'always',
+    key: 'F6', modifiers: { shift: 'any' }, accelerator: { mac: 'F6 / Shift+F6', other: 'F6 / Shift+F6' },
+  },
+  {
     id: 'setSlideBrowserMode',
     label: 'Switch slide view (grid / list)',
     category: 'view',
     context: 'always',
     key: '1-2',
     modifiers: { meta: false, alt: true, shift: false },
-    accelerator: { mac: 'Alt+1-2', other: 'Alt+1-2' },
+    accelerator: { mac: 'Option+1–2', other: 'Alt+1–2' },
   },
   {
     id: 'takeSlide',
@@ -212,12 +233,24 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   },
   {
     id: 'activateSlide',
-    label: 'Take slide by index',
+    label: 'Activate slide by number',
     category: 'playback',
     context: 'always',
     key: '1-9',
     modifiers: { meta: false, shift: false, alt: false },
     accelerator: { mac: '1-9', other: '1-9' },
+  },
+  {
+    // Black output: stops audio and clears every layer. A chord (never a bare
+    // key) so a stray keypress cannot blank a live show; Backspace alone is
+    // deleteSelected and exact-match modifiers keep the two apart.
+    id: 'clearAllLayers',
+    label: 'Clear all layers (black output)',
+    category: 'playback',
+    context: 'always',
+    key: 'Backspace',
+    modifiers: { meta: true, shift: true, alt: false },
+    accelerator: { mac: 'Cmd+Shift+Backspace', other: 'Ctrl+Shift+Backspace' },
   },
   {
     id: 'groupSelection',

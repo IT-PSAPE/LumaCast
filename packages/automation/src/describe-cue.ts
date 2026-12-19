@@ -27,20 +27,56 @@ export interface DescribeCueContext {
   overlays: Pick<Overlay, 'id' | 'name'>[];
   stages: Pick<Stage, 'id' | 'name'>[];
   mediaAssets: Pick<MediaAsset, 'id' | 'name' | 'type'>[];
-  macros?: Array<{ id: Id; name: string }>;
+  automations?: Array<{ id: Id; name: string }>;
 }
+
+/** What a cue does, without its identity: an unsaved cue can be described too. */
+export type DescribedCue = Pick<Cue, 'kind' | 'payload'>;
 
 // Build a human-readable label for a cue. Cues have no stored name — the
 // kind + payload IS the identity, so this derivation is what the user sees
-// throughout the macro editor, slide menu, and bindings list.
-export function describeCue(cue: Cue | undefined, context: DescribeCueContext): string {
+// throughout the automation editor, slide menu, and bindings list.
+export function describeCue(cue: DescribedCue | undefined, context: DescribeCueContext): string {
   if (!cue) return 'Unknown cue';
   const kindLabel = CUE_KIND_LABELS[cue.kind];
   const target = describeTarget(cue, context);
   return target ? `${kindLabel} → ${target}` : kindLabel;
 }
 
-function describeTarget(cue: Cue, context: DescribeCueContext): string | null {
+const CLEARED: Partial<Record<CueKind, string>> = {
+  'overlay.clearAll': 'All overlays',
+  'video.clear': 'Video',
+  'audio.clear': 'Audio',
+  'stage.clear': 'Stage',
+  'layer.clearAll': 'All layers',
+};
+
+/** What a cue still needs, worded as the thing to do. Kinds without a target have none. */
+export const CUE_TARGET_PROMPTS: Partial<Record<CueKind, string>> = {
+  'overlay.activate': 'Choose an overlay',
+  'overlay.clear': 'Choose an overlay',
+  'mediaLayer.set': 'Choose an image or video',
+  'video.arm': 'Choose a video',
+  'audio.arm': 'Choose audio',
+  'stage.set': 'Choose a stage',
+};
+
+/** A cue on two lines: what it does, and to what. `needsTarget` when that is not chosen or no longer exists. */
+export function describeCueLines(cue: DescribedCue, context: DescribeCueContext): { action: string; target: string; needsTarget: boolean } {
+  const cleared = CLEARED[cue.kind];
+  if (cleared) return { action: 'Clear', target: cleared, needsTarget: false };
+  if (cue.kind === 'flow.lifecycle') {
+    const { action = 'cancel', target = '*' } = cue.payload as { action?: LifecycleAction; target?: LifecycleTarget };
+    const name = target === '*' ? 'All active automations' : findName(context.automations ?? [], target);
+    return { action: LIFECYCLE_ACTION_LABELS[action], target: name ?? 'Choose an automation', needsTarget: name === null };
+  }
+  const target = describeTarget(cue, context);
+  const prompt = CUE_TARGET_PROMPTS[cue.kind];
+  if (target === null) return { action: CUE_KIND_LABELS[cue.kind], target: prompt ?? '', needsTarget: prompt !== undefined };
+  return { action: CUE_KIND_LABELS[cue.kind], target: cue.kind === 'layer.clear' ? target.charAt(0).toUpperCase() + target.slice(1) : target, needsTarget: false };
+}
+
+function describeTarget(cue: DescribedCue, context: DescribeCueContext): string | null {
   switch (cue.kind) {
     case 'overlay.activate':
     case 'overlay.clear': {
@@ -66,8 +102,8 @@ function describeTarget(cue: Cue, context: DescribeCueContext): string | null {
       if (!action) return null;
       const actionLabel = LIFECYCLE_ACTION_LABELS[action];
       if (target === '*') return `${actionLabel} all active`;
-      const macroName = target ? findName(context.macros ?? [], target) : null;
-      return `${actionLabel} ${macroName ?? 'macro'}`;
+      const automationName = target ? findName(context.automations ?? [], target) : null;
+      return `${actionLabel} ${automationName ?? 'automation'}`;
     }
     default:
       return null;

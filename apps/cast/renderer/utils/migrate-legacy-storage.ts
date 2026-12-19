@@ -26,7 +26,7 @@ export function migrateLegacyRecastStorage(): void {
 // One-shot removal of localStorage keys orphaned by #219's destruction of
 // collections/libraries/playlist-groups: `lumacast.bin.activeCollection.*`
 // (one per former bin kind — deck/image/video/audio/theme/overlay/stage/
-// macro), and the library panel's expand-state/view-toggle keys. Unlike
+// automation), and the library panel's expand-state/view-toggle keys. Unlike
 // migrateLegacyRecastStorage above this doesn't rename anything forward —
 // there is no replacement value for a dead concept — it just deletes.
 // Runs once at startup; a no-op once the keys are gone.

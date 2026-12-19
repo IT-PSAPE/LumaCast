@@ -209,7 +209,7 @@ export function readManifestVersion(manifestPath) {
   try {
     manifest = JSON.parse(raw);
   } catch (error) {
-    throw new Error(`App manifest ${manifestPath} is not valid JSON: ${error.message}`);
+    throw new Error(`App manifest ${manifestPath} is not valid JSON: ${error.message}`, { cause: error });
   }
 
   const version = manifest?.version;

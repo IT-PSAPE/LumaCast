@@ -4,7 +4,8 @@
 // in export-engine.ts; this module is what that engine's decisions are
 // tested against.
 import { findContainer } from '../../../shared/export-presets';
-import type { ExportAudioCodec, ExportContainer, ExportQuality, ExportVideoCodec } from '../../../shared/export-presets';
+import type { ChordProject } from '../../../shared/project';
+import type { ExportAudioCodec, ExportSettings, ExportContainer, ExportQuality, ExportVideoCodec } from '../../../shared/export-presets';
 
 export interface FramePlan {
   count: number;
@@ -17,6 +18,29 @@ export function planFrames(durationMs: number, fps: number): FramePlan {
   const safeDurationMs = Math.max(0, durationMs);
   const count = Math.max(1, Math.ceil((safeDurationMs / 1000) * safeFps));
   return { count, frameDurationS: 1 / safeFps };
+}
+
+export interface MissingExportMedia {
+  audio: boolean;
+  background: boolean;
+}
+
+/**
+ * Referenced media this export would need but cannot read. A project with no
+ * audio at all is not "missing" (that export is simply silent); a project that
+ * names an audio or background file whose URL did not resolve is.
+ */
+export function missingExportMedia(
+  project: ChordProject,
+  media: { audioUrl: string | null; backgroundUrl: string | null },
+  settings: ExportSettings,
+): MissingExportMedia {
+  const needsAudio = settings.kind === 'audio' || (settings.kind === 'video' && settings.includeAudio);
+  const needsBackground = settings.kind !== 'audio';
+  return {
+    audio: needsAudio && project.audio !== null && media.audioUrl === null,
+    background: needsBackground && project.background.kind !== 'color' && media.backgroundUrl === null,
+  };
 }
 
 export function videoCodecsForContainer(container: ExportContainer): readonly ExportVideoCodec[] {

@@ -165,33 +165,21 @@ export function createScheduleRuntime(
     const currentTimeMs = currentTimeSec * 1000;
     const marker = resolveAudioMarker(schedule.markers, currentTimeMs);
     const markerId = marker ? `${schedule.itemRef?.type}:${schedule.itemRef?.id}:${marker.id}:${marker.slideId}` : null;
-    let playing = false;
+    let playing: boolean;
     try {
       playing = audio.isPlaying();
     } catch {
       playing = false;
     }
 
-    if (!playing) {
-      // Pause freezes: only a seek after playback began resolves a new
-      // destination, even while paused. Unchanged markers never refire.
-      const timeChanged = currentTimeSec !== state.prevAudioTime;
-      if (state.hasPlayedAudio && timeChanged && markerId !== state.lastAudioMarkerId) {
-        state.lastAudioMarkerId = markerId;
-        if (marker?.slideId) {
-          fireSlideTransition(slides, schedule.itemRef, marker.slideId);
-        }
-      }
-      state.prevAudioTime = currentTimeSec;
-      return;
-    }
-
-    // Playing: the first playing tick resolves the marker at zero/latest
-    // (lastAudioMarkerId starts null). Later ticks fire only when the
-    // resolved marker changes — forward seeks land on the destination only,
-    // backward seeks and loop wraps restore the latest marker.
-    state.hasPlayedAudio = true;
-    if (markerId !== state.lastAudioMarkerId) {
+    // Paused: freezes, so only a seek after playback began resolves a new
+    // destination. Playing: the first tick resolves the marker at zero/latest
+    // (lastAudioMarkerId starts null); later ticks fire only when the resolved
+    // marker changes - forward seeks land on the destination only, backward
+    // seeks and loop wraps restore the latest marker. Unchanged markers never refire.
+    if (playing) state.hasPlayedAudio = true;
+    const mayFire = playing || (state.hasPlayedAudio && currentTimeSec !== state.prevAudioTime);
+    if (mayFire && markerId !== state.lastAudioMarkerId) {
       state.lastAudioMarkerId = markerId;
       if (marker?.slideId) {
         fireSlideTransition(slides, schedule.itemRef, marker.slideId);
@@ -320,18 +308,6 @@ export function createScheduleRuntime(
     start(schedule, anchor);
   }
 
-  function getActiveSchedule(): PlaybackSchedule | null {
-    return state.schedule;
-  }
-
-  function isSuspended(): boolean {
-    return state.suspended;
-  }
-
-  function isScheduleActivation(): boolean {
-    return state._activationFromSchedule;
-  }
-
   return {
     tick,
     onManualSlide,
@@ -339,9 +315,9 @@ export function createScheduleRuntime(
     stop,
     resume,
     setActiveSchedule,
-    getActiveSchedule,
-    isSuspended,
-    isScheduleActivation,
+    getActiveSchedule: () => state.schedule,
+    isSuspended: () => state.suspended,
+    isScheduleActivation: () => state._activationFromSchedule,
   };
 }
 

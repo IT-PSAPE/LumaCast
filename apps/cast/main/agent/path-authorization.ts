@@ -82,6 +82,8 @@ const WAVE_SIGNATURE = ascii('WAVE');
 const FTYP_SIGNATURE = ascii('ftyp');
 /** `ftyp` brands that mean "audio in an MP4 container" rather than video. */
 const AUDIO_FTYP_BRANDS = new Set(['M4A ', 'M4B ']);
+/** Image formats also use ISO base media containers. */
+const IMAGE_FTYP_BRANDS = new Set(['avif', 'avis', 'heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1']);
 
 function matchesAt(buffer: Buffer, offset: number, signature: Buffer): boolean {
   if (buffer.length < offset + signature.length) return false;
@@ -91,6 +93,8 @@ function matchesAt(buffer: Buffer, offset: number, signature: Buffer): boolean {
 /** MPEG audio frame sync: 0xFF followed by a byte whose top nibble is also all-ones. */
 function detectMp3FrameSync(buffer: Buffer): SniffedMediaType | null {
   if (buffer.length < 2) return null;
+  // UTF-16 byte order marks are not MPEG frame headers.
+  if (buffer[1] === 0xfe || buffer[1] === 0xff) return null;
   return buffer[0] === 0xff && (buffer[1] & 0xf0) === 0xf0 ? 'audio' : null;
 }
 
@@ -102,23 +106,119 @@ function detectRiff(buffer: Buffer): SniffedMediaType | null {
   return null;
 }
 
-/** ISO base media containers (`ftyp` at offset 4): mp4/m4v/mov are video, m4a/m4b are audio. */
+/** ISO base media containers (`ftyp` at offset 4), including image and audio containers. */
 function detectFtyp(buffer: Buffer): SniffedMediaType | null {
-  if (!matchesAt(buffer, 4, FTYP_SIGNATURE)) return null;
+  if (buffer.length < 12 || !matchesAt(buffer, 4, FTYP_SIGNATURE)) return null;
   const brand = buffer.subarray(8, 12).toString('ascii');
-  return AUDIO_FTYP_BRANDS.has(brand) ? 'audio' : 'video';
+  if (AUDIO_FTYP_BRANDS.has(brand)) return 'audio';
+  return IMAGE_FTYP_BRANDS.has(brand) ? 'image' : 'video';
 }
 
-/** SVG is text, not a binary format: sniff the first 1 KiB for an `<svg` (optionally after an `<?xml` prolog). */
+/** AIFF and AIFF-C are audio in an IFF container. */
+function detectAiff(buffer: Buffer): SniffedMediaType | null {
+  if (!matchesAt(buffer, 0, ascii('FORM'))) return null;
+  return matchesAt(buffer, 8, ascii('AIFF')) || matchesAt(buffer, 8, ascii('AIFC')) ? 'audio' : null;
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const XML_NAME = /^[A-Za-z_:][A-Za-z0-9_.:-]*/;
+const XML_SPACE = /[\t\n\r ]/;
+
+function skipXmlSpace(text: string, offset: number): number {
+  while (offset < text.length && XML_SPACE.test(text[offset])) offset += 1;
+  return offset;
+}
+
+/** Skip a DOCTYPE without resolving external identifiers or entities. */
+function endOfDoctype(text: string, offset: number): number | null {
+  let quote = '';
+  let subsetDepth = 0;
+  for (let i = offset; i < text.length; i += 1) {
+    const char = text[i];
+    if (quote) {
+      if (char === quote) quote = '';
+    } else if (text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      if (end < 0) return null;
+      i = end + 2;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '[') {
+      subsetDepth += 1;
+    } else if (char === ']') {
+      if (subsetDepth === 0) return null;
+      subsetDepth -= 1;
+    } else if (char === '>' && subsetDepth === 0) {
+      return i + 1;
+    }
+  }
+  return null;
+}
+
+/** Read only the root start tag and its namespace declarations. */
+function isSvgRoot(text: string, offset: number, doctype: string | null): boolean {
+  if (text[offset] !== '<') return false;
+  const name = XML_NAME.exec(text.slice(offset + 1))?.[0];
+  if (!name || (doctype && doctype !== name)) return false;
+  const parts = name.split(':');
+  if (parts.length > 2 || parts[parts.length - 1] !== 'svg'
+    || (parts.length === 2 && !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(parts[0]))) return false;
+  const namespaceAttribute = parts.length === 2 ? `xmlns:${parts[0]}` : 'xmlns';
+  let namespace: string | undefined;
+  let cursor = offset + 1 + name.length;
+  const attributes = new Set<string>();
+  while (cursor < text.length) {
+    const next = skipXmlSpace(text, cursor);
+    if (text[next] === '>' || text.startsWith('/>', next)) {
+      return namespace === SVG_NAMESPACE || (parts.length === 1 && namespace === undefined);
+    }
+    if (next === cursor) return false;
+    const attribute = XML_NAME.exec(text.slice(next))?.[0];
+    if (!attribute || attributes.has(attribute)) return false;
+    attributes.add(attribute);
+    cursor = skipXmlSpace(text, next + attribute.length);
+    if (text[cursor] !== '=') return false;
+    cursor = skipXmlSpace(text, cursor + 1);
+    const quote = text[cursor];
+    if (quote !== '"' && quote !== "'") return false;
+    const end = text.indexOf(quote, cursor + 1);
+    if (end < 0 || text.slice(cursor + 1, end).includes('<')) return false;
+    if (attribute === namespaceAttribute) namespace = text.slice(cursor + 1, end);
+    cursor = end + 1;
+  }
+  return false;
+}
+
+/** SVG is identified by its XML root, after bounded preamble and comment handling. */
 function detectSvg(buffer: Buffer): SniffedMediaType | null {
-  const head = buffer
-    .subarray(0, Math.min(buffer.length, 1024))
-    .toString('utf-8')
-    .replace(/^\uFEFF/, '')
-    .trimStart()
-    .toLowerCase();
-  if (head.startsWith('<svg')) return 'image';
-  if (head.startsWith('<?xml') && head.includes('<svg')) return 'image';
+  const encoding = buffer[0] === 0xff && buffer[1] === 0xfe ? 'utf-16le'
+    : buffer[0] === 0xfe && buffer[1] === 0xff ? 'utf-16be' : 'utf-8';
+  const text = new TextDecoder(encoding).decode(buffer);
+  let offset = skipXmlSpace(text, 0);
+  let doctype: string | null = null;
+  while (offset < text.length) {
+    if (text.startsWith('<!--', offset)) {
+      const end = text.indexOf('-->', offset + 4);
+      if (end < 0) return null;
+      offset = end + 3;
+    } else if (text.startsWith('<?', offset)) {
+      if (!/^<\?[A-Za-z_:][A-Za-z0-9_.:-]*(?:[\t\n\r ]|\?>)/.test(text.slice(offset))) return null;
+      const end = text.indexOf('?>', offset + 2);
+      if (end < 0) return null;
+      offset = end + 2;
+    } else if (text.startsWith('<!DOCTYPE', offset)) {
+      if (doctype) return null;
+      const match = /^<!DOCTYPE[\t\n\r ]+([A-Za-z_:][A-Za-z0-9_.:-]*)(?=[\t\n\r >]|\[)/.exec(text.slice(offset));
+      if (!match) return null;
+      doctype = match[1];
+      const end = endOfDoctype(text, offset + match[0].length);
+      if (end === null) return null;
+      offset = end;
+    } else {
+      return isSvgRoot(text, offset, doctype) ? 'image' : null;
+    }
+    offset = skipXmlSpace(text, offset);
+  }
   return null;
 }
 
@@ -135,6 +235,7 @@ const DETECTORS: ReadonlyArray<(buffer: Buffer) => SniffedMediaType | null> = [
   detectMp3FrameSync,
   detectRiff,
   detectFtyp,
+  detectAiff,
   detectSvg,
 ];
 
@@ -149,15 +250,33 @@ async function readHead(filePath: string, maxBytes: number): Promise<Buffer> {
   }
 }
 
+/** Probe containers whose tracks determine whether they are audio or video. */
+async function detectContainerTracks(filePath: string, ogg: boolean): Promise<SniffedMediaType | null> {
+  try {
+    const { parseFile } = await import('music-metadata');
+    const { format } = await parseFile(filePath, { skipCovers: true, duration: false });
+    if (format.hasVideo === true) return 'video';
+    // The MP4 parser defaults hasAudio to true even for video-only or empty
+    // containers. Require a real audio track for MP4 and WebM files.
+    if (format.hasAudio === true && (ogg || format.trackInfo.some((track) => track.type === 2))) return 'audio';
+  } catch {
+    // A malformed or unsupported container is not valid media.
+  }
+  return null;
+}
+
 /**
- * Identifies a media file by its magic bytes — never its extension or a
- * caller-declared type, both of which are trivial to fake. Reads at most the
- * first 64 KiB of the file, far more than any signature below needs (the
- * deepest, an `ftyp` brand, sits at offset 8).
+ * Identify media from its contents. The initial read is limited to 64 KiB.
+ * Track metadata is also inspected for containers that can hold audio or video.
  */
 export async function sniffMediaType(filePath: string): Promise<SniffedMediaType | null> {
   const buffer = await readHead(filePath, SNIFF_BYTES);
   if (buffer.length === 0) return null;
+  if (matchesAt(buffer, 0, EBML_SIGNATURE) || matchesAt(buffer, 0, OGG_SIGNATURE)) {
+    return detectContainerTracks(filePath, matchesAt(buffer, 0, OGG_SIGNATURE));
+  }
+  const ftyp = detectFtyp(buffer);
+  if (ftyp && ftyp !== 'image') return detectContainerTracks(filePath, false);
   for (const detect of DETECTORS) {
     const type = detect(buffer);
     if (type) return type;
@@ -178,7 +297,7 @@ interface DenyRule {
 
 function safeRealpathSync(candidate: string): string {
   try {
-    return fs.realpathSync(candidate);
+    return fs.realpathSync.native(candidate);
   } catch {
     return candidate;
   }
@@ -239,9 +358,9 @@ function buildDenyRules(homeDir: string, platform: NodeJS.Platform): DenyRule[] 
   ];
 
   if (platform === 'win32') {
-    rules.push({ root: 'C:\\Windows' });
+    rules.push({ root: safeRealpathSync('C:\\Windows') });
     const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
-    if (systemRoot) rules.push({ root: systemRoot });
+    if (systemRoot) rules.push({ root: safeRealpathSync(systemRoot) });
   }
 
   return rules;
@@ -365,7 +484,9 @@ export class PathAuthorizer {
     for (const root of this.getAllowedRoots()) {
       let realRoot: string;
       try {
-        realRoot = fs.realpathSync(root);
+        // Match fs.promises.realpath on the file, including Windows long names
+        // and on-disk casing. Keep the containment check case-sensitive.
+        realRoot = fs.realpathSync.native(root);
       } catch {
         continue;
       }

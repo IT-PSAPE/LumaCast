@@ -329,3 +329,52 @@ export function createDefaultThemeElements(ownerType: ThemeOwnerType, ownerId: I
     updatedAt: now,
   }];
 }
+
+/** The text box a lyric slide gets when no theme supplies one. */
+export const DEFAULT_LYRIC_TEXT_BOX = {
+  x: 76.5,
+  y: 820,
+  width: 1767,
+  height: 210,
+  fontFamily: 'Arial',
+  fontWeight: '700',
+  fontSize: 81,
+  lineHeight: 1.2,
+} as const;
+
+/** A fresh, unthemed lyric text element in {@link DEFAULT_LYRIC_TEXT_BOX}. */
+export function createLyricTextElement(slideId: Id, text: string, now: string): SlideElement {
+  const box = DEFAULT_LYRIC_TEXT_BOX;
+  return {
+    id: createId(),
+    slideId,
+    type: 'text',
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    rotation: 0,
+    opacity: 1,
+    zIndex: 20,
+    layer: 'content',
+    payload: {
+      text,
+      fontFamily: box.fontFamily,
+      fontSize: box.fontSize,
+      color: '#FFFFFF',
+      alignment: 'center',
+      verticalAlign: 'middle',
+      lineHeight: box.lineHeight,
+      caseTransform: 'none',
+      weight: box.fontWeight,
+      visible: true,
+      locked: false,
+      fillEnabled: false,
+      fillColor: '#00000000',
+      strokeEnabled: false,
+      shadowEnabled: false,
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+}

@@ -1,61 +1,70 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { ScrollArea } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
 import { useDeckBrowser } from './deck-browser-context';
 import { SortableList, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
 import { getSlideVisualState } from '../../utils/slides';
-import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { VirtualizedThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
-import { SlideGridTile } from './slide-grid-tile';
+import { SlideGridTile } from './slide-grid-tile-body';
 import { SortableSlideGridTile } from './sortable-slide-grid-tile';
-import { useSlideReorder } from './use-slide-reorder';
-import { useSlideRangeSelection } from '../../hooks/use-slide-range-selection';
+import { useSlideReorder, useSlideReorderTargets } from './use-slide-reorder';
+import { useSlideListSelection } from './use-slide-list-selection';
+import type { SlideBrowserIntegrations } from './slide-browser-integrations';
+import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
-export function SingleSlideGrid() {
-  const { currentItemRef, currentOutputItemRef, isDetachedDeckBrowser } = useNavigation();
-  const { slides: persistedSlides, currentSlideIndex, liveSlideIndex, slideElementsById, activateSlide, setCurrentSlideIndex, reorderSlide } = useSlides();
+export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIntegrations }) {
+  const { currentItemRef } = useNavigation();
+  const { slides: persistedSlides, currentSlideIndex, browsedLiveSlideId, slideElementsById, activateSlide, setCurrentSlideIndex, reorderSlide, duplicateSlide, deleteSlide } = useSlides();
   const getThumbnailScene = useThumbnailScene();
   const { gridItemSize } = useDeckBrowser();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const menuRootRef = useMemo(() => ({
+    get current() { return viewportRef.current?.closest<HTMLElement>('[data-shortcut-panel="slide-browser"]') ?? viewportRef.current; },
+  }), []);
   const virtualScrollToRowIndexRef = useRef<((index: number) => void) | null>(null);
   const getScrollElement = useCallback(() => viewportRef.current, []);
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToRowIndexRef.current?.(Math.floor(index / gridItemSize));
   }, [gridItemSize]);
-  const showLiveState = !isDetachedDeckBrowser && itemRefsEqual(currentItemRef, currentOutputItemRef);
-  const { items: slides, dnd } = useSlideReorder(persistedSlides, reorderSlide);
-  const slideIds = useMemo(() => slides.map((slide) => slide.id), [slides]);
-  const selection = useSlideRangeSelection(
-    slideIds,
+  const { selectedIds, selection, handleSelectionKeys, menuActions } = useSlideListSelection({
+    slides: persistedSlides,
     currentSlideIndex,
-    currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
+    scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
+    duplicateSlide,
+    deleteSlide,
+  });
+  useFocusedMenuActions(menuRootRef, menuActions,
+    (target) => target === menuRootRef.current || Boolean(viewportRef.current?.contains(target)));
+  const { items: slides, dnd: sortableDnd } = useSlideReorder(
+    persistedSlides,
+    reorderSlide,
+    selectedIds,
+    persistedSlides[currentSlideIndex]?.id ?? null,
+    setCurrentSlideIndex,
   );
+  const dnd = useSlideReorderTargets(persistedSlides, sortableDnd);
   const virtualizedGrid = useMemo(() => ({ columns: gridItemSize }), [gridItemSize]);
-  const onKeyboardMoveToIndex = useCallback((index: number) => {
-    if (slides[index]?.runtimeBlank) return;
-    dnd.onKeyboardMoveToIndex(index);
-  }, [dnd.onKeyboardMoveToIndex, slides]);
   const virtualizedKeyboard = useMemo(() => ({
     columns: gridItemSize,
-    onMoveToIndex: onKeyboardMoveToIndex,
+    onMoveToIndex: dnd.onKeyboardMoveToIndex,
     scrollToIndex,
-  }), [onKeyboardMoveToIndex, gridItemSize, scrollToIndex]);
+  }), [dnd.onKeyboardMoveToIndex, gridItemSize, scrollToIndex]);
   const activeSlideIndex = dnd.activeId ? slides.findIndex((slide) => slide.id === dnd.activeId) : -1;
   const activeSlide = activeSlideIndex === -1 ? null : slides[activeSlideIndex];
   const activeElements = activeSlide ? slideElementsById.get(activeSlide.id) ?? [] : [];
   const activeScene = activeSlide ? getThumbnailScene(activeSlide.id, 'show') : null;
   const activeState = activeSlide ? getSlideVisualState(
     activeSlideIndex,
-    showLiveState ? liveSlideIndex : -1,
+    activeSlide.id === browsedLiveSlideId ? activeSlideIndex : -1,
     currentSlideIndex,
     activeElements,
   ) : null;
 
   return (
-    <ScrollArea.Root scrollPadding={16}>
-      <ScrollArea.Viewport ref={viewportRef} className="p-2">
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2 scroll-p-4" onViewportKeyDown={handleSelectionKeys}>
+      <>
         <SortableList.Root
           {...dnd}
           layout="grid"
@@ -77,6 +86,7 @@ export function SingleSlideGrid() {
               onFocus={setCurrentSlideIndex}
               onRangeSelect={selection.selectSlide}
               actionSlideIds={selection.actionSlideIds(activeSlide.id)}
+              {...integrations}
               overlay
             />
           ) : null}
@@ -96,7 +106,7 @@ export function SingleSlideGrid() {
               const elements = slideElementsById.get(slide.id) ?? [];
               const scene = getThumbnailScene(slide.id, 'show');
               if (!scene) return null;
-              const state = getSlideVisualState(idx, showLiveState ? liveSlideIndex : -1, currentSlideIndex, elements);
+              const state = getSlideVisualState(idx, slide.id === browsedLiveSlideId ? idx : -1, currentSlideIndex, elements);
 
               return (
                 <SortableSlideGridTile
@@ -113,15 +123,13 @@ export function SingleSlideGrid() {
                   onFocus={setCurrentSlideIndex}
                   onRangeSelect={selection.selectSlide}
                   actionSlideIds={selection.actionSlideIds(slide.id)}
+                  {...integrations}
                 />
               );
             })}
           </VirtualizedThumbnailGrid>
         </SortableList.Root>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar>
-        <ScrollArea.Thumb />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+      </>
+    </ScrollArea>
   );
 }

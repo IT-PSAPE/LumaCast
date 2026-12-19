@@ -20,9 +20,12 @@ export interface BlackoutFlushOptions {
   destroy?: boolean;
 }
 
+/** Advertised names from the previous host, paired with their requested names. */
+export type NdiSenderNameHints = Partial<Record<NdiOutputName, { requestedName: string; senderName: string }>>;
+
 // Sent from main process to the NDI utility process.
 export type NdiHostCommand =
-  | { type: 'init'; outputConfigs: NdiOutputConfigMap }
+  | { type: 'init'; outputConfigs: NdiOutputConfigMap; senderNameHints?: NdiSenderNameHints }
   | { type: 'gpuSourceError'; message: string }
   | { type: 'gpuFrame'; name: NdiOutputName; handle: NdiSharedTextureHandle; format: string; telemetry: NdiFrameTelemetry }
   | { type: 'attachFramePort'; name: NdiOutputName }
@@ -60,7 +63,7 @@ export type NdiHostEvent =
     }
   | { type: 'outputConfigsChanged'; outputConfigs: NdiOutputConfigMap }
   | { type: 'outputStateChanged'; outputState: NdiOutputState }
-  | { type: 'diagnosticsChanged'; diagnostics: NdiDiagnostics }
+  | { type: 'diagnosticsChanged'; diagnostics: NdiDiagnostics; senderNameHints?: NdiSenderNameHints }
   | { type: 'frameReleased'; release: NdiFrameRelease }
   | { type: 'teardownComplete' };
 

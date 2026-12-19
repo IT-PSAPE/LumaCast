@@ -15,11 +15,13 @@
 //                                package edge that package.json forgot to declare
 //                                still counts. A package no app consumes is
 //                                treated as shared so its tests never go unrun.
+//                                A package absent from head selects every app
+//                                because its former dependents are unknowable.
 // - `tests/apps/<app>/**`      → that app; `tests/packages/<pkg>/**` → the
 //                                package's dependents, as above.
 // - shared build/test tooling  → every app: root manifests and lockfile, root
 //                                TS/Vitest/Playwright configuration, `tool/`,
-//                                `scripts/`, `tests/tool/`, `tests/benchmarks/`,
+//                                `scripts/`, `tests/tool/`,
 //                                and `.github/`.
 // - documentation              → no app: `docs/`, Markdown outside a workspace,
 //                                editor and agent configuration, git metadata.
@@ -45,13 +47,12 @@ const SHARED_FILES = new Set([
   'tsconfig.json',
   'tsconfig.base.json',
   'vitest.config.ts',
-  'vitest.setup.ts',
   'playwright.config.ts',
   'playwright.webserver.cjs',
   '.nvmrc',
   '.npmrc',
 ]);
-const SHARED_DIRECTORIES = ['.github', 'tool', 'scripts', 'tests/tool', 'tests/benchmarks'];
+const SHARED_DIRECTORIES = ['.github', 'tool', 'scripts', 'tests/tool'];
 
 // Paths that never change what any app builds or how it is tested.
 const DOCUMENTATION_FILES = new Set(['.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md', 'CODEOWNERS']);
@@ -181,7 +182,9 @@ function scopeApps(apps, reason) {
 }
 
 function scopeForPackage(pkg, graph, origin) {
-  if (!graph.packages.includes(pkg)) return scopeNone(`${origin} for a package that no longer exists`);
+  // A package deleted from head is absent from this graph, but its consumers
+  // may still import it. Their dependency edges are unknowable from head alone.
+  if (!graph.packages.includes(pkg)) return scopeAll(`${origin}: package is absent from the head dependency graph`);
   const apps = graph.dependents.get(pkg);
   if (apps.size === 0) return scopeAll(`${origin}: no app consumes packages/${pkg}, so every app validates it`);
   return scopeApps(apps, `${origin}: packages/${pkg} is consumed by ${[...apps].sort().join(', ')}`);
@@ -257,7 +260,6 @@ export function testPathsFor(app, graph) {
     `tests/apps/${app}/`,
     ...packages.map((pkg) => `tests/packages/${pkg}/`),
     'tests/tool/',
-    'tests/benchmarks/',
   ];
 }
 

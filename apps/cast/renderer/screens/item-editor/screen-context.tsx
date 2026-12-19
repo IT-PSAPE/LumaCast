@@ -1,14 +1,14 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import type { ItemRef, ItemType } from '@lumacast/composition';
 import { useElements, useRenderScenes } from '../../contexts/canvas/canvas-context';
-import { useCreateItem } from '../../features/items/create-item';
+import { useCreateItem } from '../../features/items';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useDeckEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useSlides } from '../../contexts/slide-context';
-import { useEditorLeftPanelNav } from '../../features/workbench/use-editor-left-panel-nav';
-import { useSlideNotesPanel } from '../../features/items/use-slide-notes-panel';
+import { useSlideNotesPanel } from '../../features/items';
 import { createScreenContext } from '../../contexts/create-screen-context';
+import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
 // #219 item-model refactor decision D9: there is no merged deckItems array
 // on useProjectContent any more (per-type arrays only), so this screen
@@ -29,7 +29,7 @@ interface ItemEditorScreenContextValue {
     slides: ReturnType<typeof useSlides>['slides'];
     currentSlide: ReturnType<typeof useSlides>['currentSlide'];
     currentSlideIndex: ReturnType<typeof useSlides>['currentSlideIndex'];
-    liveSlideIndex: ReturnType<typeof useSlides>['liveSlideIndex'];
+    browsedLiveSlideId: ReturnType<typeof useSlides>['browsedLiveSlideId'];
     effectiveElements: ReturnType<typeof useElements>['effectiveElements'];
     hasPendingChanges: boolean;
     isPushingChanges: boolean;
@@ -56,12 +56,12 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
   const { currentItem, currentItemRef, browseItem } = useNavigation();
   const { open: openCreateItem } = useCreateItem();
   const { effectiveElements } = useElements();
-  const { getSlideElements, hasPendingChanges, isPushingChanges, pushChanges } = useDeckEditor();
+  const { getSlideElements, hasPendingChanges, isPushingChanges, pushChanges, canUndo, canRedo, undoDraft, redoDraft } = useDeckEditor();
   const {
     slides,
     currentSlide,
     currentSlideIndex,
-    liveSlideIndex,
+    browsedLiveSlideId,
     setCurrentSlideIndex,
     createSlide,
     duplicateSlide,
@@ -78,17 +78,12 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     ...lyrics.map((item) => ({ itemRef: { type: 'lyric' as const, id: item.id }, title: item.title })),
   ], [presentations, lyrics]);
 
-  useEditorLeftPanelNav({
-    items: slides,
-    currentId: currentSlide?.id ?? null,
-    activate: (_id, index) => setCurrentSlideIndex(index),
-  });
-
   const handleSaveChanges = useCallback(async () => {
     if (!hasPendingChanges) return;
     await pushChanges();
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
+  useEditorSaveShortcut('item-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
 
   const value = useMemo<ItemEditorScreenContextValue>(() => ({
     state: {
@@ -98,7 +93,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
       slides,
       currentSlide,
       currentSlideIndex,
-      liveSlideIndex,
+      browsedLiveSlideId,
       effectiveElements,
       hasPendingChanges,
       isPushingChanges,
@@ -133,7 +128,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     handleSaveChanges,
     hasPendingChanges,
     isPushingChanges,
-    liveSlideIndex,
+    browsedLiveSlideId,
     moveSlide,
     notesPanel,
     openCreateItem,

@@ -1,8 +1,47 @@
-import { useEffect, useState } from "react";
-import { FolderOpen, Plus, Trash2, Copy, Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FolderOpen, Plus, Trash, Copy, Check } from '@phosphor-icons/react';
 import type { AgentSettings, ExportOptions } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../shared/desktop-api";
-import { Btn, Modal } from "./ui";
+import {
+  Checkbox,
+  Field,
+  Modal,
+  NumberField,
+  Button,
+  Select,
+  Switch,
+  TextField,
+} from "@lumacast/ui";
+
+function useDialogTask() {
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run(task: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return {
+    busy,
+    error,
+    setError,
+    run,
+    close: (onClose: () => void) => {
+      if (!pending.current) onClose();
+    },
+  };
+}
+
 export function ExportDialog({
   open,
   onClose,
@@ -22,110 +61,113 @@ export function ExportDialog({
   const [resize, setResize] = useState(false);
   const [size, setSize] = useState(2400);
   const [suffix, setSuffix] = useState("-edited");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run, close } = useDialogTask();
+  useEffect(() => {
+    if (open) setError("");
+  }, [open, setError]);
   return (
     <Modal
       open={open}
-      onClose={onClose}
-      title={`Export ${count} photo${count === 1 ? "" : "s"}`}
-    >
-      <p className="muted">
-        Create edited copies. Your originals stay untouched.
-      </p>
-      <div className="form">
-        <label>
-          Destination
-          <div className="inline">
-            <input
-              aria-label="Export destination"
-              value={directory}
-              onChange={(e) => setDirectory(e.target.value)}
+      onClose={() => close(onClose)}
+      closeDisabled={busy}
+
+      size="sm"
+
+    ><Modal.Header><Modal.Title>{`Export ${count} photo${count === 1 ? "" : "s"}`}</Modal.Title></Modal.Header>
+      <div className="flex min-h-0 flex-col gap-4 overflow-auto p-4">
+        <p className="text-tertiary">
+          Create edited copies. Your originals stay untouched.
+        </p>
+        <div className="flex items-end gap-2">
+          <Field className="flex-1" disabled={busy}>
+            <Field.Label>Export destination</Field.Label>
+            <TextField
               placeholder="Choose a folder"
+              value={directory}
+              disabled={busy}
+              onValueChange={setDirectory}
             />
-            <Btn
-              aria-label="Choose export folder"
-              onClick={async () => {
-                const p = await api.chooseDirectory();
-                if (p) setDirectory(p);
-              }}
-            >
-              <FolderOpen size={16} />
-            </Btn>
-          </div>
-        </label>
-        <div className="form-columns">
-          <label>
-            Format
-            <select
+          </Field>
+          <Button.Icon
+            aria-label="Choose export folder"
+            disabled={busy}
+            onClick={() => void run(async () => {
+              const p = await api.chooseDirectory();
+              if (p) setDirectory(p);
+            })}
+          >
+            <FolderOpen size={16} />
+          </Button.Icon>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Field disabled={busy}>
+            <Field.Label>Format</Field.Label>
+            <Select
+              disabled={busy}
               value={format}
-              onChange={(e) => setFormat(e.target.value as typeof format)}
+              onValueChange={setFormat}
             >
-              <option value="jpeg">JPEG</option>
-              <option value="png">PNG</option>
-              <option value="webp">WebP</option>
-            </select>
-          </label>
-          <label>
-            Quality
-            <input
-              aria-label="Export quality"
-              type="number"
+              <Select.Option value="jpeg">JPEG</Select.Option>
+              <Select.Option value="png">PNG</Select.Option>
+              <Select.Option value="webp">WebP</Select.Option>
+            </Select>
+          </Field>
+          <Field disabled={busy || format === "png"}>
+            <Field.Label>Quality</Field.Label>
+            <NumberField
               min={1}
               max={100}
-              disabled={format === "png"}
+              disabled={busy || format === "png"}
               value={quality}
-              onChange={(e) => setQuality(Number(e.target.value))}
+              onValueChange={setQuality}
             />
-          </label>
+          </Field>
         </div>
-        <label>
-          Filename suffix
-          <input
-            aria-label="Filename suffix"
+        <Field disabled={busy}>
+          <Field.Label>Filename suffix</Field.Label>
+          <TextField
+            disabled={busy}
             value={suffix}
-            onChange={(e) => setSuffix(e.target.value)}
+            onValueChange={setSuffix}
           />
-        </label>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={resize}
-            onChange={(e) => setResize(e.target.checked)}
-          />
-          Resize to maximum dimension
-        </label>
+        </Field>
+        <Checkbox
+          label="Resize to maximum dimension"
+          disabled={busy}
+          checked={resize}
+          onCheckedChange={setResize}
+        />
         {resize && (
-          <label>
-            Longest edge (pixels)
-            <input
-              type="number"
+          <Field disabled={busy}>
+            <Field.Label>Longest edge (pixels)</Field.Label>
+            <NumberField
+              disabled={busy}
               min={16}
               max={20000}
               value={size}
-              onChange={(e) => setSize(Number(e.target.value))}
+              onValueChange={setSize}
             />
-          </label>
+          </Field>
         )}
-        <p className="muted small">
+        <p className="text-tertiary text-label-sm">
           sRGB output · Location metadata removed · Existing filenames get a
           unique suffix
         </p>
         {error && (
-          <p role="alert" className="error">
+          <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
             {error}
           </p>
         )}
       </div>
-      <div className="modal-actions">
-        <Btn onClick={onClose}>Cancel</Btn>
-        <Btn
-          className="primary"
-          disabled={!directory || !count || busy}
-          onClick={async () => {
-            setBusy(true);
-            setError("");
-            try {
+          <Modal.Footer>{<>
+          <Button size="md" disabled={busy} onClick={() => close(onClose)}>
+            Cancel
+          </Button>
+          <Button
+            size="md"
+            variant="primary"
+            disabled={!directory || !count || busy}
+            onClick={() => void run(async () => {
               await onExport({
                 directory,
                 format,
@@ -134,16 +176,11 @@ export function ExportDialog({
                 suffix,
               });
               onClose();
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? "Starting…" : "Export photos"}
-        </Btn>
-      </div>
+            })}
+          >
+            {busy ? "Starting…" : "Export photos"}
+          </Button>
+        </>}</Modal.Footer>
     </Modal>
   );
 }
@@ -157,84 +194,105 @@ export function AgentDialog({
   api: DesktopAPI;
 }) {
   const [settings, setSettings] = useState<AgentSettings>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run, close } = useDialogTask();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
+    let cancelled = false;
     if (open) {
+      setSettings(undefined);
       setError("");
+      setCopied(false);
       api
         .settings()
-        .then(setSettings)
-        .catch((e) => setError(e.message));
+        .then((next) => { if (!cancelled) setSettings(next); })
+        .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
     }
-  }, [open]);
-  const save = async (roots: string[]) => {
-    setBusy(true);
-    setError("");
+    return () => { cancelled = true; };
+  }, [open, api, setError]);
+  const save = async (roots: string[], enabled = settings?.enabled ?? false) => {
     try {
-      setSettings(await api.updateSettings(true, roots));
+      setSettings(await api.updateSettings(enabled, roots));
     } catch (e) {
-      setError((e as Error).message);
-      setSettings(await api.settings());
-    } finally {
-      setBusy(false);
+      // Recover the actual grants if an update partially succeeded, preserving
+      // the primary error even when refreshing settings also fails.
+      try { setSettings(await api.settings()); } catch { /* Keep the previous grants. */ }
+      throw e;
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Local agent access">
-      <p className="muted">
+    <Modal
+      open={open}
+      onClose={() => close(onClose)}
+      closeDisabled={busy}
+
+      size="sm"
+    ><Modal.Header><Modal.Title>Local agent access</Modal.Title></Modal.Header>
+      <div className="min-h-0 overflow-auto p-4">
+      <p className="text-tertiary">
         Connect MCP-compatible agents to your library. Edits appear here, with
         the same undo history as manual changes.
       </p>
       {settings && (
         <>
-          <div className="agent-switch">
+          <div className="mt-5 flex items-center justify-between gap-4 border-y border-primary py-4">
             <div>
-              <strong>Agent access is always on</strong>
-              <p className="muted small">
-                Starts automatically with Lumaflux. Only authenticated clients
-                on this computer.
+              <strong>Allow agent access</strong>
+              <p className="text-tertiary text-label-sm">
+                Off by default. When on, authenticated clients on this computer
+                can read and edit your library while Lumaflux is open.
               </p>
             </div>
+            <Field labelPlacement="hidden" disabled={busy}>
+              <Field.Label>Allow agent access</Field.Label>
+              <Switch
+                checked={settings.enabled}
+                disabled={busy}
+                onCheckedChange={(checked) => void run(() => save(settings.roots, checked))}
+              />
+            </Field>
           </div>
-          <h3>Allowed folders</h3>
-          <p className="muted small">
+          {settings.enabled && (
+            <>
+          <h3 className="mb-2 mt-6 text-label-sm">Allowed folders</h3>
+          <p className="text-tertiary text-label-sm">
             Agents can import from and export to these folders. With no allowed
             folders, agents can still work with the imported library.
           </p>
-          <div className="root-list">
+          <div className="my-3 [&>div]:flex [&>div]:items-center [&>div]:gap-2 [&>div]:py-2 [&_span]:flex-1 [&_span]:text-secondary [&_span]:[overflow-wrap:anywhere]">
             {settings.roots.map((root) => (
               <div key={root}>
                 <span>{root}</span>
-                <Btn
+                <Button.Icon
+                  size="md"
                   aria-label={`Remove ${root}`}
                   disabled={busy}
-                  onClick={() => save(settings.roots.filter((r) => r !== root))}
+                  onClick={() => void run(() => save(settings.roots.filter((r) => r !== root)))}
                 >
-                  <Trash2 size={14} />
-                </Btn>
+                  <Trash size={14} />
+                </Button.Icon>
               </div>
             ))}
           </div>
-          <Btn
+          <Button
+            size="md"
             disabled={busy}
-            onClick={async () => {
+            onClick={() => void run(async () => {
               const p = await api.chooseDirectory();
               if (p && !settings.roots.includes(p))
                 await save([...settings.roots, p]);
-            }}
+            })}
           >
-            <Plus size={14} />
+            <Plus size={13} />
             Add folder
-          </Btn>
-          <h3>Client configuration</h3>
-          <p className="muted small">
+          </Button>
+          <h3 className="mb-2 mt-6 text-label-sm">Client configuration</h3>
+          <p className="text-tertiary text-label-sm">
             Requires Node.js. Keep Lumaflux running. Add this to your agent’s
             MCP configuration.
           </p>
-          <pre className="config">{settings.clientConfig}</pre>
-          <Btn
+          <pre className="my-3 max-h-width-sm select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-caption">{settings.clientConfig}</pre>
+          <Button
+            size="md"
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(settings.clientConfig);
@@ -246,21 +304,24 @@ export function AgentDialog({
               }
             }}
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}Copy
+            {copied ? <Check size={13} /> : <Copy size={13} />}Copy
             configuration
-          </Btn>
+          </Button>
           {settings.endpoint && (
-            <p className="muted small">
+            <p className="text-tertiary text-label-sm">
               Connected endpoint: {settings.endpoint}
             </p>
+          )}
+            </>
           )}
         </>
       )}
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
           {error}
         </p>
       )}
+      </div>
     </Modal>
   );
 }

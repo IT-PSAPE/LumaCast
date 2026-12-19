@@ -33,6 +33,9 @@ interface PendingRequest {
 
 type ProgressListener = (progress: PersistenceProgress) => void;
 
+// The class declares only the transport; PERSISTENCE_METHODS are installed in the
+// constructor, and the merged interface below is what types them.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- see comment above
 export class PersistenceServiceProxy {
   private readonly transport: PersistenceHostTransport;
   private readonly onFatal: ((error: Error) => void) | undefined;
@@ -79,6 +82,26 @@ export class PersistenceServiceProxy {
     this.progressListeners.add(listener);
     if (this.latestProgress) this.notifyProgressListener(listener, this.latestProgress);
     return () => this.progressListeners.delete(listener);
+  }
+
+  /**
+   * Resolves once every request already accepted by the proxy has settled, or
+   * after `timeoutMs`. Used before `destroy` so a quit never drops an edit the
+   * renderer had already handed to main.
+   */
+  whenIdle(timeoutMs: number): Promise<void> {
+    if (this.pending.size === 0 || this.fatalError || this.destroying) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(finish, timeoutMs);
+      const poll = setInterval(() => {
+        if (this.pending.size === 0 || this.fatalError) finish();
+      }, 10);
+      function finish(): void {
+        clearTimeout(timer);
+        clearInterval(poll);
+        resolve();
+      }
+    });
   }
 
   destroy(timeoutMs = 2_000): Promise<void> {
@@ -258,6 +281,8 @@ export class PersistenceServiceProxy {
     this.destroyTimer = null;
     try {
       this.transport.kill();
+    } catch {
+      // The host may have exited before its shutdown acknowledgement.
     } finally {
       const resolve = this.resolveDestroy;
       this.resolveDestroy = null;
@@ -266,6 +291,7 @@ export class PersistenceServiceProxy {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- see the class declaration
 export interface PersistenceServiceProxy extends PersistenceServiceLike {}
 
 export type { PersistenceProgress, PersistenceServiceLike } from './persistence-protocol';

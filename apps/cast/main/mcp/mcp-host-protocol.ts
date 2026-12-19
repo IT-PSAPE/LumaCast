@@ -9,8 +9,9 @@ import type { ActionToolDefinition } from '@lumacast/protocol';
  *
  * The host is a protocol translator only: it never touches the repository,
  * files, or config. Every tool call and resource read a connected MCP client
- * makes crosses back to main as a `call` event and is answered by exactly one
- * `call-result` command carrying the same `requestId`.
+ * makes crosses back to main as a `call` event. Main answers with a
+ * `call-result` carrying the same `requestId`, or receives a `cancel-call`
+ * event when the client cancels or its session closes.
  */
 
 /** One MCP client record the host needs to authenticate and identify a caller. Never carries the raw bearer token — only its hash. */
@@ -55,4 +56,5 @@ export type McpHostEvent =
   | { type: 'error'; message: string }
   | { type: 'client-seen'; clientId: string }
   | { type: 'call'; requestId: string; clientId: string; kind: 'tool' | 'resource'; actionId?: string; params?: unknown; uri?: string }
+  | { type: 'cancel-call'; requestId: string }
   | { type: 'stopped' };

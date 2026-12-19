@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLatest } from '@renderer/hooks/use-latest';
 import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
 import { SectionShell } from './section-shell';
-import { FilterChips } from './filter-chips';
 import { formatBytes, lineColor } from './observability-format';
+import { Badge, Button, Label, ListRow, SegmentedControl } from '@lumacast/ui';
+import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 
 type LogLevelFilter = 'all' | 'INFO' | 'WARN' | 'ERROR';
 
@@ -11,41 +13,94 @@ export function LogViewerSection() {
   const [selected, setSelected] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [tailOffset, setTailOffset] = useState(0);
+  // The polled closure reads the newest offset without the effect re-running
+  // (and restarting the live tail) on every offset change.
+  const tailOffsetRef = useLatest(tailOffset);
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('all');
   const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState(false);
+  const [readError, setReadError] = useState(false);
+  const [tailError, setTailError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const lineContainerRef = useRef<HTMLDivElement>(null);
   const userScrolledRef = useRef(false);
 
   const refreshSessions = useCallback(async () => {
     try {
-      const next = await window.castApi.obsListLogSessions();
+      const next = await castApi.obsListLogSessions();
+      setListError(false);
       setSessions(next);
-      if (!selected && next.length > 0) {
-        const current = next.find((session) => session.isCurrent) ?? next[0];
-        setSelected(current.path);
+      setSelected((previous) => {
+        if (previous && next.some((session) => session.path === previous)) return previous;
+        return (next.find((session) => session.isCurrent) ?? next[0])?.path ?? null;
+      });
+      if (next.length === 0) {
+        setLines([]);
+        setLoading(false);
+        setReadError(false);
+        setTailError(false);
+        setTailOffset(0);
       }
+      return true;
     } catch (error) {
       console.error('[obs] failed to list log sessions', error);
+      setListError(true);
+      return false;
     }
-  }, [selected]);
+  }, []);
+
+  async function handleRefresh() {
+    if (await refreshSessions()) setReloadKey((key) => key + 1);
+  }
 
   useEffect(() => {
     void refreshSessions();
   }, [refreshSessions]);
+
+  const selectedIsCurrent = sessions.some((entry) => entry.path === selected && entry.isCurrent);
 
   // Initial load + tail of selected session.
   useEffect(() => {
     if (!selected) return undefined;
     let cancelled = false;
     let intervalId: number | undefined;
+    let tailPending = false;
+
+    async function pollTail() {
+      if (tailPending) return;
+      tailPending = true;
+      try {
+        const result = await castApi.obsReadLogSession(selected!, tailOffsetRef.current, 1000);
+        if (cancelled) return;
+        setTailError(false);
+        if (result.lines.length > 0) setLines((prev) => prev.concat(result.lines).slice(-5000));
+        setTailOffset(result.nextOffset);
+      } catch (error) {
+        if (!cancelled) {
+          console.error('[obs] log tail failed', error);
+          setTailError(true);
+        }
+      } finally {
+        tailPending = false;
+      }
+    }
 
     async function loadInitial() {
       setLoading(true);
+      setReadError(false);
+      setTailError(false);
       try {
-        const result: LogReadResult = await window.castApi.obsReadLogSession(selected!, -1, 2000);
+        const result: LogReadResult = await castApi.obsReadLogSession(selected!, -1, 2000);
         if (cancelled) return;
         setLines(result.lines);
         setTailOffset(result.nextOffset);
+        if (selectedIsCurrent) intervalId = window.setInterval(() => void pollTail(), 1500);
+      } catch (error) {
+        if (!cancelled) {
+          console.error('[obs] failed to read log session', error);
+          setLines([]);
+          setReadError(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -53,31 +108,11 @@ export function LogViewerSection() {
 
     void loadInitial();
 
-    const session = sessions.find((entry) => entry.path === selected);
-    if (session?.isCurrent) {
-      intervalId = window.setInterval(async () => {
-        try {
-          const result = await window.castApi.obsReadLogSession(selected!, tailOffset, 1000);
-          if (cancelled) return;
-          if (result.lines.length > 0) {
-            setLines((prev) => prev.concat(result.lines).slice(-5000));
-          }
-          setTailOffset(result.nextOffset);
-        } catch (error) {
-          console.error('[obs] log tail failed', error);
-        }
-      }, 1500);
-    }
-
     return () => {
       cancelled = true;
       if (intervalId !== undefined) window.clearInterval(intervalId);
     };
-    // tailOffset intentionally excluded — we update it inside the polled
-    // closure and re-running the effect on every offset change would break
-    // the live tail.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, sessions]);
+  }, [selected, selectedIsCurrent, reloadKey, tailOffsetRef]);
 
   // Auto-scroll to bottom on new lines unless the user has scrolled away.
   useEffect(() => {
@@ -100,11 +135,11 @@ export function LogViewerSection() {
   }
 
   function handleCopyPath() {
-    if (selected) void window.castApi.writeClipboardText(selected);
+    if (selected) void guarded('Copy log path', () => castApi.writeClipboardText(selected));
   }
 
   function handleOpenFolder() {
-    void window.castApi.obsOpenLogFolder();
+    void guarded('Open log folder', () => castApi.obsOpenLogFolder());
   }
 
   return (
@@ -113,60 +148,57 @@ export function LogViewerSection() {
       subtitle="Session log files written by the main process. The current session live-tails."
       headerExtra={(
         <div className="flex items-center gap-2">
-          <button type="button" className="rounded border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40" onClick={() => void refreshSessions()}>
-            Refresh
-          </button>
-          <button type="button" className="rounded border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40" onClick={handleOpenFolder}>
-            Open folder
-          </button>
-          <button type="button" className="rounded border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40 disabled:opacity-40" onClick={handleCopyPath} disabled={!selected}>
-            Copy path
-          </button>
+          <Button size="sm" onClick={() => void handleRefresh()}>Refresh</Button>
+          <Button size="sm" onClick={handleOpenFolder}>Open folder</Button>
+          <Button size="sm" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
         </div>
       )}
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="flex max-h-72 flex-col overflow-y-auto rounded border border-secondary">
+        <div className="flex max-h-72 flex-col overflow-y-auto rounded-control border border-secondary">
+          {listError ? <p role="alert" className="p-3 text-body-sm text-error">Could not list log sessions. Refresh to try again.</p> : null}
           {sessions.length === 0 ? (
-            <p className="p-3 text-sm text-tertiary">No log sessions found.</p>
+            !listError ? <p className="p-3 text-body-sm text-tertiary">No log sessions found.</p> : null
           ) : (
             sessions.map((session) => {
               const active = session.path === selected;
               return (
-                <button
+                <ListRow
                   key={session.path}
-                  type="button"
+                  as="button"
+                  selected={active}
                   onClick={() => { setSelected(session.path); userScrolledRef.current = false; }}
-                  className={`flex flex-col gap-0.5 border-b border-secondary/40 px-3 py-2 text-left text-xs last:border-b-0 ${active ? 'bg-tertiary text-primary' : 'text-secondary hover:bg-tertiary/40'}`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium">{session.fileName}</span>
-                    {session.isCurrent ? (
-                      <span className="rounded bg-success/20 px-1 text-[10px] uppercase tracking-wide text-success">live</span>
-                    ) : null}
-                  </div>
-                  <div className="text-tertiary">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</div>
-                </button>
+                  <ListRow.Content>
+                    <Label.md className="truncate">{session.fileName}</Label.md>
+                    <Label.sm tone="muted" className="truncate">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</Label.sm>
+                  </ListRow.Content>
+                  {session.isCurrent ? <ListRow.Trailing><Badge tone="success">live</Badge></ListRow.Trailing> : null}
+                </ListRow>
               );
             })
           )}
         </div>
         <div className="flex min-h-72 flex-col gap-2">
-          <FilterChips.Root
+          <SegmentedControl
             value={levelFilter}
-            onChange={(next) => setLevelFilter(next)}
+            onValueChange={(next) => { if (typeof next === 'string' && next) setLevelFilter(next as typeof levelFilter); }}
+            className="flex-wrap"
           >
-            <FilterChips.Option value={'all' satisfies LogLevelFilter}>All</FilterChips.Option>
-            <FilterChips.Option value={'INFO' satisfies LogLevelFilter}>Info</FilterChips.Option>
-            <FilterChips.Option value={'WARN' satisfies LogLevelFilter}>Warn</FilterChips.Option>
-            <FilterChips.Option value={'ERROR' satisfies LogLevelFilter}>Error</FilterChips.Option>
-          </FilterChips.Root>
+            <SegmentedControl.Label value={'all' satisfies LogLevelFilter}>All</SegmentedControl.Label>
+            <SegmentedControl.Label value={'INFO' satisfies LogLevelFilter}>Info</SegmentedControl.Label>
+            <SegmentedControl.Label value={'WARN' satisfies LogLevelFilter}>Warn</SegmentedControl.Label>
+            <SegmentedControl.Label value={'ERROR' satisfies LogLevelFilter}>Error</SegmentedControl.Label>
+          </SegmentedControl>
+          {tailError ? <p role="alert" className="text-body-sm text-error">Could not update live logs. Refresh to try again.</p> : null}
           <div
             ref={lineContainerRef}
             onScroll={handleScroll}
-            className="h-72 overflow-y-auto rounded border border-secondary bg-primary/40 p-2 font-mono text-[11px] leading-snug text-secondary"
+            className="h-72 overflow-y-auto rounded-control border border-secondary bg-secondary p-2 font-mono text-caption text-secondary"
           >
-            {loading && filteredLines.length === 0 ? (
+            {readError ? (
+              <div role="alert" className="text-error">Could not read this log session. Refresh to try again.</div>
+            ) : loading && filteredLines.length === 0 ? (
               <div className="text-tertiary">Loading…</div>
             ) : filteredLines.length === 0 ? (
               <div className="text-tertiary">No log lines.</div>

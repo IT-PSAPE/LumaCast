@@ -1,12 +1,7 @@
-import { useState } from "react";
-import { FolderOpen, ChevronUp, FileImage } from "lucide-react";
-import { Btn } from "./ui";
-type Listing = {
-  path: string;
-  parent: string;
-  folders: { name: string; path: string }[];
-  files: { name: string; path: string }[];
-};
+import { useRef, useState } from "react";
+import { FolderOpen, CaretUp, FileImage } from '@phosphor-icons/react';
+import { Label, ListRow, Button } from "@lumacast/ui";
+import type { FolderListing } from "../shared/photo-command";
 export function FolderBrowser({
   onImport,
   onError,
@@ -14,78 +9,100 @@ export function FolderBrowser({
   onImport: (paths: string[]) => Promise<unknown>;
   onError: (message: string) => void;
 }) {
-  const [listing, setListing] = useState<Listing | null>(null),
+  const [listing, setListing] = useState<FolderListing | null>(null),
     [loading, setLoading] = useState(false);
-  async function browse(path?: string) {
+  const pending = useRef(false);
+  async function perform(operation: () => Promise<void>) {
+    if (pending.current) return;
+    pending.current = true;
     setLoading(true);
     try {
+      await operation();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      setLoading(false);
+    }
+  }
+  async function browse(path?: string) {
+    await perform(async () => {
       const root = path ?? (await window.lumaflux.chooseDirectory());
       if (root)
         setListing(
           await window.lumaflux.command("browse_folder", { path: root }),
         );
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setLoading(false);
-    }
+    });
+  }
+  async function importPaths(paths: string[]) {
+    await perform(async () => {
+      await onImport(paths);
+    });
   }
   return (
-    <div className="folder-explorer">
-      <Btn disabled={loading} onClick={() => void browse()}>
-        <FolderOpen size={14} />
+    <div className="flex min-h-0 flex-col gap-1.5 p-2">
+      <Button size="md" disabled={loading} onClick={() => void browse()}>
+        <FolderOpen size={13} />
         Explore folders
-      </Btn>
+      </Button>
       {listing && (
         <>
-          <div className="folder-path" title={listing.path}>
-            <Btn
+          <div className="flex items-center gap-1 [&_span]:truncate [&_span]:text-caption" title={listing.path}>
+            <Button.Icon
+              size="md"
               aria-label="Parent folder"
               disabled={listing.parent === listing.path || loading}
               onClick={() => void browse(listing.parent)}
             >
-              <ChevronUp size={14} />
-            </Btn>
+              <CaretUp size={14} />
+            </Button.Icon>
             <span>{listing.path}</span>
           </div>
-          <div className="directory-entries">
+          <div className="max-h-[35vh] overflow-auto">
             {listing.folders.map((f) => (
-              <button
-                className="nav-item"
+              <ListRow
+                as="button"
+                density="compact"
                 key={f.path}
                 disabled={loading}
                 onClick={() => void browse(f.path)}
               >
-                <FolderOpen size={13} />
-                {f.name}
-              </button>
+                <ListRow.Leading>
+                  <FolderOpen size={13} />
+                </ListRow.Leading>
+                <ListRow.Content><Label.sm tone="primary">{f.name}</Label.sm></ListRow.Content>
+              </ListRow>
             ))}
             {listing.files.map((f) => (
-              <button
-                className="nav-item"
+              <ListRow
+                as="button"
+                density="compact"
                 key={f.path}
-                title={`Import ${f.name}`}
+                disabled={loading}
                 onClick={() =>
-                  void onImport([f.path]).catch((e) => onError(String(e)))
+                  void importPaths([f.path])
                 }
               >
-                <FileImage size={13} />
-                {f.name}
-              </button>
+                <ListRow.Leading>
+                  <FileImage size={13} />
+                </ListRow.Leading>
+                <ListRow.Content><Label.sm tone="primary" title={`Import ${f.name}`}>{f.name}</Label.sm></ListRow.Content>
+              </ListRow>
             ))}
             {!listing.files.length && !listing.folders.length && (
-              <p className="muted">No supported photos or folders.</p>
+              <p className="text-tertiary">No supported photos or folders.</p>
             )}
           </div>
-          <Btn
-            className="wide"
+          <Button
+            size="md"
+            fullWidth
             disabled={loading}
             onClick={() =>
-              void onImport([listing.path]).catch((e) => onError(String(e)))
+              void importPaths([listing.path])
             }
           >
             Import this folder
-          </Btn>
+          </Button>
         </>
       )}
     </div>

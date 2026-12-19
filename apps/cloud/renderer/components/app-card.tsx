@@ -1,69 +1,63 @@
-import { Menu } from '@base-ui/react/menu';
-import { MoreHorizontal } from 'lucide-react';
-import { Paragraph, ReacstButton, Title } from '@lumacast/ui';
-import type { AppState, HostPlatform, SuiteAppDescriptor } from '@lumacast/suite';
-import type { OperationSnapshot, SelfUpdateState } from '../../shared/desktop-api';
-import { isCancellable, primaryAction, revealLabel, statusLabel, type PrimaryActionKind } from '../presentation';
-import { OperationProgress } from './operation-progress';
-import { StatusPill } from './status-pill';
+import { useState, type KeyboardEvent } from "react";
+import { AppWindow, Check, Circle, DotsThree } from '@phosphor-icons/react';
+import type { SelectionModifiers } from "@lumacast/selection";
+import {
+  Banner,
+  Label,
+  Panel,
+  PointContextMenu,
+  Body,
+  Progress,
+  Button,
+  usePointContextMenu,
+  type MenuEntry,
+} from "@lumacast/ui";
+import type {
+  AppState,
+  HostPlatform,
+  SuiteAppDescriptor,
+  SuiteAppId,
+} from "@lumacast/suite";
+import type {
+  OperationSnapshot,
+  SelfUpdateState,
+} from "../../shared/desktop-api";
+import castIcon from "../assets/app-icons/cast.svg";
+import cloudIcon from "../assets/app-icons/cloud.svg";
+import fluxIcon from "../assets/app-icons/flux.svg";
+import streamIcon from "../assets/app-icons/stream.svg";
+import {
+  failureAdvice,
+  failureHeadline,
+  isCancellable,
+  operationStatusLabel,
+  primaryAction,
+  revealLabel,
+  unavailableReason,
+  type PrimaryActionKind,
+} from "../presentation";
 
-const MENU_ITEM_CLASS =
-  'w-full cursor-pointer rounded px-2 py-1.5 text-left label-xs text-secondary outline-hidden data-[highlighted]:bg-secondary data-[highlighted]:text-primary';
-const MENU_ITEM_DANGER_CLASS =
-  'w-full cursor-pointer rounded px-2 py-1.5 text-left label-xs text-error outline-hidden data-[highlighted]:bg-error/15';
+const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
+  cast: castIcon,
+  cloud: cloudIcon,
+  flux: fluxIcon,
+  stream: streamIcon,
+};
 
-interface OverflowMenuProps {
-  state: AppState;
-  platform: HostPlatform;
-  onOpen: () => void;
-  onReveal: () => void;
-  onOtherVersions: () => void;
-  onUninstall: () => void;
-  onReleaseNotes: () => void;
-}
+function AppIcon({ src }: { src: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return <img src={src} alt="" className="size-6 shrink-0" onError={() => setFailed(true)} />;
+  }
 
-function OverflowMenu({ state, platform, onOpen, onReveal, onOtherVersions, onUninstall, onReleaseNotes }: OverflowMenuProps) {
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        className="shrink-0 rounded-sm p-1.5 text-tertiary outline-hidden hover:bg-tertiary hover:text-primary"
-        aria-label="More actions"
-      >
-        <MoreHorizontal size={16} />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner side="bottom" align="end" sideOffset={4} className="outline-hidden">
-          <Menu.Popup className="min-w-40 rounded-md border border-primary bg-primary p-1 shadow-lg outline-hidden">
-            <Menu.Item render={<button type="button" />} nativeButton className={MENU_ITEM_CLASS} onClick={onOtherVersions}>
-              Other versions…
-            </Menu.Item>
-            {state.installed ? (
-              <Menu.Item render={<button type="button" />} nativeButton className={MENU_ITEM_CLASS} onClick={onOpen}>
-                Open
-              </Menu.Item>
-            ) : null}
-            {state.installed ? (
-              <Menu.Item render={<button type="button" />} nativeButton className={MENU_ITEM_CLASS} onClick={onReveal}>
-                {revealLabel(platform)}
-              </Menu.Item>
-            ) : null}
-            {state.latest ? (
-              <Menu.Item render={<button type="button" />} nativeButton className={MENU_ITEM_CLASS} onClick={onReleaseNotes}>
-                Release notes
-              </Menu.Item>
-            ) : null}
-            {state.installed ? (
-              <>
-                <Menu.Separator className="my-1 h-px bg-tertiary" />
-                <Menu.Item render={<button type="button" />} nativeButton className={MENU_ITEM_DANGER_CLASS} onClick={onUninstall}>
-                  Uninstall…
-                </Menu.Item>
-              </>
-            ) : null}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <span
+      aria-hidden="true"
+      data-app-icon="placeholder"
+      className="flex size-6 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
+    >
+      <AppWindow className="size-icon-md" />
+    </span>
   );
 }
 
@@ -74,6 +68,17 @@ interface AppCardProps {
   selfUpdate?: SelfUpdateState;
   activeOperation?: OperationSnapshot;
   platform: HostPlatform;
+  /** False in a development build, where LumaCloud's own location is the Electron binary, not an install. */
+  packaged: boolean;
+  /** No connection: Install and Update are disabled and say why. */
+  offline?: boolean;
+  selected: boolean;
+  selectionDisabled?: boolean;
+  actionPending?: boolean;
+  /** Collection shortcuts (select all, clear, delete) for keys pressed anywhere inside the card. */
+  onCollectionKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  onSelect: (modifiers: SelectionModifiers) => void;
+  onToggleSelect: (modifiers: SelectionModifiers) => void;
   onPrimaryAction: (action: PrimaryActionKind) => void;
   onOpen: () => void;
   onReveal: () => void;
@@ -81,6 +86,13 @@ interface AppCardProps {
   onUninstall: () => void;
   onReleaseNotes: () => void;
   onCancel: () => void;
+  cancelPending?: boolean;
+  /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
+  outcome?: OperationSnapshot;
+  retryDisabled?: boolean;
+  onRetryOutcome?: () => void;
+  onOpenLogs?: () => void;
+  onDismissOutcome?: () => void;
 }
 
 export function AppCard({
@@ -90,6 +102,14 @@ export function AppCard({
   selfUpdate,
   activeOperation,
   platform,
+  packaged,
+  offline = false,
+  selected,
+  selectionDisabled = false,
+  actionPending = false,
+  onCollectionKeyDown,
+  onSelect,
+  onToggleSelect,
   onPrimaryAction,
   onOpen,
   onReveal,
@@ -97,44 +117,252 @@ export function AppCard({
   onUninstall,
   onReleaseNotes,
   onCancel,
+  cancelPending = false,
+  outcome,
+  retryDisabled = false,
+  onRetryOutcome,
+  onOpenLogs,
+  onDismissOutcome,
 }: AppCardProps) {
-  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate);
+  const icon = APP_ICONS[descriptor.id];
+  const primary = primaryAction(
+    state,
+    activeOperation ? [activeOperation] : [],
+    selfUpdate,
+  );
+  const menu = usePointContextMenu();
+  const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
+  const blockedReason = blockedByOffline
+    ? "Offline. Reconnect to install or update."
+    : primary.action === "none" && !activeOperation
+      ? unavailableReason(state, platform, selfUpdate)
+      : null;
+  const reasonId = `${descriptor.id}-card-reason`;
+  const menuEntries: MenuEntry[] = [
+    { id: "versions", label: "Other versions…", onSelect: onOtherVersions },
+    ...(state.installed
+      ? [
+          { id: "open", label: "Open", onSelect: onOpen },
+          { id: "reveal", label: revealLabel(platform), onSelect: onReveal },
+        ]
+      : []),
+    ...(state.latest
+      ? [{ id: "notes", label: "Release notes", onSelect: onReleaseNotes }]
+      : []),
+    ...(state.installed
+      ? [
+          { separator: true as const },
+          {
+            id: "uninstall",
+            label: "Uninstall…",
+            danger: true,
+            onSelect: onUninstall,
+          },
+        ]
+      : []),
+  ];
+  const selectionModifiers = (event: {
+    shiftKey: boolean;
+    metaKey: boolean;
+    ctrlKey: boolean;
+  }): SelectionModifiers => ({
+    shiftKey: event.shiftKey,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+  });
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-primary bg-secondary p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <Title.h6 className="truncate">{descriptor.productName}</Title.h6>
-          <Paragraph.xs className="text-tertiary">{descriptor.summary}</Paragraph.xs>
-        </div>
-        {!isSelf ? (
-          <OverflowMenu
-            state={state}
-            platform={platform}
-            onOpen={onOpen}
-            onReveal={onReveal}
-            onOtherVersions={onOtherVersions}
-            onUninstall={onUninstall}
-            onReleaseNotes={onReleaseNotes}
-          />
+    <Panel
+      variant="raised"
+      fill={false}
+      role="group"
+      aria-label={`${descriptor.productName}${selected ? ", selected" : ""}`}
+      tabIndex={0}
+      data-app={descriptor.id}
+      data-selected={selected ? "true" : undefined}
+      className={`cursor-pointer ${selected ? "ring-2 ring-brand ring-inset" : ""} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+      onClick={(event) => {
+        if (selectionDisabled) return;
+        if (
+          event.target instanceof Element &&
+          event.target.closest("button, a, input, select, textarea")
+        )
+          return;
+        onSelect(selectionModifiers(event));
+      }}
+      onKeyDown={(event) => {
+        onCollectionKeyDown?.(event);
+        if (event.defaultPrevented) return;
+        if (selectionDisabled) return;
+        if (event.target !== event.currentTarget) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onSelect(selectionModifiers(event));
+      }}
+    >
+      <Panel.Header divided={false}>
+        <Panel.HeaderContent>
+          <AppIcon key={icon} src={icon} />
+          <Label.md tone="primary" className="min-w-0 flex-1">{descriptor.productName}</Label.md>
+        </Panel.HeaderContent>
+        <Panel.HeaderActions>
+          <Button.Icon
+            label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
+            variant="ghost"
+            pressed={selected}
+            disabled={selectionDisabled}
+            onClick={(event) => {
+              event.stopPropagation();
+              const modifiers = selectionModifiers(event);
+              if (
+                !modifiers.shiftKey &&
+                !modifiers.metaKey &&
+                !modifiers.ctrlKey
+              ) {
+                modifiers.ctrlKey = true;
+              }
+              onToggleSelect(modifiers);
+            }}
+          >
+            {/* A check means selected; the empty ring means "can be selected". */}
+            {selected ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}
+          </Button.Icon>
+          {!isSelf ? (
+            <>
+              <Button.Icon
+                label={`More actions for ${descriptor.productName}`}
+                variant="ghost"
+                aria-haspopup="menu"
+                disabled={actionPending}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  menu.show({
+                    clientX: rect.left,
+                    clientY: rect.bottom + 4,
+                    preventDefault: () => event.preventDefault(),
+                  });
+                }}
+              >
+                <DotsThree />
+              </Button.Icon>
+              <PointContextMenu
+                open={menu.open}
+                position={menu.position}
+                entries={menuEntries}
+                label={`More actions for ${descriptor.productName}`}
+                onClose={menu.close}
+              />
+            </>
+          ) : null}
+        </Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body padded className="flex flex-col gap-3 pt-0">
+        <Body.sm className="text-tertiary">
+          {descriptor.summary}
+        </Body.sm>
+
+        {state.installed ? (
+          <p className="text-body-sm truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>
+            {isSelf && !packaged ? "Development build" : state.installed.location}
+          </p>
         ) : null}
-      </div>
 
-      <StatusPill status={state.status} label={statusLabel(state)} />
+        {activeOperation ? (
+          <div className="flex flex-col gap-1.5">
+            <Progress
+              value={activeOperation.progress.percent}
+              label={operationStatusLabel(activeOperation)}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-label-sm text-tertiary">
+                {operationStatusLabel(activeOperation)}
+              </span>
+              {isCancellable(activeOperation) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={cancelPending}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (event.metaKey || event.ctrlKey || event.shiftKey)
+                      return;
+                    onCancel();
+                  }}
+                >
+                  {cancelPending ? "Cancelling…" : "Cancel"}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <>
+            <Button
+              // Install/Update are the card's call to action.
+              variant={
+                primary.action === "install" || primary.action === "update"
+                  ? "primary"
+                  : "default"
+              }
+              fullWidth
+              aria-describedby={blockedReason ? reasonId : undefined}
+              disabled={actionPending || primary.action === "none" || blockedByOffline}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                onPrimaryAction(primary.action);
+              }}
+            >
+              {primary.label}
+            </Button>
+            {blockedReason ? (
+              <p id={reasonId} className="text-body-sm text-tertiary">
+                {blockedReason}
+              </p>
+            ) : null}
+          </>
+        )}
 
-      {state.installed ? <Paragraph.xs className="truncate text-tertiary">{state.installed.location}</Paragraph.xs> : null}
-
-      {activeOperation ? (
-        <OperationProgress operation={activeOperation} cancellable={isCancellable(activeOperation)} onCancel={onCancel} />
-      ) : (
-        <ReacstButton
-          className="w-full bg-brand/15 text-brand hover:bg-brand/25"
-          disabled={primary.action === 'none'}
-          onClick={() => onPrimaryAction(primary.action)}
-        >
-          {primary.label}
-        </ReacstButton>
-      )}
-    </div>
+        {!activeOperation && outcome?.status === "failed" ? (
+          <Banner tone="error" size="sm">
+            <Banner.Icon />
+            <Banner.Content>
+              <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
+              <Banner.Description>{outcome.error ?? "The operation failed."} {failureAdvice(outcome)}</Banner.Description>
+            </Banner.Content>
+            <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
+            <Banner.Actions>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={retryDisabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRetryOutcome?.();
+                  }}
+                >
+                  Retry
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenLogs?.();
+                  }}
+                >
+                  Open logs
+                </Button>
+            </Banner.Actions>
+          </Banner>
+        ) : null}
+        {!activeOperation && outcome?.status === "done" ? (
+          <Body.sm className="text-warning">
+            {outcome.verification?.message ?? "Unverified publisher."}
+          </Body.sm>
+        ) : null}
+      </Panel.Body>
+    </Panel>
   );
 }

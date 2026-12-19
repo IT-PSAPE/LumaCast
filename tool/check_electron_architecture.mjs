@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 // Deterministic import/command-boundary checker for the committed monorepo
-// tree: every application under `apps/<name>/`, the legacy single-app root
-// `app/`, and every workspace package under `packages/<name>/` (parent issue
+// tree: every application under `apps/<name>/` and every workspace package under `packages/<name>/` (parent issue
 // #117, leaf #156, monorepo migration).
 //
 // It parses static ES imports/exports only. Unsupported dynamic patterns
@@ -11,22 +10,17 @@
 // uncommitted source is checked too; build output and installed dependencies
 // are skipped.
 //
-// Two severity tiers:
-// - Hard errors (fail the check): every rule except the feature-boundary pair
-//   below. Each hard-error violation must be covered by the frozen allow-list;
-//   every allow-list entry must be in use, so the allow-list can only shrink.
-// - Warnings (exit 0, "refactor debt"): feature-isolation and feature-cycle.
-//   The current feature web is mid-refactor; these are reported and must not be
-//   allow-listed. They flip to hard errors once the feature web is refactored.
+// All architecture rules fail on violations unless an exact, documented
+// exception is in use. Feature dependencies stay directed and cycles are forbidden.
 
 import fs from 'node:fs';
 import { isBuiltin } from "node:module";
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TOOL_DIR, '..');
-const FIXTURES_ROOT = path.join(TOOL_DIR, 'fixtures', 'electron-architecture');
 
 // Apps are never addressable as modules. `@renderer`/`@rendering` are
 // app-scoped: they resolve to the *importing* app's own tree, so a renderer
@@ -37,14 +31,25 @@ const APP_SCOPED_ALIASES = {
   '@rendering': 'rendering',
 };
 
-// The NDI engine session belongs to the cast app alone. A different app may
-// ship a `main/ndi/` directory, but that is ordinary main code: it may not
-// touch the native module or the raw host command protocol. The legacy root
-// app keeps its own session so migration-time and fixture trees stay covered.
-const NDI_ENGINE_SESSION_ROOTS = ['apps/cast/main/ndi', 'app/main/ndi'];
+// Cast owns its NDI engine session under the existing directory boundary. The
+// Stream app has a separate UtilityProcess adapter, so only its host and host
+// runtime files are NDI boundary code. The main proxy may name host commands,
+// but only the runtime wrapper loads the native package.
+const NDI_ENGINE_SESSION_ROOTS = ['apps/cast/main/ndi'];
 const NDI_PROTOCOL_FILES = new Set([
   'apps/cast/main/ndi/ndi-protocol.ts',
-  'app/main/ndi/ndi-protocol.ts',
+  'packages/stream-host/src/ndi-host-protocol.ts',
+]);
+const NDI_STREAM_HOST_FILES = new Set([
+  'packages/stream-host/src/ndi-host.ts',
+  'packages/stream-host/src/ndi-host-runtime.ts',
+]);
+const NDI_STREAM_NATIVE_FILES = new Set(['packages/stream-host/src/ndi-host-runtime.ts']);
+// Stream's host code lives in this package; its src is the Stream NDI boundary's file set.
+const NDI_STREAM_HOST_SRC = 'packages/stream-host/src/';
+const NDI_STREAM_COMMAND_FILES = new Set([
+  ...NDI_STREAM_HOST_FILES,
+  'packages/stream-host/src/ndi-bridge.ts',
 ]);
 
 // Never walked: build output, installed dependencies, and the Playwright
@@ -55,11 +60,16 @@ const NDI_HOST_COMMAND_EXPORTS = new Set(['NdiHostCommand', 'NdiHostEvent']);
 
 // Packages allowed to import react/react-dom under package-purity (issue
 // #219, W9). @lumacast/canvas renders the Konva scene; @lumacast/ui holds
-// generic React controls and styling; every other package stays headless.
+// generic React controls and styling; @lumacast/selection holds shared React
+// selection hooks and domain-agnostic selection primitives.
 // konva/react-konva stays exclusive to @lumacast/canvas, and Electron stays
 // banned for every package regardless of membership here.
-const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'ui']);
+const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'selection', 'stream-studio', 'ui']);
 const KONVA_ALLOWED_PACKAGES = new Set(['canvas']);
+// @lumacast/desktop is the main-process window helper package and
+// @lumacast/stream-host holds LumaStream's main-process services; these are the
+// packages that may import Electron.
+const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop', 'stream-host']);
 
 // The Flux photo packages split into a renderer-safe domain model and two
 // Node-side packages. `photo-imaging` decodes, resizes and encodes image bytes
@@ -74,17 +84,29 @@ const PHOTO_RENDERER_BANNED_PACKAGES = new Set([
   "photo-library",
 ]);
 
-// `photo-model` is the one photo package the renderer may hold, so it must be
-// usable in *both* processes: importing a Node builtin there would make the
-// renderer depend on `node:fs` the moment the model is pulled in. The two
-// Node-side packages are exempt by design — they are Node code.
-const NODE_BUILTIN_FREE_PACKAGES = new Set([...PHOTO_RENDERER_SAFE_PACKAGES]);
+// Renderer imports must opt into a package only when its public API is safe to
+// load in a Chromium process. Packages with Electron, Node, native, or
+// persistence capabilities stay on the main side and are reached over IPC.
+const RENDERER_ALLOWED_PACKAGES = new Set([
+  'automation',
+  'canvas',
+  'commands',
+  'composition',
+  'kernel',
+  'markers',
+  'photo-model',
+  'playback',
+  'protocol',
+  'selection',
+  'stream-model',
+  'stream-studio',
+  'suite',
+  'ui',
+]);
 
 // ---------------------------------------------------------------------------
 // Package graph (issue #223, parent #219). npm workspace packages live under
-// packages/*. No packages exist yet beyond packages/ndi-native (a native
-// addon, exempt from this table — it never imports anything these rules
-// govern). The table below is the dependency direction #219 recorded for the
+// packages/*. The table below is the dependency direction #219 recorded for the
 // packages planned in the sweep; it is deliberately a default-deny allow
 // list so a new package name with no entry starts with zero permitted
 // dependencies rather than silently inheriting access.
@@ -93,7 +115,9 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // Everything may depend on kernel; it depends on nothing.
   kernel: [],
   composition: ['kernel'],
-  canvas: ['kernel', 'composition', 'protocol'],
+  canvas: ['kernel', 'composition', 'protocol', 'selection'],
+  // Shared collection-selection primitives and React hooks are domain-agnostic.
+  selection: [],
   // Commands stays platform-independent at its core.
   commands: ['kernel'],
   automation: ['kernel', 'composition'],
@@ -115,6 +139,8 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // Timed lyric-cue interchange (CSV/LRC/SRT) shared by LumaCast (records
   // audio-sync markers) and LumaChord (imports/exports a lyric video).
   markers: ['kernel'],
+  // Main-process window helpers (chrome options, createAppWindow). Shares window-chrome constants with renderers via kernel.
+  desktop: ['kernel'],
   // The approved Flux photo packages. They form a strict one-way stack above
   // kernel: the pure photo domain model, the imaging/derivation layer that
   // reads and transforms image bytes, and the library layer that owns the
@@ -132,47 +158,89 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // pkg:* zone, and is governed by the engine-session rule below instead.
   // Listed for documentation parity with issue #219's target map.
   engine: ['kernel', 'composition', 'protocol', 'ndi-native'],
+  // LumaStream, split so other apps can reuse it. The model is the IPC contract
+  // and shared types (no Node, no Electron). The studio is the Chromium
+  // renderer; the host is the main-process services and the only one of the
+  // three that may import Electron (ELECTRON_ALLOWED_PACKAGES). The studio and
+  // host never depend on each other: they meet over the typed contract.
+  'stream-model': [],
+  'stream-studio': ['stream-model', 'ui', 'selection', 'playback'],
+  'stream-host': ['stream-model', 'desktop', 'ndi-native'],
 };
 
-// Rules reported as warning-level "refactor debt" (exit 0) until the feature
-// web is refactored, then flipped to hard errors. These are never allow-listed.
-const WARNING_RULES = new Set(['feature-isolation', 'feature-cycle']);
+// Packages whose `src/features/<name>` folders follow the renderer feature
+// rules (public index, isolation, cycles) exactly like `apps/<app>/renderer/features/<name>`.
+const FEATURE_PACKAGES = new Set(['stream-studio']);
+
+// Feature edges/cycles are structural rules, not transitional exceptions.
+const NEVER_ALLOW_LISTABLE_RULES = new Set([
+  'feature-isolation',
+  'feature-cycle',
+  'context-purity',
+  'hooks-purity',
+  'renderer-shared-purity',
+  'renderer-other-purity',
+  'renderer-composition-purity',
+  'app-other-boundary',
+  'runtime-purity',
+  'renderer-package-boundary',
+  'public-entry',
+  'package-manifest',
+]);
 
 const RULE_TITLES = {
   'core-purity':
     'Domain/core policy must not import Electron, React, the renderer, the database, main-process code, native modules, or feature code.',
   'contracts-purity':
-    'app/contracts is the runtime decode boundary every zone may depend on; it must not import app/database, app/main, app/renderer, React, Electron, or the native module. It may import app/core.',
+    '<app>/contracts is the runtime decode boundary every zone may depend on; it must not import <app>/database, <app>/main, <app>/renderer, React, Electron, or the native module. It may import app/core.',
   'data-purity':
     'The database layer must not import renderer, feature, or React code.',
   'main-boundary':
     'Main is the process composition root and must not import renderer or feature code.',
   'renderer-isolation':
-    'The renderer must not import Electron, main-process modules, or the database; it reaches main only through the typed castApi IPC contract in app/core.',
+    'The renderer must not import Electron, Node builtins, main-process modules, or the database; it reaches main only through the typed IPC contract.',
+  'renderer-package-boundary':
+    'Renderer code may import only packages explicitly approved for Chromium; Node, native, Electron, and persistence packages stay in the main process.',
   'ui-purity':
-    'UI/rendering primitives (components, utils, types) must not import feature implementations.',
+    'UI and shared rendering primitives (components, utils, types, rendering) must not import feature implementations.',
+  'context-purity':
+    'Renderer contexts are shared state contracts and providers; they must not import feature implementations. Compose feature behavior at screens or the application root.',
+  'hooks-purity':
+    'App-wide renderer hooks must not import feature implementations; compose feature behavior in screens, shell, or the application root.',
+  'renderer-shared-purity':
+    'Shared renderer modules may be consumed by features, but must not import feature implementations.',
+  'renderer-other-purity':
+    'Unclassified renderer helpers must not import features, screens, or the shell; move composition into a declared screen, shell, or application module.',
+  'renderer-composition-purity':
+    'Reusable renderer layers (UI, contexts, hooks, and shared helpers) must not import screens or the shell; composition flows from those layers toward screens and the application root.',
+  'app-other-boundary':
+    'App-owned source must belong to an explicit architectural zone; unclassified app files cannot import from or be imported by main, data, or renderer code.',
+  'runtime-purity':
+    'Shared renderer runtime services may be consumed by contexts and features, but must not import renderer UI, state, or feature implementations.',
   'feature-isolation':
-    'A feature must not import another feature; allowed feature dependencies are directed and documented public edges only. (Currently warning-level refactor debt — flips to a hard error when the feature web is refactored.)',
+    'A feature must not import another feature; screens and the shell compose independent features.',
   'feature-cycle':
-    'Bidirectional feature dependencies are forbidden; cycles must be removed, not allow-listed. (Currently warning-level refactor debt — flips to a hard error when the feature web is refactored.)',
+    'Bidirectional feature dependencies are forbidden; cycles must be removed, not allow-listed.',
   'composition-boundary':
-    'Features must not import screens or the application shell; screens and the shell are the composition boundaries.',
+    'Features must not import screens or the application shell; screens and renderer/shell are the composition boundaries.',
   'observability-port':
     'Observability is consumed through a port; only screens, the shell, and the observability feature itself may reference it directly.',
   'engine-session':
-    'Only the NDI engine-session boundary (apps/cast/main/ndi and packages/engine) may touch the native module or reference raw NDI host commands; ndi-service-proxy.ts is the sole command writer. No other app has an NDI engine session.',
+    'Only the NDI engine-session boundaries may touch the native module or reference raw NDI host commands: apps/cast/main/ndi and packages/engine, plus Stream’s exact utility host files and main proxy. Stream’s ndi-host-runtime.ts alone may load the native module; other Stream main code may not.',
   'public-entry':
-    'Feature imports must go through the feature public entry point when one exists; deep internal imports fail.',
+    'Every feature consumed outside its own directory must expose an index.ts public entry point, and external consumers must import only from that entry point.',
   'allow-list':
     'The frozen architecture allow-list must not grow and every entry must be used.',
   'app-isolation':
     'Apps are self-contained: no app may import another app, whether through a relative path, an app-scoped alias (@renderer, @rendering), or an app module specifier (@lumacast/<app>, @workspace/<app>/…). An app-scoped alias resolves only inside the importing app, and an alias that resolves nowhere is an error rather than a sibling-app fallback. Share code through a package under packages/* instead.',
   'application-boundary':
     'app/application is the composition root: it may import any zone or package, but only the shell and screens may import app/application.',
+  'package-manifest':
+    'Every @lumacast/<x> a package imports from its src must be declared in that package\'s package.json dependencies or peerDependencies (self and the runtime-loaded ndi-native excepted).',
   'package-app-boundary':
-    'No package under packages/* may import application code under apps/* or the legacy app/ root; packages may not depend on any app.',
+    'No package under packages/* may import application code under apps/*; packages may not depend on any app.',
   'package-purity':
-    'A package must not import React, React DOM, Konva, React-Konva, or Electron; packages are headless domain/platform code, except @lumacast/canvas, which may import react/react-dom/konva/react-konva, and @lumacast/ui, which may import react/react-dom but never konva/react-konva (Electron stays banned for both).',
+    'A package must not import React, React DOM, Konva, React-Konva, or Electron; packages are headless domain/platform code, except @lumacast/canvas, which may import react/react-dom/konva/react-konva, and @lumacast/ui and @lumacast/selection, which may import react/react-dom but never konva/react-konva (Electron stays banned for all three).',
   'persistence-purity':
     'A persistence package must not import renderer code; persistence is process/storage logic and must not depend on the renderer.',
   'package-public-entry':
@@ -192,88 +260,42 @@ const RULE_TITLES = {
 // permitted, why it exists, and who owns removing it. The checker fails if an
 // entry is no longer exercised by the tree, forcing the list to shrink.
 // ---------------------------------------------------------------------------
-const DEFAULT_ALLOW_LIST = [
-  {
-    from: 'apps/cast/renderer/components/display/lazy-scene-stage.tsx',
-    to: 'apps/cast/renderer/features/canvas/scene-stage.tsx',
-    rules: ['ui-purity'],
-    reason:
-      'SceneStage is a canvas-feature render component consumed by a shared display primitive. Extract the render-only scene layer to shared rendering so shared display components need no feature dependency.',
-    removedBy: 'shared scene-layer (plan 0.11, Atlas)',
-  },
-  {
-    from: 'apps/cast/renderer/components/form/doc-sortable-block.tsx',
-    to: 'apps/cast/renderer/features/items/lyric-text-utils.ts',
-    rules: ['ui-purity'],
-    reason:
-      'Lyric import text parsing lives in the items feature but is used by a shared doc-sortable form component. Move the parser to app/core so shared form components need no feature dependency.',
-    removedBy: 'Atlas (move lyric import parser to app/core)',
-  },
-  {
-    from: 'apps/cast/renderer/features/automation/automation-context.tsx',
-    to: 'apps/cast/renderer/features/observability/metrics-store.ts',
-    rules: ['observability-port'],
-    reason:
-      'Automation records telemetry directly into the observability feature and crosses a feature boundary to do so. Route telemetry through an observability port before this can be removed.',
-    removedBy: 'observability port (plan 1.3, Atlas)',
-  },
-  {
-    from: 'apps/cast/renderer/contexts/app-context.tsx',
-    to: 'apps/cast/renderer/features/observability/metrics-store.ts',
-    rules: ['observability-port'],
-    reason:
-      'App shell wiring records telemetry directly into the observability feature. Route through an observability port before this can be removed.',
-    removedBy: 'observability port (plan 1.3, Atlas)',
-  },
-  {
-    from: 'apps/cast/renderer/contexts/app-store.ts',
-    to: 'apps/cast/renderer/features/observability/metrics-store.ts',
-    rules: ['observability-port'],
-    reason:
-      'The application store records telemetry directly into the observability feature. Route through an observability port before this can be removed.',
-    removedBy: 'observability port (plan 1.3, Atlas)',
-  },
-  {
-    from: 'apps/cast/renderer/contexts/playback/playback-context.tsx',
-    to: 'apps/cast/renderer/features/observability/metrics-store.ts',
-    rules: ['observability-port'],
-    reason:
-      'Playback wiring records telemetry directly into the observability feature. Route through an observability port before this can be removed.',
-    removedBy: 'observability port (plan 1.3, Atlas)',
-  },
-];
+const DEFAULT_ALLOW_LIST = [];
 
 // ---------------------------------------------------------------------------
 // Zones
 //
-// A path belongs to exactly one app (`apps/<name>/…`, or the legacy root
-// `app/…`) or to one package (`packages/<name>/…`), or to neither (repo
+// A path belongs to exactly one app (`apps/<name>/…`) or to one package (`packages/<name>/…`), or to neither (repo
 // tooling, configs, tests). `zoneOf` reports the within-app or within-package
 // zone; `appOf` reports app ownership, which is what the app-isolation rule
 // keys on.
 // ---------------------------------------------------------------------------
-// The legacy single-app root. `app/` is still checked so in-flight migration
-// trees and the historical fixture graphs keep their coverage; it behaves
-// exactly like an app named for its directory.
-const LEGACY_APP_DIR = 'app';
-const LEGACY_APP_ID = 'root';
-
-const RENDERER_ZONES = new Set(['screens', 'shell', 'ui', 'contexts', 'hooks', 'rendererOther']);
+const RENDERER_ZONES = new Set(['screens', 'shell', 'ui', 'contexts', 'hooks', 'rendererOther', 'rendererShared', 'runtime']);
 
 function isRendererZone(zone) {
   return zone != null && (RENDERER_ZONES.has(zone) || zone.startsWith('feature:'));
 }
 
 function isNdiSessionPath(rel) {
-  return NDI_ENGINE_SESSION_ROOTS.some((root) => rel === root || rel.startsWith(root + '/'));
+  return NDI_ENGINE_SESSION_ROOTS.some((root) => rel === root || rel.startsWith(root + '/'))
+    || NDI_STREAM_HOST_FILES.has(rel);
 }
 
-// `apps/<name>/…` -> { dir: 'apps/<name>', id: '<name>' }; `app/…` -> the
-// legacy root app. Returns null for anything that is not app source.
+function canImportNdiNative(rel, zone) {
+  if (zone === 'pkg:engine') return true;
+  if (rel.startsWith(NDI_STREAM_HOST_SRC)) return NDI_STREAM_NATIVE_FILES.has(rel);
+  return zone === 'mainNdi';
+}
+
+function canReferenceNdiHostCommands(rel, zone) {
+  return zone === 'mainNdi' || zone === 'pkg:engine' || NDI_STREAM_COMMAND_FILES.has(rel);
+}
+
+// `apps/<name>/…` -> { dir: 'apps/<name>', id: '<name>' }. Returns null for
+// anything that is not app source.
 function appOfPath(rel) {
   const p = rel.split('/');
   if (p[0] === 'apps' && p.length >= 2) return { dir: `apps/${p[1]}`, id: p[1] };
-  if (p[0] === LEGACY_APP_DIR && p.length >= 2) return { dir: LEGACY_APP_DIR, id: LEGACY_APP_ID };
   return null;
 }
 
@@ -295,17 +317,50 @@ function appPrefixOf(rel) {
   return app ? app.dir : null;
 }
 
-// The directory an app id refers to, for messages that name a whole app.
-function appDirOfId(id) {
-  return id === LEGACY_APP_ID ? 'app' : `apps/${id}`;
+// Where a path's renderer feature folders live: `apps/<app>/renderer/features`
+// or `packages/<pkg>/src/features` for FEATURE_PACKAGES. `scope` is the app or
+// package directory that owns the features, so two scopes may each hold a
+// feature of the same name without sharing a cycle or an isolation boundary.
+function featureLocationOf(rel) {
+  const p = rel.split('/');
+  if (p[0] === 'apps' && p[2] === 'renderer' && p[3] === 'features' && p.length >= 5) {
+    return { scope: `apps/${p[1]}`, root: `apps/${p[1]}/renderer/features`, feature: p[4] };
+  }
+  if (p[0] === 'packages' && FEATURE_PACKAGES.has(p[1]) && p[2] === 'src' && p[3] === 'features' && p.length >= 5) {
+    return { scope: `packages/${p[1]}`, root: `packages/${p[1]}/src/features`, feature: p[4] };
+  }
+  return null;
+}
+
+// The app or package directory a path belongs to (null for repo tooling).
+function scopeOf(rel) {
+  const p = rel.split('/');
+  if ((p[0] === 'apps' || p[0] === 'packages') && p.length >= 2) return `${p[0]}/${p[1]}`;
+  return null;
+}
+
+// Feature folders of a FEATURE_PACKAGES package are feature zones, but they
+// are still package code: the package rules (purity, app boundary, dependency
+// direction, cycles) judge them by their package, not by their zone.
+function packageZoneOf(rel) {
+  const pkg = packageOfPath(rel);
+  return pkg ? 'pkg:' + pkg : null;
+}
+
+// The features directory of a scope (see featureLocationOf).
+function featuresRootOfScope(scope) {
+  return scope.startsWith('packages/') ? `${scope}/src/features` : `${scope}/renderer/features`;
 }
 
 function zoneOf(rel) {
   const p = rel.split('/');
-  if (p[0] === 'packages' && p.length >= 2) return 'pkg:' + p[1];
+  if (p[0] === 'packages' && p.length >= 2) {
+    const location = featureLocationOf(rel);
+    return location ? 'feature:' + location.feature : 'pkg:' + p[1];
+  }
   const app = appOfPath(rel);
   if (!app) return null;
-  const sec = p[app.dir === 'app' ? 1 : 2];
+  const sec = p[2];
   if (sec === 'core') return 'core';
   if (sec === 'contracts') return 'contracts';
   if (sec === 'database') return 'data';
@@ -318,231 +373,104 @@ function zoneOf(rel) {
   // main/ndi is the NDI engine session only inside an app that owns one.
   if (sec === 'main') return isNdiSessionPath(rel) ? 'mainNdi' : 'main';
   if (sec === 'renderer') {
-    const third = p[app.dir === 'app' ? 2 : 3];
-    if (third === 'features') return 'feature:' + p[app.dir === 'app' ? 3 : 4];
+    const third = p[3];
+    if (third === 'features') return 'feature:' + p[4];
     if (third === 'screens') return 'screens';
-    if (third === 'components' || third === 'utils' || third === 'types') return 'ui';
+    if (third === 'shell' || third === 'application' || third === 'docks' || third === 'dialogs' || third === 'chrome') return 'shell';
+    if (third === 'components' || third === 'utils' || third === 'types' || third === 'rendering') return 'ui';
     if (third === 'contexts') return 'contexts';
     if (third === 'hooks') return 'hooks';
+    if (third === 'runtime') return 'runtime';
+    if (third === 'shared') return 'rendererShared';
     // The shell is the composition boundary, whichever extension it is written
     // in: compare the name, not the exact `.tsx` filename.
-    if (['App', 'main', 'workbench-screen-router'].includes(third?.replace(/\.(ts|tsx|mjs|js|cjs)$/, ''))) {
+    const sourceName = third && CODE_EXTENSIONS.has(path.extname(third))
+      ? path.basename(third, path.extname(third))
+      : third;
+    if (['App', 'main', 'workbench-screen-router'].includes(sourceName)) {
       return 'shell';
     }
     return 'rendererOther';
   }
-  return null;
+  return 'appOther';
 }
 
 // ---------------------------------------------------------------------------
-// Tokenizer + static import/export scanner
+// Static import/export scanner
 // ---------------------------------------------------------------------------
-function tokenize(source) {
-  const tokens = [];
-  let i = 0;
-  let line = 1;
-  const n = source.length;
-  while (i < n) {
-    const c = source[i];
-    if (c === '\n') {
-      line += 1;
-      i += 1;
-      continue;
-    }
-    if (c === ' ' || c === '\t' || c === '\r') {
-      i += 1;
-      continue;
-    }
-    if (c === '/' && source[i + 1] === '/') {
-      while (i < n && source[i] !== '\n') i += 1;
-      continue;
-    }
-    if (c === '/' && source[i + 1] === '*') {
-      i += 2;
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
-        if (source[i] === '\n') line += 1;
-        i += 1;
-      }
-      i += 2;
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      const start = i;
-      const quote = c;
-      i += 1;
-      while (i < n && source[i] !== quote) {
-        if (source[i] === '\\') i += 2;
-        else {
-          if (source[i] === '\n') line += 1;
-          i += 1;
-        }
-      }
-      i += 1;
-      tokens.push({ type: 'string', value: source.slice(start, i), line });
-      continue;
-    }
-    if (c === '`') {
-      const start = i;
-      i += 1;
-      let depth = 0;
-      while (i < n) {
-        const ch = source[i];
-        if (ch === '\\') {
-          i += 2;
-          continue;
-        }
-        if (ch === '`') {
-          if (depth === 0) {
-            i += 1;
-            break;
-          }
-          depth -= 1;
-          i += 1;
-          continue;
-        }
-        if (ch === '$' && source[i + 1] === '{') {
-          depth += 1;
-          i += 2;
-          continue;
-        }
-        if (ch === '}' && depth > 0) {
-          depth -= 1;
-          i += 1;
-          continue;
-        }
-        if (ch === '\n') line += 1;
-        i += 1;
-      }
-      tokens.push({ type: 'template', value: source.slice(start, i), line });
-      continue;
-    }
-    if (/[A-Za-z_$]/.test(c)) {
-      let j = i;
-      while (j < n && /[A-Za-z0-9_$]/.test(source[j])) j += 1;
-      tokens.push({ type: 'word', value: source.slice(i, j), line });
-      i = j;
-      continue;
-    }
-    if (/[0-9]/.test(c)) {
-      let j = i;
-      while (j < n && /[0-9A-Fa-fxXoObB._]/.test(source[j])) j += 1;
-      tokens.push({ type: 'number', value: source.slice(i, j), line });
-      i = j;
-      continue;
-    }
-    tokens.push({ type: 'punct', value: c, line });
-    i += 1;
-  }
-  return tokens;
-}
-
-function findMatchingParen(tokens, openIndex) {
-  let depth = 0;
-  for (let i = openIndex; i < tokens.length; i += 1) {
-    const t = tokens[i];
-    if (t.type !== 'punct') continue;
-    if (t.value === '(') depth += 1;
-    else if (t.value === ')') {
-      depth -= 1;
-      if (depth === 0) return i;
+function importedNames(clause) {
+  if (!clause) return ['*'];
+  const names = [];
+  if (clause.name) names.push('default');
+  if (clause.namedBindings) {
+    if (ts.isNamespaceImport(clause.namedBindings)) names.push('*');
+    else {
+      names.push(...clause.namedBindings.elements.map((element) => element.propertyName?.text ?? element.name.text));
     }
   }
-  return -1;
+  return names.length > 0 ? names : ['*'];
 }
 
-function collectStatement(tokens, start) {
-  const out = [];
-  for (let i = start; i < tokens.length && out.length < 400; i += 1) {
-    const t = tokens[i];
-    if (t.type === 'punct' && t.value === ';') break;
-    out.push(t);
-  }
-  return out;
+function exportedNames(clause) {
+  if (!clause || ts.isNamespaceExport(clause)) return ['*'];
+  return clause.elements.map((element) => element.propertyName?.text ?? element.name.text);
 }
 
-function stripSpecifierQuotes(value) {
-  if (
-    (value.startsWith("'") && value.endsWith("'")) ||
-    (value.startsWith('"') && value.endsWith('"'))
-  ) {
-    return value.slice(1, -1);
-  }
-  return value;
-}
-
-function extractNames(tokens) {
-  const clean = tokens.filter((t) => !(t.type === 'word' && (t.value === 'type' || t.value === 'default')));
-  if (clean.some((t) => t.type === 'punct' && t.value === '*')) return ['*'];
-  const openIdx = clean.findIndex((t) => t.type === 'punct' && t.value === '{');
-  const closeIdx = clean.findIndex((t) => t.type === 'punct' && t.value === '}');
-  if (openIdx >= 0 && closeIdx > openIdx) {
-    return clean
-      .slice(openIdx + 1, closeIdx)
-      .filter((t) => t.type === 'word' && t.value !== 'as')
-      .map((t) => t.value);
-  }
-  return clean.filter((t) => t.type === 'word' && t.value !== 'as').map((t) => t.value);
-}
-
-function parseImports(source) {
-  const tokens = tokenize(source);
+function parseImports(source, fileName = 'architecture-check.tsx') {
+  // Use the TypeScript parser rather than a handwritten tokenizer so syntax
+  // nested in template interpolation, JSX expressions, comments, and strings
+  // is distinguished by the language grammar.
+  // Infer the grammar from the source filename: parsing ordinary TypeScript as
+  // TSX can swallow imports after an angle-bracket type assertion as JSX text.
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const edges = [];
   const dynamicErrors = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const t = tokens[i];
-    if (t.type !== 'word') continue;
-    const w = t.value;
-    if (w === 'import' || w === 'require') {
-      const next = tokens[i + 1];
-      if (next && next.type === 'punct' && next.value === '(') {
-        const closeIdx = findMatchingParen(tokens, i + 1);
-        if (closeIdx === -1) {
-          dynamicErrors.push({ kind: w, line: t.line, detail: 'unterminated call' });
-          continue;
-        }
-        const inner = tokens.slice(i + 2, closeIdx);
-        const literal = inner.length === 1 && inner[0].type === 'string' ? inner[0] : null;
-        if (literal) {
-          edges.push({ kind: w, specifier: stripSpecifierQuotes(literal.value), names: ['*'], line: t.line });
+  const lineOf = (node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const addLiteralEdge = (kind, specifier, names, node) => {
+    edges.push({ kind, specifier: specifier.text, names, line: lineOf(node) });
+  };
+
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      addLiteralEdge('import', node.moduleSpecifier, importedNames(node.importClause), node);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      addLiteralEdge('export', node.moduleSpecifier, exportedNames(node.exportClause), node);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      const argument = node.moduleReference.expression;
+      if (argument && ts.isStringLiteral(argument)) {
+        addLiteralEdge('require', argument, ['*'], node);
+      } else {
+        dynamicErrors.push({ kind: 'require', line: lineOf(node), detail: 'non-literal argument' });
+      }
+    } else if (ts.isImportTypeNode(node)) {
+      // `import('module').Type` and `typeof import('module')` express the
+      // same architectural dependency as an import-type declaration.
+      const argument = ts.isLiteralTypeNode(node.argument) ? node.argument.literal : null;
+      if (argument && ts.isStringLiteral(argument)) {
+        let qualifier = node.qualifier;
+        while (qualifier && ts.isQualifiedName(qualifier)) qualifier = qualifier.left;
+        addLiteralEdge('import', argument, qualifier ? [qualifier.text] : ['*'], node);
+      } else {
+        dynamicErrors.push({ kind: 'import', line: lineOf(node), detail: 'non-literal argument' });
+      }
+    } else if (ts.isCallExpression(node)) {
+      const kind = node.expression.kind === ts.SyntaxKind.ImportKeyword
+        ? 'import'
+        : ts.isIdentifier(node.expression) && node.expression.text === 'require'
+          ? 'require'
+          : null;
+      if (kind) {
+        const [argument, ...extraArguments] = node.arguments;
+        if (argument && ts.isStringLiteral(argument) && extraArguments.length === 0) {
+          addLiteralEdge(kind, argument, ['*'], node);
         } else {
-          dynamicErrors.push({ kind: w, line: t.line, detail: 'non-literal argument' });
+          dynamicErrors.push({ kind, line: lineOf(node), detail: 'non-literal argument' });
         }
-        i = closeIdx;
-        continue;
       }
-      if (w === 'require') continue;
-      if (next && next.type === 'string') {
-        edges.push({ kind: 'import', specifier: stripSpecifierQuotes(next.value), names: ['*'], line: t.line });
-        continue;
-      }
-      const stmt = collectStatement(tokens, i + 1);
-      const fromIdx = stmt.findIndex((tk) => tk.type === 'word' && tk.value === 'from');
-      const specTok = fromIdx >= 0 ? stmt[fromIdx + 1] : null;
-      if (specTok && specTok.type === 'string') {
-        edges.push({
-          kind: 'import',
-          specifier: stripSpecifierQuotes(specTok.value),
-          names: extractNames(stmt.slice(0, fromIdx)),
-          line: t.line,
-        });
-      }
-      continue;
     }
-    if (w === 'export') {
-      const stmt = collectStatement(tokens, i + 1);
-      const fromIdx = stmt.findIndex((tk) => tk.type === 'word' && tk.value === 'from');
-      const specTok = fromIdx >= 0 ? stmt[fromIdx + 1] : null;
-      if (specTok && specTok.type === 'string') {
-        edges.push({
-          kind: 'export',
-          specifier: stripSpecifierQuotes(specTok.value),
-          names: extractNames(stmt.slice(0, fromIdx)),
-          line: t.line,
-        });
-      }
-      continue;
-    }
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
   return { edges, dynamicErrors };
 }
 
@@ -583,6 +511,13 @@ function bannedPhotoPackageName(res, toZone, specifier) {
   return PHOTO_RENDERER_BANNED_PACKAGES.has(pkg) ? pkg : null;
 }
 
+function rendererPackageName(res, toZone, specifier) {
+  if (toZone?.startsWith('pkg:')) return toZone.slice(4);
+  if (res.type !== 'external' && res.type !== 'unresolved' && res.type !== 'app-module') return null;
+  const packageName = packageNameOf(specifier);
+  return packageName.startsWith('@lumacast/') ? packageName.slice('@lumacast/'.length) : null;
+}
+
 // Classifies a bare specifier by its package name, so a subpath import such as
 // `react-dom/client` or `konva/lib/Stage` is judged the same as the package
 // root. A scoped package is two segments (`@base-ui/react`), everything else is
@@ -598,7 +533,7 @@ function classifyExternal(spec) {
   // `import fs from "fs"` names the same builtin as `node:fs`, so an
   // unprefixed specifier must reach the same rules rather than fall through to
   // "other" and escape the Node-builtin denials.
-  if (isBuiltin(name)) return "node";
+  if (isBuiltin(spec)) return "node";
   if (name === 'electron') return 'electron';
   if (name === 'react' || name === 'react-dom') return 'react';
   if (name === 'konva' || name === 'react-konva') return 'konva';
@@ -606,23 +541,30 @@ function classifyExternal(spec) {
   return 'other';
 }
 
-// Source extensions the checker classifies as code. `.js`/`.cjs` are code too:
-// treating them as assets would let a JavaScript file inside an app or a package
-// import Electron or another app while every zone rule silently skipped it.
-const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.js', '.cjs']);
+// One extension set governs source discovery, import resolution, and code/asset
+// classification. No supported JavaScript/TypeScript form can bypass a zone rule
+// by being skipped or mistaken for an asset.
+const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.js', '.cjs', '.mts', '.cts', '.jsx']);
+const SOURCE_EXTENSIONS_BY_OUTPUT = {
+  '.js': ['.ts', '.tsx'],
+  '.jsx': ['.tsx'],
+  '.mjs': ['.mts'],
+  '.cjs': ['.cts'],
+};
 
 function codeOrAsset(hit) {
   return CODE_EXTENSIONS.has(path.extname(hit)) ? 'file' : 'asset';
 }
 
 function findExisting(base) {
-  const exts = ['', '.ts', '.tsx', '.mjs', '.js', '.cjs', '.css'];
-  for (const ext of exts) {
-    const cand = base + ext;
-    if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand;
-  }
-  for (const idx of ['/index.ts', '/index.tsx', '/index.mjs', '/index.js', '/index.cjs']) {
-    const cand = base + idx;
+  const extension = path.extname(base);
+  // Source TypeScript may name the emitted JavaScript extension. Resolve that
+  // edge to its source too, rather than silently skipping its boundary checks.
+  const counterparts = (SOURCE_EXTENSIONS_BY_OUTPUT[extension] ?? [])
+    .map((ext) => base.slice(0, -extension.length) + ext);
+  const appended = CODE_EXTENSIONS.has(extension) ? [] : [...CODE_EXTENSIONS, '.css'].map((ext) => base + ext);
+  const candidates = [base, ...counterparts, ...appended, ...[...CODE_EXTENSIONS].map((ext) => path.join(base, `index${ext}`))];
+  for (const cand of candidates) {
     if (fs.existsSync(cand) && fs.statSync(cand).isFile()) return cand;
   }
   return null;
@@ -793,9 +735,8 @@ function resolveSpecifier(specifier, fromAbs, root) {
 // source is checked exactly like committed source, so a migration in progress
 // cannot pass by being unstaged. Build output, dependencies, and an app's
 // Playwright drivers are skipped.
-// Every code file the checker walks. `.js`/`.cjs` are included so a JavaScript
-// file cannot sit outside the rules by naming itself an asset.
-const CODE_FILE_NAME_RE = /\.(ts|tsx|mjs|js|cjs)$/;
+// Use CODE_EXTENSIONS for walking and resolution so a supported source form
+// cannot be checked as an importer but silently treated as an asset target.
 
 // The native addon is governed by the engine-session rule instead: its loader
 // is plain CommonJS that requires the built `.node` binary by a path computed
@@ -817,7 +758,7 @@ function walkFiles(dir, root) {
     if (ent.name.startsWith('.') || IGNORED_SOURCE_DIRS.has(ent.name)) continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) out.push(...walkFiles(full, root));
-    else if (CODE_FILE_NAME_RE.test(ent.name)) {
+    else if (CODE_EXTENSIONS.has(path.extname(ent.name))) {
       const rel = path.relative(root, full).split(path.sep).join('/');
       if (!isExemptSourceFile(rel)) out.push(rel);
     }
@@ -825,17 +766,16 @@ function walkFiles(dir, root) {
   return out;
 }
 
-// Every app root in the tree: `apps/<name>` plus the legacy root `app/`.
+// Every app root in the tree: `apps/<name>`.
 function appRoots(rootDir) {
-  const roots = [];
   const appsDir = path.join(rootDir, 'apps');
+  const roots = [];
   if (fs.existsSync(appsDir)) {
     for (const ent of fs.readdirSync(appsDir, { withFileTypes: true })) {
       if (!ent.isDirectory() || IGNORED_SOURCE_DIRS.has(ent.name) || ent.name.startsWith('.')) continue;
       roots.push(`apps/${ent.name}`);
     }
   }
-  if (fs.existsSync(path.join(rootDir, LEGACY_APP_DIR))) roots.push(LEGACY_APP_DIR);
   return roots.sort();
 }
 
@@ -853,8 +793,6 @@ export function check(options = {}) {
   // a relative rootDir cannot produce entries that no resolved import matches.
   const rootDir = path.resolve(options.rootDir ?? REPO_ROOT);
   const allowList = options.allowList ?? DEFAULT_ALLOW_LIST;
-  const appsDir = path.join(rootDir, 'apps');
-  const legacyAppDir = path.join(rootDir, 'app');
   const packagesDir = path.join(rootDir, 'packages');
   const errors = [];
   const stats = { files: 0, edges: 0, exceptionsUsed: 0, apps: 0 };
@@ -868,7 +806,7 @@ export function check(options = {}) {
 
   const publicIndexes = new Set();
   for (const rel of files) {
-    if (/^(?:apps\/[^/]+\/|app\/)renderer\/features\/[^/]+\/index\.tsx?$/.test(rel)) {
+    if (/^(apps\/[^/]+\/renderer|packages\/[^/]+\/src)\/features\/[^/]+\/index\.tsx?$/.test(rel) && featureLocationOf(rel)) {
       publicIndexes.add(rel.replace(/\/index\.tsx?$/, ''));
     }
   }
@@ -877,7 +815,7 @@ export function check(options = {}) {
   for (const rel of files) {
     const source = fs.readFileSync(path.join(rootDir, rel), 'utf8');
     stats.files += 1;
-    const { edges, dynamicErrors } = parseImports(source);
+    const { edges, dynamicErrors } = parseImports(source, rel);
     for (const d of dynamicErrors) {
       errors.push(
         `${rel}:${d.line} unsupported dynamic ${d.kind}() (${d.detail}) — this checker parses static ES imports/exports only; use a static specifier.`,
@@ -901,8 +839,8 @@ export function check(options = {}) {
     const fromZone = zoneOf(e.from);
     const toRel = e.res.type === 'file' ? normRel(rootDir, e.res.path) : null;
     const toZone = toRel ? zoneOf(toRel) : null;
-    if (fromZone?.startsWith('feature:') && toZone?.startsWith('feature:') && fromZone !== toZone && appOf(e.from) === appOf(toRel)) {
-      featurePairs.push(`${appOf(e.from)} ${fromZone.slice(8)}->${toZone.slice(8)}`);
+    if (fromZone?.startsWith('feature:') && toZone?.startsWith('feature:') && fromZone !== toZone && scopeOf(e.from) === scopeOf(toRel)) {
+      featurePairs.push(`${scopeOf(e.from)} ${fromZone.slice(8)}->${toZone.slice(8)}`);
     }
   }
   const uniqueFeaturePairs = [...new Set(featurePairs)];
@@ -910,9 +848,9 @@ export function check(options = {}) {
 
   const packagePairs = [];
   for (const e of resolvedEdges) {
-    const fromZone = zoneOf(e.from);
-    const toZone = e.res.type === 'file' ? zoneOf(normRel(rootDir, e.res.path)) : null;
-    if (fromZone?.startsWith('pkg:') && toZone?.startsWith('pkg:') && fromZone !== toZone) {
+    const fromZone = packageZoneOf(e.from);
+    const toZone = e.res.type === 'file' ? packageZoneOf(normRel(rootDir, e.res.path)) : null;
+    if (fromZone && toZone && fromZone !== toZone) {
       packagePairs.push(`${fromZone.slice(4)}->${toZone.slice(4)}`);
     }
   }
@@ -923,6 +861,7 @@ export function check(options = {}) {
   for (const e of resolvedEdges) {
     const fromRel = e.from;
     const fromZone = zoneOf(fromRel);
+    const fromPkgZone = packageZoneOf(fromRel);
     const fromApp = appOf(fromRel);
     const fromFeature = fromZone?.startsWith('feature:') ? fromZone.slice(8) : null;
     const res = e.res;
@@ -932,10 +871,40 @@ export function check(options = {}) {
     // which describe code dependencies, stop at `res.type !== 'file'`.
     const toRel = res.type === 'file' || res.type === 'asset' ? normRel(rootDir, res.path) : null;
     const toZone = toRel ? zoneOf(toRel) : null;
+    const toPkgZone = toRel ? packageZoneOf(toRel) : null;
     const toApp = toRel ? appOf(toRel) : null;
     const toFeature = toZone?.startsWith('feature:') ? toZone.slice(8) : null;
 
     const add = (rule, detail) => violations.push({ rule, from: fromRel, line, to: toRel ?? e.specifier, detail });
+
+    // Manifest truthfulness: a package's source may only import a sibling
+    // workspace package its own package.json declares (dependencies or
+    // peerDependencies), so the manifests stay the real dependency graph that
+    // the affected-app detection and installs rely on. The runtime-loaded
+    // native addon (@lumacast/ndi-native) is governed by the engine-session
+    // rule instead, and a package may always name itself.
+    const sourcePkg = packageOfPath(fromRel);
+    const siblingMatch = sourcePkg && fromRel.startsWith(`packages/${sourcePkg}/src/`)
+      ? /^@lumacast\/([^/]+)/.exec(e.specifier)
+      : null;
+    if (siblingMatch && siblingMatch[1] !== sourcePkg && siblingMatch[1] !== 'ndi-native') {
+      const manifest = readPackageManifest(path.join(rootDir, 'packages', sourcePkg));
+      if (manifest) {
+        const name = `@lumacast/${siblingMatch[1]}`;
+        const declared = { ...manifest.dependencies, ...manifest.peerDependencies };
+        if (!(name in declared)) {
+          add('package-manifest', `imports ${name} but packages/${sourcePkg}/package.json does not declare it in dependencies or peerDependencies`);
+        }
+      }
+    }
+
+    const namedRendererPackage = rendererPackageName(res, toPkgZone ?? toZone, e.specifier);
+    if (isRendererZone(fromZone) && namedRendererPackage && !RENDERER_ALLOWED_PACKAGES.has(namedRendererPackage)) {
+      add(
+        'renderer-package-boundary',
+        `imports @lumacast/${namedRendererPackage}, which is not approved for Chromium; renderer-safe packages are ${[...RENDERER_ALLOWED_PACKAGES].map((name) => `@lumacast/${name}`).join(', ')}`,
+      );
+    }
 
     // Two rules have to see a specifier that does not resolve to a file — the
     // `continue`s below for an app-module and an external specifier would
@@ -982,7 +951,7 @@ export function check(options = {}) {
     // reported wherever it appears, including for an app that does not exist
     // yet, so a new app is covered without an exemption.
     if (res.type === 'app-module') {
-      if (fromZone?.startsWith('pkg:')) {
+      if (fromPkgZone) {
         add('package-app-boundary', `imports app code through "${e.specifier}"; packages may not depend on any app`);
       } else if (res.detail === 'unresolved-app-alias') {
         add(
@@ -1005,8 +974,8 @@ export function check(options = {}) {
     // package-root `index.ts`), plus a stylesheet the export map names. Every
     // other file inside the package is internal, whether the import is code or
     // an asset, so this check runs before the code-only `continue` below.
-    if (toZone?.startsWith('pkg:') && !fromRel.startsWith(`packages/${toZone.slice(4)}/`)) {
-      const toPkg = toZone.slice(4);
+    if (toPkgZone && !fromRel.startsWith(`packages/${toPkgZone.slice(4)}/`)) {
+      const toPkg = toPkgZone.slice(4);
       const entries = packagePublicEntries(rootDir, toPkg);
       if (!entries.has(e.res.path)) {
         const publicList = [...entries]
@@ -1031,22 +1000,23 @@ export function check(options = {}) {
       if (fromZone === 'data' && k === 'react') {
         add('data-purity', `imports ${e.specifier}`);
       }
-      if (isRendererZone(fromZone) && k === 'electron') {
+      if (isRendererZone(fromZone) && (k === 'electron' || k === 'node')) {
         add('renderer-isolation', `imports ${e.specifier}`);
       }
-      if (k === 'native' && fromZone !== 'mainNdi' && fromZone !== 'pkg:engine') {
-        add('engine-session', `imports native module ${e.specifier} outside the NDI engine-session boundary (apps/cast/main/ndi or packages/engine)`);
+      if (k === 'native' && !canImportNdiNative(fromRel, fromZone)) {
+        add('engine-session', `imports native module ${e.specifier} outside the NDI native boundary`);
       }
-      if (fromZone?.startsWith('pkg:')) {
-        const fromPkg = fromZone.slice(4);
-        if (k === 'electron' || (k === 'react' && !REACT_ALLOWED_PACKAGES.has(fromPkg))) {
+      if (fromPkgZone) {
+        const fromPkg = fromPkgZone.slice(4);
+        if ((k === 'electron' && !ELECTRON_ALLOWED_PACKAGES.has(fromPkg)) || (k === 'react' && !REACT_ALLOWED_PACKAGES.has(fromPkg))) {
           add('package-purity', `imports ${e.specifier}`);
         }
         if (k === 'konva' && !KONVA_ALLOWED_PACKAGES.has(fromPkg)) {
           add('package-purity', `imports ${e.specifier}`);
         }
-        // A package a renderer is allowed to hold must not need a Node runtime.
-        if (k === "node" && NODE_BUILTIN_FREE_PACKAGES.has(fromPkg)) {
+        // Check every module of every renderer-approved package, including
+        // internal/transitive dependencies reached through a public barrel.
+        if (k === "node" && RENDERER_ALLOWED_PACKAGES.has(fromPkg)) {
           add(
             "package-purity",
             `imports ${e.specifier}, a Node builtin; @lumacast/${fromPkg} is renderer-safe and may not depend on a Node runtime`,
@@ -1097,12 +1067,47 @@ export function check(options = {}) {
     if ((fromZone === 'main' || fromZone === 'mainNdi') && isRendererZone(toZone)) {
       add('main-boundary', `imports renderer code ${toRel}`);
     }
+    if (
+      fromApp && fromApp === toApp &&
+      ((fromZone === 'appOther' && toZone !== 'appOther') || (toZone === 'appOther' && fromZone !== 'appOther'))
+    ) {
+      add('app-other-boundary', `crosses into or out of unclassified app code ${toRel}`);
+    }
     if (isRendererZone(fromZone)) {
       if (toZone === 'main' || toZone === 'mainNdi') add('renderer-isolation', `imports main-process code ${toRel}`);
       if (toZone === 'data') add('renderer-isolation', `imports database code ${toRel}`);
     }
     if (fromZone === 'ui' && toZone?.startsWith('feature:')) {
       add('ui-purity', `imports feature code ${toRel}`);
+    }
+    if (fromZone === 'contexts' && toZone?.startsWith('feature:') && fromApp === toApp) {
+      add('context-purity', `imports feature code ${toRel}`);
+    }
+    if (fromZone === 'hooks' && toZone?.startsWith('feature:') && fromApp === toApp) {
+      add('hooks-purity', `imports feature code ${toRel}`);
+    }
+    if (
+      fromZone === 'rendererShared' && toZone?.startsWith('feature:') && fromApp === toApp
+    ) {
+      add('renderer-shared-purity', `imports feature code ${toRel}`);
+    }
+    if (
+      fromZone === 'rendererOther' && fromApp === toApp &&
+      (toZone?.startsWith('feature:') || toZone === 'screens' || toZone === 'shell')
+    ) {
+      add('renderer-other-purity', `imports composition code ${toRel}`);
+    }
+    if (
+      (fromZone === 'ui' || fromZone === 'contexts' || fromZone === 'hooks' || fromZone === 'rendererShared') &&
+      fromApp === toApp && (toZone === 'screens' || toZone === 'shell')
+    ) {
+      add('renderer-composition-purity', `imports composition code ${toRel}`);
+    }
+    if (
+      fromZone === 'runtime' && fromApp === toApp &&
+      (toZone === 'contexts' || toZone === 'hooks' || toZone === 'ui' || toZone === 'screens' || toZone === 'shell' || toZone === 'rendererOther' || toZone?.startsWith('feature:'))
+    ) {
+      add('runtime-purity', `imports renderer state, UI, or feature code ${toRel}`);
     }
     if (fromZone?.startsWith('feature:') && toZone?.startsWith('feature:') && fromFeature !== toFeature) {
       add('feature-isolation', `imports another feature ${toRel}`);
@@ -1111,7 +1116,7 @@ export function check(options = {}) {
       add('composition-boundary', `imports composition code ${toRel}`);
     }
     // Observability is consumed through a port: within one app, only screens,
-    // the shell, and the observability feature itself may reference it. A
+    // shell/application composition and the observability feature may reference it. A
     // cross-app reference is app-isolation, not a port problem.
     if (toApp && toApp === fromApp) {
       const appPrefix = appPrefixOf(toRel);
@@ -1120,40 +1125,34 @@ export function check(options = {}) {
         toRel.startsWith(observabilityPrefix) &&
         !fromRel.startsWith(observabilityPrefix) &&
         fromZone !== 'screens' &&
-        fromZone !== 'shell'
+        fromZone !== 'shell' &&
+        fromZone !== 'application'
       ) {
         add('observability-port', `imports observability implementation ${toRel} outside a port`);
       }
     }
     // NdiHostCommand/NdiHostEvent are the main<->utility-process wire
-    // protocol. Historically this checked only the literal pre-extraction
-    // protocol path; now that the types live in packages/engine
-    // (re-exported from its public index.ts), also catch any import whose
-    // resolved target is inside that package — covering both a deep import
-    // (blocked separately by package-public-entry) and the normal barrel
-    // import `from '@lumacast/engine'`. Only the engine session that owns NDI
-    // (apps/cast/main/ndi, and the legacy root app's copy) and the package's
-    // own internals may reference these names; another app's main/ndi
-    // directory has no NDI session of its own.
+    // protocol. Types also live in packages/engine (re-exported from its
+    // public index.ts), so catch both deep imports and the normal barrel. The
+    // Stream UtilityProcess host has its own exact host/protocol boundary;
+    // another Stream main file still cannot reference these raw commands.
     if (
       (toRel != null && NDI_PROTOCOL_FILES.has(toRel) || toZone === 'pkg:engine') &&
-      fromZone !== 'mainNdi' &&
-      fromZone !== 'pkg:engine'
+      !canReferenceNdiHostCommands(fromRel, fromZone)
     ) {
       const cmdNames = e.names.filter((n) => NDI_HOST_COMMAND_EXPORTS.has(n));
       if (cmdNames.length > 0) {
         add('engine-session', `references raw NDI host commands (${cmdNames.join(', ')}) outside the NDI engine-session boundary`);
       }
     }
-    if (toZone?.startsWith('feature:') && toApp === fromApp) {
-      const featurePrefix = `${appPrefixOf(toRel)}/renderer/features/` + toFeature;
+    const toFeatureLocation = toRel ? featureLocationOf(toRel) : null;
+    if (toFeatureLocation && toFeatureLocation.scope === scopeOf(fromRel) && !fromZone?.startsWith('feature:')) {
+      const featurePrefix = `${toFeatureLocation.root}/` + toFeature;
       const hasIndex = publicIndexes.has(featurePrefix);
-      if (
-        hasIndex &&
-        toRel !== featurePrefix + '/index.ts' &&
-        toRel !== featurePrefix + '/index.tsx' &&
-        !fromRel.startsWith(featurePrefix + '/')
-      ) {
+      const isPublicEntry = toRel === featurePrefix + '/index.ts' || toRel === featurePrefix + '/index.tsx';
+      if (!hasIndex) {
+        add('public-entry', `consumes feature ${toFeature} without its required public entry point ${featurePrefix}/index.ts`);
+      } else if (!isPublicEntry) {
         add('public-entry', `deep import into feature ${toRel} bypasses its public entry point ${featurePrefix}/index.ts`);
       }
     }
@@ -1167,20 +1166,20 @@ export function check(options = {}) {
 
     // No package may depend on any app (issue #223 / #219): packages are
     // shared below the apps, and app code is not importable from one.
-    if (fromZone?.startsWith('pkg:') && ((toZone && !toZone.startsWith('pkg:')) || toApp)) {
+    if (fromPkgZone && ((toZone && !toZone.startsWith('pkg:') && !toPkgZone) || toApp)) {
       add('package-app-boundary', `imports application code ${toRel}`);
     }
 
     // A persistence package must never depend on the renderer.
-    if (fromZone?.startsWith('pkg:') && fromZone.slice(4).startsWith('persistence') && isRendererZone(toZone)) {
+    if (fromPkgZone && fromPkgZone.slice(4).startsWith('persistence') && isRendererZone(toZone)) {
       add('persistence-purity', `imports renderer code ${toRel}`);
     }
 
     // Package-to-package dependency direction (issue #219). Default-deny: an
     // unlisted package name has zero permitted package dependencies.
-    if (fromZone?.startsWith('pkg:') && toZone?.startsWith('pkg:') && fromZone !== toZone) {
-      const fromPkg = fromZone.slice(4);
-      const toPkg = toZone.slice(4);
+    if (fromPkgZone && toPkgZone && fromPkgZone !== toPkgZone) {
+      const fromPkg = fromPkgZone.slice(4);
+      const toPkg = toPkgZone.slice(4);
       const allowed = PACKAGE_DEPENDENCY_DIRECTIONS[fromPkg] ?? [];
       if (!allowed.includes(toPkg)) {
         add('package-dependency-direction', `imports package ${toPkg}, which is not on ${fromPkg}'s allowed dependency list (see issue #219)`);
@@ -1192,7 +1191,7 @@ export function check(options = {}) {
     const [appKey, edge] = key.split(' ');
     const [a, b] = edge.split('->');
     if (hasPair.has(`${appKey} ${b}->${a}`)) {
-      const prefix = `${appDirOfId(appKey)}/renderer/features/`;
+      const prefix = `${featuresRootOfScope(appKey)}/`;
       violations.push({
         rule: 'feature-cycle',
         from: prefix + a,
@@ -1217,15 +1216,10 @@ export function check(options = {}) {
   }
 
   const used = new Set();
-  const warnings = [];
   for (const v of violations) {
-    if (WARNING_RULES.has(v.rule)) {
-      const note =
-        v.rule === 'feature-cycle'
-          ? 'Bidirectional feature dependencies must be removed, not allow-listed. Land after refactor; these edges cannot be allow-listed.'
-          : 'Cross-feature imports are reported but do not fail the check. Resolve the feature web before this can become a hard error. Land after refactor; do NOT allow-list this edge.';
-      warnings.push(
-        `${v.from}:${v.line} [${v.rule}] ${v.detail}\n    ${RULE_TITLES[v.rule]}\n    Refactor debt (warn-only): ${note}`,
+    if (NEVER_ALLOW_LISTABLE_RULES.has(v.rule)) {
+      errors.push(
+        `${v.from}:${v.line} [${v.rule}] ${v.detail}\n    ${RULE_TITLES[v.rule]}\n    Feature boundaries and cycles cannot be covered by the frozen allow-list.`,
       );
       continue;
     }
@@ -1246,7 +1240,7 @@ export function check(options = {}) {
   }
 
   stats.exceptionsUsed = used.size;
-  return { ok: errors.length === 0, errors, warnings, stats, violations, used };
+  return { ok: errors.length === 0, errors, stats, violations, used };
 }
 
 // ---------------------------------------------------------------------------
@@ -1254,296 +1248,22 @@ export function check(options = {}) {
 // ---------------------------------------------------------------------------
 function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--test')) {
-    process.exitCode = runSelfTests() ? 0 : 1;
+  if (args.length && (args.length !== 2 || args[0] !== '--root' || !args[1])) {
+    console.error('Usage: node tool/check_electron_architecture.mjs [--root <directory>]');
+    process.exitCode = 1;
     return;
   }
-  const rootArg = args.indexOf('--root');
-  const rootDir = rootArg >= 0 && args[rootArg + 1] ? path.resolve(args[rootArg + 1]) : REPO_ROOT;
+  const rootDir = args.length ? path.resolve(args[1]) : REPO_ROOT;
   const result = check({ rootDir });
   for (const e of result.errors) console.error(`${e}\n`);
-  if (result.warnings.length > 0) {
-    console.error(`\n${result.warnings.length} refactor-debt warning(s) (reported, not failures — flip to hard errors once the feature web is refactored):\n`);
-    for (const w of result.warnings) console.error(`${w}\n`);
-  }
   if (result.ok) {
     console.log(
-      `Monorepo architecture check passed (${result.stats.apps} app(s), ${result.stats.files} files, ${result.stats.edges} import edges, ${result.stats.exceptionsUsed} frozen allow-list exceptions in use, ${result.warnings.length} warning(s)).`,
+      `Monorepo architecture check passed (${result.stats.apps} app(s), ${result.stats.files} files, ${result.stats.edges} import edges, ${result.stats.exceptionsUsed} frozen allow-list exceptions in use).`,
     );
   } else {
     console.error(`Monorepo architecture check failed with ${result.errors.length} problem(s).`);
     process.exitCode = 1;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Self-tests (fixture graphs)
-// ---------------------------------------------------------------------------
-function runSelfTests() {
-  const scenario = (name, dir, expect, opts = {}) => ({ name, dir, expect, ...opts });
-  const scenarios = [
-    scenario('allowed/basic', 'scenarios/allowed/basic', 'pass'),
-    scenario('forbidden/misc', 'scenarios/forbidden/misc', 'fail', {
-      rules: [
-        'core-purity',
-        'data-purity',
-        'main-boundary',
-        'renderer-isolation',
-        'ui-purity',
-        'composition-boundary',
-        'observability-port',
-        'engine-session',
-      ],
-      warnRules: ['feature-isolation'],
-      dynamic: true,
-    }),
-    scenario('cycle', 'scenarios/cycle', 'pass', { warnRules: ['feature-cycle'] }),
-    scenario('mixed/cycle-and-hard', 'scenarios/mixed/cycle-and-hard', 'fail', {
-      rules: ['renderer-isolation'],
-      warnRules: ['feature-cycle'],
-    }),
-    scenario('public-entry', 'scenarios/public-entry', 'fail', { rules: ['public-entry'] }),
-    // Proves a permitted core -> contracts edge stays clean while a forbidden
-    // contracts -> database edge is caught by contracts-purity.
-    scenario('contracts', 'scenarios/contracts', 'fail', { rules: ['contracts-purity'] }),
-    scenario('allowlist/covered', 'scenarios/allowlist/covered', 'pass', {
-      allowList: [
-        {
-          from: 'app/renderer/contexts/app-context.tsx',
-          to: 'app/renderer/features/observability/metrics-store.ts',
-          rules: ['observability-port'],
-          reason: 'fixture',
-          removedBy: 'fixture',
-        },
-      ],
-    }),
-    scenario('allowlist/stale', 'scenarios/allowlist/stale', 'fail', {
-      rules: ['allow-list'],
-      allowList: [
-        {
-          from: 'app/renderer/contexts/app-context.tsx',
-          to: 'app/renderer/features/observability/metrics-store.ts',
-          rules: ['observability-port'],
-          reason: 'fixture',
-          removedBy: 'fixture',
-        },
-        {
-          from: 'app/renderer/contexts/app-store.ts',
-          to: 'app/renderer/features/observability/metrics-store.ts',
-          rules: ['observability-port'],
-          reason: 'fixture (intentionally unused)',
-          removedBy: 'fixture',
-        },
-      ],
-    }),
-    // app/application zone (issue #223): composition root may import any
-    // zone or package; only the shell and screens may import it back.
-    scenario('application/allowed', 'scenarios/application/allowed', 'pass'),
-    scenario('application/forbidden', 'scenarios/application/forbidden', 'fail', {
-      rules: ['application-boundary'],
-    }),
-    // npm workspace package rules (issue #223, parent #219).
-    scenario('packages/app-boundary', 'scenarios/packages/app-boundary', 'fail', {
-      rules: ['package-app-boundary'],
-    }),
-    scenario('packages/headless-purity', 'scenarios/packages/headless-purity', 'fail', {
-      rules: ['package-purity'],
-    }),
-    // canvas is the sole react/konva-allowed package (issue #219, W9).
-    scenario('packages/canvas-react-allowed', 'scenarios/packages/canvas-react-allowed', 'pass'),
-    scenario('packages/canvas-electron-still-banned', 'scenarios/packages/canvas-electron-still-banned', 'fail', {
-      rules: ['package-purity'],
-    }),
-    scenario('packages/persistence-renderer', 'scenarios/packages/persistence-renderer', 'fail', {
-      rules: ['persistence-purity'],
-    }),
-    scenario('packages/public-entry', 'scenarios/packages/public-entry', 'fail', {
-      rules: ['package-public-entry'],
-    }),
-    scenario('packages/direction', 'scenarios/packages/direction', 'fail', {
-      rules: ['package-dependency-direction'],
-    }),
-    scenario('packages/cycle', 'scenarios/packages/cycle', 'fail', {
-      rules: ['package-cycle'],
-    }),
-    // Proves the direction table permits the documented edges (kernel <-
-    // composition <- application) rather than rejecting everything.
-    scenario('packages/allowed', 'scenarios/packages/allowed', 'pass'),
-    // Monorepo: several apps side by side, each self-contained, sharing only
-    // packages.
-    scenario('monorepo/apps-allowed', 'scenarios/monorepo/apps-allowed', 'pass'),
-    // app-isolation: an app may not reach into another app, however the
-    // specifier spells it.
-    scenario('monorepo/app-isolation-relative', 'scenarios/monorepo/app-isolation-relative', 'fail', {
-      rules: ['app-isolation'],
-    }),
-    scenario('monorepo/app-isolation-workspace-alias', 'scenarios/monorepo/app-isolation-workspace-alias', 'fail', {
-      rules: ['app-isolation'],
-    }),
-    scenario('monorepo/app-isolation-app-name-alias', 'scenarios/monorepo/app-isolation-app-name-alias', 'fail', {
-      rules: ['app-isolation'],
-    }),
-    scenario('monorepo/app-isolation-renderer-alias', 'scenarios/monorepo/app-isolation-renderer-alias', 'fail', {
-      rules: ['app-isolation'],
-    }),
-    // An app-scoped alias is strict in both directions: it resolves inside the
-    // importing app only, and an alias that resolves in no app is still an
-    // error rather than a sibling-app or package fallback.
-    scenario('monorepo/app-alias-no-sibling-fallback', 'scenarios/monorepo/app-alias-no-sibling-fallback', 'fail', {
-      rules: ['app-isolation'],
-    }),
-    // package-app-boundary, by relative path and by app-scoped alias.
-    scenario('monorepo/package-to-app', 'scenarios/monorepo/package-to-app', 'fail', {
-      rules: ['package-app-boundary'],
-    }),
-    // …and by naming an app as a module, for any app in the workspace.
-    scenario('monorepo/package-to-app-module-specifier', 'scenarios/monorepo/package-to-app-module-specifier', 'fail', {
-      rules: ['package-app-boundary'],
-    }),
-    // A package's public source entry is src/index.ts and nothing else: an
-    // export map naming a second TypeScript file does not publish it, and a
-    // stylesheet is public only when `exports` names it (not `style`/`unpkg`).
-    scenario('monorepo/package-entry-map-not-public', 'scenarios/monorepo/package-entry-map-not-public', 'fail', {
-      rules: ['package-public-entry'],
-    }),
-    scenario('monorepo/package-asset-not-declared', 'scenarios/monorepo/package-asset-not-declared', 'fail', {
-      rules: ['package-public-entry'],
-    }),
-    // .js/.cjs are code: they are walked and they are classified, so they
-    // cannot reach around the renderer and package rules.
-    scenario('js-is-code', 'scenarios/js-is-code', 'fail', {
-      rules: ['renderer-isolation', 'package-purity'],
-    }),
-    // Only cast owns an NDI engine session: another app's main/ndi is ordinary
-    // main code, and main may not import the renderer.
-    scenario('monorepo/noncast-main-renderer', 'scenarios/monorepo/noncast-main-renderer', 'fail', {
-      rules: ['main-boundary'],
-    }),
-    scenario('monorepo/noncast-ndi-forbidden', 'scenarios/monorepo/noncast-ndi-forbidden', 'fail', {
-      rules: ['engine-session'],
-    }),
-    // Feature graphs are per app: opposite one-way edges in two apps are not a
-    // cycle, while a genuine cycle inside one app still is.
-    scenario('monorepo/feature-graph-per-app', 'scenarios/monorepo/feature-graph-per-app', 'pass', {
-      warnRules: ['feature-isolation'],
-    }),
-    scenario('monorepo/feature-cycle-same-app', 'scenarios/monorepo/feature-cycle-same-app', 'pass', {
-      warnRules: ['feature-cycle'],
-    }),
-    // @lumacast/ui: React allowed, Konva/Electron banned, kernel-only
-    // direction, and a stylesheet public only through its export map.
-    scenario('monorepo/ui-allowed', 'scenarios/monorepo/ui-allowed', 'pass'),
-    scenario('monorepo/ui-forbidden', 'scenarios/monorepo/ui-forbidden', 'fail', {
-      rules: ['package-purity', 'package-dependency-direction'],
-    }),
-    // Approved Flux photo packages: a one-way stack (photo-model -> kernel,
-    // photo-imaging -> kernel/photo-model, photo-library ->
-    // kernel/photo-model/photo-imaging), headless, and split so a renderer may
-    // hold the domain model but never the Node-side imaging/library code.
-    scenario("photo/allowed", "scenarios/photo/allowed", "pass"),
-    // The recorded direction is enforced in both directions: a reverse edge
-    // (model -> imaging, imaging -> library) and an off-stack edge are denied.
-    scenario(
-      "photo/direction-denied",
-      "scenarios/photo/direction-denied",
-      "fail",
-      {
-        rules: ["package-dependency-direction"],
-      },
-    ),
-    scenario(
-      "photo/deep-import-denied",
-      "scenarios/photo/deep-import-denied",
-      "fail",
-      {
-        rules: ["package-public-entry"],
-      },
-    ),
-    scenario(
-      "photo/app-import-denied",
-      "scenarios/photo/app-import-denied",
-      "fail",
-      {
-        rules: ["package-app-boundary"],
-      },
-    ),
-    scenario(
-      "photo/renderer-node-denied",
-      "scenarios/photo/renderer-node-denied",
-      "fail",
-      {
-        rules: ["photo-renderer-boundary"],
-      },
-    ),
-    scenario(
-      "photo/headless-purity",
-      "scenarios/photo/headless-purity",
-      "fail",
-      {
-        rules: ["package-purity"],
-      },
-    ),
-    // A specifier that does not resolve to a file is still judged by the
-    // package it names, and only a scoped name is ours: an unrelated third-party
-    // package called `photo-imaging` is left to the ordinary external rules.
-    scenario(
-      "photo/renderer-named-denied",
-      "scenarios/photo/renderer-named-denied",
-      "fail",
-      {
-        rules: ["photo-renderer-boundary"],
-      },
-    ),
-    // The renderer-safe package must not need a Node runtime, while the
-    // Node-side packages are Node code by design.
-    scenario(
-      "photo/model-node-purity",
-      "scenarios/photo/model-node-purity",
-      "fail",
-      {
-        rules: ["package-purity"],
-      },
-    ),
-    // An app shared/ directory is the explicit typed IPC contract
-    // surface; main and renderer may both depend on it, it may depend on
-    // neither, and it must not reach a Node runtime.
-    scenario("shared/forbidden", "scenarios/shared/forbidden", "fail", {
-      rules: ["shared-contract"],
-    }),
-    scenario(
-      "shared/builtin-denied",
-      "scenarios/shared/builtin-denied",
-      "fail",
-      {
-        rules: ["shared-contract"],
-      },
-    ),
-  ];
-
-  let failed = 0;
-  for (const s of scenarios) {
-    const root = path.join(FIXTURES_ROOT, s.dir);
-    const result = check({ rootDir: root, allowList: s.allowList ?? [] });
-    const expectOk = s.expect === 'pass';
-    const ok = result.ok === expectOk;
-    const rulesOk = (s.rules ?? []).every((r) => result.errors.some((m) => m.includes(`[${r}]`)));
-    const warnRulesOk = (s.warnRules ?? []).every((r) => result.warnings.some((m) => m.includes(`[${r}]`)));
-    const dynamicOk = !s.dynamic || result.errors.some((m) => m.includes('unsupported dynamic'));
-    if (ok && rulesOk && warnRulesOk && dynamicOk) {
-      console.log(`ok   ${s.name}`);
-    } else {
-      failed += 1;
-      console.error(`FAIL ${s.name}: expected=${s.expect} rules=[${(s.rules ?? []).join(',')}] warnRules=[${(s.warnRules ?? []).join(',')}] dynamic=${!!s.dynamic}`);
-      for (const e of result.errors) console.error(`  err:   ${e.split('\n')[0]}`);
-      for (const w of result.warnings) console.error(`  warn:  ${w.split('\n')[0]}`);
-    }
-  }
-  if (failed === 0) {
-    console.log(`\nAll ${scenarios.length} architecture scenarios passed.`);
-  } else {
-    console.error(`\n${failed}/${scenarios.length} architecture scenarios failed.`);
-  }
-  return failed === 0;
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

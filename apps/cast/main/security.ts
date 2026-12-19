@@ -1,15 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BrowserWindow, net, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, net, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import {
+  createNavigationPolicy,
+  describeUrlSchemeForLogging,
+  isTrustedRendererUrl,
+  resolveDevServerOrigin,
+} from '@lumacast/desktop';
 import {
   resolveManagedMedia,
   type ManagedMediaFailure,
   type ManagedMediaUse,
 } from './media-capability';
 
-const DEV_ALLOWED_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+/** The only remote entry the app may load, and only in an unpackaged build. */
+export function getDevServerUrl(): string | null {
+  const configured = process.env.ELECTRON_RENDERER_URL;
+  if (app.isPackaged || !configured) return null;
+  // Loopback, credential-free http(s) only; the shared resolver owns the rule.
+  if (resolveDevServerOrigin(configured) === null) return null;
+  return new URL(configured).toString();
+}
 
 type IpcEvent = IpcMainEvent | IpcMainInvokeEvent;
 type CastMediaRequest = Pick<Request, 'method' | 'referrer' | 'url'> & {
@@ -51,6 +64,8 @@ function guessContentType(filePath: string): string {
 }
 
 function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
+  // No byte range can be satisfied by an empty file, including a suffix range.
+  if (fileSize <= 0) return null;
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
   if (!match) return null;
   const [, rawStart, rawEnd] = match;
@@ -77,8 +92,8 @@ function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: n
 }
 
 // The packaged renderer is always loaded from this process's own build
-// output (see loadRendererView in app/main/index.ts, which resolves the same
-// way from its own __dirname). Bundling packs every app/main module into one
+// output (see loadRendererView in apps/cast/main/index.ts, which resolves the same
+// way from its own __dirname). Bundling packs every apps/cast/main module into one
 // out/main/index.js, so __dirname here is identical to index.ts's at
 // runtime. Comparing for exact equality (rather than a path suffix) is
 // required: a suffix check like `endsWith('/renderer/index.html')` would
@@ -86,35 +101,12 @@ function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: n
 // `/tmp/attacker/renderer/index.html`, which is a real local-file escape.
 const PACKAGED_RENDERER_INDEX_PATH = path.normalize(path.join(__dirname, '../renderer/index.html'));
 
-function matchesPackagedRendererPath(targetPath: string): boolean {
-  return path.normalize(targetPath) === PACKAGED_RENDERER_INDEX_PATH;
-}
-
-function hasUrlCredentials(parsed: URL): boolean {
-  return parsed.username !== '' || parsed.password !== '';
-}
-
 function isTrustedAppUrl(value: string): boolean {
-  if (!value) return false;
-
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol === 'file:') {
-      return matchesPackagedRendererPath(fileURLToPath(parsed));
-    }
-
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      // Reject credentials before trusting the host: `https://user:pass@
-      // localhost/` parses with hostname `localhost` and would otherwise
-      // pass the DEV_ALLOWED_HOSTS check unchanged.
-      if (hasUrlCredentials(parsed)) return false;
-      return DEV_ALLOWED_HOSTS.has(parsed.hostname);
-    }
-  } catch {
-    return false;
-  }
-
-  return false;
+  const devServerUrl = getDevServerUrl();
+  return isTrustedRendererUrl(value, {
+    packagedRendererFile: PACKAGED_RENDERER_INDEX_PATH,
+    devServerOrigin: devServerUrl === null ? null : resolveDevServerOrigin(devServerUrl),
+  });
 }
 
 export function isTrustedWebContentsUrl(value: string): boolean {
@@ -125,55 +117,44 @@ export function isTrustedWebContentsUrl(value: string): boolean {
 // shell.openExternal from the window-open handler (issue #158). This is the
 // one place the list may be extended: add an entry here, only for an https:
 // destination the app deliberately links to (e.g. a Help-menu "learn more"
-// item), and record the change in docs/adr/0007-renderer-navigation-trust.md.
+// item).
 // Never populate this list from renderer input, IPC payloads, or anything
 // else outside this source file.
-const APPROVED_EXTERNAL_ORIGINS: ReadonlySet<string> = new Set([
-  // app/main/application-menu.ts Help menu "Learn more" item.
+const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [
+  // apps/cast/main/application-menu.ts Help menu "Learn more" item.
   'https://github.com',
-]);
+  // Renderer "Get NDI Tools" action shown when the NDI runtime cannot be loaded
+  // (features/playback/ndi-outputs-gate.tsx).
+  'https://ndi.video',
+];
 
 // Matched by origin (scheme + host + port), not by full URL: approving an
 // origin approves shell.openExternal for any path/query under that origin,
 // not just the exact URL the app currently opens.
-export function isApprovedExternalUrl(value: string): boolean {
-  if (!value) return false;
+const navigationPolicy = createNavigationPolicy({ approvedExternalOrigins: APPROVED_EXTERNAL_ORIGINS });
+export const isApprovedExternalUrl = navigationPolicy.isApprovedExternalUrl;
 
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== 'https:') return false;
-    if (hasUrlCredentials(parsed)) return false;
-    return APPROVED_EXTERNAL_ORIGINS.has(parsed.origin);
-  } catch {
-    return false;
-  }
-}
-
-// Used only for denial logging: reports the URL's scheme (or 'unparseable')
-// without ever surfacing the rest of the URL, which for file: URLs can
-// contain absolute filesystem paths.
-export function describeUrlSchemeForLogging(value: string): string {
-  try {
-    return new URL(value).protocol;
-  } catch {
-    return 'unparseable';
-  }
-}
+// Denial logging reports only the URL's scheme (never a file: path).
+export { describeUrlSchemeForLogging };
 
 export function assertTrustedIpcSender(event: IpcEvent): void {
   const senderWindow = BrowserWindow.fromWebContents(event.sender);
-  if (!senderWindow || senderWindow.isDestroyed()) {
+  if (!senderWindow || senderWindow.isDestroyed()
+    || senderWindow.webContents !== event.sender || event.sender.isDestroyed()) {
     throw new Error('IPC sender is not attached to an application window');
+  }
+
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('IPC sender is not the application window main frame');
   }
 
   const topLevelUrl = event.sender.getURL();
   if (!isTrustedAppUrl(topLevelUrl)) {
-    throw new Error(`Untrusted IPC sender URL: ${topLevelUrl || '<empty>'}`);
+    throw new Error('Untrusted IPC sender URL');
   }
 
-  const frameUrl = event.senderFrame?.url;
-  if (frameUrl && !isTrustedAppUrl(frameUrl)) {
-    throw new Error(`Untrusted IPC frame URL: ${frameUrl}`);
+  if (!isTrustedAppUrl(event.senderFrame.url)) {
+    throw new Error('Untrusted IPC frame URL');
   }
 }
 
@@ -229,9 +210,8 @@ export function resolveTrustedCastMediaRequest(request: CastMediaRequest): CastM
 
   // Chromium strips Referer for cross-scheme fetches by default (e.g. file:// →
   // cast-media://), so a missing referrer is normal in packaged builds. Only
-  // reject when a referrer IS present and points somewhere we don't trust —
-  // the privileged scheme registration already prevents external contexts
-  // from issuing cast-media:// requests.
+  // reject when a referrer is present and points somewhere we don't trust.
+  // Every request still needs an unrevoked capability for its media use.
   const referrer = extractTrustedReferrer(request);
   if (referrer && !isTrustedAppUrl(referrer)) {
     return { ok: false, reason: 'untrusted-referrer' };

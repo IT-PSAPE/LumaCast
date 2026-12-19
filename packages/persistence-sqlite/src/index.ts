@@ -17,16 +17,14 @@ export {
   runMigrations,
 } from './migrations';
 
-// Test-support helpers are consumed outside this package by
-// benchmarks/fixtures/generator.ts, which needs a real repository handle and
-// a deterministic id/clock runtime to generate reproducible fixtures.
+// Test-support helpers (a real repository handle and a deterministic id/clock
+// runtime) for tests outside this package.
 export type {
   TestRepositoryHandle,
   TestRepositoryPaths,
   CreateTestRepositoryOptions,
-  DeterministicRuntimeOptions,
 } from './test-support';
-export { createTestRepository, withDeterministicRuntime } from './test-support';
+export { createTestRepository } from './test-support';
 
 // Consumed by app/main/media-capability.ts to translate a managed-media
 // capability id back to the stored `cast-media://...`/absolute path.

@@ -1,19 +1,21 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
+import { itemRefKey } from '../../contexts/use-project-content';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { Thumbnail } from '../../components/display/thumbnail';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
-import { useContextMenuTrigger } from '../../components/overlays/context-menu';
+import { useContextMenuTrigger } from '@lumacast/ui';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
 import { writeItemDragData } from '../../utils/item-drag';
-import { buildThumbnailScene } from '../canvas/build-render-scene';
+import { buildThumbnailScene } from '../../rendering/build-render-scene';
 import type { ItemLike, ItemProps } from './item-bin-types';
 import { ItemContextMenuItems } from './item-context-menu-items';
 import { ScenePreview } from './scene-preview';
 import { useDeleteItem } from './use-delete-item';
 import { useDuplicateItem } from './use-duplicate-item';
 
-export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isSelected, isEditing, isFirst, isLast, onOpen, onRename, onMove }: ItemProps<T>) {
+export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isSelected, isMultiSelected = false, isEditing, onRenameStarted, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
   const { slideElementsBySlideId } = useProjectContent();
   const mediaProxyBySource = useMediaProxyMap();
   const firstSlide = slides[0] ?? null;
@@ -22,14 +24,23 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
   const renameRef = useRef<RenameFieldHandle>(null);
   const handleDelete = useDeleteItem(itemRef, item.title);
   const handleDuplicate = useDuplicateItem(itemRef, item.title);
-  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete(); } });
+  const targets = actionItemRefs?.length ? actionItemRefs : [itemRef];
+  const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({
+    onDelete: () => {
+      if (targets.length > 1) void onDeleteItems?.(targets);
+      else void handleDelete();
+    },
+  });
 
   useEffect(() => {
-    if (isEditing) renameRef.current?.startEditing();
-  }, [isEditing]);
+    if (isEditing) {
+      renameRef.current?.startEditing();
+      onRenameStarted?.();
+    }
+  }, [isEditing, onRenameStarted]);
 
-  function handleOpen() {
-    onOpen(itemRef);
+  function handleOpen(event: React.MouseEvent<HTMLElement>) {
+    onOpen(itemRef, event);
   }
 
   function handleDragStart(event: React.DragEvent<HTMLElement>) {
@@ -45,21 +56,21 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
       <div
         {...triggerHandlers}
         ref={triggerRef}
-        className="group cursor-grab rounded-xs focus-visible:ring-2 focus-visible:ring-brand"
+        className="group cursor-grab rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
         draggable
         onDragStart={handleDragStart}
       >
-        <Thumbnail.Tile onClick={handleOpen} selected={isSelected}>
+        <Thumbnail.Tile data-deck-item-key={itemRefKey(itemRef)} onClick={handleOpen} selected={isSelected || isMultiSelected}>
           <Thumbnail.Body>
             <ScenePreview scene={scene} />
           </Thumbnail.Body>
           <Thumbnail.Caption>
             <div className="flex items-center gap-2">
-              <ItemIcon entity={itemRef} className="shrink-0 text-tertiary" size={14} strokeWidth={1.75} />
+              <ItemIcon entity={itemRef} className="size-icon-md shrink-0 text-tertiary" />
               <RenameField
                 ref={renameRef}
                 value={item.title}
-                onValueChange={handleRename} className="label-xs"
+                onValueChange={handleRename} className="text-label-sm"
               />
             </div>
           </Thumbnail.Caption>
@@ -73,7 +84,12 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
         onMove={onMove}
         onDelete={() => { void handleDelete(); }}
         onDuplicate={handleDuplicate ? () => { void handleDuplicate(); } : undefined}
+        actionItemRefs={actionItemRefs}
+        onDeleteItems={onDeleteItems}
+        onMoveItems={onMoveItems}
       />
     </>
   );
 }
+
+export const ItemBinTile = withContextMenu(ItemBinTileBody, 'ItemBinTile') as typeof ItemBinTileBody;

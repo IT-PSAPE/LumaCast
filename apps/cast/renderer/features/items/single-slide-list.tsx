@@ -3,44 +3,51 @@ import { useSlides } from '../../contexts/slide-context';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
 import { useOutlineView } from './use-slide-list-view';
 import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
-import { EmptyState } from '@lumacast/ui';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
-import { SlideOutlineRow } from './slide-list-row';
+import { EmptyState, ScrollArea } from '@lumacast/ui';
+import { SlideOutlineRow } from './slide-list-row-body';
 import { SortableSlideOutlineRow } from './sortable-slide-outline-row';
-import { outlineRowId, useSlideReorderCommit } from './use-slide-reorder';
+import { outlineRowId, useSlideReorderCommit, useSlideReorderTargets } from './use-slide-reorder';
 import { VirtualizedList } from '@renderer/components/layout/virtualized-list';
 import { useNavigation } from '../../contexts/navigation-context';
-import { useSlideRangeSelection } from '../../hooks/use-slide-range-selection';
+import { useSlideListSelection } from './use-slide-list-selection';
+import type { SlideBrowserIntegrations } from './slide-browser-integrations';
+import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
-export function SingleSlideList() {
+export function SingleSlideList({ integrations }: { integrations: SlideBrowserIntegrations }) {
   const { rows: persistedRows, currentSlideIndex, selectSlide, openSlide } = useOutlineView();
-  const { reorderSlide } = useSlides();
+  const { reorderSlide, setCurrentSlideIndex, duplicateSlide, deleteSlide } = useSlides();
   const { currentItemRef } = useNavigation();
   const getThumbnailScene = useThumbnailScene();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const menuRootRef = useMemo(() => ({
+    get current() { return viewportRef.current?.closest<HTMLElement>('[data-shortcut-panel="slide-browser"]') ?? viewportRef.current; },
+  }), []);
   const virtualScrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const getScrollElement = useCallback(() => viewportRef.current, []);
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
-  const { items: rows, dnd } = useSortableOrder({
+  const slides = useMemo(() => persistedRows.map((row) => row.slide), [persistedRows]);
+  const { slideIds, selection, handleSelectionKeys, selectedIds, menuActions } = useSlideListSelection({
+    slides,
+    currentSlideIndex,
+    scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
+    duplicateSlide,
+    deleteSlide,
+  });
+  useFocusedMenuActions(menuRootRef, menuActions,
+    (target) => target === menuRootRef.current || Boolean(viewportRef.current?.contains(target)));
+  const currentSlideId = persistedRows[currentSlideIndex]?.slide.id ?? null;
+  const { items: rows, dnd: sortableDnd } = useSortableOrder({
     items: persistedRows,
     getId: outlineRowId,
-    commit: useSlideReorderCommit(reorderSlide),
+    commit: useSlideReorderCommit(slideIds, reorderSlide, currentSlideId, setCurrentSlideIndex),
+    selectedIds,
   });
-  const slideIds = useMemo(() => rows.map((row) => row.slide.id), [rows]);
-  const selection = useSlideRangeSelection(
-    slideIds,
-    currentSlideIndex,
-    currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
-  );
+  const dnd = useSlideReorderTargets(slides, sortableDnd);
   const activeRowIndex = dnd.activeId ? rows.findIndex((row) => row.slide.id === dnd.activeId) : -1;
   const activeRow = activeRowIndex === -1 ? null : rows[activeRowIndex];
   const activeScene = activeRow ? getThumbnailScene(activeRow.slide.id, 'list') : null;
-  const onKeyboardMoveToIndex = useCallback((index: number) => {
-    if (rows[index]?.slide.runtimeBlank) return;
-    dnd.onKeyboardMoveToIndex(index);
-  }, [dnd.onKeyboardMoveToIndex, rows]);
 
   function renderRow(row: (typeof rows)[number]) {
     const scene = getThumbnailScene(row.slide.id, 'list');
@@ -56,27 +63,28 @@ export function SingleSlideList() {
         onOpen={openSlide}
         onRangeSelect={selection.selectSlide}
         actionSlideIds={selection.actionSlideIds(row.slide.id)}
+        {...integrations}
       />
     );
   }
 
   if (rows.length === 0) {
     return (
-      <EmptyState.Root>
+      <EmptyState.Root fill>
         <EmptyState.Title>No slides available.</EmptyState.Title>
       </EmptyState.Root>
     );
   }
 
   return (
-    <ScrollArea.Root>
-      <ScrollArea.Viewport ref={viewportRef} className="p-2">
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2" onViewportKeyDown={handleSelectionKeys}>
+      <>
         <SortableList.Root
           {...dnd}
           measuring={VIRTUALIZED_SORTABLE_MEASURING}
           activeId={dnd.activeId}
           virtualizedKeyboard={{
-            onMoveToIndex: onKeyboardMoveToIndex,
+            onMoveToIndex: dnd.onKeyboardMoveToIndex,
             scrollToIndex,
           }}
           dragOverlay={activeRow && activeScene ? (
@@ -89,6 +97,7 @@ export function SingleSlideList() {
               onOpen={openSlide}
               onRangeSelect={selection.selectSlide}
               actionSlideIds={selection.actionSlideIds(activeRow.slide.id)}
+              {...integrations}
               overlay
             />
           ) : null}
@@ -98,7 +107,7 @@ export function SingleSlideList() {
             estimateSize={56}
             activeIndex={currentSlideIndex}
             retainedIndexes={activeRowIndex === -1 ? [] : [activeRowIndex]}
-            itemGap={12}
+            itemGap={4}
             scrollToIndexRef={virtualScrollToIndexRef}
             className="isolate"
             role="list"
@@ -107,10 +116,7 @@ export function SingleSlideList() {
             {rows.map(renderRow)}
           </VirtualizedList>
         </SortableList.Root>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar>
-        <ScrollArea.Thumb />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+      </>
+    </ScrollArea>
   );
 }

@@ -2,7 +2,7 @@
 // inspector, top bar, export) reads and mutates the document through this
 // interface, so the features can be built and tested against a fake store
 // and never reach into each other. `create-store.ts` implements it.
-import type { CueFileFormat } from '../../shared/desktop-api';
+import type { CueFileFormat, MediaFailure, MediaFailureReason } from '../../shared/desktop-api';
 import type {
   ChordBackground,
   ChordComposition,
@@ -14,6 +14,7 @@ import type {
   ProjectDocument,
 } from '../../shared/project';
 import type { RichBody } from '@lumacast/composition';
+import type { SelectionModifiers } from '@lumacast/selection';
 
 export type Tool = 'select' | 'tap';
 export type InspectorTab = 'cue' | 'theme';
@@ -51,11 +52,33 @@ export interface ResolvedMedia {
   backgroundUrl: string | null;
 }
 
+/** Which referenced media files main could not admit (moved, deleted, unreadable). */
+export interface MissingMedia {
+  audio: boolean;
+  background: boolean;
+}
+
+/** Why one channel's file was rejected when its document loaded; null when no reason is known (e.g. it failed to decode later). */
+export interface MediaFailureDetail {
+  path: string;
+  reason: MediaFailureReason;
+}
+
+export interface MediaFailures {
+  audio: MediaFailureDetail | null;
+  background: MediaFailureDetail | null;
+}
+
+/** A document handed to the store: opened/recovered documents also carry what main could not admit. */
+export type LoadableDocument = ProjectDocument & { mediaFailures?: readonly MediaFailure[] };
+
 export interface ChordState {
   document: ProjectDocument;
   dirty: boolean;
   /** Selected cue ids, in selection order. */
   selection: string[];
+  /** Anchor for Shift-range selection; transient editor state, not document data. */
+  selectionAnchorId: string | null;
   playback: PlaybackState;
   timeline: TimelineView;
   tool: Tool;
@@ -71,6 +94,10 @@ export interface ChordState {
   tapOrder: readonly string[] | null;
   inspectorTab: InspectorTab;
   media: ResolvedMedia;
+  /** True once a lookup or load for that channel failed; cleared when the reference changes or relinks. */
+  mediaMissing: MissingMedia;
+  /** The reason behind a `mediaMissing` flag, when main reported one for the current path. */
+  mediaFailures: MediaFailures;
   canUndo: boolean;
   canRedo: boolean;
   exportJob: ExportJobState;
@@ -78,7 +105,10 @@ export interface ChordState {
 
 export interface ChordActions {
   // Document lifecycle (main-backed)
-  loadDocument: (document: ProjectDocument) => void;
+  /** Lifetime of the loaded document instance; ordinary edits do not change it. */
+  getDocumentSession: () => number;
+  /** Trusted imperative replacement; shell navigation owns unsaved-change consent. */
+  loadDocument: (document: LoadableDocument) => void;
   newDocument: () => Promise<void>;
   openDocument: (path?: string) => Promise<void>;
   saveDocument: (saveAs?: boolean) => Promise<void>;
@@ -95,6 +125,8 @@ export interface ChordActions {
   trimCue: (id: string, edge: 'start' | 'end', timeMs: number) => void;
   splitCueAt: (id: string, timeMs: number) => void;
   deleteCues: (ids: readonly string[]) => void;
+  /** Copies a cue (text, rich body, style, duration) to start at `startMs`, nudged forward a frame at a time past any cue already starting there; selects the copy. Returns its id, or null when `id` is unknown. */
+  duplicateCue: (id: string, startMs: number) => string | null;
   detachCue: (id: string) => void;
   relinkCue: (id: string) => void;
   setCueOverride: (id: string, override: CueOverride | null) => void;
@@ -108,9 +140,13 @@ export interface ChordActions {
   setComposition: (patch: Partial<ChordComposition>) => void;
   setAudio: (audio: ChordMediaRef | null, url: string | null) => void;
   setTitle: (title: string) => void;
+  /** Flags a channel whose file failed to load after its URL resolved (e.g. deleted since admission). */
+  markMediaMissing: (channel: keyof MissingMedia) => void;
 
   // Selection, tools, view
   select: (ids: readonly string[], mode?: SelectMode) => void;
+  /** Resolves an ordered cue click through the shared controlled selection transition. */
+  selectFromInteraction: (orderedIds: readonly string[], clickedId: string, modifiers?: SelectionModifiers) => string[];
   clearSelection: () => void;
   setTool: (tool: Tool) => void;
   setInspectorTab: (tab: InspectorTab) => void;

@@ -1,15 +1,10 @@
-// A MM:SS.mmm timecode field for cue start/end. When `allowAuto` is set (the
+// A M:SS.mmm timecode field for cue start/end. When `allowAuto` is set (the
 // cue end, which may hold until the next cue starts), typing "Auto" or
-// clearing the field commits `null`.
-import { useEffect, useRef, useState } from 'react';
-
-function formatTimecode(ms: number): string {
-  const totalMs = Math.max(0, Math.round(ms));
-  const minutes = Math.floor(totalMs / 60_000);
-  const seconds = Math.floor((totalMs % 60_000) / 1000);
-  const millis = totalMs % 1000;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
-}
+// clearing the field commits `null`. Draft/commit/Escape handling is the
+// package `TextField`'s (`commitOn="blur"`); this adds only timecode parsing.
+import { useState } from 'react';
+import { Field, TextField } from '@lumacast/ui';
+import { formatClock } from '../utils/format-time';
 
 const TIMECODE_RE = /^(\d{1,3}):([0-5]?\d)(?:[.,](\d{1,3}))?$/;
 
@@ -28,51 +23,40 @@ export interface TimecodeInputProps {
   onCommit: (ms: number | null) => void;
   allowAuto?: boolean;
   ariaLabel?: string;
+  /** Show the label above the field instead of hiding it from sighted users. */
+  showLabel?: boolean;
   disabled?: boolean;
 }
 
-export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, disabled }: TimecodeInputProps) {
-  const display = () => (ms === null ? 'Auto' : formatTimecode(ms));
-  const [draft, setDraft] = useState(display);
-  const focused = useRef(false);
+export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, showLabel, disabled }: TimecodeInputProps) {
+  // Bumped after every commit so the field remounts and shows the canonical
+  // text (or the last valid value after an unparseable entry).
+  const [revision, setRevision] = useState(0);
 
-  useEffect(() => {
-    if (!focused.current) setDraft(display());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ms]);
-
-  function commit() {
-    const trimmed = draft.trim();
+  function commit(text: string) {
+    const trimmed = text.trim();
     if (allowAuto && (trimmed === '' || /^auto$/i.test(trimmed))) {
       onCommit(null);
-      return;
+    } else {
+      const parsed = parseTimecode(trimmed);
+      if (parsed !== null) onCommit(parsed);
     }
-    const parsed = parseTimecode(trimmed);
-    if (parsed !== null) onCommit(parsed);
-    else setDraft(display());
+    setRevision((n) => n + 1);
   }
 
   return (
-    <input
-      type="text"
-      inputMode="numeric"
-      aria-label={ariaLabel}
-      disabled={disabled}
-      value={draft}
-      placeholder={allowAuto ? 'Auto' : '00:00.000'}
-      onFocus={() => { focused.current = true; }}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => { focused.current = false; commit(); }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          event.currentTarget.blur();
-        } else if (event.key === 'Escape') {
-          setDraft(display());
-          event.currentTarget.blur();
-        }
-      }}
-      className="label-xs min-h-8 w-full min-w-0 rounded-sm bg-tertiary px-2 font-mono text-primary outline-none transition-colors focus:ring-1 focus:ring-brand disabled:cursor-not-allowed disabled:opacity-50"
-    />
+    <Field labelPlacement={showLabel ? 'top' : 'hidden'} disabled={disabled}>
+      <Field.Label>{ariaLabel}</Field.Label>
+      <TextField
+        key={revision}
+        aria-label={showLabel ? undefined : ariaLabel}
+        value={ms === null ? 'Auto' : formatClock(ms)}
+        onValueChange={commit}
+        commitOn="blur"
+        disabled={disabled}
+        placeholder={allowAuto ? 'Auto' : '0:00.000'}
+        className="font-mono"
+      />
+    </Field>
   );
 }

@@ -10,11 +10,11 @@ export function MemorySection() {
     <SectionShell title="Memory & CPU" subtitle="Renderer heap plus main-process memory, CPU, and event-loop lag.">
       <div className="flex flex-col gap-3">
         <div>
-          <div className="pb-1 text-xs font-semibold uppercase tracking-wide text-tertiary">Renderer</div>
+          <div className="pb-1 text-annotation uppercase text-tertiary">Renderer</div>
           {!renderer ? (
-            <p className="text-sm text-tertiary">performance.memory unavailable in this context.</p>
+            <p className="text-body-sm text-tertiary">performance.memory unavailable in this context.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-3">
               <Stat label="JS heap used" value={formatBytes(renderer.jsHeapSizeBytes)} />
               <Stat label="JS heap total" value={formatBytes(renderer.totalJSHeapSizeBytes)} />
               <Stat label="JS heap limit" value={formatBytes(renderer.jsHeapLimitBytes)} />
@@ -22,11 +22,11 @@ export function MemorySection() {
           )}
         </div>
         <div>
-          <div className="pb-1 text-xs font-semibold uppercase tracking-wide text-tertiary">Main process</div>
+          <div className="pb-1 text-annotation uppercase text-tertiary">Main process</div>
           {!system ? (
-            <p className="text-sm text-tertiary">Sampling…</p>
+            <p className="text-body-sm text-tertiary">Sampling…</p>
           ) : (
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-3">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-3">
               <Stat label="RSS" value={formatBytes(system.main.rssBytes)} />
               <Stat label="Heap used" value={formatBytes(system.main.heapUsedBytes)} />
               <Stat label="Heap total" value={formatBytes(system.main.heapTotalBytes)} />

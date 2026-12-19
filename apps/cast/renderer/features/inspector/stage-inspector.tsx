@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { ProjectorScreen } from '@phosphor-icons/react';
+import { EmptyState, InspectorField, InspectorHeading, InspectorSection } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
-import { useProjectContent } from '../../contexts/use-project-content';
-import { EntityBackgroundInspector } from './entity-background-inspector';
-import { Section } from './inspector-section';
+import { BackgroundControls } from './background-controls';
 
 export function StageInspector() {
   const { setStatusText } = useCast();
   const { currentStage, updateStageDraft, nameFocusRequest } = useStageEditor();
-  const { stagesById } = useProjectContent();
   const [nameDraft, setNameDraft] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -40,25 +39,28 @@ export function StageInspector() {
   }
 
   if (!currentStage) {
-    return <div className="text-sm text-tertiary p-2">No stage selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No stage selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   return (
     <>
-      <Section.Root>
-        <Section.Body>
-          <FieldInput
-            type="text"
-            value={nameDraft}
-            onChange={handleNameChange}
-            onBlur={handleNameBlur}
-            // label="Name"
-            wide
-            inputRef={nameInputRef}
-          />
-        </Section.Body>
-      </Section.Root>
-      <EntityBackgroundInspector ownerId={currentStage.id} background={stagesById.get(currentStage.id)?.background ?? null} />
+      <InspectorHeading icon={<ProjectorScreen />} name="Stage" />
+      <InspectorSection>
+        <InspectorSection.Body>
+          <InspectorField label="Name">
+            <FieldInput type="text" ariaLabel="Name" value={nameDraft} onChange={handleNameChange} onBlur={handleNameBlur} inputRef={nameInputRef} />
+          </InspectorField>
+        </InspectorSection.Body>
+      </InspectorSection>
+      <BackgroundControls
+        title="Background"
+        background={currentStage.background ?? null}
+        onChange={(background) => updateStageDraft({ id: currentStage.id, background })}
+      />
     </>
   );
 }

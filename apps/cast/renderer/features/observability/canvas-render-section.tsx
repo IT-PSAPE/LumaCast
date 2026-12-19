@@ -8,9 +8,9 @@ export function CanvasRenderSection() {
   return (
     <SectionShell title="Canvas / render" subtitle="Renderer rAF cadence plus long-task pressure and scene context.">
       {!render ? (
-        <p className="text-sm text-tertiary">Sampling…</p>
+        <p className="text-body-sm text-tertiary">Sampling…</p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-4">
           <Stat label="Frame interval p50" value={`${render.p50FrameIntervalMs.toFixed(2)} ms`} />
           <Stat label="Frame interval p95" value={`${render.p95FrameIntervalMs.toFixed(2)} ms`} highlight={render.p95FrameIntervalMs > 25} />
           <Stat label="Last interval" value={`${render.lastFrameIntervalMs.toFixed(2)} ms`} />

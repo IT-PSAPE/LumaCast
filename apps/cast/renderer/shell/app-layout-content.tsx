@@ -1,0 +1,71 @@
+import { useCast } from '../contexts/app-context';
+import { useAppMenu } from '../application/use-app-menu';
+import { AgentChatTrigger, useAgentChat } from '../features/agent';
+import { AskAssistantProvider } from '../contexts/ask-assistant-context';
+import { useStableActions } from '../contexts/use-stable-actions';
+import { OutputToggles } from '../features/outputs';
+import { AppToolbar } from '../features/workbench';
+import { useCommandPalette } from '../contexts/command-palette-context';
+import { StatusBar } from './status-bar';
+import { WorkbenchScreenRouter } from '../workbench-screen-router';
+import { OutputShortcuts } from '../application/output-shortcuts';
+import { StreamHost } from '../application/stream';
+import { BundleTransferHost } from '../features/items';
+import { Button } from '@lumacast/ui';
+
+export function AppLayoutContent() {
+  const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
+  const { open: openCommandPalette } = useCommandPalette();
+  useAppMenu();
+  const { actions: assistant } = useAgentChat();
+  // Stable, so screens below don't re-render each time the assistant does.
+  const { askAssistant } = useStableActions({
+    askAssistant: (prompt: string) => {
+      assistant.setDraft(prompt);
+      assistant.open();
+    },
+  });
+
+  return (
+    <div className="relative flex h-screen flex-col">
+      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} assistant={<AgentChatTrigger />} />
+      <main className="min-h-0 flex-1">
+        {snapshot ? (
+          <AskAssistantProvider value={askAssistant}>
+            <WorkbenchScreenRouter />
+            {/* A sibling, not a wrapper: mounting Stream never remounts LumaCast. */}
+            <OutputShortcuts />
+            <StreamHost />
+            <BundleTransferHost />
+          </AskAssistantProvider>
+        ) : snapshotLoadError && !isLoadingSnapshot ? (
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="flex max-w-xl flex-col gap-3 rounded-container border border-secondary bg-secondary p-5 text-left">
+              <div className="text-label-md font-semibold text-primary">LumaCast could not load its project data.</div>
+              <div className="text-body-sm text-secondary">
+                {snapshotLoadError}
+              </div>
+              <div className="text-body-sm text-tertiary">
+                This often points to a corrupted or incompatible local database on this machine.
+              </div>
+              <div>
+                <Button
+                  variant="primary"
+                  onClick={() => { void retrySnapshotLoad(); }}
+                  className="text-body-sm"
+                >
+                  Retry startup
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-full items-center justify-center text-secondary">
+            Loading LumaCast App
+          </div>
+        )}
+      </main>
+      <StatusBar />
+    </div>
+  );
+}

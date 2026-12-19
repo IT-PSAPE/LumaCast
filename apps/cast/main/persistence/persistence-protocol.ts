@@ -7,11 +7,11 @@ export const PERSISTENCE_METHODS = [
   'createCue',
   'updateCue',
   'deleteCue',
-  'listMacros',
-  'createMacro',
-  'updateMacro',
-  'deleteMacro',
-  'setMacroOrder',
+  'listAutomations',
+  'createAutomation',
+  'updateAutomation',
+  'deleteAutomation',
+  'setAutomationOrder',
   'listTriggerBindings',
   'createTriggerBinding',
   'deleteTriggerBinding',
@@ -30,6 +30,7 @@ export const PERSISTENCE_METHODS = [
   'applyPatch',
   'restoreFromSnapshot',
   'exportBundle',
+  'estimateBundleExport',
   'inspectImportBundle',
   'finalizeImportBundle',
   'createPlaylist',
@@ -58,9 +59,11 @@ export const PERSISTENCE_METHODS = [
   'deletePresentation',
   'deleteLyric',
   'renamePlaylist',
+  'setPlaylistIcon',
   'renamePresentation',
   'renameLyric',
   'setLyricBlankSlides',
+  'saveLyric',
   'createSlide',
   'deleteSlide',
   'updateSlideNotes',
@@ -180,7 +183,7 @@ export function cloneForPersistenceTransport<T>(value: T, description: string): 
     return structuredClone(value);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`${description} is not structured clone-safe: ${detail}`);
+    throw new TypeError(`${description} is not structured clone-safe: ${detail}`, { cause: error });
   }
 }
 

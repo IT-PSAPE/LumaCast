@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { useWorkbench } from './contexts/workbench-context';
-import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
+import { useKeyboardShortcuts } from './application/use-keyboard-shortcuts';
 import type { WorkbenchMode } from './types/ui';
 
 // Show screen is the most common landing surface — keep it eagerly loaded so
@@ -22,14 +22,14 @@ const ThemeEditorScreen = lazy(() =>
 const StageEditorScreen = lazy(() =>
   import('./screens/stage-editor/page').then((m) => ({ default: m.StageEditorScreen })),
 );
-const MacroEditorScreen = lazy(() =>
-  import('./screens/macro-editor/page').then((m) => ({ default: m.MacroEditorScreen })),
+const AutomationEditorScreen = lazy(() =>
+  import('./screens/automation-editor/page').then((m) => ({ default: m.AutomationEditorScreen })),
 );
 const SettingsScreen = lazy(() =>
   import('./screens/settings/page').then((m) => ({ default: m.SettingsScreen })),
 );
 
-type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show'>;
+type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show' | 'stream'>;
 
 export function WorkbenchScreenRouter() {
   const { state: { workbenchMode } } = useWorkbench();
@@ -39,6 +39,10 @@ export function WorkbenchScreenRouter() {
   switch (workbenchMode) {
     case 'show':
       return <ShowScreen />;
+    case 'stream':
+      // The Stream screen is rendered by StreamHost, a sibling of this router: the stream runtime must outlive mode
+      // changes, so it cannot live in a screen that unmounts with them.
+      return null;
     default:
       return (
         <Suspense fallback={null}>
@@ -54,7 +58,7 @@ function EditorScreen({ mode }: { mode: EditorWorkbenchMode }) {
     case 'overlay-editor': return <OverlayEditorScreen />;
     case 'theme-editor': return <ThemeEditorScreen />;
     case 'stage-editor': return <StageEditorScreen />;
-    case 'macro-editor': return <MacroEditorScreen />;
+    case 'automation-editor': return <AutomationEditorScreen />;
     case 'settings': return <SettingsScreen />;
   }
 

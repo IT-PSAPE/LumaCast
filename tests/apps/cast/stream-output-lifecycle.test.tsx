@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OutputChannel } from '../../../apps/cast/renderer/contexts/output-channels/output-channels';
+
+const fixture = vi.hoisted(() => ({
+  studio: { ready: true, loadingError: null as string | null, programCanvasRef: { current: null as HTMLCanvasElement | null } },
+  workbench: { runtime: { project: { output: { frameRate: 30 } } }, features: {
+    program: { programProject: { output: { frameRate: 60 } } },
+    ndi: {
+      sending: false, sendOwner: null as symbol | null, sendRevision: 0, sendErrors: new Map<symbol, string>(),
+      getSendOwner: vi.fn<() => symbol | null>(),
+      startSending: vi.fn<(name: string, quality: number, owner: symbol) => Promise<void>>(),
+      stopSending: vi.fn(), clearSendError: vi.fn(),
+    },
+  } },
+  ndi: { state: { outputConfigs: { audience: { senderName: 'Audience' }, stage: { senderName: 'Stage' } } } },
+  open: vi.fn(),
+  capture: vi.fn(),
+}));
+
+vi.mock('@lumacast/stream-studio', async () => {
+  const { createElement } = await import('react');
+  return {
+    useStreamStudio: () => fixture.studio,
+    useWorkbenchContext: () => fixture.workbench,
+    PreviewOutputCanvas: ({ ref }: { ref: React.Ref<HTMLCanvasElement> }) => createElement('canvas', { ref, 'aria-label': 'Preview output' }),
+  };
+});
+vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({ useNdi: () => fixture.ndi, useNdiOutputStatus: () => ({}) }));
+vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({ useAppStore: { getState: () => ({}) } }));
+vi.mock('../../../apps/cast/renderer/contexts/output-channels/output-window', () => ({ openOutputWindow: fixture.open }));
+
+import { StreamOutputs, useCastFeeds } from '../../../apps/cast/renderer/application/stream/stream-outputs';
+import { useActiveStreamOutputs } from '../../../apps/cast/renderer/application/stream/stream-outputs-wanted';
+import { useOutputChannelsStore } from '../../../apps/cast/renderer/contexts/output-channels/output-channels-store';
+import { renderHook } from '@testing-library/react';
+
+function channel(id: string, input: OutputChannel['input'], destination: OutputChannel['destination']): OutputChannel {
+  return { id, name: id, input, destination, hiddenLayers: [], autoStart: false };
+}
+const display = { kind: 'display', displayId: 'screen', displayName: 'Screen' } as const;
+const screen = { id: 'screen', name: 'Screen', width: 1920, height: 1080, hostsWorkbench: false };
+let originalCapture: PropertyDescriptor | undefined;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  fixture.studio.ready = true;
+  fixture.studio.loadingError = null;
+  fixture.studio.programCanvasRef.current = document.createElement('canvas');
+  const ndi = fixture.workbench.features.ndi;
+  ndi.sending = false;
+  ndi.sendOwner = null;
+  ndi.sendRevision = 0;
+  ndi.sendErrors.clear();
+  ndi.getSendOwner.mockImplementation(() => ndi.sendOwner);
+  ndi.startSending.mockImplementation(async (_name, _quality, owner) => { ndi.sendOwner = owner; });
+  ndi.stopSending.mockImplementation(() => { ndi.sendOwner = null; });
+  fixture.open.mockReturnValue({ close: vi.fn() });
+  originalCapture = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'captureStream');
+  Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', { configurable: true, value: fixture.capture });
+  fixture.capture.mockImplementation(() => ({ getTracks: () => [{ stop: vi.fn() }] }));
+  useOutputChannelsStore.setState({ channels: [], activeIds: new Set(), displays: [screen], reports: {}, streamFeeds: {} });
+});
+afterEach(() => {
+  cleanup();
+  if (originalCapture) Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', originalCapture);
+  else Reflect.deleteProperty(HTMLCanvasElement.prototype, 'captureStream');
+});
+
+describe('Stream output routes', () => {
+  it('selects only active Stream inputs and exposes Show feeds by destination', () => {
+    const feeds = {} as MediaStream;
+    const channels = [
+      channel('show', 'show-program', { kind: 'stream' }),
+      channel('preview', 'show-preview', { kind: 'stream' }),
+      channel('program', 'stream-program', display),
+      channel('off', 'stream-preview', display),
+    ];
+    useOutputChannelsStore.setState({ channels, activeIds: new Set(['show', 'program']), streamFeeds: { show: feeds } });
+    const { result } = renderHook(() => ({ active: useActiveStreamOutputs(), feeds: useCastFeeds() }));
+    expect(result.current.active.map(({ id }) => id)).toEqual(['program']);
+    expect(result.current.feeds).toEqual([
+      { id: 'show', name: 'show', stream: feeds, audible: true },
+      { id: 'preview', name: 'preview', stream: null, audible: false },
+    ]);
+  });
+
+  it('captures Program at committed rate and Preview at draft rate, releasing tracks and windows', () => {
+    const stopProgram = vi.fn();
+    const stopPreview = vi.fn();
+    fixture.capture.mockReturnValueOnce({ getTracks: () => [{ stop: stopProgram }] })
+      .mockReturnValueOnce({ getTracks: () => [{ stop: stopPreview }] });
+    const closeProgram = vi.fn();
+    const closePreview = vi.fn();
+    fixture.open.mockReturnValueOnce({ close: closeProgram }).mockReturnValueOnce({ close: closePreview });
+    const channels = [channel('program', 'stream-program', display), channel('preview', 'stream-preview', display)];
+    useOutputChannelsStore.setState({ channels, activeIds: new Set(['program', 'preview']) });
+    const view = render(<StreamOutputs />);
+    expect(view.getByLabelText('Preview output')).toBeTruthy();
+    expect(fixture.capture.mock.calls).toEqual([[60], [30]]);
+    expect(fixture.open.mock.calls.map(([args]) => args.channelId)).toEqual(['program', 'preview']);
+    expect(useOutputChannelsStore.getState().reports).toEqual({ program: { kind: 'live' }, preview: { kind: 'live' } });
+    view.unmount();
+    expect(stopProgram).toHaveBeenCalledOnce();
+    expect(stopPreview).toHaveBeenCalledOnce();
+    expect(closeProgram).toHaveBeenCalledOnce();
+    expect(closePreview).toHaveBeenCalledOnce();
+    expect(useOutputChannelsStore.getState().reports).toEqual({});
+  });
+
+  it('reports startup failures and clears them when ready or disabled', () => {
+    fixture.studio.ready = false;
+    fixture.studio.loadingError = 'Runtime unavailable';
+    useOutputChannelsStore.setState({ channels: [channel('out', 'stream-program', display)], activeIds: new Set(['out']) });
+    const view = render(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.out).toEqual({ kind: 'unavailable', message: 'Runtime unavailable' });
+    fixture.studio.loadingError = null;
+    view.rerender(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.out).toBeUndefined();
+    fixture.studio.ready = true;
+    view.rerender(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.out).toEqual({ kind: 'live' });
+    act(() => useOutputChannelsStore.getState().setActive('out', false));
+    expect(useOutputChannelsStore.getState().reports.out).toBeUndefined();
+  });
+
+  it('serializes NDI ownership, reports a blocked route, and starts it after release', () => {
+    const ndi = fixture.workbench.features.ndi;
+    const channels = [
+      channel('one', 'stream-program', { kind: 'ndi', sender: 'audience' }),
+      channel('two', 'stream-program', { kind: 'ndi', sender: 'stage' }),
+    ];
+    useOutputChannelsStore.setState({ channels, activeIds: new Set(['one', 'two']) });
+    const view = render(<StreamOutputs />);
+    expect(ndi.startSending).toHaveBeenCalledTimes(1);
+    expect(ndi.startSending).toHaveBeenCalledWith('Audience', 1, expect.any(Symbol));
+    view.rerender(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.two).toEqual({ kind: 'unavailable', message: expect.stringContaining('in use') });
+    ndi.sending = true;
+    view.rerender(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.one).toEqual({ kind: 'live' });
+    act(() => useOutputChannelsStore.getState().setActive('one', false));
+    ndi.sendRevision++;
+    view.rerender(<StreamOutputs />);
+    expect(ndi.startSending).toHaveBeenLastCalledWith('Stage', 1, expect.any(Symbol));
+    expect(ndi.stopSending).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(ndi.stopSending).toHaveBeenCalledTimes(2);
+    expect(ndi.clearSendError).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports an NDI start failure without repeatedly trying while mounted', () => {
+    const ndi = fixture.workbench.features.ndi;
+    useOutputChannelsStore.setState({
+      channels: [channel('out', 'stream-program', { kind: 'ndi', sender: 'audience' })], activeIds: new Set(['out']),
+    });
+    const view = render(<StreamOutputs />);
+    const owner = ndi.sendOwner!;
+    ndi.sendOwner = null;
+    ndi.sendErrors.set(owner, 'Sender unavailable');
+    ndi.sendRevision++;
+    view.rerender(<StreamOutputs />);
+    expect(useOutputChannelsStore.getState().reports.out).toEqual({ kind: 'unavailable', message: 'Sender unavailable' });
+    expect(ndi.startSending).toHaveBeenCalledOnce();
+  });
+});

@@ -29,7 +29,7 @@ import type {
   ProjectOverview,
   StageSummary,
 } from '@lumacast/protocol';
-import { createDefaultAgentConfig, createDefaultNdiOutputConfigs } from '@lumacast/protocol';
+import { createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 
 declare global {
   interface Window {
@@ -120,11 +120,12 @@ function countPlaylistRows(entries: AppSnapshot['playlistEntries'], playlistId: 
   return { rowCount, itemCount, separatorCount };
 }
 
-const noop = async (..._args: unknown[]): Promise<any> => undefined;
+// Typed `never` so the stub satisfies every API member it stands in for.
+const noop = async (..._args: unknown[]): Promise<never> => undefined as never;
 const noopVoid = (..._args: unknown[]): void => {};
 const noSubscription = (..._args: unknown[]): (() => void) => () => {};
 
-const defaultNdiOutputState: NdiOutputState = { audience: false, stage: false };
+const defaultNdiOutputState: NdiOutputState = ndiOutputRecord(() => false);
 
 const defaultNdiDiagnostics: NdiDiagnostics = {
   outputState: defaultNdiOutputState,
@@ -133,11 +134,8 @@ const defaultNdiDiagnostics: NdiDiagnostics = {
   runtimeLoaded: false,
   runtimePath: null,
   activeSender: null,
-  senders: { audience: null, stage: null },
-  availabilityDrops: {
-    audience: { outputDisabled: 0, senderUnavailable: 0 },
-    stage: { outputDisabled: 0, senderUnavailable: 0 },
-  },
+  senders: ndiOutputRecord(() => null),
+  availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
   sourceStatus: 'idle',
   lastError: null,
 };
@@ -176,13 +174,13 @@ const castApi = {
   writeClipboardText: noop,
   getInlineWindowMenuItems: noop,
   popupInlineWindowMenu: noop,
-  checkForAppUpdates: noop,
   applySnapshotPatch: noop,
   restoreFromSnapshot: noop,
   chooseBundleExportPath: noop,
   chooseBundleImportPath: noop,
   chooseImportReplacementMediaPath: noop,
   exportBundle: noop,
+  estimateBundleExport: noop,
   exportTextFile: noop,
   inspectImportBundle: noop,
   finalizeImportBundle: noop,
@@ -201,10 +199,10 @@ const castApi = {
   createCue: noop,
   updateCue: noop,
   deleteCue: noop,
-  listMacros: noop,
-  createMacro: noop,
-  updateMacro: noop,
-  deleteMacro: noop,
+  listAutomations: noop,
+  createAutomation: noop,
+  updateAutomation: noop,
+  deleteAutomation: noop,
   listTriggerBindings: noop,
   createTriggerBinding: noop,
   deleteTriggerBinding: noop,
@@ -228,7 +226,7 @@ const castApi = {
   setOverlayOrder: noop,
   setStageOrder: noop,
   setThemeOrder: noop,
-  setMacroOrder: noop,
+  setAutomationOrder: noop,
   createElement: noop,
   createElementsBatch: noop,
   updateElement: noop,
@@ -260,9 +258,11 @@ const castApi = {
   deleteStage: noop,
   duplicateStage: noop,
   renamePlaylist: noop,
+  setPlaylistIcon: noop,
   renamePresentation: noop,
   renameLyric: noop,
   setLyricBlankSlides: noop,
+  saveLyric: noop,
   movePresentation: noop,
   moveLyric: noop,
   deletePlaylist: noop,
@@ -276,6 +276,7 @@ const castApi = {
   obsGetCurrentLogPath: noop,
   obsOpenLogFolder: noop,
   obsGetSystemMetrics: noop,
+  getSystemFigures: noop,
   agentRespondAction: noop,
   // The agent runtime is a main-process thing: there is no provider
   // credential, no model loop and no filesystem authorizer in a browser tab,
@@ -414,7 +415,7 @@ const castApi = {
         themes: snapshot.presentationThemes.length + snapshot.lyricThemes.length + snapshot.overlayThemes.length,
         overlays: snapshot.overlays.length,
         stages: snapshot.stages.length,
-        macros: snapshot.macros.length,
+        automations: snapshot.automations.length,
         cues: snapshot.cues.length,
       },
       playlists: snapshot.playlists.map((playlist) => ({ id: playlist.id, name: playlist.name })),
@@ -428,4 +429,8 @@ const castApi = {
   searchContent: async () => [],
 } satisfies MainApi;
 
-window.castApi = castApi;
+// No stream runtime in a browser tab: Stream mode shows its failed-to-start state with Retry.
+window.castApi = {
+  ...castApi,
+  startStreamRuntime: async () => { throw new Error('Stream needs the desktop app.'); },
+};

@@ -3,24 +3,12 @@
 // holds no playback or view state of its own beyond the timecode/clock
 // display toggle.
 import { useState } from 'react';
-import {
-  ChevronFirst,
-  ChevronLast,
-  Pause,
-  Play,
-  Plus,
-  Repeat,
-  SkipBack,
-  SkipForward,
-  StepBack,
-  StepForward,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
-import { ReacstButton } from '@lumacast/ui';
+import { CaretLineLeft, CaretLineRight, Pause, Play, Plus, Repeat, SkipBack, SkipForward, CaretLeft, CaretRight, MagnifyingGlassPlus, MagnifyingGlassMinus } from '@phosphor-icons/react';
+import { Slider, Toolbar, Field } from '@lumacast/ui';
 import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
-import { formatClock, formatTimecode, timelineEndMs } from '../playback';
+import { formatClock, formatTimecode } from '../../utils/format-time';
+import { timelineEndMs } from '../../utils/timeline-end';
 
 const ZOOM_MIN_PX_PER_SEC = 10;
 const ZOOM_MAX_PX_PER_SEC = 800;
@@ -43,7 +31,7 @@ export function TransportBar() {
   const zoomToFit = useChordStore((state) => state.zoomToFit);
   const addCue = useChordStore((state) => state.addCue);
 
-  const [showFrames, setShowFrames] = useState(true);
+  const [showFrames, setShowFrames] = useState(false);
 
   const cues = project.cues;
   const fps = project.composition.fps;
@@ -62,76 +50,90 @@ export function TransportBar() {
 
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
+      className="group flex h-toolbar-sm shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
       data-ui-region="transport-bar"
     >
-      <ReacstButton.Icon label="Go to start" onClick={() => seek(0)}>
-        <ChevronFirst />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Previous cue" onClick={goToPreviousCue}>
-        <SkipBack />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Step back one frame" onClick={() => stepFrames(-1)}>
-        <StepBack />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
-        {playing ? <Pause /> : <Play />}
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Step forward one frame" onClick={() => stepFrames(1)}>
-        <StepForward />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Next cue" onClick={goToNextCue}>
-        <SkipForward />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Go to end" onClick={() => seek(totalMs)}>
-        <ChevronLast />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Loop" active={loop} onClick={() => setLoop(!loop)}>
-        <Repeat />
-      </ReacstButton.Icon>
-
-      <button
-        type="button"
-        className="ml-1 shrink-0 rounded-sm px-1.5 py-1 label-xs tabular-nums text-secondary hover:bg-tertiary hover:text-primary"
-        onClick={() => setShowFrames((current) => !current)}
-        title="Toggle timecode / clock"
+      <Toolbar
+        size="sm"
+        label="Timeline transport"
+        inset="flush"
+        className="min-w-0 flex-1 shrink gap-1"
       >
-        {currentLabel} / {totalLabel}
-      </button>
+        <Toolbar.Group label="Playback">
+          <Toolbar.Button icon label="Previous cue" onClick={goToPreviousCue}><SkipBack /></Toolbar.Button>
+          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="primary" pressed={playing} onClick={togglePlay}>
+            {playing ? <Pause /> : <Play />}
+          </Toolbar.Button>
+          <Toolbar.Button icon label="Next cue" onClick={goToNextCue}><SkipForward /></Toolbar.Button>
+          <Toolbar.Button icon label="Loop" pressed={loop} onClick={() => setLoop(!loop)}><Repeat /></Toolbar.Button>
+        </Toolbar.Group>
 
-      <ReacstButton
-        variant="ghost"
-        active={tool === 'tap'}
-        title="Tap tool — T, then M to mark"
-        onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
-      >
-        Tap
-      </ReacstButton>
-      {tool === 'tap' ? <span className="label-xs text-tertiary">Tap M to mark</span> : null}
+        {/* Toolbar arrows rove to these controls; focus reveals them without
+            adding four more Tab stops to the compact transport row. */}
+        <Toolbar.Group
+          label="Frame navigation"
+          className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+        >
+          <Toolbar.Button icon label="Go to start" onClick={() => seek(0)}><CaretLineLeft /></Toolbar.Button>
+          <Toolbar.Button icon label="Step back one frame" onClick={() => stepFrames(-1)}><CaretLeft /></Toolbar.Button>
+          <Toolbar.Button icon label="Step forward one frame" onClick={() => stepFrames(1)}><CaretRight /></Toolbar.Button>
+          <Toolbar.Button icon label="Go to end" onClick={() => seek(totalMs)}><CaretLineRight /></Toolbar.Button>
+        </Toolbar.Group>
 
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        <ReacstButton.Icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}>
-          <ZoomOut />
-        </ReacstButton.Icon>
-        <input
-          type="range"
-          aria-label="Zoom"
+        <Toolbar.Button
+          variant="ghost"
+          size="sm"
+          className="ml-1 shrink-0 tabular-nums"
+          onClick={() => setShowFrames((current) => !current)}
+          title="Toggle timecode / clock"
+        >
+          {currentLabel} / {totalLabel}
+        </Toolbar.Button>
+
+        <Toolbar.Button
+          variant="ghost"
+          pressed={tool === 'tap'}
+          title="Tap tool — T, then M to mark"
+          onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
+        >
+          Tap
+        </Toolbar.Button>
+        {tool === 'tap' ? <span className="shrink-0 text-label-sm text-tertiary">Tap M to mark</span> : null}
+
+        <Toolbar.Spacer />
+        <Toolbar.Button icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}><MagnifyingGlassMinus /></Toolbar.Button>
+      </Toolbar>
+
+      {/* Keep the range input between the two roving toolbars in DOM and Tab
+          order. Its arrow/Home/End keys belong to the slider itself. */}
+      <Field labelPlacement="hidden">
+        <Field.Label>Zoom</Field.Label>
+        <Slider
+          size="sm"
           min={ZOOM_MIN_PX_PER_SEC}
           max={ZOOM_MAX_PX_PER_SEC}
-          step={1}
           value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
-          onChange={(event) => setTimelineView({ zoom: Number(event.target.value) })}
-          className="w-24"
+          valueText={`${Math.round(zoom)} pixels per second`}
+          onValueChange={(value) => setTimelineView({ zoom: value })}
+          className="w-24 shrink-0"
         />
-        <ReacstButton.Icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}>
-          <ZoomIn />
-        </ReacstButton.Icon>
-        <ReacstButton variant="ghost" onClick={zoomToFit}>Fit</ReacstButton>
-        <ReacstButton onClick={() => addCue(timeMs)}>
+      </Field>
+
+      <Toolbar
+        size="sm"
+        label="Timeline zoom and cue actions"
+        inset="flush"
+        className="w-fit shrink-0 gap-1"
+      >
+        <Toolbar.Group label="Timeline zoom">
+          <Toolbar.Button icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}><MagnifyingGlassPlus /></Toolbar.Button>
+          <Toolbar.Button variant="ghost" onClick={zoomToFit}>Fit</Toolbar.Button>
+        </Toolbar.Group>
+        <Toolbar.Button onClick={() => addCue(timeMs)}>
           <Plus className="size-3.5" />
           Cue
-        </ReacstButton>
-      </div>
+        </Toolbar.Button>
+      </Toolbar>
     </div>
   );
 }

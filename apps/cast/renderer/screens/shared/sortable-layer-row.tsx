@@ -1,11 +1,12 @@
+import { Eye, EyeSlash, Lock, LockOpen } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import type { SlideElement, TextElementPayload } from '@lumacast/composition';
-import { Eye, EyeOff, Lock, LockOpen } from 'lucide-react';
-import { SelectableRow, selectableRowStyles } from '@renderer/components/display/selectable-row';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
-import { cn } from '@lumacast/ui';
+import { Button, Input, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
 import { compactText } from '@renderer/utils/slides';
 import { ElementTypeIcon } from './element-type-icon';
+import { isEditorListDragging } from './editor-list-navigation';
+import type { SelectionModifiers } from '@lumacast/selection';
 
 export function SortableLayerRow({
   element,
@@ -17,7 +18,7 @@ export function SortableLayerRow({
 }: {
   element: SlideElement;
   isSelected: boolean;
-  onSelect: (element: SlideElement) => void;
+  onSelect: (element: SlideElement, modifiers: SelectionModifiers) => void;
   onRename: (id: SlideElement['id'], name: string) => void | Promise<void>;
   onToggleVisibility: (id: SlideElement['id'], visible: boolean) => void | Promise<void>;
   onToggleLock: (id: SlideElement['id'], locked: boolean) => void | Promise<void>;
@@ -25,12 +26,13 @@ export function SortableLayerRow({
   const [isEditing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const settledRef = useRef(false);
 
   const isHidden = element.payload.visible === false;
   const isLocked = element.payload.locked === true;
   // Editing suspends dragging outright: the name field lives inside the drag
   // activator, so a text selection would otherwise lift the row.
-  const { containerRef, containerStyle, handleProps } = useSortableItem(element.id, isEditing);
+  const { containerRef, containerStyle, handleProps, isDragging } = useSortableItem(element.id, isEditing);
 
   useEffect(() => {
     if (!isEditing) return;
@@ -41,86 +43,129 @@ export function SortableLayerRow({
   }, [isEditing]);
 
   function startEditing() {
+    settledRef.current = false;
     setDraftName(element.payload.name ?? '');
     setEditing(true);
   }
 
-  function commitEditing() {
+  function finishEditing(commit: boolean) {
+    // Removing the input can fire blur after a keyboard commit or cancel.
+    if (settledRef.current) return;
+    settledRef.current = true;
     setEditing(false);
-    if (draftName !== (element.payload.name ?? '')) void onRename(element.id, draftName);
+    if (commit && draftName !== (element.payload.name ?? '')) void onRename(element.id, draftName);
   }
 
-  // Rendered as a div with role=button (not a real <button>) so the trailing
-  // lock/hide controls — which are actual <button>s — aren't nested inside
-  // another <button>, which would be invalid HTML.
+  function handleRenameKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return;
+    event.preventDefault();
+    const row = event.currentTarget.closest<HTMLElement>('[role="button"]');
+    finishEditing(event.key === 'Enter');
+    queueMicrotask(() => {
+      if (row?.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true });
+    });
+  }
+
+  // The ListRow surface is the single tab stop and carries the dnd-kit
+  // attributes and pointer/touch listeners. The lock/hide controls are
+  // ListRow actions rendered beside that surface, so their pointer and key
+  // events never reach the activator.
+  const { onKeyDown: dragKeyDown, ...dragActivatorProps } = handleProps as ListRowSurfaceProps;
+
+  // Enter activates the surface, Space lifts the row, and Shift+Space toggles
+  // one layer using the same selection path as Ctrl/Cmd+click.
+  function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (isEditing || event.target !== event.currentTarget) return;
+    if (isDragging || isEditorListDragging()) {
+      // Suppress row activation but let Space and Escape reach the drag sensor.
+      if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+      return;
+    }
+    if (event.nativeEvent.isComposing || event.key === 'Dead' || event.nativeEvent.getModifierState?.('AltGraph')) return;
+    if (event.key === 'F2' && !event.repeat && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      startEditing();
+      return;
+    }
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || (event.key === 'Enter' && event.shiftKey)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === ' ' && event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(element, { ctrlKey: true });
+      return;
+    }
+    if (event.key === ' ') {
+      dragKeyDown?.(event);
+      event.preventDefault();
+    }
+  }
+
   return (
-    <div ref={containerRef} style={containerStyle} className="group">
-      <div
-        {...handleProps}
-        aria-pressed={isSelected}
-        onClick={() => { if (!isEditing) onSelect(element); }}
-        onKeyDown={(event) => {
-          if (isEditing) return;
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onSelect(element);
-          }
-        }}
-        className={cn(
-          selectableRowStyles({ selected: isSelected }),
-          'w-full',
-          !isEditing && 'cursor-grab active:cursor-grabbing',
-          isHidden && 'opacity-50',
-        )}
+    <div ref={containerRef} style={containerStyle} className="group" data-layer-id={element.id}>
+      <ListRow
+        density="compact"
+        selected={isSelected}
+        actions="always"
+        onClick={(event) => { if (!isEditing && !isDragging) onSelect(element, event); }}
+        className={cn(isHidden && 'opacity-50')}
+        surfaceProps={{ ...dragActivatorProps, onKeyDown: handleKeyDown, className: isEditing ? undefined : 'cursor-grab active:cursor-grabbing' }}
       >
-        <SelectableRow.Leading className="flex items-center gap-1.5">
+        <ListRow.Leading>
           <ElementTypeIcon type={element.type} />
-        </SelectableRow.Leading>
-        {isEditing ? (
-          <input
-            ref={inputRef}
-            value={draftName}
-            placeholder={defaultTitle(element)}
-            onChange={(event) => setDraftName(event.target.value)}
-            onClick={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-            onBlur={commitEditing}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') { event.preventDefault(); commitEditing(); }
-              if (event.key === 'Escape') { event.preventDefault(); setEditing(false); }
-            }}
-            className="min-w-0 flex-1 rounded bg-tertiary px-1 py-0.5 text-sm text-primary outline-none focus:ring-1 focus:ring-brand"
-          />
-        ) : (
-          <SelectableRow.Label onDoubleClick={startEditing}>{elementTitle(element)}</SelectableRow.Label>
-        )}
-        <SelectableRow.Trailing>
-          <button
-            type="button"
-            aria-label={isLocked ? 'Unlock layer' : 'Lock layer'}
+        </ListRow.Leading>
+        <ListRow.Content>
+          {isEditing ? (
+            <Input
+              size="sm"
+              aria-label="Layer name"
+              ref={inputRef}
+              value={draftName}
+              placeholder={defaultTitle(element)}
+              onChange={(event) => setDraftName(event.target.value)}
+              onClick={(event) => event.stopPropagation()}
+              onBlur={() => finishEditing(true)}
+              onKeyDown={handleRenameKeyDown}
+              className="flex-1"
+            />
+          ) : (
+            <Label.md onDoubleClick={startEditing}>{elementTitle(element)}</Label.md>
+          )}
+        </ListRow.Content>
+        <ListRow.Actions>
+          <Button.Icon
+            variant="ghost"
+            size="sm"
+            label={isLocked ? 'Unlock layer' : 'Lock layer'}
             className={cn(
-              'text-tertiary hover:text-secondary',
+              'text-tertiary',
               isLocked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             )}
-            onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); void onToggleLock(element.id, !isLocked); }}
           >
-            {isLocked ? <Lock size={13} strokeWidth={2} /> : <LockOpen size={13} strokeWidth={2} />}
-          </button>
-          <button
-            type="button"
-            aria-label={isHidden ? 'Show layer' : 'Hide layer'}
+            {isLocked ? <Lock /> : <LockOpen />}
+          </Button.Icon>
+          <Button.Icon
+            variant="ghost"
+            size="sm"
+            label={isHidden ? 'Show layer' : 'Hide layer'}
             className={cn(
-              'text-tertiary hover:text-secondary',
+              'text-tertiary',
               isHidden ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             )}
-            onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); void onToggleVisibility(element.id, isHidden); }}
           >
-            {isHidden ? <EyeOff size={13} strokeWidth={2} /> : <Eye size={13} strokeWidth={2} />}
-          </button>
-        </SelectableRow.Trailing>
-      </div>
+            {isHidden ? <EyeSlash /> : <Eye />}
+          </Button.Icon>
+        </ListRow.Actions>
+      </ListRow>
     </div>
   );
 }

@@ -118,7 +118,7 @@ export function tierForMatrix(matrix: AgentPermissionMatrix): AgentPermissionTie
 /** Permission settings for one principal (the in-app agent, or one MCP client). */
 export interface AgentPrincipalPermissions {
   matrix: AgentPermissionMatrix;
-  /** Whether destructive/broadcast actions show a confirming safety interlock before running, even when `auto`. */
+  /** Whether broadcast actions show a confirming safety interlock before running, even when `auto`. */
   showSafetyInterlock: boolean;
 }
 
@@ -133,8 +133,8 @@ export interface AgentMcpClient {
    * SHA-256 (lowercase hex) of the bearer token this client authenticates
    * with. The token itself is shown to the user exactly once, at creation,
    * and is never stored: a stolen config file therefore yields no usable
-   * credential. `verifyMcpToken`
-   * (`app/main/agent/permission-policy.ts`) hashes an inbound token and
+   * credential. `verifyToken`
+   * (`apps/cast/main/mcp/mcp-host.ts`) hashes an inbound token and
    * compares it here in constant time.
    */
   tokenHash: string;
@@ -582,12 +582,14 @@ export function decodeAgentConfig(value: unknown, context: CodecContext): AgentC
   };
 }
 
-/** Partial decoder for `AgentConfigUpdate`. Every field is optional; only the fields present are validated and returned. */
-export function decodeAgentConfigUpdate(value: unknown, context: CodecContext): AgentConfigUpdate {
-  if (!isRecord(value)) fail(context, 'agent config update must be an object');
-  rejectUnknownKeys(value, context, ['provider', 'model', 'baseUrl', 'providerBaseUrls', 'instructions', 'inApp', 'mcp', 'filesystem', 'composerModels']);
+/** Folder grants and MCP clients must go through their dedicated main-process handlers. */
+export type AgentSettingsUpdate = Omit<AgentConfigUpdate, 'mcp' | 'filesystem'>;
 
-  const update: AgentConfigUpdate = {};
+export function decodeAgentConfigUpdate(value: unknown, context: CodecContext): AgentSettingsUpdate {
+  if (!isRecord(value)) fail(context, 'agent config update must be an object');
+  rejectUnknownKeys(value, context, ['provider', 'model', 'baseUrl', 'providerBaseUrls', 'instructions', 'inApp', 'composerModels']);
+
+  const update: AgentSettingsUpdate = {};
   if (value.providerBaseUrls !== undefined) update.providerBaseUrls = decodeProviderBaseUrls(value.providerBaseUrls, child(context, 'providerBaseUrls'));
 
   if (value.provider !== undefined) {
@@ -608,35 +610,6 @@ export function decodeAgentConfigUpdate(value: unknown, context: CodecContext): 
   }
   if (value.inApp !== undefined) {
     update.inApp = decodeAgentPrincipalPermissions(value.inApp, child(context, 'inApp'));
-  }
-  if (value.mcp !== undefined) {
-    const mcpValue = value.mcp;
-    const mcpContext = child(context, 'mcp');
-    if (!isRecord(mcpValue)) fail(mcpContext, 'must be an object');
-    rejectUnknownKeys(mcpValue, mcpContext, ['enabled', 'clients', 'port']);
-
-    const mcpUpdate: Partial<AgentConfig['mcp']> = {};
-    if (mcpValue.enabled !== undefined) {
-      if (typeof mcpValue.enabled !== 'boolean') {
-        fail(child(mcpContext, 'enabled'), `must be a boolean, got ${String(mcpValue.enabled)}`);
-      }
-      mcpUpdate.enabled = mcpValue.enabled;
-    }
-    if (mcpValue.clients !== undefined) {
-      if (!Array.isArray(mcpValue.clients)) {
-        fail(child(mcpContext, 'clients'), `must be an array, got ${String(mcpValue.clients)}`);
-      }
-      mcpUpdate.clients = mcpValue.clients.map((client, index) =>
-        decodeAgentMcpClient(client, child(mcpContext, `clients[${index}]`)),
-      );
-    }
-    if (mcpValue.port !== undefined) {
-      mcpUpdate.port = decodeMcpPort(mcpValue.port, mcpContext, 'port');
-    }
-    update.mcp = mcpUpdate;
-  }
-  if (value.filesystem !== undefined) {
-    update.filesystem = decodeFilesystemConfig(value.filesystem, child(context, 'filesystem'));
   }
   if (value.composerModels !== undefined) {
     update.composerModels = decodeComposerModels(value.composerModels, child(context, 'composerModels'));

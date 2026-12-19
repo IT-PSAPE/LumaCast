@@ -1,6 +1,5 @@
 import { useWorkbench } from '../../contexts/workbench-context';
-import { Dropdown } from '../../components/form/dropdown';
-import { ChevronDown } from 'lucide-react';
+import { Button, DropdownMenu, CaretDown } from '@lumacast/ui';
 import type { ProgramSurfaceKind } from '../../types/ui';
 import { SURFACE_LABELS, SURFACE_ORDER } from './surface-constants';
 
@@ -17,18 +16,15 @@ export function SingleSurfacePicker() {
   }
 
   return (
-    <Dropdown className="ml-auto">
-      <Dropdown.Trigger className="flex min-w-0 items-center gap-1 rounded-sm bg-tertiary px-2 py-1 text-sm text-primary transition-colors hover:bg-tertiary">
-        <span className="truncate">{SURFACE_LABELS[programSingleSurface]}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-tertiary" />
-      </Dropdown.Trigger>
-      <Dropdown.Panel placement="bottom-end">
-        {SURFACE_ORDER.map((kind) => (
-          <Dropdown.Item key={kind} onClick={() => handleSurfacePick(kind)}>
-            {SURFACE_LABELS[kind]}
-          </Dropdown.Item>
-        ))}
-      </Dropdown.Panel>
-    </Dropdown>
+    <DropdownMenu
+      align="end"
+      trigger={(
+        <Button size="md" className="ml-auto min-w-0">
+          <span className="truncate">{SURFACE_LABELS[programSingleSurface]}</span>
+          <CaretDown className="size-icon-md shrink-0 text-tertiary" />
+        </Button>
+      )}
+      entries={SURFACE_ORDER.map((kind) => ({ id: kind, label: SURFACE_LABELS[kind], onSelect: () => handleSurfacePick(kind) }))}
+    />
   );
 }

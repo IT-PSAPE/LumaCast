@@ -226,8 +226,12 @@ export function ungroupElement(group: SlideElement): SlideElement[] {
     const localY = flipY ? group.height - child.y - child.height : child.y;
     const [rx, ry] = rotatePoint(localX, localY, cos, sin);
     const childPayload = child.payload as ChildFlipPayload;
-    const nextPayload = (flipX || flipY)
-      ? { ...child.payload, flipX: flipX ? !(childPayload.flipX ?? false) : childPayload.flipX, flipY: flipY ? !(childPayload.flipY ?? false) : childPayload.flipY }
+    const nextPayload = (flipX || flipY || payload.visible === false)
+      ? {
+        ...child.payload,
+        ...(flipX || flipY ? { flipX: flipX ? !(childPayload.flipX ?? false) : childPayload.flipX, flipY: flipY ? !(childPayload.flipY ?? false) : childPayload.flipY } : {}),
+        ...(payload.visible === false ? { visible: false } : {}),
+      }
       : child.payload;
     return {
       ...child,

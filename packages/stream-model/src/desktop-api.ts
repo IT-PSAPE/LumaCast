@@ -1,0 +1,722 @@
+import type { ApplicationAudioConsumer } from './application-audio-transport';
+import { defaultTextFontFamilyForPlatform, defaultVideoEncoderForPlatform, type StreamPlatform } from './platform-capabilities';
+import type { StreamServiceId } from './stream-services';
+import type { StreamNdiAPI } from './ndi';
+import type { StreamPlaylist } from './playlists';
+import { DEFAULT_STREAM_APP_NAME } from './projector';
+// Type-only: `SerializedMenuItem` is the renderer's own menu-template shape
+// (produced by `chrome/app-menu.ts`'s `serializeAppMenus`); referencing it
+// here only shapes the `StreamAPI` contract below and is erased at build time,
+// so it adds no runtime dependency from `shared` on the renderer.
+import type { SerializedMenuItem } from './application-menu';
+export type CaptureKind = 'screen' | 'window';
+export type CaptureCursorMode = 'never' | 'motion' | 'always';
+export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'text' | 'color' | 'group' | 'scene' | 'ndi' | 'host-feed';
+export type MediaKind = 'image' | 'video' | 'audio';
+export type RecordingContainer = 'webm' | 'mkv' | 'mp4';
+export type AudioMonitoring = 'off' | 'monitor-only' | 'monitor-and-output';
+
+/**
+ * File media is audible in the local monitor by default. Capture sources stay
+ * closed by default to prevent microphone and device feedback. Persisted source
+ * settings always take precedence over this creation/legacy fallback.
+ */
+export function defaultAudioMonitoring(kind: SourceKind, mediaKind?: MediaKind): AudioMonitoring {
+  return kind === 'media' && (mediaKind === 'audio' || mediaKind === 'video') ? 'monitor-and-output' : 'off';
+}
+
+export interface StreamAudioSettings {
+  monitoringDeviceId: string;
+}
+
+export interface StreamRecordingPreferences {
+  directory: string;
+  filenameFormat: string;
+}
+
+export function createDefaultStreamAudioSettings(): StreamAudioSettings {
+  return { monitoringDeviceId: '' };
+}
+
+/** Defaults for a first run; a format the operator already saved is never rewritten. */
+export function createDefaultStreamRecordingPreferences(appName: string = DEFAULT_STREAM_APP_NAME): StreamRecordingPreferences {
+  return { directory: '', filenameFormat: `${appName} %CCYY-%MM-%DD %hh-%mm-%ss` };
+}
+export const CAMERA_RESOLUTION_OPTIONS = [
+  { value: 'device-default', label: 'Device Default' },
+  { value: '640x360', label: '640 × 360' },
+  { value: '854x480', label: '854 × 480' },
+  { value: '1280x720', label: '1280 × 720' },
+  { value: '1920x1080', label: '1920 × 1080' },
+  { value: '2560x1440', label: '2560 × 1440' },
+  { value: '3840x2160', label: '3840 × 2160' },
+] as const;
+export type CameraResolutionPreset = typeof CAMERA_RESOLUTION_OPTIONS[number]['value'];
+export const CAMERA_FRAME_RATE_OPTIONS = [15, 24, 25, 30, 50, 60] as const;
+export type CameraFrameRatePreset = typeof CAMERA_FRAME_RATE_OPTIONS[number];
+export type AudioTrack = 1 | 2 | 3 | 4 | 5 | 6;
+export type RecordingTrackId = 0 | AudioTrack;
+export const AUDIO_TRACKS: readonly AudioTrack[] = [1, 2, 3, 4, 5, 6];
+export type VideoEncoderFamily = 'h264_mf' | 'h264_nvenc' | 'h264_qsv' | 'h264_amf' | 'h264_videotoolbox' | 'libopenh264';
+export type VideoRateControlMode = 'cbr' | 'pc_vbr' | 'u_vbr' | 'quality';
+
+export const VIDEO_ENCODER_OPTIONS: ReadonlyArray<{ value: VideoEncoderFamily; label: string }> = [
+  { value: 'h264_mf', label: 'Media Foundation' },
+  { value: 'h264_nvenc', label: 'NVIDIA NVENC' },
+  { value: 'h264_qsv', label: 'Intel Quick Sync' },
+  { value: 'h264_amf', label: 'AMD AMF' },
+  { value: 'h264_videotoolbox', label: 'Apple VideoToolbox' },
+  { value: 'libopenh264', label: 'OpenH264 Software' },
+];
+
+export const VIDEO_RATE_CONTROL_OPTIONS: ReadonlyArray<{ value: VideoRateControlMode; label: string }> = [
+  { value: 'cbr', label: 'CBR' },
+  { value: 'pc_vbr', label: 'Constrained VBR' },
+  { value: 'u_vbr', label: 'Unconstrained VBR' },
+  { value: 'quality', label: 'Quality-based' },
+];
+
+const VIDEO_ENCODER_RATE_CONTROLS: Record<VideoEncoderFamily, readonly VideoRateControlMode[]> = {
+  h264_mf: ['cbr', 'pc_vbr', 'u_vbr', 'quality'],
+  h264_nvenc: ['cbr', 'pc_vbr', 'u_vbr', 'quality'],
+  h264_qsv: ['cbr', 'pc_vbr', 'u_vbr'],
+  h264_amf: ['cbr', 'pc_vbr', 'u_vbr', 'quality'],
+  h264_videotoolbox: ['cbr', 'pc_vbr', 'u_vbr', 'quality'],
+  libopenh264: ['cbr'],
+};
+
+export function isVideoEncoderFamily(value: unknown): value is VideoEncoderFamily {
+  return typeof value === 'string' && Object.hasOwn(VIDEO_ENCODER_RATE_CONTROLS, value);
+}
+
+export function supportsVideoRateControl(encoder: VideoEncoderFamily, mode: VideoRateControlMode): boolean {
+  return VIDEO_ENCODER_RATE_CONTROLS[encoder].includes(mode);
+}
+
+export function getVideoEncoderRateControlModes(encoder: VideoEncoderFamily): readonly VideoRateControlMode[] {
+  return VIDEO_ENCODER_RATE_CONTROLS[encoder];
+}
+
+export function normalizeVideoRateControl(encoder: VideoEncoderFamily, mode: VideoRateControlMode): VideoRateControlMode {
+  return supportsVideoRateControl(encoder, mode) ? mode : 'cbr';
+}
+
+export function isAudioTrack(value: unknown): value is AudioTrack {
+  return Number.isInteger(value) && AUDIO_TRACKS.includes(value as AudioTrack);
+}
+
+export function normalizeAudioTracks(value: unknown): AudioTrack[] {
+  if (!Array.isArray(value)) return [1];
+  return [...new Set(value.filter(isAudioTrack))];
+}
+
+export interface MediaAsset {
+  id: string;
+  name: string;
+  kind: MediaKind;
+  extension: string;
+}
+
+export interface DesktopSourceOption {
+  id: string;
+  name: string;
+  kind: CaptureKind;
+  thumbnail: string;
+  displayId?: string;
+  appIconHash?: string;
+}
+
+export interface DesktopCaptureTarget {
+  kind: CaptureKind;
+  name: string;
+  displayId?: string;
+  appIconHash?: string;
+}
+
+export interface AudioApplicationOption {
+  pid: number;
+  name: string;
+  path: string;
+}
+
+export interface SourceTransform {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Clockwise rotation in degrees around the source center. */
+  rotation?: number;
+}
+
+export interface SlideshowImage {
+  assetId: string;
+  assetExtension: string;
+  name: string;
+}
+
+export interface ImportedPresentation {
+  name: string;
+  slides: SlideshowImage[];
+}
+
+export type DroppedFileImportResult =
+  | { kind: 'media'; fileName: string; asset: MediaAsset }
+  | { kind: 'presentation'; fileName: string; presentation: ImportedPresentation }
+  | { kind: 'error'; fileName: string; message: string };
+
+export type BrowserSourceInput =
+  | { type: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button?: 'left' | 'middle' | 'right'; buttons?: number; clickCount?: number; modifiers?: number }
+  | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: number }
+  | { type: 'key'; action: 'down' | 'up'; key: string; code: string; text?: string; modifiers?: number };
+
+export interface BrowserSourceActivity {
+  active: boolean;
+  programActive: boolean;
+  resetOnEntry: boolean;
+}
+
+export interface SourceCrop {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface SourceFilters {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  opacity: number;
+  blur: number;
+}
+
+export interface AudioFilters {
+  gainDb: number;
+  noiseSuppression: boolean;
+  noiseGate: boolean;
+  noiseGateOpenThresholdDb: number;
+  noiseGateCloseThresholdDb: number;
+  noiseGateAttackMs: number;
+  noiseGateHoldMs: number;
+  noiseGateReleaseMs: number;
+  expander: boolean;
+  expanderThresholdDb: number;
+  expanderRatio: number;
+  expanderAttackMs: number;
+  expanderReleaseMs: number;
+  compressor: boolean;
+  compressorThresholdDb: number;
+  compressorRatio: number;
+  limiter: boolean;
+}
+
+export interface ChromaKeyFilter {
+  enabled: boolean;
+  keyColor: string;
+  similarity: number;
+  smoothness: number;
+}
+
+export type TextHorizontalAlignment = 'left' | 'center' | 'right';
+export type TextVerticalAlignment = 'top' | 'center' | 'bottom';
+
+export interface StreamTextStyle {
+  fontFamily: string;
+  fontSize: number;
+  bold: boolean;
+  italic: boolean;
+  horizontalAlignment: TextHorizontalAlignment;
+  verticalAlignment: TextVerticalAlignment;
+  outline: { enabled: boolean; color: string; width: number };
+  shadow: { enabled: boolean; color: string; blur: number; offsetX: number; offsetY: number };
+  background: { color: string; opacity: number };
+}
+
+export function createDefaultTextStyle(platform: StreamPlatform = 'win32'): StreamTextStyle {
+  return {
+    fontFamily: defaultTextFontFamilyForPlatform(platform), fontSize: 48, bold: true, italic: false,
+    horizontalAlignment: 'left', verticalAlignment: 'top',
+    outline: { enabled: false, color: '#000000', width: 2 },
+    shadow: { enabled: false, color: '#000000', blur: 4, offsetX: 2, offsetY: 2 },
+    background: { color: '#000000', opacity: 0 },
+  };
+}
+
+/** Maximum text length accepted by the project format. */
+export const MAX_SOURCE_TEXT_LENGTH = 10000;
+
+export interface StreamSource {
+  id: string;
+  name: string;
+  kind: SourceKind;
+  visible: boolean;
+  locked?: boolean;
+  muted: boolean;
+  volume: number;
+  balance?: number;
+  transform: SourceTransform;
+  /** Sources inside a group, kept in the scene's back-to-front stacking order. */
+  children?: StreamSource[];
+  /** Referenced scene for a reusable Scene source. */
+  referencedSceneId?: string;
+  crop?: SourceCrop;
+  filters?: SourceFilters;
+  chromaKey?: ChromaKeyFilter;
+  audioFilters?: AudioFilters;
+  audioMonitoring?: AudioMonitoring;
+  audioTracks?: AudioTrack[];
+  captureId?: string;
+  /** Input lineage for sources added through Add Existing. Occurrence IDs remain distinct. */
+  captureResourceId?: string;
+  ndiSourceName?: string;
+  ndiUrlAddress?: string;
+  /** The picture of the app hosting the studio, by the id that app gave it. */
+  hostFeedId?: string;
+  applicationPath?: string;
+  cursorMode?: CaptureCursorMode;
+  deviceId?: string;
+  /** Whether a capture source should include its associated audio. */
+  captureAudioEnabled?: boolean;
+  captureTarget?: DesktopCaptureTarget;
+  /** Authored target generation; automatic reconnection preserves it. */
+  captureBindingId?: string;
+  captureAudioMode?: 'system' | 'application';
+  captureAudioApplicationPath?: string;
+  /** Explicit audioinput selected for a camera source; never falls back to the default microphone. */
+  audioDeviceId?: string;
+  cameraResolution?: CameraResolutionPreset;
+  cameraFrameRate?: CameraFrameRatePreset;
+  url?: string;
+  browserAudioEnabled?: boolean;
+  assetId?: string;
+  assetExtension?: string;
+  mediaKind?: MediaKind;
+  loop?: boolean;
+  restartPlaybackWhenActive?: boolean;
+  showNothingWhenPlaybackEnds?: boolean;
+  slideshowImages?: SlideshowImage[];
+  slideshowIntervalSeconds?: number;
+  slideshowLoop?: boolean;
+  slideshowAutoAdvance?: boolean;
+  /** Distinguishes automatic playback sessions while reusing staged images. */
+  slideshowPlaybackId?: string;
+  presentationSlides?: SlideshowImage[];
+  /** Manual page, or starting page when automatic slideshow playback resumes. */
+  slideIndex?: number;
+  text?: string;
+  textStyle?: StreamTextStyle;
+  color?: string;
+}
+
+export interface StreamScene {
+  id: string;
+  name: string;
+  sources: StreamSource[];
+}
+
+export interface StreamGlobalHotkeys {
+  toggleStreaming: string;
+  toggleRecording: string;
+  toggleReplayBuffer: string;
+  saveReplay: string;
+}
+
+export type StreamHotkeyAction = keyof StreamGlobalHotkeys | `switchScene:${string}` | `toggleSourceVisibility:${string}`;
+
+export const DEFAULT_STREAM_GLOBAL_HOTKEYS: StreamGlobalHotkeys = {
+  toggleStreaming: 'Control+Alt+F9',
+  toggleRecording: 'Control+Alt+F10',
+  toggleReplayBuffer: 'Control+Alt+F11',
+  saveReplay: 'Control+Alt+F12',
+};
+
+/** Keep clear of Linux virtual consoles and the Windows debugger's F12 key. */
+export function defaultStreamGlobalHotkeysForPlatform(platform: StreamPlatform): StreamGlobalHotkeys {
+  if (platform === 'win32') return { ...DEFAULT_STREAM_GLOBAL_HOTKEYS, saveReplay: 'Control+Alt+Shift+F11' };
+  if (platform !== 'linux') return { ...DEFAULT_STREAM_GLOBAL_HOTKEYS };
+  return {
+    toggleStreaming: 'Control+Shift+F9',
+    toggleRecording: 'Control+Shift+F10',
+    toggleReplayBuffer: 'Control+Shift+F11',
+    saveReplay: 'Control+Shift+F12',
+  };
+}
+
+export interface StreamOutputConfiguration {
+  baseWidth: number;
+  baseHeight: number;
+  width: number;
+  height: number;
+  frameRate: number;
+  streamVideoBitrateKbps: number;
+  streamAudioBitrateKbps: number;
+  streamAudioTrack: AudioTrack;
+  streamRateControl: VideoRateControlMode;
+  streamVideoEncoder: VideoEncoderFamily;
+  streamEncoderQuality: number;
+  streamHardwareEncoding: boolean;
+  streamKeyframeIntervalSeconds: number;
+  recordingVideoBitrateKbps: number;
+  recordingAudioBitrateKbps: number;
+  recordingAudioTracks: AudioTrack[];
+  recordingContainer: RecordingContainer;
+  recordingRateControl: VideoRateControlMode;
+  recordingVideoEncoder: VideoEncoderFamily;
+  recordingEncoderQuality: number;
+  recordingHardwareEncoding: boolean;
+  recordingKeyframeIntervalSeconds: number;
+}
+
+export interface StreamProject {
+  version: 1;
+  output: StreamOutputConfiguration;
+  studioMode: boolean;
+  activeSceneId: string;
+  liveSceneId: string;
+  hotkeys: StreamGlobalHotkeys;
+  sceneSwitchHotkeys: Record<string, string>;
+  sourceVisibilityHotkeys: Record<string, string>;
+  scenes: StreamScene[];
+  /** Ordered scene lists for the Stream studio. Absent in older projects: read it with `readPlaylists`. */
+  playlists?: StreamPlaylist[];
+  activePlaylistId?: string;
+}
+
+export interface SceneCollectionSummary {
+  id: string;
+  name: string;
+}
+
+export interface StreamProfileSummary {
+  id: string;
+  name: string;
+}
+
+export interface StreamProfile extends StreamProfileSummary {
+  output: StreamOutputConfiguration;
+  hotkeys: StreamGlobalHotkeys;
+}
+
+export interface StreamProfileDocument {
+  format: 'lumastream-profile';
+  version: 1;
+  name: string;
+  output: StreamOutputConfiguration;
+  hotkeys: StreamGlobalHotkeys;
+}
+
+export const MAX_STREAM_SCENE_COLLECTIONS = 100;
+export const MAX_STREAM_PROFILES = 100;
+
+export interface StreamWorkspace {
+  activeCollectionId: string;
+  collections: SceneCollectionSummary[];
+  activeProfileId: string;
+  profiles: StreamProfileSummary[];
+  project: StreamProject;
+}
+
+/** Shortcut settings available from Cast before the full Stream studio starts. */
+export interface StreamShortcutProfile {
+  activeCollectionId: string;
+  activeProfileId: string;
+  hotkeys: StreamGlobalHotkeys;
+  sceneSwitchHotkeys: Record<string, string>;
+  sourceVisibilityHotkeys: Record<string, string>;
+  scenes: { id: string; name: string; sources: { id: string; name: string }[] }[];
+  registrationError?: string;
+}
+
+export interface StreamOutputSettings {
+  width: number;
+  height: number;
+  frameRate: number;
+  videoBitrateKbps: number;
+  audioBitrateKbps: number;
+  rateControl: VideoRateControlMode;
+  encoder: VideoEncoderFamily;
+  encoderQuality: number;
+  hardwareEncoding: boolean;
+  keyframeIntervalSeconds: number;
+}
+
+export interface RecordingOutputSettings {
+  container: RecordingContainer;
+  frameRate: number;
+  videoBitrateKbps: number;
+  audioBitrateKbps: number;
+  audioTracks: AudioTrack[];
+  rateControl: VideoRateControlMode;
+  encoder: VideoEncoderFamily;
+  encoderQuality: number;
+  hardwareEncoding: boolean;
+  keyframeIntervalSeconds: number;
+}
+
+export interface StreamRuntimeStatus {
+  /** Stable destination identifier for independent output monitoring. */
+  outputId?: string;
+  state: 'connecting' | 'live' | 'stopped' | 'error';
+  /** Zoom SDK connection subphase while the output is still connecting. */
+  connectionPhase?: 'joining' | 'starting-output';
+  bitrateKbps?: number;
+  /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
+  droppedFrames?: number;
+  message?: string;
+  /** Set until the output stops when video was discarded during reconnection. */
+  dataLoss?: boolean;
+  /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
+  reconnectAttempt?: number;
+  /** Delay before the next reconnect attempt starts, in milliseconds. */
+  nextRetryMs?: number;
+  /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
+  captureGeneration?: number;
+}
+
+export interface RecoveryFile {
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
+}
+
+/** CPU/memory footprint across the app's processes (main + renderer + GPU) and recording storage, sampled on each call. */
+export interface StreamRuntimeStats {
+  cpuPercent: number;
+  memoryMb: number;
+  /** Free space where recordings go, or null when it cannot be read. */
+  diskFreeBytes: number | null;
+  /** Bytes on disk for the recordings in progress, or null when none is. */
+  recordingBytes: number | null;
+}
+
+export interface StreamAPI {
+  ndi?: StreamNdiAPI;
+  /** Host operating system, so the renderer can offer only the capture and encoder paths that exist there. */
+  readonly platform: StreamPlatform;
+  readClipboardText(): Promise<string>;
+  /** Requests main-owned graceful project persistence and output teardown before quitting. */
+  quit(): Promise<void>;
+  loadProject(): Promise<StreamWorkspace>;
+  saveProject(collectionId: string, profileId: string, project: StreamProject): Promise<void>;
+  /** closing=true freezes edits and flushes; false resumes edits after a failed or cancelled close. */
+  onProjectFlush(listener: (closing: boolean) => Promise<void>): () => void;
+  loadAudioSettings(): Promise<StreamAudioSettings>;
+  saveAudioSettings(settings: StreamAudioSettings): Promise<void>;
+  loadRecordingPreferences(): Promise<StreamRecordingPreferences>;
+  saveRecordingFilenameFormat(filenameFormat: string): Promise<StreamRecordingPreferences>;
+  chooseRecordingDirectory(): Promise<StreamRecordingPreferences | null>;
+  useDefaultRecordingDirectory(): Promise<StreamRecordingPreferences>;
+  /** Reveals the configured (or default) recordings folder in the OS file manager. */
+  showRecordingsFolder(): Promise<void>;
+  /** Hidden `.lumastream-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
+  listRecoveryFiles(): Promise<RecoveryFile[]>;
+  /** Makes one recovery file a normal, visible `.webm`; resolves to its new file name. */
+  recoverRecordingFile(name: string): Promise<string>;
+  discardRecoveryFile(name: string): Promise<void>;
+  createCollection(name: string, duplicateCurrent: boolean): Promise<StreamWorkspace>;
+  activateCollection(id: string): Promise<StreamWorkspace>;
+  renameCollection(id: string, name: string): Promise<SceneCollectionSummary[]>;
+  deleteCollection(id: string): Promise<StreamWorkspace>;
+  importCollection(): Promise<StreamWorkspace | null>;
+  exportCollection(id: string): Promise<boolean>;
+  createProfile(name: string, duplicateCurrent: boolean): Promise<StreamWorkspace>;
+  activateProfile(id: string): Promise<StreamWorkspace>;
+  renameProfile(id: string, name: string): Promise<StreamProfileSummary[]>;
+  deleteProfile(id: string): Promise<StreamWorkspace>;
+  importProfile(): Promise<StreamWorkspace | null>;
+  exportProfile(id: string): Promise<boolean>;
+  listDesktopSources(kind: CaptureKind): Promise<DesktopSourceOption[]>;
+  resolveDesktopCapture(kind: CaptureKind, captureId?: string, target?: DesktopCaptureTarget, legacySourceName?: string): Promise<DesktopSourceOption | null>;
+  prepareDesktopCapture(sourceId: string, includeSystemAudio: boolean, mode?: 'display-media' | 'automatic-restore'): Promise<void>;
+  listAudioApplications(): Promise<AudioApplicationOption[]>;
+  startApplicationAudioCapture(sourceId: string, pid: number, applicationPath: string): Promise<void>;
+  /** macOS only: capture the whole system mix through the audio helper; frames arrive on the application-audio port. */
+  startSystemAudioCapture(sourceId: string): Promise<void>;
+  stopApplicationAudioCapture(sourceId: string): Promise<void>;
+  onApplicationAudioFrame(listener: ApplicationAudioConsumer): () => void;
+  importMedia(kind: MediaKind): Promise<MediaAsset | null>;
+  importSlideshowImages(maxImages: number): Promise<MediaAsset[]>;
+  importPresentation(): Promise<ImportedPresentation | null>;
+  /** Resolves native dropped File objects in preload, then imports each through managed media stores. */
+  importDroppedFiles(files: File[]): Promise<DroppedFileImportResult[]>;
+  remuxRecording(): Promise<string | null>;
+  openRecording(settings: RecordingOutputSettings): Promise<{ id: string; name: string } | null>;
+  writeRecordingChunk(id: string, track: RecordingTrackId, bytes: ArrayBuffer): Promise<void>;
+  closeRecording(id: string): Promise<string>;
+  abortRecording(id: string): Promise<void>;
+  startStreaming(destination: string, settings: StreamOutputSettings, outputId?: string): Promise<string>;
+  getYouTubeAccount(): Promise<YouTubeAccount | null>;
+  connectYouTubeAccount(): Promise<YouTubeAccount>;
+  disconnectYouTubeAccount(): Promise<void>;
+  listYouTubeBroadcasts(): Promise<YouTubeBroadcast[]>;
+  getYouTubeLiveDetails(broadcastId: string): Promise<YouTubeLiveDetails>;
+  createYouTubeBroadcast(draft: YouTubeBroadcastDraft): Promise<YouTubeBroadcast>;
+  startYouTubeStreaming(broadcastId: string, settings: StreamOutputSettings): Promise<string>;
+  getZoomAccount(): Promise<ZoomAccount | null>;
+  connectZoomAccount(): Promise<ZoomAccount>;
+  disconnectZoomAccount(): Promise<void>;
+  listZoomMeetings(): Promise<ZoomMeeting[]>;
+  createZoomMeeting(draft: ZoomMeetingDraft): Promise<ZoomMeeting>;
+  startZoomStreaming(meetingId: string, settings: StreamOutputSettings): Promise<string>;
+  stopZoomStreaming(id: string): Promise<void>;
+  writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
+  cancelStreamStart(provider: 'youtube' | 'zoom'): Promise<void>;
+  stopStreaming(id: string): Promise<void>;
+  setGlobalHotkeys(hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>): Promise<void>;
+  onGlobalHotkey(listener: (action: StreamHotkeyAction) => void): () => void;
+  onStreamStatus(listener: (status: StreamRuntimeStatus) => void): () => void;
+  createBrowserSource(id: string, url: string, width: number, height: number): Promise<void>;
+  sendBrowserSourceInput(id: string, input: BrowserSourceInput): Promise<void>;
+  setBrowserSourceActivity(id: string, activity: BrowserSourceActivity): Promise<void>;
+  resetBrowserSource(id: string): Promise<void>;
+  /** Returns null when the source navigated while the audio grant was waiting. */
+  getBrowserSourceAudioCaptureId(id: string): Promise<string | null>;
+  closeBrowserSource(id: string): Promise<void>;
+  onBrowserSourceFrame(listener: (id: string, frame: ArrayBuffer) => void): () => void;
+  loadStreamServiceSettings(): Promise<StreamServiceSettings>;
+  saveStreamServiceSettings(settings: StreamServiceSettings): Promise<StreamServiceSettings>;
+  /** Opens an https URL on youtube.com, studio.youtube.com, twitch.tv, dashboard.twitch.tv, kick.com, or facebook.com in the system browser; the main process rejects every other URL. */
+  openExternal(url: string): Promise<void>;
+  /** CPU and memory usage across the app's processes, for the status bar; polled at 1Hz while the window is visible. */
+  getRuntimeStats(): Promise<StreamRuntimeStats>;
+  /** macOS only: installs the real application menu (`Menu.setApplicationMenu`) from the renderer's current menu model; a no-op on other platforms. */
+  setApplicationMenu(template: SerializedMenuItem[]): Promise<void>;
+  /** Fires with an item's id when a native application-menu item (or, on macOS, the Settings…/About items this app adds to the App menu) is clicked. */
+  onMenuAction(listener: (id: string) => void): () => void;
+}
+
+export function mediaAssetUrl(id: string, extension: string): string {
+  return `lumastream://media/${encodeURIComponent(id)}.${encodeURIComponent(extension)}`;
+}
+
+export function createDefaultProject(platform: StreamPlatform = 'win32'): StreamProject {
+  const sceneId = crypto.randomUUID();
+  const videoEncoder = defaultVideoEncoderForPlatform(platform);
+  return {
+    version: 1,
+    output: {
+      baseWidth: 1920,
+      baseHeight: 1080,
+      width: 1920,
+      height: 1080,
+      frameRate: 30,
+      streamVideoBitrateKbps: 6000,
+      streamAudioBitrateKbps: 160,
+      streamAudioTrack: 1,
+      streamRateControl: 'cbr',
+      streamVideoEncoder: videoEncoder,
+      streamEncoderQuality: 60,
+      streamHardwareEncoding: false,
+      streamKeyframeIntervalSeconds: 2,
+      recordingVideoBitrateKbps: 8000,
+      recordingAudioBitrateKbps: 160,
+      recordingAudioTracks: [1],
+      recordingContainer: 'webm',
+      recordingRateControl: 'cbr',
+      recordingVideoEncoder: videoEncoder,
+      recordingEncoderQuality: 60,
+      recordingHardwareEncoding: false,
+      recordingKeyframeIntervalSeconds: 2,
+    },
+    studioMode: true,
+    activeSceneId: sceneId,
+    liveSceneId: sceneId,
+    hotkeys: defaultStreamGlobalHotkeysForPlatform(platform),
+    sceneSwitchHotkeys: {},
+    sourceVisibilityHotkeys: {},
+    scenes: [{ id: sceneId, name: 'Scene 1', sources: [] }],
+  };
+}
+
+export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
+
+export interface YouTubeAccount {
+  channelId: string;
+  channelTitle: string;
+}
+
+export interface YouTubeBroadcast {
+  id: string;
+  title: string;
+  description: string;
+  scheduledStartTime: string;
+  status: string;
+  privacy: YouTubePrivacy;
+  thumbnailUrl: string;
+}
+
+export type YouTubeLiveHealth = 'waiting' | 'excellent' | 'warning' | 'error';
+
+export interface YouTubeLiveNotice {
+  severity: 'warning' | 'error' | 'info';
+  title: string;
+  description: string;
+  type: string;
+}
+
+/** Read-only YouTube details for one broadcast, limited to fields exposed by the Data API. */
+export interface YouTubeLiveDetails {
+  title: string | null;
+  currentViewers: number | null;
+  viewCount: number | null;
+  health: YouTubeLiveHealth;
+  notices: YouTubeLiveNotice[];
+}
+
+export interface YouTubeBroadcastDraft {
+  title: string;
+  description: string;
+  privacy: YouTubePrivacy;
+  broadcastId: string;
+  scheduledStartTime: string;
+}
+
+export interface ZoomAccount {
+  userId: string;
+  displayName: string;
+  email: string;
+}
+
+export interface ZoomMeeting {
+  id: string;
+  topic: string;
+  startTime: string;
+  durationMinutes: number;
+  status: string;
+}
+
+export interface ZoomMeetingDraft {
+  selectedMeetingId: string;
+  topic: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
+export interface StreamServiceSettings {
+  service: StreamServiceId;
+  serverId: string;
+  customServer: string;
+  streamKey: string;
+  /** Destination that owns the displayed key. A changed destination cannot reuse it. */
+  streamKeyDestination: string;
+  /** Keys indexed by their preset server or exact custom server URL. */
+  streamKeys: Record<string, string>;
+  /** An older shared key had no reliable destination and must be entered again. */
+  legacyKeyNeedsReentry: boolean;
+  youtube: YouTubeBroadcastDraft;
+  zoom: ZoomMeetingDraft;
+}
+
+export function createDefaultStreamServiceSettings(): StreamServiceSettings {
+  return {
+    service: 'youtube',
+    serverId: 'primary',
+    customServer: '',
+    streamKey: '',
+    streamKeyDestination: 'youtube:primary',
+    streamKeys: {},
+    legacyKeyNeedsReentry: false,
+    youtube: { title: '', description: '', privacy: 'unlisted', broadcastId: '', scheduledStartTime: '' },
+    zoom: { selectedMeetingId: '', topic: '', startTime: '', durationMinutes: 60 },
+  };
+}

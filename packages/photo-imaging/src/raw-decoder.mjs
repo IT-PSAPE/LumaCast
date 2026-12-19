@@ -51,6 +51,8 @@ try {
       metadata.Camera = [meta.camera_make, meta.camera_model]
         .filter(Boolean)
         .join(" ");
+    if (meta.camera_make) metadata["Camera make"] = meta.camera_make;
+    if (meta.camera_model) metadata["Camera model"] = meta.camera_model;
     if (meta.lens?.Lens) metadata.Lens = meta.lens.Lens;
     if (meta.iso_speed > 0) metadata.ISO = String(meta.iso_speed);
     if (meta.aperture > 0) metadata.Aperture = `f/${meta.aperture}`;

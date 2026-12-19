@@ -1,0 +1,64 @@
+/* Advanced Audio Properties dialog.
+ *
+ * Built on `@lumacast/ui`'s `Modal` (see packages/ui/src/modal.tsx). The
+ * `.modal`/`.modal-backdrop`/`.btn` chrome it hard-codes is styled once in
+ * packages/ui/src/theme.css; this file only adds the dialog's own table content. The
+ * default `.modal` sizing from packages/ui/src/theme.css already matches this dialog's
+ * needs, so nothing is overridden here. */
+
+.advanced-audio-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-5) var(--space-4);
+}
+
+.advanced-audio-table {
+  width: 100%;
+  min-width: var(--spacing-width-xl);
+  border-collapse: collapse;
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
+  color: var(--text-color-primary);
+}
+
+.advanced-audio-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-2) var(--space-2);
+  border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
+  background: var(--background-color-primary);
+  color: var(--text-color-tertiary);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.advanced-audio-table td {
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
+  vertical-align: middle;
+}
+
+.advanced-audio-table tbody tr:hover {
+  background: var(--background-color-tertiary);
+}
+
+.advanced-audio-mute-col {
+  width: calc(var(--spacing) * 8);
+  text-align: center;
+}
+
+.advanced-audio-name {
+  max-width: var(--spacing-width-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-color-primary);
+}
+
+.advanced-audio-track-col {
+  text-align: center;
+}

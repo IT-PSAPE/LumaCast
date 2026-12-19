@@ -20,7 +20,7 @@ export type ThemeOwnerType = ItemType | 'overlay';
 /**
  * A typed pointer to one of the two items: `type` says which table/map to
  * resolve `id` against. Used wherever code structurally needs "one of
- * presentation | lyric" — selection, playback arming, macro scope
+ * presentation | lyric" — selection, playback arming, automation scope
  * contexts, drag payloads — without merging the two id spaces into one.
  */
 export interface ItemRef {

@@ -1,8 +1,9 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, SlideElementPayload, SlideElementType } from '@lumacast/composition';
+import { OUTPUT_FRAME_HEIGHT, OUTPUT_FRAME_WIDTH } from '@lumacast/composition';
 import { createId } from '../../utils/create-id';
 
-export function newTextPayload(text: string, fontSize: number, alignment: CanvasTextAlign | 'justify', weight: string) {
+function newTextPayload(text: string, fontSize: number, alignment: CanvasTextAlign | 'justify', weight: string) {
   return {
     text,
     fontFamily: 'Avenir Next',
@@ -19,6 +20,30 @@ export function newTextPayload(text: string, fontSize: number, alignment: Canvas
     fillColor: '#00000000',
     strokeEnabled: false,
     shadowEnabled: false,
+  };
+}
+
+function newElement<TType extends SlideElementType, TPayload extends SlideElementPayload>(
+  containerId: Id,
+  type: TType,
+  box: { x: number; y: number; width: number; height: number },
+  zIndex: number,
+  layer: 'background' | 'content' | 'media',
+  payload: TPayload,
+) {
+  const timestamp = new Date().toISOString();
+  return {
+    id: createId(),
+    slideId: containerId,
+    type,
+    ...box,
+    rotation: 0,
+    opacity: 1,
+    zIndex,
+    layer,
+    payload,
+    createdAt: timestamp,
+    updatedAt: timestamp,
   };
 }
 
@@ -53,23 +78,14 @@ const TEXT_ELEMENT_DEFAULTS = {
 
 export function createTextElement(containerId: Id, overrides: TextElementOverrides = {}) {
   const config = { ...TEXT_ELEMENT_DEFAULTS, ...overrides };
-  const timestamp = new Date().toISOString();
-  return {
-    id: createId(),
-    slideId: containerId,
-    type: 'text' as const,
-    x: config.x,
-    y: config.y,
-    width: config.width,
-    height: config.height,
-    rotation: 0,
-    opacity: 1,
-    zIndex: config.zIndex,
-    layer: config.layer,
-    payload: newTextPayload(config.text, config.fontSize, config.alignment, config.weight),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
+  return newElement(
+    containerId,
+    'text',
+    { x: config.x, y: config.y, width: config.width, height: config.height },
+    config.zIndex,
+    config.layer,
+    newTextPayload(config.text, config.fontSize, config.alignment, config.weight),
+  );
 }
 
 export function newShapePayload() {
@@ -91,67 +107,16 @@ export function nextOverlayZIndex(elements: { zIndex: number }[], fallback: numb
   return Math.max(...elements.map((element) => element.zIndex)) + 1;
 }
 
-export function newSlideTextElement(slideId: Id) {
-  return createTextElement(slideId);
-}
-
 export function newSlideShapeElement(slideId: Id) {
-  const timestamp = new Date().toISOString();
-  return {
-    id: createId(),
-    slideId,
-    type: 'shape' as const,
-    x: 260,
-    y: 260,
-    width: 1400,
-    height: 560,
-    rotation: 0,
-    opacity: 1,
-    zIndex: 2,
-    layer: 'background' as const,
-    payload: newShapePayload(),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
+  return newElement(slideId, 'shape', { x: 260, y: 260, width: 1400, height: 560 }, 2, 'background', newShapePayload());
 }
 
 export function newSlideMediaElement(slideId: Id, asset: MediaAsset, x: number, y: number) {
-  const timestamp = new Date().toISOString();
   if (asset.type === 'image') {
-    return {
-      id: createId(),
-      slideId,
-      type: 'image' as const,
-      x,
-      y,
-      width: 640,
-      height: 360,
-      rotation: 0,
-      opacity: 1,
-      zIndex: 10,
-      layer: 'media' as const,
-      payload: { src: asset.src },
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
+    return newElement(slideId, 'image', { x, y, width: 640, height: 360 }, 10, 'media', { src: asset.src, mediaAssetId: asset.id });
   }
   if (asset.type === 'video') {
-    return {
-      id: createId(),
-      slideId,
-      type: 'video' as const,
-      x,
-      y,
-      width: 960,
-      height: 540,
-      rotation: 0,
-      opacity: 1,
-      zIndex: 10,
-      layer: 'media' as const,
-      payload: { src: asset.src, autoplay: true, loop: true, muted: false, playbackRate: 1 },
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
+    return newElement(slideId, 'video', { x, y, width: 960, height: 540 }, 10, 'media', { src: asset.src, mediaAssetId: asset.id, autoplay: true, loop: true, muted: false, playbackRate: 1 });
   }
   return createTextElement(slideId, {
     text: `[AUDIO] ${asset.name}`,
@@ -176,21 +141,32 @@ export function newOverlayElement(
   zIndex: number,
   payload: SlideElementPayload,
 ) {
-  const timestamp = new Date().toISOString();
-  return {
-    id: createId(),
-    slideId: overlayId,
-    type,
-    x,
-    y,
-    width,
-    height,
-    rotation: 0,
-    opacity: 1,
-    zIndex,
-    layer: 'content' as const,
-    payload,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
+  return newElement(overlayId, type, { x, y, width, height }, zIndex, 'content', payload);
+}
+
+interface PlacedBox { x: number; y: number }
+
+/**
+ * Cascade a new element away from existing ones: starting at the default
+ * top-left, step diagonally until no existing element shares that corner, so
+ * repeated "Add text" never stacks new elements exactly on top of each other.
+ * The result always stays inside the output frame.
+ */
+export function cascadePlacement(
+  existing: readonly PlacedBox[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  step = 48,
+): { x: number; y: number } {
+  const maxX = Math.max(0, OUTPUT_FRAME_WIDTH - width);
+  const maxY = Math.max(0, OUTPUT_FRAME_HEIGHT - height);
+  const occupied = (cx: number, cy: number) => existing.some((box) => Math.abs(box.x - cx) < 1 && Math.abs(box.y - cy) < 1);
+  for (let i = 0; i < 64; i += 1) {
+    const cx = Math.min(maxX, Math.max(0, x + ((i * step) % (maxX + 1))));
+    const cy = maxY > 0 ? (y + i * step) % (maxY + 1) : y;
+    if (!occupied(cx, cy)) return { x: cx, y: cy };
+  }
+  return { x, y };
 }

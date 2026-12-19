@@ -1,14 +1,5 @@
-// The deterministic Macro/Cue runtime core (issue #219, wave W8): Macro Run
-// bookkeeping, per-Cue-step before/after delays, Cancel vs Revert semantics
-// (including a Cue's static inverse), Scope exit sweeps, loop iteration, and
-// trigger firing. Extracted from
-// app/renderer/features/automation/automation-context.tsx, which now
-// supplies real ports (playback commands, a clock, observability) and keeps
-// only React state orchestration and persistence/CRUD I/O.
-//
-// See CONTEXT.md's "Automation (Macros & Cues)" glossary for the vocabulary
-// used throughout: Macro, Cue, Cue step (MacroCue), Scope, Macro Run, Scope
-// exit, Cancel, Revert.
+// The host supplies playback, a clock and progress events. This runtime owns
+// cue execution, waits, cancellation and scope-based reversion.
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef } from '@lumacast/composition';
 import type {
@@ -16,12 +7,16 @@ import type {
   CueClearLayer,
   LifecycleAction,
   LifecycleTarget,
-  Macro,
+  Automation,
+  AutomationStep,
   OnScopeExit,
   ScopeLevel,
   TriggerBinding,
   TriggerType,
 } from './model';
+import { OTHERWISE, normalizeWaitMs } from './steps';
+import { matchesTime } from './time-condition';
+import type { AutomationProgressEvent, AutomationRunOutcome } from './run-view';
 
 // ─── Ports ──────────────────────────────────────────────────────────
 //
@@ -69,19 +64,21 @@ export interface AutomationRuntimePorts {
   playback: AutomationPlaybackPort;
   clock: AutomationClock;
   observability?: AutomationObservabilityPort;
-  /** Optional status-line text sink (macro aborted/ran messages); omit to run silently. */
+  /** Optional status-line text sink (automation aborted/ran messages); omit to run silently. */
   onStatusText?: (text: string) => void;
+  /** Optional progress sink for the run view. A sink that throws never breaks a run. */
+  onProgress?: (event: AutomationProgressEvent) => void;
 }
 
-// ─── Macro Run bookkeeping ─────────────────────────────────────────
+// ─── Automation Run bookkeeping ─────────────────────────────────────────
 //
-// One triggered execution of a Macro, bound to a concrete Scope context.
+// One triggered execution of an Automation, bound to a concrete Scope context.
 // Lives in the runtime's registry so Scope exit sweeps and `flow.lifecycle`
 // Cues can target it. Triggers stack — each fire creates a new Run, never
 // deduped.
-export interface MacroRun {
+export interface AutomationRun {
   runId: string;
-  macroId: Id;
+  automationId: Id;
   scope: ScopeLevel;
   /** A bare slide id for `'slide'` scope; a typed `ItemRef` for `'item'` scope; `null` for `'global'`. */
   boundContextId: Id | ItemRef | null;
@@ -93,10 +90,10 @@ export interface MacroRun {
 
 const MIN_LOOP_INTERVAL_MS = 16;
 
-export type MacroRunRegistry = ReadonlyMap<string, MacroRun>;
+export type AutomationRunRegistry = ReadonlyMap<string, AutomationRun>;
 
-/** The Scope a Macro Run is bound to, resolved from a trigger by `resolveMacroScope`. */
-export interface MacroScopeContext {
+/** The Scope an Automation Run is bound to, resolved from a trigger by `resolveAutomationScope`. */
+export interface AutomationScopeContext {
   scope: ScopeLevel;
   boundContextId: Id | ItemRef | null;
   onScopeExit: OnScopeExit;
@@ -110,12 +107,12 @@ function itemRefsEqual(left: ItemRef | null, right: ItemRef | null): boolean {
 }
 
 // A delay that can be aborted mid-flight. Aborting resolves the promise so the
-// awaiting macro loop unwinds immediately instead of hanging. A 0ms delay with
-// a run still schedules a task so a delay-less loop yields (and can be
+// awaiting automation loop unwinds immediately instead of hanging. A 0ms delay with
+// a run still schedules a task so a step-less loop yields (and can be
 // cancelled) rather than spinning synchronously.
-function cancellableDelay(ms: number, run: MacroRun | null, clock: AutomationClock): Promise<void> {
+function cancellableDelay(ms: number, run: AutomationRun | null, clock: AutomationClock): Promise<void> {
   const safeMs = Number.isFinite(ms) ? Math.max(0, ms) : 0;
-  if (safeMs === 0 && !run) return Promise.resolve();
+  if (run?.cancelled || (safeMs === 0 && !run)) return Promise.resolve();
   return new Promise<void>((resolve) => {
     const timer = clock.setTimeout(() => {
       run?.aborters.delete(abort);
@@ -129,29 +126,48 @@ function cancellableDelay(ms: number, run: MacroRun | null, clock: AutomationClo
   });
 }
 
-// Cancel: stop a Run's pending delays and future loop iterations.
+// Cancel: stop a Run's pending waits and future loop iterations.
 // Already-applied effects stay on screen.
-function cancelRun(run: MacroRun): void {
+function cancelRun(run: AutomationRun): void {
   run.cancelled = true;
   for (const abort of run.aborters) abort();
   run.aborters.clear();
 }
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// What one Automation Run needs while it walks its steps. A bare Cue has none.
+interface RunContext {
+  run: AutomationRun;
+  resolveCue: (cueId: Id) => Cue | undefined;
+  /** Cue observability events are recorded once per loop, on the first pass. */
+  recordCueEvents: boolean;
+  /** Stops the whole run: wakes every wait and blocks every later cue, in every branch. */
+  abort: (error: unknown) => void;
+  emit: (event: DistributiveOmit<AutomationProgressEvent, 'runId'>) => void;
+}
+
+type CueResult = 'skipped' | 'applied' | { error: string };
+
 /**
- * Resolve the Scope a Macro Run should bind to for a given trigger. The
- * Scope *level* is authored on the Macro; the concrete bound context (which
+ * Resolve the Scope an Automation Run should bind to for a given trigger. The
+ * Scope *level* is authored on the Automation; the concrete bound context (which
  * slide / item) is captured from the trigger, falling back to global
  * when there is no live slide context (manual run / app.startup / slide.exit).
- * Exit macros run globally so the outgoing slide's expiry cannot cancel cleanup.
+ * Exit automations run globally so the outgoing slide's expiry cannot cancel cleanup.
  */
-export function resolveMacroScope(
-  macro: Macro,
+export function resolveAutomationScope(
+  automation: Automation,
   triggerType: TriggerType | null,
   sourceId: Id | null,
   resolveItemRef: (slideId: Id) => ItemRef | null,
-): MacroScopeContext {
+): AutomationScopeContext {
   const isSlideTrigger = sourceId !== null && (triggerType === 'slide.take' || triggerType === 'slide.activate');
-  let scope: ScopeLevel = macro.scopeLevel;
+  let scope: ScopeLevel = automation.scopeLevel;
   let boundContextId: Id | ItemRef | null = null;
   if (scope === 'slide') {
     if (isSlideTrigger) boundContextId = sourceId;
@@ -161,43 +177,43 @@ export function resolveMacroScope(
     if (itemRef) boundContextId = itemRef;
     else scope = 'global';
   }
-  return { scope, boundContextId, onScopeExit: macro.onScopeExit };
+  return { scope, boundContextId, onScopeExit: automation.onScopeExit };
 }
 
 /** Data a caller supplies per `fireTrigger` call — plain lookups, not ports; the runtime never owns project data. */
 export interface AutomationTriggerData {
   triggerBindings: TriggerBinding[];
   resolveCue: (cueId: Id) => Cue | undefined;
-  resolveMacro: (macroId: Id) => Macro | undefined;
+  resolveAutomation: (automationId: Id) => Automation | undefined;
   resolveItemRef: (slideId: Id) => ItemRef | null;
 }
 
 export interface AutomationRuntime {
-  /** Active Macro Runs, keyed by run id. Read-only view for diagnostics/testing. */
-  readonly runs: MacroRunRegistry;
-  /** Bare-Cue execution: unscoped, global, no lifecycle tracking, no delay. */
+  /** Active Automation Runs, keyed by run id. Read-only view for diagnostics/testing. */
+  readonly runs: AutomationRunRegistry;
+  /** Bare-Cue execution: unscoped, global, no lifecycle tracking, no progress events. */
   runCue(cue: Cue): Promise<void>;
-  /** Start a tracked Macro Run bound to `scopeContext`; loops per `macro.loopEnabled`/`loopCount`, applying each Cue step's before/after delay. */
-  startMacroRun(macro: Macro, resolveCue: (cueId: Id) => Cue | undefined, scopeContext: MacroScopeContext): Promise<void>;
+  /** Start a tracked Automation Run bound to `scopeContext`; walks `automation.steps` and loops per `automation.loopEnabled`/`loopCount`. */
+  startAutomationRun(automation: Automation, resolveCue: (cueId: Id) => Cue | undefined, scopeContext: AutomationScopeContext): Promise<void>;
   /** Scope exit sweep: expire Runs whose bound context no longer matches, applying each Run's authored on-exit behavior (Cancel, Revert, or none). Global Runs never exit. */
   handleScopeChange(newSlideId: Id | null, resolveItemRef: (slideId: Id) => ItemRef | null): void;
   /** Track live slide identity, expire outgoing scopes, then fire its Exit bindings once. */
   setLiveSlide(newSlideId: Id | null, data: AutomationTriggerData): void;
-  /** Cancel or Revert every Run matching `target` (a macro id, or `'*'` for all), excluding `selfRunId`. */
+  /** Cancel or Revert every Run matching `target` (an automation id, or `'*'` for all), excluding `selfRunId`. */
   applyLifecycle(action: LifecycleAction, target: LifecycleTarget, selfRunId: string | null): void;
   /** Resolve trigger bindings for `(triggerType, sourceId)` and fire each match (fire-and-forget; stacks Runs, never dedupes). */
   fireTrigger(triggerType: TriggerType, sourceId: Id | null, data: AutomationTriggerData): void;
 }
 
 /**
- * Build a fresh, isolated automation runtime: an empty Macro Run registry
+ * Build a fresh, isolated automation runtime: an empty Automation Run registry
  * plus the methods that operate on it. `getPorts` is read lazily on every
  * operation (not captured at construction) so a caller can keep one runtime
  * instance alive across renders while swapping in fresh port implementations
  * (e.g. a new `PlaybackCommandPort` identity) without losing in-flight Runs.
  */
 export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts): AutomationRuntime {
-  const runs = new Map<string, MacroRun>();
+  const runs = new Map<string, AutomationRun>();
   let runCounter = 0;
   let liveSlideId: Id | null = null;
 
@@ -246,6 +262,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
         playback.clearLayer((cue.payload as { layer: CueClearLayer }).layer);
         break;
       case 'layer.clearAll':
+        playback.clearAudio();
         playback.clearAllLayers();
         break;
       case 'flow.lifecycle':
@@ -256,7 +273,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
   // Revert: Cancel plus undo the Run's applied effects, in reverse order, via
   // each Cue's static inverse. Cues with no inverse (clears, lifecycle) are
   // skipped.
-  function revertRun(run: MacroRun): void {
+  function revertRun(run: AutomationRun): void {
     const { playback } = getPorts();
     cancelRun(run);
     const appliedCues = [...run.appliedCues];
@@ -284,14 +301,14 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
     }
   }
 
-  // Cancel or Revert targeted Runs. `'*'` hits every active Run; a macro id
-  // hits every running instance of that Macro. The invoking Run is spared so
-  // a "reset everything" Macro can clear others and keep executing.
+  // Cancel or Revert targeted Runs. `'*'` hits every active Run; an automation id
+  // hits every running instance of that Automation. The invoking Run is spared so
+  // a "reset everything" Automation can clear others and keep executing.
   function applyLifecycle(action: LifecycleAction, target: LifecycleTarget, selfRunId: string | null): void {
-    const targets: MacroRun[] = [];
+    const targets: AutomationRun[] = [];
     for (const run of runs.values()) {
       if (selfRunId && run.runId === selfRunId) continue;
-      if (target === '*' || run.macroId === target) targets.push(run);
+      if (target === '*' || run.automationId === target) targets.push(run);
     }
     for (const run of targets) {
       if (action === 'revert') revertRun(run);
@@ -300,21 +317,14 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
     }
   }
 
-  // Delays are per-occurrence (a Cue step), passed in by the caller rather
-  // than read off the shared Cue. Bare Cues run with no delay.
-  async function executeCue(
-    cue: Cue,
-    delayBeforeMs: number,
-    delayAfterMs: number,
-    run: MacroRun | null,
-    recordCueEvents = true,
-  ): Promise<void> {
-    const { observability, clock } = getPorts();
-    if (run?.cancelled) return;
-    if (delayBeforeMs > 0) {
-      await cancellableDelay(delayBeforeMs, run, clock);
-      if (run?.cancelled) return;
-    }
+  // Applies one Cue. A failure with the `abort` policy aborts the run instead of
+  // throwing, so a failing branch can never become an unhandled rejection. A bare
+  // Cue has no run to abort, so its failure is rethrown.
+  function executeCue(cue: Cue, ctx: RunContext | null): CueResult {
+    const { observability } = getPorts();
+    const run = ctx?.run ?? null;
+    if (run?.cancelled) return 'skipped';
+    const recordCueEvents = ctx?.recordCueEvents ?? true;
 
     if (recordCueEvents) observability?.record('playback', 'Cue started', { cueId: cue.id, kind: cue.kind });
     try {
@@ -326,34 +336,97 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
         if (run) run.appliedCues.add(cue);
       }
       if (recordCueEvents) observability?.record('playback', 'Cue completed', { cueId: cue.id, kind: cue.kind });
+      return 'applied';
     } catch (error) {
-      observability?.record('error', 'Cue failed', {
-        cueId: cue.id,
-        kind: cue.kind,
-        error: error instanceof Error ? error.message : String(error),
-      }, 'error');
-      if (cue.failurePolicy === 'abort') throw error;
+      observability?.record('error', 'Cue failed', { cueId: cue.id, kind: cue.kind, error: errorMessage(error) }, 'error');
+      if (cue.failurePolicy === 'abort') {
+        if (!ctx) throw error;
+        ctx.abort(error);
+      }
+      return { error: errorMessage(error) };
     }
+  }
 
-    if (run?.cancelled) return;
-    if (delayAfterMs > 0) {
-      await cancellableDelay(delayAfterMs, run, clock);
+  // Walk a list of steps in order. Stays synchronous until a step has to wait, so a
+  // run's first cue applies before `startAutomationRun` yields.
+  function runList(steps: readonly AutomationStep[], ctx: RunContext, from = 0): Promise<void> | undefined {
+    for (let index = from; index < steps.length; index += 1) {
+      if (ctx.run.cancelled) return undefined;
+      const pending = runStep(steps[index], ctx);
+      if (pending) return pending.then(() => runList(steps, ctx, index + 1));
+    }
+    return undefined;
+  }
+
+  function runStep(step: AutomationStep, ctx: RunContext): Promise<void> | undefined {
+    const { run, emit } = ctx;
+    const { clock } = getPorts();
+    switch (step.kind) {
+      case 'cue': {
+        const cue = ctx.resolveCue(step.cueId);
+        if (!cue) return undefined;
+        const result = executeCue(cue, ctx);
+        if (result === 'skipped') return undefined;
+        emit(result === 'applied' ? { type: 'step', stepId: step.id, status: 'done' } : { type: 'step', stepId: step.id, status: 'failed', error: result.error });
+        return undefined;
+      }
+      case 'wait': {
+        const ms = normalizeWaitMs(step.durationMs);
+        emit({ type: 'step', stepId: step.id, status: 'running', endsAt: clock.now() + ms });
+        if (ms === 0) {
+          emit({ type: 'step', stepId: step.id, status: 'done' });
+          return undefined;
+        }
+        return cancellableDelay(ms, run, clock).then(() => {
+          // Woken by Cancel or abort: the run's end reports it.
+          if (!run.cancelled) emit({ type: 'step', stepId: step.id, status: 'done' });
+        });
+      }
+      case 'parallel': {
+        emit({ type: 'step', stepId: step.id, status: 'running' });
+        // Every branch runs up to its first wait before this returns.
+        const pending = step.branches.map((branch) => runList(branch.steps, ctx)).filter((promise) => promise !== undefined);
+        const finish = (): void => {
+          if (!run.cancelled) emit({ type: 'step', stepId: step.id, status: 'done' });
+        };
+        if (pending.length === 0) {
+          finish();
+          return undefined;
+        }
+        return Promise.all(pending).then(finish);
+      }
+      case 'decision': {
+        emit({ type: 'step', stepId: step.id, status: 'running' });
+        // Read when the run gets here, not when it started.
+        const now = new Date(clock.now());
+        const path = step.paths.find((candidate) => matchesTime(candidate.when, now));
+        emit({ type: 'path', stepId: step.id, pathId: path ? path.id : OTHERWISE });
+        const finish = (): void => {
+          if (!run.cancelled) emit({ type: 'step', stepId: step.id, status: 'done' });
+        };
+        const pending = runList(path ? path.steps : step.otherwise, ctx);
+        if (!pending) {
+          finish();
+          return undefined;
+        }
+        return pending.then(finish);
+      }
     }
   }
 
   // Public single-cue runner (bare-Cue trigger bindings, command palette).
-  // Runs unscoped/global with no lifecycle tracking and no delay.
+  // Runs unscoped/global with no lifecycle tracking and no progress events.
   async function runCue(cue: Cue): Promise<void> {
-    await executeCue(cue, 0, 0, null);
+    executeCue(cue, null);
   }
 
-  // Start a tracked Macro Run. `scopeContext` is resolved by the caller
-  // (`resolveMacroScope`) — this function owns only run bookkeeping, loop
-  // iteration, and per-step delays.
-  async function startMacroRun(macro: Macro, resolveCue: (cueId: Id) => Cue | undefined, scopeContext: MacroScopeContext): Promise<void> {
-    const run: MacroRun = {
+  // Start a tracked Automation Run. `scopeContext` is resolved by the caller
+  // (`resolveAutomationScope`) — this function owns only run bookkeeping, loop
+  // iteration, and progress reporting; `runList` walks the steps.
+  async function startAutomationRun(automation: Automation, resolveCue: (cueId: Id) => Cue | undefined, scopeContext: AutomationScopeContext): Promise<void> {
+    const run: AutomationRun = {
       runId: nextRunId(),
-      macroId: macro.id,
+      automationId: automation.id,
       scope: scopeContext.scope,
       boundContextId: scopeContext.boundContextId,
       onScopeExit: scopeContext.onScopeExit,
@@ -363,49 +436,60 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
     };
     runs.set(run.runId, run);
     const { observability, clock, onStatusText } = getPorts();
-    observability?.record('playback', 'Macro started', { macroId: macro.id, name: macro.name, runId: run.runId, scope: run.scope, boundContextId: run.boundContextId });
+    let failed = false;
+    let completed = false;
 
-    const ordered = macro.cues.slice().sort((left, right) => left.orderIndex - right.orderIndex);
-    const maxIterations = macro.loopEnabled ? (macro.loopCount ?? Number.POSITIVE_INFINITY) : 1;
-    let aborted = false;
+    const emit: RunContext['emit'] = (event) => {
+      try {
+        getPorts().onProgress?.({ ...event, runId: run.runId } as AutomationProgressEvent);
+      } catch {
+        // A broken progress sink must not break the run.
+      }
+    };
+    // Report once, however many branches fail; the first failure wins.
+    const abort = (error: unknown): void => {
+      if (failed) return;
+      failed = true;
+      onStatusText?.(`Automation aborted: ${automation.name}`);
+      observability?.record('playback', 'Automation aborted', { automationId: automation.id, name: automation.name, error: errorMessage(error) }, 'warn');
+      cancelRun(run);
+    };
+    const ctx: RunContext = { run, resolveCue, recordCueEvents: true, abort, emit };
+
+    emit({ type: 'started', automationId: automation.id, at: clock.now() });
+    observability?.record('playback', 'Automation started', { automationId: automation.id, name: automation.name, runId: run.runId, scope: run.scope, boundContextId: run.boundContextId });
+
+    const maxIterations = automation.loopEnabled ? (automation.loopCount ?? Number.POSITIVE_INFINITY) : 1;
 
     try {
       let iteration = 0;
       while (iteration < maxIterations && !run.cancelled) {
+        if (iteration > 0) emit({ type: 'iteration', iteration });
+        ctx.recordCueEvents = !automation.loopEnabled || iteration === 0;
         const iterationStartedAt = clock.now();
-        for (const link of ordered) {
-          if (run.cancelled) break;
-          const cue = resolveCue(link.cueId);
-          if (!cue) continue;
-          try {
-            await executeCue(cue, link.delayBeforeMs, link.delayAfterMs, run, !macro.loopEnabled || iteration === 0);
-          } catch (error) {
-            onStatusText?.(`Macro aborted: ${macro.name}`);
-            observability?.record('playback', 'Macro aborted', {
-              macroId: macro.id,
-              name: macro.name,
-              error: error instanceof Error ? error.message : String(error),
-            }, 'warn');
-            aborted = true;
-            break;
-          }
-        }
-        if (aborted || run.cancelled) break;
+        const pending = runList(automation.steps, ctx);
+        if (pending) await pending;
+        if (run.cancelled) break;
         iteration += 1;
-        if (macro.loopEnabled && iteration < maxIterations) {
+        if (automation.loopEnabled && iteration < maxIterations) {
           const elapsedMs = clock.now() - iterationStartedAt;
           const loopPadMs = Math.max(0, MIN_LOOP_INTERVAL_MS - elapsedMs);
           await cancellableDelay(loopPadMs, run, clock);
         }
       }
 
-      if (!aborted && !run.cancelled) {
-        onStatusText?.(`Macro ran: ${macro.name}`);
-        observability?.record('playback', 'Macro completed', { macroId: macro.id, name: macro.name, runId: run.runId });
+      if (!failed && !run.cancelled) {
+        completed = true;
+        onStatusText?.(`Automation ran: ${automation.name}`);
+        observability?.record('playback', 'Automation completed', { automationId: automation.id, name: automation.name, runId: run.runId });
       }
     } finally {
       run.aborters.clear();
       runs.delete(run.runId);
+      // An error thrown out of the walk (not a Cue abort) also ends the run as failed.
+      let outcome: AutomationRunOutcome = 'failed';
+      if (!failed) outcome = completed ? 'finished' : run.cancelled ? 'cancelled' : 'failed';
+      emit({ type: 'ended', outcome, at: clock.now() });
     }
   }
 
@@ -459,10 +543,10 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
         const cue = data.resolveCue(binding.targetId);
         if (cue) void runCue(cue);
       } else {
-        const macro = data.resolveMacro(binding.targetId);
-        if (!macro) continue;
-        const scopeContext = resolveMacroScope(macro, triggerType, sourceId, data.resolveItemRef);
-        void startMacroRun(macro, data.resolveCue, scopeContext);
+        const automation = data.resolveAutomation(binding.targetId);
+        if (!automation) continue;
+        const scopeContext = resolveAutomationScope(automation, triggerType, sourceId, data.resolveItemRef);
+        void startAutomationRun(automation, data.resolveCue, scopeContext);
       }
     }
   }
@@ -470,7 +554,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
   return {
     runs,
     runCue,
-    startMacroRun,
+    startAutomationRun,
     handleScopeChange,
     setLiveSlide,
     applyLifecycle,

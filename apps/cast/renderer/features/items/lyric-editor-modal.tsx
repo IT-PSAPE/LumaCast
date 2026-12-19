@@ -1,161 +1,239 @@
-import { useEffect, useRef, useState } from 'react';
-import { Settings } from 'lucide-react';
-import { ReacstButton } from '@lumacast/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLatest } from '@renderer/hooks/use-latest';
+import { Badge, Banner, Button, Label, Modal, ScrollArea, useConfirm } from '@lumacast/ui';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { Dialog } from '../../components/overlays/dialog';
-import { useConfirm } from '../../components/overlays/confirm-dialog';
-import DocEditor, { type Block } from '../../components/form/doc-editor';
+import { LYRIC_SAVE_CONFLICT_MESSAGE } from '@lumacast/protocol';
+import DocEditor, { type DocEditorHandle, type LyricDocument } from '../../components/form/doc-editor';
+import { isEditorComposition, isEditorMod } from '../../components/form/doc-keyboard';
 import { useNavigation } from '../../contexts/navigation-context';
-import { useLyricEditorSave } from './use-lyric-editor-document';
-import { useLyricLayoutConfig, loadMeasureFont } from './lyric-layout-config';
-import { groupBlocksForSlides } from './lyric-slide-grouping';
-import { LyricLayoutConfigDialog } from './lyric-layout-config-dialog';
-import { LyricBlankSlidesField } from './lyric-blank-slides-menu';
+import { useProjectContent } from '../../contexts/use-project-content';
+import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
+import { LyricEditorPreview } from './lyric-editor-preview';
+import { LyricEditorSettings } from './lyric-editor-settings';
+import { createPreviewKit, useLyricSlideLayouts } from './lyric-slide-preview';
+import {
+  blankSlideCount,
+  blocksChanged,
+  buildLyricSaveInput,
+  destructiveLyricChanges,
+  hasLyricText,
+  NEW_LYRIC_TITLE,
+  storeLinesPerSlide,
+  useLyricEditorOpening,
+  type LyricEditorMode,
+} from './use-lyric-editor-document';
 
 interface LyricEditorModalProps {
-  isOpen: boolean;
+  mode: LyricEditorMode;
   onClose: () => void;
 }
 
-function blocksEqual(left: Block[], right: Block[]): boolean {
-  return left.length === right.length
-    && left.every((block, index) => block.id === right[index].id && block.content === right[index].content);
+function describeCount(slides: number, blanks: number): string {
+  const base = `${slides} ${slides === 1 ? 'slide' : 'slides'}`;
+  return blanks > 0 ? `${base}, ${blanks} blank` : base;
 }
 
-export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
-  const { currentItem, currentItemRef } = useNavigation();
-  const { config, updateConfig } = useLyricLayoutConfig();
-  const { initialBlocks, saveBlocks, isSaving } = useLyricEditorSave({ isOpen, onClose, config });
+// Mounted fresh on every opening (see LyricEditorProvider), so nothing leaks from one song to the next.
+export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
+  const { saveLyric } = useNavigation();
+  const { lyricsById, lyricThemesById, liveSlidesById, liveSlideElementsBySlideId } = useProjectContent();
+  const proxyMediaBySource = useMediaProxyMap();
   const confirm = useConfirm();
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
-  const [sessionBlocks, setSessionBlocks] = useState<Block[]>([]);
-  const [editorBlocks, setEditorBlocks] = useState<Block[]>([]);
-  const [editorEpoch, setEditorEpoch] = useState(0);
-  const [hasAppliedGrouping, setHasAppliedGrouping] = useState(false);
-  const [prePreviewBlocks, setPrePreviewBlocks] = useState<Block[] | null>(null);
-  const blocksRef = useRef<Block[]>([]);
-  const sessionBlocksRef = useRef<Block[]>([]);
-  const [blankSlideMode, setBlankSlideMode] = useState<LyricBlankSlideMode>('none');
-  const sessionBlankSlideModeRef = useRef<LyricBlankSlideMode>('none');
+  const opening = useLyricEditorOpening(mode);
+  const isNew = opening.lyricId === null;
+  const isMissing = opening.lyricId !== null && !lyricsById.has(opening.lyricId);
+
+  const editorRef = useRef<DocEditorHandle>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const saveInProgress = useRef(false);
+  // State, not refs: the dialog's content mounts after this component does.
+  const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
+  const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
+  const [name, setName] = useState(opening.title);
+  const [themeId, setThemeId] = useState(opening.themeId);
+  const [blankSlideMode, setBlankSlideMode] = useState<LyricBlankSlideMode>(opening.blankSlideMode);
+  const [playlistId, setPlaylistId] = useState('');
+  const [position, setPosition] = useState('');
+  const [doc, setDoc] = useState<LyricDocument>({ blocks: opening.blocks, linesPerSlide: opening.linesPerSlide });
+  const [activeId, setActiveId] = useState<string | null>(opening.blocks[0]?.id ?? null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<'failed' | 'conflict' | null>(null);
+
+  const [now] = useState(() => new Date().toISOString());
+  const theme = themeId ? lyricThemesById.get(themeId) ?? null : null;
+  const kit = useMemo(() => createPreviewKit({
+    storedSlidesById: liveSlidesById,
+    storedElementsBySlideId: liveSlideElementsBySlideId,
+    presentThemeId: opening.themeId || null,
+    theme,
+    now,
+  }), [liveSlidesById, liveSlideElementsBySlideId, opening.themeId, theme, now]);
+  const { tooLongIds, preview } = useLyricSlideLayouts({ blocks: doc.blocks, activeId, kit, proxyMediaBySource });
+
+  const activeIndex = Math.max(0, doc.blocks.findIndex((block) => block.id === activeId));
+  const tooLongCount = tooLongIds.size;
+  const blankCount = blankSlideCount(blankSlideMode);
+
+  const canSave = !isSaving && !isMissing && error !== 'conflict' && (!isNew || hasLyricText(doc.blocks));
+  const isDirty = name !== opening.title
+    || themeId !== opening.themeId
+    || blankSlideMode !== opening.blankSlideMode
+    || playlistId !== ''
+    || (isNew ? hasLyricText(doc.blocks) : blocksChanged(opening.blocks, doc.blocks));
 
   useEffect(() => {
-    if (!isOpen) return;
-    setSessionBlocks(initialBlocks);
-    const mode = currentItem && 'blankSlideMode' in currentItem ? currentItem.blankSlideMode ?? 'none' : 'none';
-    setBlankSlideMode(mode);
-    sessionBlankSlideModeRef.current = mode;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+    // After the dialog has taken focus, so a song can be pasted straight away.
+    const handle = setTimeout(() => editorRef.current?.focus(), 0);
+    return () => clearTimeout(handle);
+  }, []);
 
-  useEffect(() => {
-    sessionBlocksRef.current = sessionBlocks;
-    blocksRef.current = sessionBlocks;
-    setEditorBlocks(sessionBlocks);
-    setEditorEpoch((n) => n + 1);
-    setHasAppliedGrouping(false);
-    setPrePreviewBlocks(null);
-  }, [sessionBlocks]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (!currentItemRef || currentItemRef.type !== 'lyric') onClose();
-  }, [isOpen, currentItemRef, onClose]);
-
-  if (!isOpen || currentItemRef?.type !== 'lyric') return null;
-
-  function handleChange(blocks: Block[]) {
-    blocksRef.current = blocks;
-  }
-
-  function isDirty() {
-    return blankSlideMode !== sessionBlankSlideModeRef.current
-      || !blocksEqual(blocksRef.current, sessionBlocksRef.current);
-  }
-
-  async function requestClose() {
-    if (isDirty()) {
-      const discard = await confirm({
-        title: 'Discard changes?',
-        confirmLabel: 'Discard',
-        destructive: true,
-      });
+  const requestClose = useCallback(async () => {
+    if (isSaving) return;
+    if (isDirty) {
+      const discard = await confirm({ title: 'Discard changes?', confirmLabel: 'Discard', tone: 'danger' });
       if (!discard) return;
     }
     onClose();
+  }, [confirm, isDirty, isSaving, onClose]);
+
+  async function save() {
+    if (!canSave || saveInProgress.current) return;
+    saveInProgress.current = true;
+    try {
+      const { removed, richTextReplaced } = destructiveLyricChanges(opening, doc.blocks);
+      if (removed || richTextReplaced) {
+        const details = [
+          removed ? `${removed} stored ${removed === 1 ? 'slide will' : 'slides will'} be removed, including any notes, media and custom formatting.` : '',
+          richTextReplaced ? `${richTextReplaced} ${richTextReplaced === 1 ? 'slide will' : 'slides will'} lose rich text formatting.` : '',
+        ].filter(Boolean).join(' ');
+        if (!await confirm({ title: 'Save changes to these slides?', description: details, confirmLabel: 'Save', tone: 'danger' })) return;
+      }
+      setError(null);
+      setIsSaving(true);
+      await saveLyric(buildLyricSaveInput(opening, { name, themeId, blankSlideMode, playlistId, position }, doc.blocks));
+    } catch (cause) {
+      setIsSaving(false);
+      setError(cause instanceof Error && cause.message.includes(LYRIC_SAVE_CONFLICT_MESSAGE) ? 'conflict' : 'failed');
+      return;
+    } finally {
+      saveInProgress.current = false;
+    }
+    storeLinesPerSlide(doc.linesPerSlide);
+    onClose();
   }
 
-  function handleSave() {
-    void saveBlocks(blocksRef.current, { skipGrouping: hasAppliedGrouping, blankSlideMode });
+  // Saving turns every control off, which drops keyboard focus: after a failure Return tries again.
+  useEffect(() => {
+    if (error === 'failed') saveButtonRef.current?.focus();
+  }, [error]);
+
+  // Cmd/Ctrl+Return saves from anywhere in the dialog's body and footer.
+  const saveRef = useLatest(() => { if (canSave) void save(); });
+  const canSaveRef = useLatest(canSave);
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || isEditorComposition(event) || event.key !== 'Enter' || !isEditorMod(event)) return;
+      event.preventDefault();
+      if (event.repeat || !canSaveRef.current) return;
+      saveRef.current();
+    }
+    const targets = [bodyElement, footerElement];
+    for (const target of targets) target?.addEventListener('keydown', handleKeyDown);
+    return () => { for (const target of targets) target?.removeEventListener('keydown', handleKeyDown); };
+  }, [bodyElement, canSaveRef, footerElement, saveRef]);
+
+  function goToSlide(index: number) {
+    const block = doc.blocks[index];
+    if (block) editorRef.current?.activateBlock(block.id);
   }
 
-  async function handlePreview() {
-    await loadMeasureFont(config);
-    const grouped = groupBlocksForSlides(blocksRef.current, { config });
-    setPrePreviewBlocks(blocksRef.current);
-    blocksRef.current = grouped;
-    setEditorBlocks(grouped);
-    setEditorEpoch((n) => n + 1);
-    setHasAppliedGrouping(true);
+  function goToNextTooLong() {
+    const ordered = doc.blocks.map((block) => block.id).filter((id) => tooLongIds.has(id));
+    const after = ordered.find((id) => doc.blocks.findIndex((block) => block.id === id) > activeIndex);
+    const target = after ?? ordered[0];
+    if (target) editorRef.current?.activateBlock(target);
   }
 
-  function handleRevert() {
-    if (!prePreviewBlocks) return;
-    blocksRef.current = prePreviewBlocks;
-    setEditorBlocks(prePreviewBlocks);
-    setEditorEpoch((n) => n + 1);
-    setHasAppliedGrouping(false);
-    setPrePreviewBlocks(null);
-  }
+  const handleChange = useCallback((next: LyricDocument) => setDoc(next), []);
+  const editor = useMemo(() => (
+    <DocEditor
+      ref={editorRef}
+      className="min-h-0 flex-1"
+      initialBlocks={opening.blocks}
+      initialLinesPerSlide={opening.linesPerSlide}
+      onChange={handleChange}
+      onActiveBlockChange={setActiveId}
+      tooLongIds={tooLongIds}
+      disabled={isSaving}
+    />
+  ), [handleChange, isSaving, opening.blocks, opening.linesPerSlide, tooLongIds]);
 
   return (
-    <>
-      <Dialog.Root open onOpenChange={(open) => { if (!open) void requestClose(); }}>
-        <Dialog.Portal>
-          <Dialog.Backdrop />
-          <Dialog.Positioner>
-            <Dialog.Content data-ui-region="lyric-editor-modal" className="h-[calc(100vh-2rem)] w-full max-w-4xl">
-              <Dialog.Header>
-                <Dialog.Title>Lyric editor</Dialog.Title>
-                <div className="flex items-center gap-1">
-                  <ReacstButton.Icon label="Layout settings" variant="ghost" onClick={() => setIsConfigOpen(true)}>
-                    <Settings />
-                  </ReacstButton.Icon>
-                  <Dialog.CloseButton />
-                </div>
-              </Dialog.Header>
-              <Dialog.Body className="flex h-full flex-col overflow-auto bg-primary/95 px-0 py-0">
-                <div className="shrink-0 border-b border-secondary px-4 py-2">
-                  <fieldset disabled={isSaving} className="max-w-56">
-                    <LyricBlankSlidesField value={blankSlideMode} onChange={setBlankSlideMode} />
-                  </fieldset>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <DocEditor key={editorEpoch} initialBlocks={editorBlocks} onChange={handleChange} />
-                </div>
-              </Dialog.Body>
-              <Dialog.Footer>
-                <div className="flex items-center gap-2">
-                  {prePreviewBlocks !== null && (
-                    <ReacstButton variant="ghost" onClick={handleRevert} disabled={isSaving}>Revert</ReacstButton>
-                  )}
-                  <ReacstButton variant="default" onClick={() => void handlePreview()} disabled={isSaving}>Preview</ReacstButton>
-                </div>
-                <div className="flex items-center gap-2">
-                  <ReacstButton variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</ReacstButton>
-                  <ReacstButton variant="take" onClick={handleSave} disabled={isSaving}>Save</ReacstButton>
-                </div>
-              </Dialog.Footer>
-            </Dialog.Content>
-          </Dialog.Positioner>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <LyricLayoutConfigDialog
-        isOpen={isConfigOpen}
-        onClose={() => setIsConfigOpen(false)}
-        config={config}
-        onSave={updateConfig}
-      />
-    </>
+    <Modal
+      open
+      onClose={() => void requestClose()}
+      closeDisabled={isSaving}
+      size="lg"
+      className="h-[min(var(--spacing-overlay-height-lg),92vh)]"
+    >
+      <Modal.Header><Modal.Title>{isNew ? 'New lyric' : 'Edit lyric'}</Modal.Title></Modal.Header>
+      <div ref={setBodyElement} data-ui-region="lyric-editor-modal" className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          {editor}
+          {error || isMissing ? (
+            <div className="shrink-0 p-2">
+              <Banner tone="error" size="sm">
+                <Banner.Icon />
+                <Banner.Content>
+                  <Banner.Title>{isMissing ? 'Lyric deleted elsewhere' : error === 'conflict' ? 'Lyric changed elsewhere' : 'Could not save the lyrics'}</Banner.Title>
+                  <Banner.Description>{isMissing || error === 'conflict' ? 'Your edits are still here. Copy them before closing the editor.' : 'Nothing is lost. Save again to retry.'}</Banner.Description>
+                </Banner.Content>
+                {error === 'failed' && !isMissing ? <Banner.Dismiss label="Dismiss" onClick={() => setError(null)} /> : null}
+              </Banner>
+            </div>
+          ) : null}
+        </div>
+        <ScrollArea className="w-104 shrink-0 border-l border-primary">
+          <LyricEditorPreview
+            preview={preview}
+            slideNumber={activeIndex + 1}
+            slideCount={doc.blocks.length}
+            disabled={isSaving}
+            onPrevious={() => goToSlide(activeIndex - 1)}
+            onNext={() => goToSlide(activeIndex + 1)}
+          />
+          <LyricEditorSettings
+            isNew={isNew}
+            disabled={isSaving}
+            name={name}
+            namePlaceholder={opening.title || NEW_LYRIC_TITLE}
+            onNameChange={setName}
+            themeId={themeId}
+            onThemeChange={setThemeId}
+            linesPerSlide={doc.linesPerSlide}
+            onLinesPerSlideChange={(lines) => editorRef.current?.setLinesPerSlide(lines)}
+            blankSlideMode={blankSlideMode}
+            onBlankSlideModeChange={setBlankSlideMode}
+            playlistId={playlistId}
+            onPlaylistChange={(next) => { setPlaylistId(next); setPosition(''); }}
+            position={position}
+            onPositionChange={setPosition}
+          />
+        </ScrollArea>
+      </div>
+      <Modal.Footer>
+        <div ref={setFooterElement} className="flex w-full items-center gap-2">
+          <Label.sm tone="muted">{isSaving ? 'Saving lyrics…' : describeCount(doc.blocks.length, blankCount)}</Label.sm>
+          {tooLongCount > 0 && !isSaving ? (
+            <Button variant="ghost" size="sm" className="h-auto rounded-hairline p-0 hover:bg-transparent" onClick={goToNextTooLong}>
+              <Badge tone="warning" variant="soft" size="md">{`${tooLongCount} too long`}</Badge>
+            </Button>
+          ) : null}
+          <div className="flex-1" />
+          <Button variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</Button>
+          <Button ref={saveButtonRef} variant="primary" onClick={() => void save()} disabled={!canSave} loading={isSaving}>Save</Button>
+        </div>
+      </Modal.Footer>
+    </Modal>
   );
 }

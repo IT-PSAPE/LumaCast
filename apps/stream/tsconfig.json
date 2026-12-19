@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "electron.vite.config.ts",
+    "main/**/*.ts",
+    "renderer/**/*.ts",
+    "renderer/**/*.tsx",
+    "../../packages/stream-model/src/**/*.ts",
+    "../../packages/stream-host/src/**/*.ts",
+    "../../packages/stream-studio/src/**/*.ts",
+    "../../packages/stream-studio/src/**/*.tsx"
+  ]
+}

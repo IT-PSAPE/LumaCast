@@ -21,4 +21,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Third-party dependencies and Lensfun calibration data retain their respective
-licenses. See THIRD_PARTY_NOTICES.md and data/lensfun/COPYING.
+licenses. See THIRD_PARTY_NOTICES.md and src/lensfun/COPYING.

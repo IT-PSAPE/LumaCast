@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { OverlayAnimation } from '@lumacast/composition';
-import { FieldInput, FieldSelect } from '../../../components/form/field';
+import { FieldInput } from '../../../components/form/field';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { Select, Field } from '@lumacast/ui';
 
 export function OverlaySettingsPanel() {
   const { state: { overlayDefaults }, actions: { updateOverlayDefaults } } = useWorkbench();
@@ -46,15 +46,21 @@ export function OverlaySettingsPanel() {
   return (
     <section className="flex flex-col gap-3">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-primary">Overlay defaults</h2>
+        <h2 className="text-label-sm text-primary">Overlay defaults</h2>
       </header>
       <div className="grid gap-4 md:grid-cols-2">
-        <FieldSelect label="Animation" value={overlayDefaults.animationKind} onChange={handleAnimationKindChange}>
-          <FieldSelect.Option value={'none' satisfies OverlayAnimation['kind']}>None</FieldSelect.Option>
-          <FieldSelect.Option value={'dissolve' satisfies OverlayAnimation['kind']}>Dissolve</FieldSelect.Option>
-          <FieldSelect.Option value={'fade' satisfies OverlayAnimation['kind']}>Fade</FieldSelect.Option>
-          <FieldSelect.Option value={'pulse' satisfies OverlayAnimation['kind']}>Pulse</FieldSelect.Option>
-        </FieldSelect>
+        <Field>
+          <Field.Label>Animation</Field.Label>
+          <Select
+            value={overlayDefaults.animationKind}
+            onValueChange={handleAnimationKindChange}
+          >
+            <Select.Option value="none">None</Select.Option>
+            <Select.Option value="dissolve">Dissolve</Select.Option>
+            <Select.Option value="fade">Fade</Select.Option>
+            <Select.Option value="pulse">Pulse</Select.Option>
+          </Select>
+        </Field>
         <FieldInput type="number" label="Transition duration (ms)" value={durationDraft} onChange={setDurationDraft} onBlur={handleDurationBlur} />
         <FieldInput type="number" label="Auto-clear after (ms)" value={autoClearDraft} onChange={setAutoClearDraft} onBlur={handleAutoClearBlur} wide />
       </div>

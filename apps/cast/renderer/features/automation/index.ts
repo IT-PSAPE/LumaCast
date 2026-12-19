@@ -1,0 +1,21 @@
+/** Public API for the automation feature. */
+export { AutomationProvider, useAutomation, useAutomationRun } from './automation-context';
+export { AutomationBinPanel } from './automation-bin-panel';
+export { SlideAutomationMenu } from './slide-automation-menu';
+export { SlideBindingsBadge } from './slide-bindings-badge';
+export { SlideBindingsMenu } from './slide-bindings-menu';
+export { CueIcon } from './cue-icons';
+export { FlowThumbnail } from './flow-thumbnail';
+export {
+  FLOW_CARD_WIDTH,
+  FLOW_LABEL_HEIGHT,
+  FLOW_TRIGGER_WIDTH,
+  flowMarks,
+  isLineTravelled,
+  layoutFlow,
+  linePath,
+  pathKey,
+  stepKey,
+  type FlowMark,
+  type FlowNode,
+} from './flow-layout';

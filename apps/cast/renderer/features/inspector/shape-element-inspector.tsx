@@ -1,225 +1,151 @@
-import { cn, EmptyState, Label } from '@lumacast/ui';
-import { ColorPicker } from '../../components/form/color-picker';
-import { FieldIcon, FieldInput, FieldSelect } from '../../components/form/field';
-import {
-  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal,
-  AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
-  Eye, FlipHorizontal2, Lock, MoveHorizontal, MoveVertical,
-  RotateCcw, RulerDimensionLine, Square,
-  Sun, Undo2, Unlock,
-} from 'lucide-react';
-import { IconGroup } from '@renderer/components/icon-group';
-import { useShapeInspector } from './use-shape-inspector';
-import { Section } from './inspector-section';
-import type { SlideBackgroundFit, StrokePosition } from '@lumacast/composition';
-import { parseNumber } from '@renderer/utils/slides';
+import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop, FlipHorizontal, FlipVertical, Lock, LockOpen } from '@phosphor-icons/react';
+import { Button, InspectorField, InspectorSection, Select, Toolbar, ArrowCounterClockwise, ArrowUUpLeft } from '@lumacast/ui';
+import type { SlideBackgroundFit } from '@lumacast/composition';
+import { FieldInput } from '../../components/form/field';
+import { parseNumber } from '../../utils/slides';
+import type { ShapeInspectorResult } from './use-shape-inspector';
+import { FillSection, OutlineSection, ShadowSection } from './style-sections';
 
-export function ShapeElementInspector() {
-  const result = useShapeInspector();
+// The shape-side sections of an element's panel: where it is, how it blends, and how its box looks. The panel puts
+// them around the sections that are about what the element is (Text, Media, Playback), so each is its own piece.
 
-  if (!result) {
-    return <EmptyState.Root><EmptyState.Title>Select an object to edit shape properties.</EmptyState.Title></EmptyState.Root>;
-  }
+export interface ShapeSectionProps {
+  shape: NonNullable<ShapeInspectorResult>;
+}
 
-  const { state, actions } = result;
-  const { elementDraft, visual, styleLabelPrefix, locked, lockAspectRatio, mediaFit, isMultiSelection } = state;
-  const {
-    handleXChange, handleYChange, handleWChange, handleHChange,
-    handleRotationChange, handleOpacityChange, handleResetRotation, handleToggleLockAspectRatio,
-    handleAlignLeft, handleAlignCenter, handleAlignRight,
-    handleAlignTop, handleAlignMiddle, handleAlignBottom,
-    handleFlipX, handleFlipY, handleFillToggle, handleFillColorChange, handleMediaFitChange,
-    updateVisual,
-  } = actions;
-
+export function TransformSection({ shape: { state, actions } }: ShapeSectionProps) {
+  const { elementDraft, locked, lockAspectRatio } = state;
   return (
-    <fieldset className={cn('m-0 min-w-0 border-0 p-0', locked && 'opacity-50')} disabled={locked}>
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>{isMultiSelection ? 'Align Selection' : 'Position'}</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <Section.Row>
-            <IconGroup.Root fill>
-              <IconGroup.Item onClick={handleAlignLeft} title="Align left" aria-label="Align left">
-                <AlignStartVertical className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleAlignCenter} title="Align center" aria-label="Align center">
-                <AlignCenterVertical className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleAlignRight} title="Align right" aria-label="Align right">
-                <AlignEndVertical className="size-4" />
-              </IconGroup.Item>
-            </IconGroup.Root>
-            <IconGroup.Root fill>
-              <IconGroup.Item onClick={handleAlignTop} title="Align top" aria-label="Align top">
-                <AlignStartHorizontal className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleAlignMiddle} title="Align middle" aria-label="Align middle">
-                <AlignCenterHorizontal className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleAlignBottom} title="Align bottom" aria-label="Align bottom">
-                <AlignEndHorizontal className="size-4" />
-              </IconGroup.Item>
-            </IconGroup.Root>
-          </Section.Row>
-          <Section.Row>
-            <FieldInput type="number" value={Math.round(elementDraft.x)} onChange={handleXChange}>
-              <FieldIcon><MoveHorizontal size={14} /></FieldIcon>
-            </FieldInput>
-            <FieldInput type="number" value={Math.round(elementDraft.y)} onChange={handleYChange}>
-              <FieldIcon><MoveVertical size={14} /></FieldIcon>
-            </FieldInput>
-          </Section.Row>
-          <Section.Row>
-            <FieldInput type="number" value={Math.round(elementDraft.rotation)} onChange={handleRotationChange}>
-              <FieldIcon><RotateCcw size={14} /></FieldIcon>
-            </FieldInput>
-            <IconGroup.Root fill>
-              <IconGroup.Item onClick={handleResetRotation} title="Reset rotation" aria-label="Reset rotation">
-                <Undo2 className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleFlipX} title="Flip horizontal" aria-label="Flip horizontal">
-                <FlipHorizontal2 className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item onClick={handleFlipY} title="Flip vertical" aria-label="Flip vertical">
-                <FlipHorizontal2 className="size-4 rotate-90" />
-              </IconGroup.Item>
-            </IconGroup.Root>
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
+    <InspectorSection id="transform" disabled={locked}>
+      <InspectorSection.Header>Transform</InspectorSection.Header>
+      <InspectorSection.Body>
+        <InspectorSection.Row columns={2}>
+          <Toolbar variant="segmented" label="Align horizontally">
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignLeft} title="Align left" label="Align left">
+              <AlignLeft className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignCenter} title="Align center" label="Align center">
+              <AlignCenterHorizontal className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignRight} title="Align right" label="Align right">
+              <AlignRight className="size-icon-md" />
+            </Toolbar.Button>
+          </Toolbar>
+          <Toolbar variant="segmented" label="Align vertically">
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignTop} title="Align top" label="Align top">
+              <AlignTop className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignMiddle} title="Align middle" label="Align middle">
+              <AlignCenterVertical className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleAlignBottom} title="Align bottom" label="Align bottom">
+              <AlignBottom className="size-icon-md" />
+            </Toolbar.Button>
+          </Toolbar>
+        </InspectorSection.Row>
+        <InspectorSection.Row columns={2}>
+          <FieldInput type="number" prefix="X" ariaLabel="X" value={Math.round(elementDraft.x)} onChange={actions.handleXChange} />
+          <FieldInput type="number" prefix="Y" ariaLabel="Y" value={Math.round(elementDraft.y)} onChange={actions.handleYChange} />
+        </InspectorSection.Row>
+        <InspectorSection.Row>
+          <FieldInput type="number" prefix="W" ariaLabel="Width" className="min-w-0 flex-1" value={Math.round(elementDraft.width)} onChange={actions.handleWChange} />
+          <FieldInput type="number" prefix="H" ariaLabel="Height" className="min-w-0 flex-1" value={Math.round(elementDraft.height)} onChange={actions.handleHChange} />
+          <Button.Icon
+            variant="ghost"
+            size="md"
+            onClick={actions.handleToggleLockAspectRatio}
+            pressed={lockAspectRatio}
+            title="Lock aspect ratio"
+            label="Lock aspect ratio"
+          >
+            {lockAspectRatio ? <Lock /> : <LockOpen />}
+          </Button.Icon>
+        </InspectorSection.Row>
+        <InspectorSection.Row columns={2}>
+          <FieldInput
+            type="number"
+            prefix={<ArrowCounterClockwise className="size-icon-md" />}
+            suffix="°"
+            ariaLabel="Rotation"
+            value={Math.round(elementDraft.rotation)}
+            onChange={actions.handleRotationChange}
+          />
+          <Toolbar variant="segmented" label="Rotation and flip">
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleResetRotation} title="Reset rotation" label="Reset rotation">
+              <ArrowUUpLeft className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleFlipX} title="Flip horizontally" label="Flip horizontally">
+              <FlipHorizontal className="size-icon-md" />
+            </Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" onClick={actions.handleFlipY} title="Flip vertically" label="Flip vertically">
+              <FlipVertical className="size-icon-md" />
+            </Toolbar.Button>
+          </Toolbar>
+        </InspectorSection.Row>
+      </InspectorSection.Body>
+    </InspectorSection>
+  );
+}
 
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Layout</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <Section.Row>
-            <FieldInput type="number" value={Math.round(elementDraft.width)} onChange={handleWChange}>
-              <FieldIcon><MoveHorizontal size={14} /></FieldIcon>
-            </FieldInput>
-            <FieldInput type="number" value={Math.round(elementDraft.height)} onChange={handleHChange}>
-              <FieldIcon><MoveVertical size={14} /></FieldIcon>
-            </FieldInput>
-            <IconGroup.Root>
-              <IconGroup.Item
-                onClick={handleToggleLockAspectRatio}
-                active={lockAspectRatio}
-                aria-pressed={lockAspectRatio}
-                title="Lock aspect ratio"
-                aria-label="Lock aspect ratio"
-              >
-                {lockAspectRatio ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-              </IconGroup.Item>
-            </IconGroup.Root>
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
+export function AppearanceSection({ shape: { state, actions } }: ShapeSectionProps) {
+  const { elementDraft, visual, locked } = state;
+  return (
+    <InspectorSection id="appearance" disabled={locked}>
+      <InspectorSection.Header>Appearance</InspectorSection.Header>
+      <InspectorSection.Body>
+        <InspectorSection.Row columns={2}>
+          <FieldInput type="number" prefix="Opacity" suffix="%" ariaLabel="Opacity" value={Math.round(elementDraft.opacity * 100)} onChange={actions.handleOpacityChange} min={0} max={100} step={1} />
+          <FieldInput
+            type="number"
+            prefix="Radius"
+            suffix="px"
+            ariaLabel="Radius"
+            value={Math.round(visual.borderRadius)}
+            onChange={(value) => { actions.updateVisual({ borderRadius: Math.max(0, parseNumber(value, visual.borderRadius)) }); }}
+            min={0}
+            step={1}
+          />
+        </InspectorSection.Row>
+      </InspectorSection.Body>
+    </InspectorSection>
+  );
+}
 
-      {mediaFit ? (
-        <Section.Root>
-          <Section.Header>
-            <Label.xs>Media</Label.xs>
-          </Section.Header>
-          <Section.Body>
-            <Section.Row>
-              <FieldSelect value={mediaFit} onChange={(value) => handleMediaFitChange(value as SlideBackgroundFit)}>
-                <FieldSelect.Option value={'cover' satisfies SlideBackgroundFit}>Cover</FieldSelect.Option>
-                <FieldSelect.Option value={'contain' satisfies SlideBackgroundFit}>Contain</FieldSelect.Option>
-                <FieldSelect.Option value={'fill' satisfies SlideBackgroundFit}>Fill / Stretch</FieldSelect.Option>
-              </FieldSelect>
-            </Section.Row>
-          </Section.Body>
-        </Section.Root>
-      ) : null}
+/** An image's Fit. A video keeps its own, with its playback. */
+export function ImageMediaSection({ shape: { state, actions } }: ShapeSectionProps) {
+  if (!state.mediaFit) return null;
+  return (
+    <InspectorSection id="media" disabled={state.locked}>
+      <InspectorSection.Header>Media</InspectorSection.Header>
+      <InspectorSection.Body>
+        <InspectorField label="Fit">
+          <Select value={state.mediaFit} onValueChange={(value) => actions.handleMediaFitChange(value as SlideBackgroundFit)} className="w-full">
+            <Select.Option value="cover">Cover</Select.Option>
+            <Select.Option value="contain">Contain</Select.Option>
+            <Select.Option value="fill">Fill / Stretch</Select.Option>
+          </Select>
+        </InspectorField>
+      </InspectorSection.Body>
+    </InspectorSection>
+  );
+}
 
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Appearance</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <Section.Row>
-            <FieldInput type="number" value={Math.round(elementDraft.opacity * 100)} onChange={handleOpacityChange} min={0} max={100} step={1}>
-              <FieldIcon><Eye size={14} /></FieldIcon>
-            </FieldInput>
-            <FieldInput
-              type="number"
-              value={Math.round(visual.borderRadius)}
-              onChange={(value: string) => { updateVisual({ borderRadius: Math.max(0, parseNumber(value, visual.borderRadius)) }); }}
-              min={0}
-              step={1}
-            >
-              <FieldIcon><Square size={14} /></FieldIcon>
-            </FieldInput>
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>{`${styleLabelPrefix}Fill`}</Label.xs>
-          <Section.Checkbox className='ml-auto' checked={visual.fillEnabled} onChange={handleFillToggle} />
-        </Section.Header>
-        {visual.fillEnabled ? (
-          <Section.Body>
-            <Section.Row>
-              <ColorPicker value={visual.fillColor} onChange={handleFillColorChange} />
-            </Section.Row>
-          </Section.Body>
-        ) : null}
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Text Stroke</Label.xs>
-          <Section.Checkbox className='ml-auto' checked={visual.strokeEnabled} onChange={(enabled) => updateVisual({ strokeEnabled: enabled })} />
-        </Section.Header>
-        {visual.strokeEnabled ? (
-          <Section.Body>
-            <Section.Row>
-              <ColorPicker value={visual.strokeColor} onChange={(value: string) => { updateVisual({ strokeColor: value }); }} />
-            </Section.Row>
-            <Section.Row>
-              <FieldSelect value={visual.strokePosition} onChange={(value: string) => { updateVisual({ strokePosition: value as StrokePosition }); }}>
-                <FieldSelect.Option value={'inside' satisfies StrokePosition}>Inside</FieldSelect.Option>
-                <FieldSelect.Option value={'center' satisfies StrokePosition}>Center</FieldSelect.Option>
-                <FieldSelect.Option value={'outside' satisfies StrokePosition}>Outside</FieldSelect.Option>
-              </FieldSelect>
-              <FieldInput type="number" value={visual.strokeWidth} onChange={(value: string) => { updateVisual({ strokeWidth: Math.max(0, parseNumber(value, visual.strokeWidth)) }); }}>
-                <FieldIcon><RulerDimensionLine size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-          </Section.Body>
-        ) : null}
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Text Shadow</Label.xs>
-          <Section.Checkbox className='ml-auto' checked={visual.shadowEnabled} onChange={(enabled) => updateVisual({ shadowEnabled: enabled })} />
-        </Section.Header>
-        {visual.shadowEnabled ? (
-          <Section.Body>
-            <Section.Row>
-              <FieldInput type="number" value={visual.shadowOffsetX} onChange={(value: string) => { updateVisual({ shadowOffsetX: parseNumber(value, visual.shadowOffsetX) }); }}>
-                <FieldIcon><MoveHorizontal size={14} /></FieldIcon>
-              </FieldInput>
-              <FieldInput type="number" value={visual.shadowOffsetY} onChange={(value: string) => { updateVisual({ shadowOffsetY: parseNumber(value, visual.shadowOffsetY) }); }}>
-                <FieldIcon><MoveVertical size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-            <Section.Row>
-              <FieldInput type="number" value={visual.shadowBlur} onChange={(value: string) => { updateVisual({ shadowBlur: Math.max(0, parseNumber(value, visual.shadowBlur)) }); }}>
-                <FieldIcon><Sun size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-            <Section.Row>
-              <ColorPicker value={visual.shadowColor} onChange={(value: string) => { updateVisual({ shadowColor: value }); }} />
-            </Section.Row>
-          </Section.Body>
-        ) : null}
-      </Section.Root>
-    </fieldset>
+/** The element's own Fill, Outline and Drop shadow. A text element's are its box's: the letters' come from the text inspector. */
+export function ShapeStyleSections({ shape: { state, actions } }: ShapeSectionProps) {
+  const { visual, locked, styleLabelPrefix } = state;
+  const isBox = styleLabelPrefix !== '';
+  return (
+    <>
+      <FillSection
+        title={isBox ? 'Box fill' : 'Fill'}
+        enabled={visual.fillEnabled}
+        color={visual.fillColor}
+        disabled={locked}
+        onEnabledChange={actions.handleFillToggle}
+        onColorChange={actions.handleFillColorChange}
+      />
+      <OutlineSection title={isBox ? 'Box outline' : 'Outline'} value={visual} disabled={locked} onChange={actions.updateVisual} />
+      <ShadowSection title={isBox ? 'Box shadow' : 'Drop shadow'} value={visual} disabled={locked} onChange={actions.updateVisual} />
+    </>
   );
 }

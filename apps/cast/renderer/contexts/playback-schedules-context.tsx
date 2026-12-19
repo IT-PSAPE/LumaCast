@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef } from '@lumacast/composition';
 import {
@@ -14,6 +14,7 @@ import { useNavigation } from './navigation-context';
 import { useAudio } from './playback/playback-context';
 import { useSlides } from './slide-context';
 import { useProjectContent } from './use-project-content';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -59,6 +60,9 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   audioRef.current = audio;
   const currentOutputItemRefRef = useRef(currentOutputItemRef);
   currentOutputItemRefRef.current = currentOutputItemRef;
+  // A clear holds the currently armed audio track until it is resumed or
+  // another track is armed. A different track can start its own schedule.
+  const heldAudioAssetIdRef = useRef<Id | null>(null);
   const liveSlideRef = useRef(slides.liveSlide);
   liveSlideRef.current = slides.liveSlide;
 
@@ -74,7 +78,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
             // Empty output holds while suspended (manual clear) instead of
             // re-arming anything; after explicit resume (or initial empty
             // output, which is not a manual clear) activation restores output.
-            if (!currentOutputItemRefRef.current && runtimeRef.current?.isSuspended()) {
+            const heldAudioId = heldAudioAssetIdRef.current;
+            if (!currentOutputItemRefRef.current && (
+              (heldAudioId !== null && heldAudioId === audioRef.current.currentAudioAssetId)
+              || runtimeRef.current?.isSuspended()
+            )) {
               return;
             }
             slidesRef.current.activateScheduledSlide(itemRef, slideId);
@@ -114,11 +122,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // ── Persistence (storage worker owns the tables) ──
 
   const saveSchedule = useCallback(async (schedule: PlaybackSchedule) => {
-    await mutatePatch(() => window.castApi.savePlaybackSchedule(schedule));
+    await mutatePatch(() => castApi.savePlaybackSchedule(schedule));
   }, [mutatePatch]);
 
   const deleteSchedule = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deletePlaybackSchedule(id));
+    await mutatePatch(() => castApi.deletePlaybackSchedule(id));
   }, [mutatePatch]);
 
   // ── Active schedule selection ──
@@ -160,7 +168,15 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
     const signature = selectedSchedule ? JSON.stringify(selectedSchedule) : null;
     if (signature === lastSignatureRef.current) return;
     lastSignatureRef.current = signature;
+    const active = runtime.getActiveSchedule();
+    if (active?.kind === 'audio-sync' && selectedSchedule?.kind === 'audio-sync' && active.audioAssetId !== selectedSchedule.audioAssetId) {
+      runtime.stop();
+    }
     runtime.setActiveSchedule(selectedSchedule, { liveSlideId: liveSlideRef.current?.id ?? null });
+    // Marker edits can deselect and reselect the same track's schedule.
+    if (selectedSchedule?.kind === 'audio-sync' && heldAudioAssetIdRef.current === selectedSchedule.audioAssetId) {
+      runtime.onManualSlide({ liveSlideId: null });
+    }
     setSyncSuspended(runtime.isSuspended());
   }, [selectedSchedule, runtime]);
 
@@ -188,19 +204,26 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // A manually cleared output suspends audio sync (initial empty output is
   // not a manual clear); the slides-port guard above keeps the runtime from
   // re-arming anything while suspended. Explicit resume may restore output.
-  const prevOutputItemRef = useRef<ItemRef | null>(null);
-  const didMountOutputRef = useRef(false);
-  useEffect(() => {
+  const prevOutputItemRef = useRef(currentOutputItemRef);
+  const prevAudioAssetIdRef = useRef(audio.currentAudioAssetId);
+  useLayoutEffect(() => {
     const prev = prevOutputItemRef.current;
+    const previousAudioId = prevAudioAssetIdRef.current;
     prevOutputItemRef.current = currentOutputItemRef;
-    if (!didMountOutputRef.current) {
-      didMountOutputRef.current = true;
-      return;
+    prevAudioAssetIdRef.current = audio.currentAudioAssetId;
+    const audioRearmed = audio.currentAudioAssetId !== null && audio.currentAudioAssetId !== previousAudioId;
+    if (audioRearmed || currentOutputItemRef) {
+      heldAudioAssetIdRef.current = null;
     }
     if (prev && !currentOutputItemRef) {
-      runtimeRef.current?.onManualSlide({ liveSlideId: liveSlideRef.current?.id ?? null });
+      // Clear All may clear audio and output in the same render. Remember
+      // the previous track, while allowing a newly armed track to start.
+      heldAudioAssetIdRef.current = audioRearmed ? null : previousAudioId;
+      if (heldAudioAssetIdRef.current !== null && heldAudioAssetIdRef.current === audio.currentAudioAssetId) {
+        runtimeRef.current?.onManualSlide({ liveSlideId: liveSlideRef.current?.id ?? null });
+      }
     }
-  }, [currentOutputItemRef]);
+  }, [currentOutputItemRef, audio.currentAudioAssetId]);
 
   // ── Clock tick (bounded work, no rerenders) ──
 
@@ -222,6 +245,7 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
     }
     // Explicit resume clears suspend and may restore cleared output on the
     // next runtime tick (audio re-resolves the current marker).
+    heldAudioAssetIdRef.current = null;
     runtime.resume({ liveSlideId: liveSlideRef.current?.id ?? null });
   }, [runtime]);
 

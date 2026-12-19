@@ -11,6 +11,8 @@ import { resolveMediaFit } from './resolve-media-cover';
 import { useKImage } from './use-k-image';
 import { useKVideo } from './use-k-video';
 import { buildVideoNodeClaimKey } from './video-claim-keys';
+import { useSceneVideoResource } from './scene-video-resources';
+import { authoredVideoOptions } from './scene-video-options';
 
 /** Empty/no-fill sentinel: fully transparent, but a real color so the element
  *  stays hit-testable in its own bounds (Konva hit-tests a Rect's painted
@@ -22,6 +24,8 @@ interface SceneNodeMediaProps {
   surface?: SceneSurface;
   /** Called with this node's own id (see SceneNodeContentOptions.onMediaLoad). */
   onLoad?: (nodeId: Id) => void;
+  onUnavailable?: (nodeId: Id) => void;
+  videoAutoplay?: boolean;
 }
 
 type LoadedMedia =
@@ -35,22 +39,6 @@ type LoadedMedia =
     kind: 'video';
     resource: HTMLVideoElement;
   };
-
-function resolveVideoOptions(videoPayload: VideoElementPayload | null, surface: SceneSurface): {
-  autoplay: boolean;
-  loop: boolean;
-  muted: boolean;
-  playbackRate: number;
-} {
-  const isLiveSurface = surface === 'show' || surface === 'monitor' || surface === 'stage' || surface === 'ndi-show' || surface === 'ndi-stage';
-  const allowAudio = surface === 'show';
-  return {
-    autoplay: isLiveSurface ? (videoPayload?.autoplay ?? false) : false,
-    loop: videoPayload?.loop ?? false,
-    muted: allowAudio ? (videoPayload?.muted ?? false) : true,
-    playbackRate: videoPayload?.playbackRate ?? 1,
-  };
-}
 
 function getMediaRequestKey(node: RenderNode): string | null {
   if (node.element.type === 'image') {
@@ -83,7 +71,7 @@ function resolveDraw(
 // (and, via the same Group, the fill painted behind it) through an explicit
 // path instead. Paint-only (path construction calls only), memoized on the
 // geometry that determines it, per the canvas package's paint-only-sceneFunc
-// convention (see docs/ARCHITECTURE.md's rich-text note).
+// convention.
 function roundedRectClipFunc(radius: number, width: number, height: number): (ctx: Context) => void {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   return (ctx) => {
@@ -122,7 +110,7 @@ function resolveLoadedMedia(
   return null;
 }
 
-export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMediaProps) {
+export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, videoAutoplay = true }: SceneNodeMediaProps) {
   const imageRef = useRef<Konva.Image | null>(null);
   const isThumbnailSurface = surface === 'list';
   const isVideoNode = node.element.type === 'video';
@@ -136,19 +124,24 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
   const proxyImageSrc = node.proxyMediaKey && node.proxyMediaKey !== imageSrc && node.proxyMediaKey !== videoSrc
     ? node.proxyMediaKey
     : null;
-  const videoOptions = resolveVideoOptions(videoPayload, surface);
+  const videoOptions = authoredVideoOptions(videoPayload);
   const imageState = useKImage(isThumbnailSurface ? null : imageSrc);
   const proxyImageState = useKImage(proxyImageSrc);
   const isLayerVideoNode = node.element.id === LAYER_VIDEO_NODE_ID;
+  const isLiveSurface = surface !== 'list' && surface !== 'deck-editor';
   // The GPU output window follows the source player's snapshots. Autoplay here
   // would race a paused/seeked snapshot each time the scene is mounted.
-  if (isLayerVideoNode && (surface === 'ndi-show' || surface === 'ndi-stage')) videoOptions.autoplay = false;
-  const videoState = useKVideo(isThumbnailSurface ? null : videoSrc, {
-    autoplay: videoOptions.autoplay,
+  const isNdiLayerVideo = isLayerVideoNode && (surface === 'ndi-show' || surface === 'ndi-stage');
+  // A still capture must also avoid an already-playing layer player.
+  const layerOwned = isLayerVideoNode && videoAutoplay;
+  const ownedVideo = useSceneVideoResource(surface, node.id, videoAutoplay && !isLayerVideoNode ? videoSrc : null);
+  const localVideo = useKVideo(isThumbnailSurface || ownedVideo ? null : videoSrc, {
+    autoplay: videoAutoplay && videoOptions.autoplay && isLiveSurface && !isNdiLayerVideo,
     loop: videoOptions.loop,
-    muted: videoOptions.muted,
+    muted: videoOptions.muted || surface !== 'show',
     playbackRate: videoOptions.playbackRate,
-  }, isLayerVideoNode, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
+  }, layerOwned, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
+  const videoState = ownedVideo ?? localVideo;
   const requestKey = getMediaRequestKey(node);
   const primaryState = isThumbnailSurface
     ? ({ status: 'loading' } satisfies ResolvedMediaState)
@@ -197,7 +190,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [loadedMedia, onLoad]);
+  }, [loadedMedia, node.id, onLoad]);
 
   useEffect(() => {
     if (!displayedMedia || displayedMedia.kind !== 'video') return;
@@ -243,10 +236,12 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
   const draw = displayedMedia
     ? resolveDraw(displayedMedia, fit, node.element.width, node.element.height, crop, cropFrame)
     : null;
-  // Thumbnail surfaces never decode the full source (ADR-0013 keeps them
-  // derivative-only), so there the proxy is the only thing that can report a
-  // missing file.
+  // Thumbnails decode only derivatives, so the proxy reports missing files.
   const isMediaUnavailable = isPrimaryBroken || (isThumbnailSurface && proxyImageState.status === 'broken');
+  useEffect(() => {
+    if (isMediaUnavailable && (proxyImageState.status === 'empty' || proxyImageState.status === 'broken')) onUnavailable?.(node.id);
+  }, [isMediaUnavailable, node.id, onUnavailable, proxyImageState.status]);
+
   const shouldRenderMissingPlaceholder = isMediaUnavailable
     && proxyImageState.status !== 'loaded'
     && MISSING_MEDIA_SURFACES.has(surface);

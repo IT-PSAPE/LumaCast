@@ -46,6 +46,8 @@ export interface RunMigrationsOptions {
   onBackupCreated?: (backupPath: string) => void;
   /** Best-effort observer for migration progress. Observer failures are ignored. */
   onProgress?: (progress: MigrationProgress) => void;
+  /** Test seam: overrides the migration list (defaults to `MIGRATIONS`). */
+  migrations?: readonly Migration[];
 }
 
 export interface MigrationProgress {
@@ -140,14 +142,8 @@ function createVerifiedBackup(
  * exactly the same replay loop {@link runMigrations} runs, but stopping
  * short of `LATEST_SCHEMA_VERSION` and without writing a pre-migration
  * backup (there is nothing meaningful to back up: every caller passes a
- * fresh, empty temporary database). Used to materialize a specific
- * historical schema version — schema-equivalence.test.ts's fixture
- * materialization follows this same pattern locally, and the legacy (v1)
- * project-backup importer (@lumacast/persistence-sqlite's
- * legacy-project-backup.ts) calls this directly: once to materialize a v1
- * document at schema 22, then again up to `LATEST_SCHEMA_VERSION` so
- * migrations 23+ replay through the exact tested code path a live database
- * upgrade uses — zero duplicated transform logic.
+ * fresh, empty temporary database). The legacy importer loads schema 22
+ * before replaying later migrations on the imported rows.
  */
 export function applyMigrationsThroughVersion(db: SqliteDatabase, targetVersion: number): void {
   const currentVersion = getUserVersion(db);
@@ -161,6 +157,9 @@ export function applyMigrationsThroughVersion(db: SqliteDatabase, targetVersion:
     try {
       const applyMigration = db.transaction(() => {
         migration.up(db);
+        if (migration.requiresForeignKeysOff) {
+          assertNoForeignKeyViolations(db, migration.version);
+        }
         setUserVersion(db, migration.version);
       });
       applyMigration();
@@ -170,6 +169,24 @@ export function applyMigrationsThroughVersion(db: SqliteDatabase, targetVersion:
       }
     }
   }
+}
+
+/**
+ * Table-rebuild migrations run with foreign keys OFF, so orphans would go
+ * unnoticed. Called inside the migration transaction: a violation throws and
+ * rolls back the migration (the pre-migration backup remains).
+ */
+function assertNoForeignKeyViolations(db: SqliteDatabase, version: number): void {
+  const rows = db.prepare('PRAGMA foreign_key_check').all() as Array<Record<string, unknown>>;
+  if (rows.length === 0) return;
+  const sample = rows
+    .slice(0, 5)
+    .map((row) => `${String(row.table)}#${String(row.rowid)} -> ${String(row.parent)}`)
+    .join(', ');
+  throw new Error(
+    `Migration to schema version ${version} left ${rows.length} foreign key violation(s) (${sample}). ` +
+      'The migration was rolled back; restore from the pre-migration backup if needed.'
+  );
 }
 
 /**
@@ -202,7 +219,7 @@ export function runMigrations(db: SqliteDatabase, dbPath: string, options: RunMi
     throw new FutureSchemaVersionError(currentVersion, LATEST_SCHEMA_VERSION);
   }
 
-  const pending: Migration[] = MIGRATIONS.filter((migration) => migration.version > currentVersion);
+  const pending: Migration[] = (options.migrations ?? MIGRATIONS).filter((migration) => migration.version > currentVersion);
   if (pending.length === 0) {
     reportProgress(options, { phase: 'complete', completed: 1, total: 1 });
     return;
@@ -225,6 +242,9 @@ export function runMigrations(db: SqliteDatabase, dbPath: string, options: RunMi
     try {
       const applyMigration = db.transaction(() => {
         migration.up(db);
+        if (migration.requiresForeignKeysOff) {
+          assertNoForeignKeyViolations(db, migration.version);
+        }
         setUserVersion(db, migration.version);
       });
       applyMigration();

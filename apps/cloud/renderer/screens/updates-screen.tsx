@@ -1,111 +1,185 @@
-import { useState } from 'react';
-import { EmptyState, ReacstButton, Title } from '@lumacast/ui';
-import { suiteApp, type SuiteAppId } from '@lumacast/suite';
-import type { CloudDesktopAPI, SuiteOverview } from '../../shared/desktop-api';
-import { PermissionDialog } from '../components/permission-dialog';
-import { formatRelativeTime } from '../presentation';
-
-const SELF_UPDATE_LISTED_STATUSES = new Set(['available', 'downloading', 'ready']);
+import { EmptyState, ListRow, Label, Button, Heading, Toolbar, Progress } from "@lumacast/ui";
+import { suiteApp, type SuiteAppId } from "@lumacast/suite";
+import type { CloudDesktopAPI, OperationSnapshot, SuiteOverview } from "../../shared/desktop-api";
+import { PermissionDialog } from "../components/permission-dialog";
+import { activeOperationFor, formatRelativeTime, isCancellable, listedUpdates, operationStatusLabel } from "../presentation";
+import { ActionErrors } from "../components/action-errors";
+import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
+import { useManagedActions } from "../hooks/use-managed-actions";
+import type { OperationCancellationOwner } from "../hooks/use-operation-cancellation";
 
 interface UpdatesScreenProps {
   overview: SuiteOverview;
+  operations: OperationSnapshot[];
   api: CloudDesktopAPI;
+  actions: ManagedActionOwner;
+  cancellation: OperationCancellationOwner;
+  /** False while the machine has no connection: updating is disabled with a reason. */
+  online?: boolean;
 }
 
-export function UpdatesScreen({ overview, api }: UpdatesScreenProps) {
-  const [pending, setPending] = useState<{ app: SuiteAppId; run: () => void } | null>(null);
+export function UpdatesScreen({ overview, operations, api, actions, cancellation, online = true }: UpdatesScreenProps) {
+  const managed = useManagedActions(api, overview, actions);
 
-  const updatable = overview.apps.filter((state) => state.status === 'update-available');
-  const cloudListed = SELF_UPDATE_LISTED_STATUSES.has(overview.selfUpdate.status);
-  const total = updatable.length + (cloudListed ? 1 : 0);
-
-  function requestAction(app: SuiteAppId, run: () => void): void {
-    const granted = overview.settings.grants.some((grant) => grant.app === app);
-    if (granted) {
-      run();
-      return;
-    }
-    setPending({ app, run });
-  }
+  const { companionUpdates, selfUpdateListed } = listedUpdates(overview);
+  const hasUpdates = companionUpdates.length > 0 || selfUpdateListed;
+  const isAppBusy = (app: SuiteAppId) =>
+    actions.busyApps.has(app) || Boolean(activeOperationFor(app, operations));
+  const eligibleCompanionUpdates = companionUpdates.filter(
+    (state) => !isAppBusy(state.app),
+  );
 
   function updateApp(app: SuiteAppId): void {
-    requestAction(app, () => {
-      void api.install(app);
-    });
+    managed.request({ kind: "install", app });
   }
 
   function updateAll(): void {
-    updatable.forEach((state) => updateApp(state.app));
-    if (cloudListed && overview.selfUpdate.status === 'available') void api.installSelfUpdate();
+    if (!online) return;
+    eligibleCompanionUpdates.forEach((state) =>
+      managed.request({ kind: "install", app: state.app }, true),
+    );
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between gap-4">
-        <Title.h4>Updates</Title.h4>
-        {total > 1 ? (
-          <ReacstButton className="bg-brand/15 text-brand hover:bg-brand/25" onClick={updateAll}>
-            Update all
-          </ReacstButton>
-        ) : null}
-      </div>
+    <div className="flex grow flex-col gap-6">
+      <Toolbar label="Updates" inset="flush">
+        <Toolbar.Start>
+          <Heading.lg>Updates</Heading.lg>
+        </Toolbar.Start>
+        <Toolbar.End>
+          {eligibleCompanionUpdates.length > 1 ? (
+            <Toolbar.Button
+              variant="primary"
+              disabled={!online || !managed.ready}
+              onClick={updateAll}
+            >
+              Update apps
+            </Toolbar.Button>
+          ) : null}
+        </Toolbar.End>
+      </Toolbar>
+      <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
-      {total === 0 ? (
-        <EmptyState.Root>
+      {!online && hasUpdates ? (
+        <p className="text-body-sm text-tertiary">Offline. Reconnect to install updates.</p>
+      ) : null}
+
+      {!hasUpdates ? (
+        <EmptyState.Root fill>
           <EmptyState.Title>Everything is up to date</EmptyState.Title>
-          <EmptyState.Description>Last checked {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}</EmptyState.Description>
+          <EmptyState.Description>
+            Last checked{" "}
+            {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}
+            {overview.selfUpdate.status === "unavailable"
+              ? ". LumaCloud itself is not checked in a development build."
+              : ""}
+          </EmptyState.Description>
         </EmptyState.Root>
       ) : (
         <div className="flex flex-col gap-2">
-          {cloudListed ? (
-            <div className="flex items-center justify-between gap-4 rounded-md border border-primary bg-secondary px-4 py-3">
-              <div className="flex flex-col">
-                <span className="label-sm text-primary">LumaCloud</span>
-                <span className="paragraph-xs text-tertiary">
-                  {overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? '—'}
-                </span>
-              </div>
-              <ReacstButton
-                className="bg-brand/15 text-brand hover:bg-brand/25"
-                disabled={overview.selfUpdate.status === 'downloading'}
-                onClick={() => {
-                  void api.installSelfUpdate();
-                }}
-              >
-                {overview.selfUpdate.status === 'ready' ? 'Restart to Update' : 'Update'}
-              </ReacstButton>
-            </div>
+          {selfUpdateListed ? (
+            <ListRow actions="always">
+              <ListRow.Content>
+                <Label.md tone="primary">LumaCloud</Label.md>
+                <Label.sm tone="muted" className="w-full">{overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? "—"}</Label.sm>
+              </ListRow.Content>
+              <ListRow.Actions>
+                {overview.selfUpdate.status === "downloading" ? (
+                  <div className="flex w-36 flex-col gap-1">
+                    <Progress
+                      size="sm"
+                      value={overview.selfUpdate.percent}
+                      label="Downloading LumaCloud update"
+                    />
+                    <span className="text-label-sm text-tertiary">
+                      {overview.selfUpdate.percent === null
+                        ? "Downloading…"
+                        : `Downloading ${Math.round(overview.selfUpdate.percent)}%`}
+                    </span>
+                  </div>
+                ) : (
+                  <Button
+                    variant="primary"
+                    disabled={!online}
+                    onClick={() => {
+                      void api.installSelfUpdate();
+                    }}
+                  >
+                    {overview.selfUpdate.status === "ready"
+                      ? "Restart to Update"
+                      : "Update & Restart"}
+                  </Button>
+                )}
+              </ListRow.Actions>
+            </ListRow>
           ) : null}
 
-          {updatable.map((state) => {
+          {companionUpdates.map((state) => {
             const descriptor = suiteApp(state.app);
+            const operation = activeOperationFor(state.app, operations);
+            const busy = isAppBusy(state.app);
+            const operationLabel = operation ? operationStatusLabel(operation) : null;
+            const compactOperationLabel =
+              operation?.status === "downloading" && operation.progress.percent !== null
+                ? `Downloading ${Math.round(operation.progress.percent)}%`
+                : operationLabel;
             return (
-              <div key={state.app} className="flex items-center justify-between gap-4 rounded-md border border-primary bg-secondary px-4 py-3">
-                <div className="flex flex-col">
-                  <span className="label-sm text-primary">{descriptor.productName}</span>
-                  <span className="paragraph-xs text-tertiary">
-                    {state.installed?.version ?? '—'} → {state.latest?.version ?? '—'}
-                  </span>
-                </div>
-                <ReacstButton className="bg-brand/15 text-brand hover:bg-brand/25" onClick={() => updateApp(state.app)}>
-                  Update
-                </ReacstButton>
-              </div>
+              <ListRow key={state.app} actions="always">
+                <ListRow.Content>
+                  <Label.md tone="primary">{descriptor.productName}</Label.md>
+                  <Label.sm tone="muted" className="w-full">{state.installed?.version ?? "—"} → {state.latest?.version ?? "—"}</Label.sm>
+                </ListRow.Content>
+                <ListRow.Actions>
+                  {operation ? (
+                    <div className="flex w-44 items-center gap-2">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <Progress
+                          size="sm"
+                          value={operation.progress.percent}
+                          label={`${descriptor.productName}: ${operationLabel}`}
+                        />
+                        <span className="text-label-sm truncate text-tertiary">
+                          {compactOperationLabel}
+                        </span>
+                      </div>
+                      {isCancellable(operation) ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={cancellation.pendingIds.has(operation.id)}
+                          onClick={() => {
+                            void cancellation.cancel(operation);
+                          }}
+                        >
+                          {cancellation.pendingIds.has(operation.id) ? "Cancelling…" : "Cancel"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : busy ? (
+                    <span className="text-label-sm text-tertiary">Starting…</span>
+                  ) : (
+                    <Button
+                      disabled={!online || !managed.ready}
+                      onClick={() => updateApp(state.app)}
+                    >
+                      Update
+                    </Button>
+                  )}
+                </ListRow.Actions>
+              </ListRow>
             );
           })}
         </div>
       )}
 
       <PermissionDialog
-        open={pending !== null}
-        descriptor={pending ? suiteApp(pending.app) : null}
+        open={managed.pending !== null}
+        descriptor={managed.pending ? suiteApp(managed.pending.action.app) : null}
+        busy={managed.allowing}
         onAllow={() => {
-          if (!pending) return;
-          const { app, run } = pending;
-          void api.grant(app).then(() => run());
-          setPending(null);
+          if (managed.pending) managed.allow(managed.pending);
         }}
-        onNotNow={() => setPending(null)}
+        onNotNow={() => { if (managed.pending) managed.notNow(managed.pending); }}
       />
     </div>
   );

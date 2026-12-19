@@ -66,6 +66,7 @@ const BINDINGS = {
   // --- Playlists ---
   'playlist.create': { method: 'createPlaylist', args: ['name'] },
   'playlist.rename': { method: 'renamePlaylist', args: ['id', 'name'] },
+  'playlist.setIcon': { method: 'setPlaylistIcon', args: ['id', 'icon'] },
   'playlist.delete': { method: 'deletePlaylist', args: ['id'] },
   'playlist.setOrder': { method: 'setPlaylistOrder', args: ['playlistId', 'newOrder'] },
   'playlist.list': { method: 'listPlaylists', args: [] },
@@ -180,11 +181,11 @@ const BINDINGS = {
   'cue.update': { method: 'updateCue', args: ['input'] },
   'cue.delete': { method: 'deleteCue', args: ['id'] },
   'cue.list': { method: 'listCues', args: [] },
-  'macro.create': { method: 'createMacro', args: ['input'] },
-  'macro.update': { method: 'updateMacro', args: ['input'] },
-  'macro.delete': { method: 'deleteMacro', args: ['id'] },
-  'macro.setOrder': { method: 'setMacroOrder', args: ['macroId', 'newOrder'] },
-  'macro.list': { method: 'listMacros', args: [] },
+  'automation.create': { method: 'createAutomation', args: ['input'] },
+  'automation.update': { method: 'updateAutomation', args: ['input'] },
+  'automation.delete': { method: 'deleteAutomation', args: ['id'] },
+  'automation.setOrder': { method: 'setAutomationOrder', args: ['automationId', 'newOrder'] },
+  'automation.list': { method: 'listAutomations', args: [] },
   'triggerBinding.create': { method: 'createTriggerBinding', args: ['input'] },
   'triggerBinding.delete': { method: 'deleteTriggerBinding', args: ['id'] },
   'triggerBinding.list': { method: 'listTriggerBindings', args: [] },
@@ -196,9 +197,9 @@ const BINDINGS = {
   'project.getSnapshot': { method: 'getSnapshot', args: [] },
   'project.getOverview': { method: 'getProjectOverview', args: [] },
   'project.search': { method: 'searchContent', args: ['input'] },
-  'project.exportBundle': { method: 'exportBundle', args: ['itemIds', 'filePath', 'options'] },
+  'project.exportBundle': { method: 'exportBundle', args: ['filePath', 'selection'] },
   'project.inspectBundle': { method: 'inspectImportBundle', args: ['filePath'] },
-  'project.importBundle': { method: 'finalizeImportBundle', args: ['filePath', 'decisions'] },
+  'project.importBundle': { method: 'finalizeImportBundle', args: ['filePath', 'input'] },
   'project.restoreBackup': { method: 'restoreProjectBackup', args: ['input'] },
 
   // --- Output ---
@@ -227,7 +228,7 @@ export const ACTION_RPC_BINDINGS: Readonly<Record<MainActionId, ActionRpcBinding
 // `slide.render`, `slide.renderContactSheet`, `element.setRichText`,
 // `element.group`, `element.ungroup`, `element.align`, and
 // `element.distribute` were reserved main-site ids with a null binding here.
-// They are now `site: 'renderer'` (ADR-0037) and implemented against the
+// They are now `site: 'renderer'` and implemented against the
 // canvas and render features — see `RendererActionParams` below — so no
 // reserved, unimplemented main-site id remains.
 
@@ -241,11 +242,12 @@ export const ACTION_RPC_BINDINGS: Readonly<Record<MainActionId, ActionRpcBinding
 // the wire contract should pin the exact strings an agent may send.
 export type ActionWorkbenchMode =
   | 'show'
+  | 'stream'
   | 'item-editor'
   | 'overlay-editor'
   | 'theme-editor'
   | 'stage-editor'
-  | 'macro-editor'
+  | 'automation-editor'
   | 'settings';
 
 export type ActionSlideBrowserMode = 'grid' | 'list';
@@ -317,8 +319,8 @@ export interface RendererActionParams {
   'timer.resetAll': Record<string, never>;
 
   // --- Automation execution ---
-  'macro.run': { macroId: Id };
-  'macro.cancelAll': Record<string, never>;
+  'automation.run': { automationId: Id };
+  'automation.cancelAll': Record<string, never>;
   'cue.run': { cueId: Id };
 
   // --- Workbench ---
@@ -363,7 +365,7 @@ export interface RendererActionParams {
   // that module is the agent-facing vocabulary's source of truth. These ids
   // used to be `site: 'main'` reserved ids with a null binding and their own
   // (differently-named) `ReservedActionParams` shapes; they are now
-  // `site: 'renderer'` (ADR-0037), executed against the canvas context
+  // `site: 'renderer'`, executed against the canvas context
   // (`element.group`/`ungroup`/`align`/`distribute`/`setRichText`) and the
   // slide-render feature (`slide.render`/`renderContactSheet`).
   /** Renders a single slide to an image; `renderSlideToImage`'s own defaults apply when a field is omitted. */

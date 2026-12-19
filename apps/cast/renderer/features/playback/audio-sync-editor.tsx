@@ -1,24 +1,14 @@
+import { Link, MapPinPlus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, LocateFixed, Trash2 } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
-import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
+import type { ItemRef, Slide } from '@lumacast/composition';
 import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
-import { formatCues, type CueFormat } from '@lumacast/markers';
-import { Switch } from '@base-ui/react/switch';
-import { ReacstButton } from '@lumacast/ui';
-import { Field } from '@renderer/components/form/field';
-import { Dropdown } from '@renderer/components/form/dropdown';
+import { Button, DotsThree, DropdownMenu, Select, type MenuEntry } from '@lumacast/ui';
+import { FieldInput } from '@renderer/components/form/field';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { formatPlaybackTime } from './format-playback-time';
-import { buildTimedCues } from './audio-sync-export';
-
-const EXPORT_CUE_FORMATS: readonly { format: CueFormat; label: string }[] = [
-  { format: 'csv', label: 'CSV' },
-  { format: 'lrc', label: 'LRC' },
-  { format: 'srt', label: 'SRT' },
-];
 
 // Audio sync records markers at the playhead into one stable schedule per
 // audio asset (`audio:<assetId>`). The schedule borrows content — an optional
@@ -157,7 +147,7 @@ export function useAudioSync(): AudioSyncController {
   // it captured at commit time, so interleaved records never drop markers.
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  function readPersistedDraft(forAssetId: Id): AudioSyncDraft {
+  const readPersistedDraft = useCallback((forAssetId: Id): AudioSyncDraft => {
     const id = buildAudioSyncScheduleId(forAssetId);
     const existing = schedules.find((schedule) => schedule.id === id && schedule.kind === 'audio-sync');
     if (existing && existing.kind === 'audio-sync') {
@@ -168,7 +158,7 @@ export function useAudioSync(): AudioSyncController {
       };
     }
     return { enabled: false, itemRef: null, markers: [] };
-  }
+  }, [schedules]);
 
   // Load on asset switch, then follow external undo/redo/snapshot changes
   // only while no saves are pending. Saves capture their target asset id at
@@ -204,10 +194,7 @@ export function useAudioSync(): AudioSyncController {
       errorAssetRef.current = null;
       setError(null);
     }
-    // `readPersistedDraft` closes over `schedules`; listing it keeps the
-    // effect in sync with snapshot updates (undo/redo included).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assetId, loadedForAssetId, schedules]);
+  }, [assetId, loadedForAssetId, readPersistedDraft]);
 
   const enqueueSave = useCallback((target: Id, schedule: PlaybackSchedule) => {
     pendingSavesRef.current += 1;
@@ -272,7 +259,7 @@ export function useAudioSync(): AudioSyncController {
     const slides = prev.itemRef ? slidesForItemRef(prev.itemRef) : [];
     if (!canEnableAudioSync(prev, slides)) {
       errorAssetRef.current = assetIdRef.current;
-      setError('Bind an item with slides and assign every marker a slide before enabling.');
+      setError('Attach slides and give every marker a slide before syncing.');
       return;
     }
     commit((previous) => ({ ...previous, enabled: true }));
@@ -412,28 +399,110 @@ export function useAudioSync(): AudioSyncController {
   ]);
 }
 
-/** The bound item's display title, or null when nothing is bound or the binding is stale. */
-function matchedCandidateTitle(controller: AudioSyncController): string | null {
-  if (!controller.itemRef) return null;
-  const match = controller.candidateItems.find(
-    (candidate) => candidate.itemRef.type === controller.itemRef!.type && candidate.itemRef.id === controller.itemRef!.id,
+/** What the Sync button shows and does. */
+export type SyncButtonState = 'unavailable' | 'ready' | 'synced' | 'out-of-sync';
+
+/**
+ * Unavailable until slides are attached and every marker has a slide. Synced
+ * while markers turn the slides; out of sync once a manual take or clear has
+ * suspended that.
+ */
+export function syncButtonState(controller: AudioSyncController): SyncButtonState {
+  if (!controller.assetId) return 'unavailable';
+  if (controller.enabled) return controller.syncSuspended ? 'out-of-sync' : 'synced';
+  const draft = { enabled: controller.enabled, itemRef: controller.itemRef, markers: controller.markers };
+  return canEnableAudioSync(draft, controller.boundSlides) ? 'ready' : 'unavailable';
+}
+
+const SYNC_TITLES: Record<SyncButtonState, string> = {
+  unavailable: 'Attach slides in More, then give every marker a slide',
+  ready: 'Turn the slides with the markers',
+  synced: 'Slides follow the markers. Press to stop',
+  'out-of-sync': 'A slide was taken by hand. Press to follow the markers again',
+};
+
+/** One labelled button: Sync, Synced (on), or Sync in primary when out of sync. */
+export function SyncButton({ controller }: { controller: AudioSyncController }) {
+  const state = syncButtonState(controller);
+  function handleClick() {
+    if (state === 'ready') controller.setEnabled(true);
+    else if (state === 'synced') controller.setEnabled(false);
+    else if (state === 'out-of-sync') controller.resumeSync();
+  }
+  return (
+    <Button
+      size="md"
+      variant={state === 'out-of-sync' ? 'primary' : 'default'}
+      pressed={state === 'synced'}
+      disabled={state === 'unavailable'}
+      title={SYNC_TITLES[state]}
+      onClick={handleClick}
+    >
+      <Link />
+      {state === 'synced' ? 'Synced' : 'Sync'}
+    </Button>
   );
-  return match ? match.title : null;
 }
 
-function itemTriggerLabel(controller: AudioSyncController): string {
-  if (!controller.itemRef) return 'No item';
-  return matchedCandidateTitle(controller) ?? 'Unknown item';
+/** Add marker at the playhead (also M). */
+export function AddMarkerButton({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
+  return (
+    <Button.Icon size="md" label="Add marker" title="Add marker (M)" disabled={disabled || !controller.assetId} onClick={controller.record}>
+      <MapPinPlus />
+    </Button.Icon>
+  );
 }
 
-/** File-name base for "Export lyrics…" — the bound item's title, or a generic fallback. */
-function exportSuggestedName(controller: AudioSyncController): string {
-  return matchedCandidateTitle(controller) ?? 'lyrics';
+function sameItem(left: ItemRef | null, right: ItemRef): boolean {
+  return left !== null && left.type === right.type && left.id === right.id;
 }
 
-function markerSlideLabel(marker: AudioSlideMarker, slides: Slide[]): string {
-  const index = slides.findIndex((slide) => slide.id === marker.slideId);
-  return index >= 0 ? `Slide ${index + 1}` : 'Unassigned';
+/**
+ * More: "Sync slides with" (lyrics and presentations by title, the attached
+ * one checked, then Detach) and Delete markers. Detach unbinds and turns sync
+ * off but keeps the markers; Delete markers removes every marker and the
+ * attachment for this clip.
+ */
+export function syncMenuEntries(controller: AudioSyncController): MenuEntry[] {
+  const choices = (type: ItemRef['type'], heading: string): MenuEntry[] => {
+    const items = controller.candidateItems.filter((candidate) => candidate.itemRef.type === type);
+    if (items.length === 0) return [];
+    return [
+      { heading },
+      ...items.map((candidate) => ({
+        id: `${candidate.itemRef.type}:${candidate.itemRef.id}`,
+        label: candidate.title,
+        checked: sameItem(controller.itemRef, candidate.itemRef),
+        onSelect: () => controller.setItemRef(candidate.itemRef),
+      })),
+    ];
+  };
+  const items = [...choices('lyric', 'Lyrics'), ...choices('presentation', 'Presentations')];
+  return [
+    {
+      id: 'sync-with',
+      label: 'Sync slides with',
+      children: [
+        ...items,
+        ...(items.length > 0 ? [{ separator: true as const }] : []),
+        { id: 'detach', label: 'Detach', disabled: !controller.itemRef, onSelect: () => controller.setItemRef(null) },
+      ],
+    },
+    { separator: true },
+    { id: 'delete-markers', label: 'Delete markers', danger: true, disabled: !controller.hasSavedSchedule, onSelect: controller.removeSchedule },
+  ];
+}
+
+export function SyncMoreMenu({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
+  const unavailable = disabled || !controller.assetId;
+  return (
+    <DropdownMenu
+      align="end"
+      disabled={unavailable}
+      trigger={<Button.Icon size="md" label="More" disabled={unavailable}><DotsThree /></Button.Icon>}
+      entries={syncMenuEntries(controller)}
+    />
+  );
 }
 
 interface MarkerRowProps {
@@ -442,8 +511,8 @@ interface MarkerRowProps {
   controller: AudioSyncController;
 }
 
+/** The marker popover: its number, time in seconds, timecode, slide, and Remove. Clicking the marker already seeks. */
 export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
-  const label = markerSlideLabel(marker, controller.boundSlides);
   const seconds = marker.timeMs / 1000;
   const hasSlides = Boolean(controller.itemRef) && controller.boundSlides.length > 0;
   // Raw editable text: while typing the input shows exactly what the user
@@ -473,9 +542,9 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5 rounded-sm bg-primary/60 px-1.5 py-1">
-      <span className="w-4 shrink-0 text-right text-[10px] tabular-nums text-tertiary">{index + 1}</span>
-      <Field.Input
+    <div className="flex min-w-0 items-center gap-1.5">
+      <span className="w-4 shrink-0 text-right text-caption tabular-nums text-tertiary">{index + 1}</span>
+      <FieldInput
         type="number"
         min={0}
         step={0.01}
@@ -486,128 +555,26 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
           if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
           if (event.key === 'Escape') setRaw(null);
         }}
-        wrapperClassName="w-20"
-        inputClassName="text-right"
+        className="w-20"
         ariaLabel={`Marker ${index + 1} time in seconds`}
       />
-      <span className="shrink-0 text-[10px] tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
-      <div className="min-w-0 flex-1">
-        {hasSlides ? (
-          <Dropdown className="w-full">
-            <Dropdown.Trigger
-              aria-label={`Marker ${index + 1} slide`}
-              className="flex h-7 w-full min-w-0 items-center gap-1 rounded bg-tertiary px-1.5 text-xs text-secondary"
-            >
-              <span className="flex-1 truncate text-left">{label}</span>
-              <ChevronDown className="size-3 shrink-0 text-tertiary" />
-            </Dropdown.Trigger>
-            <Dropdown.Panel>
-              {controller.boundSlides.map((slide, slideIndex) => (
-                <Dropdown.Item key={slide.id} onClick={() => controller.setMarkerSlide(marker.id, slide.id)}>
-                  Slide {slideIndex + 1}
-                </Dropdown.Item>
-              ))}
-            </Dropdown.Panel>
-          </Dropdown>
-        ) : (
-          <span className="flex h-7 w-full min-w-0 items-center rounded bg-tertiary px-1.5 text-xs text-tertiary">
-            {label}
-          </span>
-        )}
-      </div>
-      <ReacstButton.Icon variant="ghost" label="Seek to marker" onClick={() => controller.seekToMarker(marker.timeMs)}>
-        <LocateFixed />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon variant="ghost" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
-        <Trash2 />
-      </ReacstButton.Icon>
-    </div>
-  );
-}
-
-interface AudioSyncEditorProps {
-  controller: AudioSyncController;
-}
-
-export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
-  const { liveSlideElementsBySlideId } = useProjectContent();
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
-
-  if (!controller.assetId) return null;
-
-  const exportDisabled = exporting || controller.markers.length === 0 || !controller.itemRef;
-
-  async function handleExport(format: CueFormat) {
-    if (exportDisabled) return;
-    setExporting(true);
-    setExportError(null);
-    try {
-      const slidesById = new Map<Id, { elements: SlideElement[] }>();
-      for (const slide of controller.boundSlides) {
-        slidesById.set(slide.id, { elements: liveSlideElementsBySlideId.get(slide.id) ?? [] });
-      }
-      const text = formatCues(buildTimedCues(controller.markers, slidesById), format);
-      await window.castApi.exportTextFile({
-        suggestedName: exportSuggestedName(controller),
-        extension: format,
-        filterName: format.toUpperCase(),
-        text,
-      });
-    } catch (error) {
-      setExportError(error instanceof Error ? error.message : 'Could not export lyrics.');
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  return (
-    <div data-ui-region="audio-sync-editor" className="flex shrink-0 items-center gap-2">
-      {controller.syncSuspended ? (
-        <ReacstButton variant="ghost" onClick={controller.resumeSync}>Resume sync</ReacstButton>
-      ) : null}
-      <Switch.Root
-        nativeButton
-        render={<button type="button" />}
-        aria-label="Audio sync"
-        checked={controller.enabled}
-        onCheckedChange={(next) => controller.setEnabled(next)}
-        className="group flex h-7 items-center gap-1.5 text-xs text-secondary"
+      <span className="shrink-0 text-caption tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
+      <Select<Id | null>
+        aria-label={`Marker ${index + 1} slide`}
+        size="sm"
+        value={marker.slideId}
+        placeholder="Unassigned"
+        disabled={!hasSlides}
+        onValueChange={(slideId) => { if (slideId) controller.setMarkerSlide(marker.id, slideId); }}
+        className="min-w-0 flex-1"
       >
-        <span>Sync</span>
-        <span className="flex h-4 w-7 items-center rounded-full bg-tertiary px-0.5 group-data-checked:bg-brand">
-          <Switch.Thumb className="size-3 rounded-full bg-white transition-transform data-checked:translate-x-3" />
-        </span>
-      </Switch.Root>
-      <Dropdown className="w-44 shrink-0">
-        <Dropdown.Trigger aria-label="Bind item" className="flex h-7 w-full min-w-0 items-center gap-1 rounded bg-tertiary px-2 text-xs text-primary">
-          <span className="min-w-0 flex-1 truncate text-left">{itemTriggerLabel(controller)}</span>
-          <ChevronDown className="size-3 shrink-0 text-tertiary" />
-        </Dropdown.Trigger>
-        <Dropdown.Panel>
-          <Dropdown.Item onClick={() => controller.setItemRef(null)}>No item</Dropdown.Item>
-          {controller.hasSavedSchedule ? <Dropdown.Item onClick={controller.removeSchedule}>Remove sync</Dropdown.Item> : null}
-          {controller.candidateItems.map((candidate) => (
-            <Dropdown.Item key={`${candidate.itemRef.type}:${candidate.itemRef.id}`} onClick={() => controller.setItemRef(candidate.itemRef)}>{candidate.title}</Dropdown.Item>
-          ))}
-        </Dropdown.Panel>
-      </Dropdown>
-      <Dropdown className="w-32 shrink-0">
-        <Dropdown.Trigger
-          disabled={exportDisabled}
-          aria-label="Export lyrics"
-          className="flex h-7 w-full min-w-0 items-center gap-1 rounded bg-tertiary px-2 text-xs text-primary disabled:opacity-50"
-        >
-          <span className="min-w-0 flex-1 truncate text-left">Export lyrics</span>
-          <ChevronDown className="size-3 shrink-0 text-tertiary" />
-        </Dropdown.Trigger>
-        <Dropdown.Panel>
-          {EXPORT_CUE_FORMATS.map(({ format, label }) => (
-            <Dropdown.Item key={format} onClick={() => void handleExport(format)}>{label}</Dropdown.Item>
-          ))}
-        </Dropdown.Panel>
-      </Dropdown>
-      {exportError ? <span role="alert" className="text-[10px] text-error">{exportError}</span> : null}
+        {controller.boundSlides.map((slide, slideIndex) => (
+          <Select.Option key={slide.id} value={slide.id}>{`Slide ${slideIndex + 1}`}</Select.Option>
+        ))}
+      </Select>
+      <Button.Icon size="md" variant="danger" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
+        <Trash />
+      </Button.Icon>
     </div>
   );
 }

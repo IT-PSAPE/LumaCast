@@ -101,10 +101,6 @@ function normalizeOverrideKeys(keys: readonly string[] | null | undefined): stri
   return [...normalized].sort();
 }
 
-export function isLinkedSlideElement(element: SlideElement): boolean {
-  return Boolean(element.sourceThemeElementId);
-}
-
 /**
  * Deterministic render-time ID for a theme element with no persisted linked
  * row (new theme element, or a source whose type changed). Pure function of
@@ -119,16 +115,17 @@ export function deriveLinkedElementId(parentId: Id, themeElementId: Id): Id {
 function valuesEqual(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== typeof right) return false;
-  if (left !== null && right !== null && typeof left === 'object') {
-    return JSON.stringify(left) === JSON.stringify(right);
-  }
-  // NaN and undefined-vs-missing normalize through JSON below.
+  // NaN and undefined-vs-missing normalize through JSON.
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+/** A shallow, read-only view of an element or payload as a string-keyed record. */
+function fieldsOf(value: object): Readonly<Record<string, unknown>> {
+  return { ...value };
+}
+
 function readKey(element: SlideElement, key: string): unknown {
-  if (GEOMETRY_KEY_SET.has(key)) return (element as unknown as Record<string, unknown>)[key];
-  return (element.payload as unknown as Record<string, unknown>)[key];
+  return Reflect.get(GEOMETRY_KEY_SET.has(key) ? element : element.payload, key);
 }
 
 /**
@@ -143,21 +140,8 @@ export function deriveLegacyOverrideKeys(
   persistedElement: SlideElement,
 ): string[] {
   if (!themeElement || themeElement.type !== persistedElement.type) return [];
-  const keys = new Set<string>();
-  for (const key of THEME_OVERRIDE_GEOMETRY_KEYS) {
-    if (!valuesEqual(readKey(persistedElement, key), readKey(themeElement, key))) keys.add(key);
-  }
-  const themePayload = themeElement.payload as unknown as Record<string, unknown>;
-  const persistedPayload = persistedElement.payload as unknown as Record<string, unknown>;
-  const payloadKeys = new Set([...Object.keys(themePayload), ...Object.keys(persistedPayload)]);
-  for (const key of payloadKeys) {
-    // Children merge by provenance at resolve time; the child list itself is
-    // structural and never an override key.
-    if (key === 'children') continue;
-    if (AUTHORED_KEY_SET.has(key)) continue;
-    if (!valuesEqual(persistedPayload[key], themePayload[key])) keys.add(key);
-  }
-  return [...keys].sort();
+  // Diffing against the theme as the "before" state pins exactly what already differs.
+  return deriveEditOverrideKeys(themeElement, themeElement, persistedElement, []);
 }
 
 /**
@@ -236,9 +220,9 @@ function deriveEditOverrideKeys(
       keys.add(key);
     }
   }
-  const themePayload = themeElement.payload as unknown as Record<string, unknown>;
-  const beforePayload = before.payload as unknown as Record<string, unknown>;
-  const afterPayload = after.payload as unknown as Record<string, unknown>;
+  const themePayload = fieldsOf(themeElement.payload);
+  const beforePayload = fieldsOf(before.payload);
+  const afterPayload = fieldsOf(after.payload);
   const payloadKeys = new Set([...Object.keys(themePayload), ...Object.keys(beforePayload), ...Object.keys(afterPayload)]);
   for (const key of payloadKeys) {
     if (key === 'children' || AUTHORED_KEY_SET.has(key)) continue;
@@ -295,25 +279,33 @@ function mergePayload(
   persistedElement: SlideElement,
   overrideKeys: ReadonlySet<string>,
 ): SlideElementPayload {
-  const themePayload = themeElement.payload as unknown as Record<string, unknown>;
-  const persistedPayload = persistedElement.payload as unknown as Record<string, unknown>;
-  const merged: Record<string, unknown> = { ...themePayload };
+  const persistedPayload = fieldsOf(persistedElement.payload);
+  const merged: SlideElementPayload = { ...themeElement.payload };
   for (const key of AUTHORED_KEY_SET) {
-    if (key in persistedPayload) merged[key] = persistedPayload[key];
+    if (key in persistedPayload) Reflect.set(merged, key, persistedPayload[key]);
   }
   for (const key of overrideKeys) {
     if (GEOMETRY_KEY_SET.has(key)) continue;
-    if (key in persistedPayload) merged[key] = persistedPayload[key];
-    else delete merged[key];
+    if (key in persistedPayload) Reflect.set(merged, key, persistedPayload[key]);
+    else Reflect.deleteProperty(merged, key);
   }
-  return merged as unknown as SlideElementPayload;
+  // A pinned source and its asset link describe one media selection. Older
+  // overrides may contain only src, in which case the theme's link must fall
+  // away with its source.
+  if ((themeElement.type === 'image' || themeElement.type === 'video')
+    && (overrideKeys.has('src') || overrideKeys.has('mediaAssetId'))) {
+    for (const key of ['src', 'mediaAssetId']) {
+      if (key in persistedPayload) Reflect.set(merged, key, persistedPayload[key]);
+      else Reflect.deleteProperty(merged, key);
+    }
+  }
+  return merged;
 }
 
 function resolveMatchedElement(
   themeElement: SlideElement,
   persistedElement: SlideElement,
   slideId: Id,
-  themeUpdatedAt: string,
 ): SlideElement {
   const overrides = new Set(normalizeOverrideKeys(persistedElement.themeOverrideKeys));
   const base = cloneElement(themeElement);
@@ -330,7 +322,7 @@ function resolveMatchedElement(
   };
   for (const key of THEME_OVERRIDE_GEOMETRY_KEYS) {
     if (overrides.has(key)) {
-      (resolved as unknown as Record<string, unknown>)[key] = readKey(persistedElement, key);
+      Reflect.set(resolved, key, readKey(persistedElement, key));
     }
   }
   // Authored text content always survives inside mergePayload; all other
@@ -342,7 +334,6 @@ function resolveMatchedElement(
       children: resolveGroupChildren(themeElement, persistedElement, resolved.id),
     } as GroupElementPayload;
   }
-  void themeUpdatedAt;
   return resolved;
 }
 
@@ -388,7 +379,7 @@ function resolveGroupChildren(
   const resolved: SlideElement[] = themeChildren.map((themeChild) => {
     const existing = persistedBySource.get(themeChild.id);
     if (existing && existing.type === themeChild.type) {
-      return resolveMatchedElement(themeChild, existing, slideId, themeUpdatedAt);
+      return resolveMatchedElement(themeChild, existing, slideId);
     }
     return deriveThemeElement(themeChild, resolvedParentId, slideId, themeUpdatedAt);
   });
@@ -424,7 +415,7 @@ export function resolveLinkedSlideElements(
   const resolved: SlideElement[] = theme.elements.map((themeElement) => {
     const existing = linkedBySource.get(themeElement.id);
     if (existing && existing.type === themeElement.type) {
-      return resolveMatchedElement(themeElement, existing, slideId, theme.updatedAt);
+      return resolveMatchedElement(themeElement, existing, slideId);
     }
     return deriveThemeElement(themeElement, slideId, slideId, theme.updatedAt);
   });
@@ -461,24 +452,6 @@ export interface DetachMaterializationPlan {
   deletes: Id[];
   /** Resolved background to persist (the detach itself also marks it local). */
   background: SlideBackground | null;
-}
-
-/**
- * Normalize persisted override metadata: bare `payload.<key>` forms collapse
- * to `<key>`, unknown/identity/authored/structural keys drop, duplicates
- * collapse. Returns the sorted key set, or null when nothing valid remains —
- * never the raw input.
- */
-export function decodePersistedOverrideKeys(value: unknown): string[] | null {
-  if (value === null || value === undefined) return null;
-  if (!Array.isArray(value)) return null;
-  const normalized = new Set<string>();
-  for (const entry of value) {
-    if (typeof entry !== 'string') continue;
-    const bare = normalizeThemeOverrideKey(entry);
-    if (bare) normalized.add(bare);
-  }
-  return normalized.size > 0 ? [...normalized].sort() : null;
 }
 
 /**
@@ -546,15 +519,14 @@ function elementsEqualForDetach(persisted: SlideElement, resolved: SlideElement)
 }
 
 function normalizeForAppearanceCompare(payload: SlideElementPayload): SlideElementPayload {
-  if ((payload as GroupElementPayload).children !== undefined) {
-    const group = payload as unknown as { children: SlideElement[] };
-    const normalizedChildren = group.children.map((child) => {
+  if ('children' in payload) {
+    const normalizedChildren = payload.children.map((child) => {
       const { sourceThemeElementId: _provenance, themeOverrideKeys: _overrides, ...rest } = child;
       void _provenance;
       void _overrides;
       return { ...rest, payload: normalizeForAppearanceCompare(child.payload) };
     });
-    return { ...payload, children: normalizedChildren } as unknown as SlideElementPayload;
+    return { ...payload, children: normalizedChildren };
   }
   return payload;
 }

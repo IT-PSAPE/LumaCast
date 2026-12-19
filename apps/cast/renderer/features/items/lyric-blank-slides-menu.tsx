@@ -1,10 +1,8 @@
-import { Check } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { Dropdown } from '../../components/form/dropdown';
-import { FieldSelect } from '../../components/form/field';
-import { ContextMenu } from '../../components/overlays/context-menu';
+import { ContextMenu, MenuEntries } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const BLANK_SLIDE_OPTIONS: Array<{ value: LyricBlankSlideMode; label: string }> = [
   { value: 'none', label: 'None' },
@@ -13,32 +11,20 @@ const BLANK_SLIDE_OPTIONS: Array<{ value: LyricBlankSlideMode; label: string }> 
   { value: 'both', label: 'Beginning and end' },
 ];
 
-export function LyricBlankSlidesField({ value, onChange }: {
-  value: LyricBlankSlideMode;
-  onChange: (mode: LyricBlankSlideMode) => void;
-}) {
-  return <FieldSelect label="Blank slides" value={value} onChange={(mode) => onChange(mode as LyricBlankSlideMode)} options={BLANK_SLIDE_OPTIONS} />;
-}
-
-export function LyricBlankSlidesMenu({ mode, onChange, surface = 'context' }: {
+// Rows are ContextMenu parts, which render identically inside a context menu and a DropdownMenu.
+export function LyricBlankSlidesMenu({ mode, onChange }: {
   mode: LyricBlankSlideMode;
   onChange: (mode: LyricBlankSlideMode) => void;
-  surface?: 'context' | 'dropdown';
 }) {
-  const Submenu = surface === 'dropdown' ? Dropdown.Submenu : ContextMenu.Submenu;
   return (
-    <Submenu label="Blank slides">
-      {BLANK_SLIDE_OPTIONS.map((option) => {
-        const label = <>
-          <Check aria-hidden className={`size-3.5 shrink-0 ${mode === option.value ? '' : 'invisible'}`} />
-          {option.label}
-          {mode === option.value ? <>{' '}<span className="sr-only">Selected</span></> : null}
-        </>;
-        return surface === 'dropdown'
-          ? <Dropdown.Item key={option.value} onClick={() => onChange(option.value)}>{label}</Dropdown.Item>
-          : <ContextMenu.Item key={option.value} onSelect={() => onChange(option.value)}>{label}</ContextMenu.Item>;
-      })}
-    </Submenu>
+    <ContextMenu.Submenu label="Blank slides">
+      <MenuEntries entries={BLANK_SLIDE_OPTIONS.map(({ value, label }) => ({
+        id: value,
+        label,
+        checked: mode === value,
+        onSelect: () => onChange(value),
+      }))} />
+    </ContextMenu.Submenu>
   );
 }
 
@@ -50,7 +36,7 @@ export function LyricItemBlankSlidesMenu({ lyricId }: { lyricId: Id }) {
   async function updateMode(nextMode: LyricBlankSlideMode) {
     try {
       await runOperation('Updating blank slides...', async () => {
-        await mutatePatch(() => window.castApi.setLyricBlankSlides({ lyricId, mode: nextMode }));
+        await mutatePatch(() => castApi.setLyricBlankSlides({ lyricId, mode: nextMode }));
         setStatusText('Updated blank slides');
       });
     } catch (error) {

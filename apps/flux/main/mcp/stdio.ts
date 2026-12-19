@@ -54,9 +54,9 @@ async function main() {
     await server.close();
     process.exit(0);
   };
-  process.on("SIGINT", close);
-  process.on("SIGTERM", close);
-  process.stdin.on("end", close);
+  process.on("SIGINT", () => void close());
+  process.on("SIGTERM", () => void close());
+  process.stdin.on("end", () => void close());
   await server.connect(new StdioServerTransport());
 }
 main().catch((e) => {

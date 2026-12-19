@@ -1,29 +1,22 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { recordObsEvent } from '../features/observability/metrics-store';
-import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState } from '@lumacast/protocol';
-import type { SnapshotPatch } from '@lumacast/protocol';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useObservabilityPort } from './observability-port';
+import { NDI_OUTPUT_NAMES, ndiOutputRecord, type NdiDiagnostics, type NdiOutputConfig, type NdiOutputConfigMap, type NdiOutputName, type NdiOutputState } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
-import { useAppStore, useShallow } from './app-store';
+import { useAppStore, useShallow, type AppStoreState } from './app-store';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import {
+  deriveNdiOutputStatus,
+  ndiOutputStatusFromKey,
+  ndiOutputStatusKey,
+  type NdiOutputStatus,
+} from '../utils/ndi-output-status';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
-interface CastSlice {
-  snapshot: AppSnapshot | null;
-  isLoadingSnapshot: boolean;
-  snapshotLoadError: string | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  mutate: (action: () => Promise<AppSnapshot>) => Promise<AppSnapshot>;
-  mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<AppSnapshot>;
-  applyPatchLocally: (patch: SnapshotPatch) => Promise<AppSnapshot | null>;
-  beginHistoryBatch: () => void;
-  endHistoryBatch: () => void;
-  undo: () => Promise<void>;
-  redo: () => Promise<void>;
-  runOperation: <T>(text: string, action: () => Promise<T>) => Promise<T>;
-  setStatusText: (text: string) => void;
-  retrySnapshotLoad: () => Promise<void>;
-}
+type CastSlice = Pick<AppStoreState,
+  | 'snapshot' | 'isLoadingSnapshot' | 'snapshotLoadError' | 'canUndo' | 'canRedo' | 'undoLabel' | 'redoLabel'
+  | 'mutate' | 'mutatePatch' | 'mutateWithResult' | 'applyPatchLocally'
+  | 'undo' | 'redo' | 'runOperation' | 'setStatusText' | 'retrySnapshotLoad'>;
 
 interface ThemeSlice {
   state: { themeMode: ThemeMode; resolvedTheme: 'light' | 'dark' };
@@ -34,26 +27,16 @@ interface NdiSlice {
   state: { outputConfigs: NdiOutputConfigMap; outputState: NdiOutputState };
   actions: {
     setOutputEnabled: (name: NdiOutputName, enabled: boolean) => void;
-    toggleAudienceOutput: () => void;
-    toggleStageOutput: () => void;
     updateOutputConfig: (name: NdiOutputName, config: Partial<NdiOutputConfig>) => void;
   };
 }
 
-interface StatusBarStateSlice {
-  isRunningOperation: boolean;
-  operationText: string | null;
-  statusText: string;
-}
-
-interface NdiLiveStateSlice {
-  audienceLive: boolean;
-  stageLive: boolean;
-}
+type StatusBarStateSlice = Pick<AppStoreState, 'isRunningOperation' | 'operationText' | 'statusText' | 'statusSeq'>;
 
 // ─── Provider (bootstrap-only; state lives in zustand store) ────────
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  const { record } = useObservabilityPort();
   const retrySnapshotLoad = useAppStore((s) => s.retrySnapshotLoad);
   const setSystemPref = useAppStore((s) => s.setSystemPref);
   const setNdiDiagnostics = useAppStore((s) => s.setNdiDiagnostics);
@@ -84,46 +67,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [resolvedTheme]);
 
   // NDI diagnostics + output state subscriptions.
-  const lastSenderNamesRef = useRef<{ audience: string | null; stage: string | null }>({ audience: null, stage: null });
+  const lastSenderNamesRef = useRef<Record<NdiOutputName, string | null>>(ndiOutputRecord(() => null));
   const lastErrorRef = useRef<string | null>(null);
   useEffect(() => {
-    void window.castApi.getNdiDiagnostics().then(setNdiDiagnostics).catch((error) => {
+    void castApi.getNdiDiagnostics().then(setNdiDiagnostics).catch((error) => {
       console.error('[AppProvider] Failed to get NDI diagnostics:', error);
     });
-    void window.castApi.getNdiOutputConfigs().then(setNdiOutputConfigsState).catch((error) => {
+    void castApi.getNdiOutputConfigs().then(setNdiOutputConfigsState).catch((error) => {
       console.error('[AppProvider] Failed to get output config:', error);
     });
-    void window.castApi.getNdiOutputState().then(setNdiOutputStateValue).catch((error) => {
+    void castApi.getNdiOutputState().then(setNdiOutputStateValue).catch((error) => {
       console.error('[AppProvider] Failed to get output state:', error);
     });
 
-    const unsubscribeOutput = window.castApi.onNdiOutputStateChanged(setNdiOutputStateValue);
-    const unsubscribeDiagnostics = window.castApi.onNdiDiagnosticsChanged((diagnostics) => {
+    const unsubscribeOutput = castApi.onNdiOutputStateChanged(setNdiOutputStateValue);
+    const unsubscribeDiagnostics = castApi.onNdiDiagnosticsChanged((diagnostics) => {
       // Synthesize sender lifecycle events by diffing current diagnostics
       // against the previous snapshot — keeps the timeline in sync with
       // the main process without needing dedicated IPC events.
       const prev = lastSenderNamesRef.current;
-      for (const name of ['audience', 'stage'] as const) {
+      for (const name of NDI_OUTPUT_NAMES) {
         const sender = diagnostics.senders[name];
         const previousName = prev[name];
         const nextName = sender?.senderName ?? null;
         if (previousName === nextName) continue;
         if (!previousName && nextName) {
-          recordObsEvent('ndi', 'Sender created', { output: name, senderName: nextName });
+          record('ndi', 'Sender created', { output: name, senderName: nextName });
         } else if (previousName && !nextName) {
-          recordObsEvent('ndi', 'Sender destroyed', { output: name, senderName: previousName });
+          record('ndi', 'Sender destroyed', { output: name, senderName: previousName });
         } else if (previousName && nextName) {
-          recordObsEvent('ndi', 'Sender renamed', { output: name, from: previousName, to: nextName });
+          record('ndi', 'Sender renamed', { output: name, from: previousName, to: nextName });
         }
         prev[name] = nextName;
       }
       if (diagnostics.lastError && diagnostics.lastError !== lastErrorRef.current) {
-        recordObsEvent('error', 'NDI error', { error: diagnostics.lastError }, 'error');
+        record('error', 'NDI error', { error: diagnostics.lastError }, 'error');
       }
       lastErrorRef.current = diagnostics.lastError;
       setNdiDiagnostics(diagnostics);
     });
-    const unsubscribeDerivativeProgress = window.castApi.onMediaDerivativeProgress((progress) => {
+    const unsubscribeDerivativeProgress = castApi.onMediaDerivativeProgress((progress) => {
       if (progress.patch) {
         void applyPatchLocally(progress.patch).catch((error) => {
           console.error('[AppProvider] Failed to apply media derivative patch:', error);
@@ -136,18 +119,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // media task is running), and the slot already has exactly the wanted
     // behavior — subordinate to an explicit operation or persistence
     // messaging, and reset to "Ready" once its own statusText goes null.
-    const unsubscribeLibraryProgress = window.castApi.onMediaLibraryProgress((progress) => {
+    const unsubscribeLibraryProgress = castApi.onMediaLibraryProgress((progress) => {
       if (progress.patch) {
         // Applying the patch is what keeps the renderer's snapshot in step
         // with the rows main just repointed to their library copy — without
         // it, undo could resurrect a stale external path.
-        void applyPatchLocally(progress.patch).catch((error) => {
+        void applyPatchLocally(progress.patch, 'library', progress.previousSrc).catch((error) => {
           console.error('[AppProvider] Failed to apply media library patch:', error);
         });
       }
       setMediaDerivativeStatusText(progress.statusText);
     });
-    const unsubscribePersistenceProgress = window.castApi.onPersistenceProgress(handlePersistenceProgress);
+    const unsubscribePersistenceProgress = castApi.onPersistenceProgress(handlePersistenceProgress);
     return () => {
       unsubscribeOutput();
       unsubscribeDiagnostics();
@@ -155,7 +138,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       unsubscribeLibraryProgress();
       unsubscribePersistenceProgress();
     };
-  }, [applyPatchLocally, handlePersistenceProgress, setMediaDerivativeStatusText, setNdiDiagnostics, setNdiOutputConfigsState, setNdiOutputStateValue]);
+  }, [applyPatchLocally, handlePersistenceProgress, record, setMediaDerivativeStatusText, setNdiDiagnostics, setNdiOutputConfigsState, setNdiOutputStateValue]);
 
   return <>{children}</>;
 }
@@ -170,11 +153,12 @@ export function useCast(): CastSlice {
       snapshotLoadError: s.snapshotLoadError,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
+      undoLabel: s.undoLabel,
+      redoLabel: s.redoLabel,
       mutate: s.mutate,
       mutatePatch: s.mutatePatch,
+      mutateWithResult: s.mutateWithResult,
       applyPatchLocally: s.applyPatchLocally,
-      beginHistoryBatch: s.beginHistoryBatch,
-      endHistoryBatch: s.endHistoryBatch,
       undo: s.undo,
       redo: s.redo,
       runOperation: s.runOperation,
@@ -200,21 +184,24 @@ export function useTheme(): ThemeSlice {
 export function useNdi(): NdiSlice {
   const outputConfigs = useAppStore((s) => s.ndiOutputConfigs);
   const outputState = useAppStore((s) => s.ndiOutputState);
-  const setOutputEnabled = useAppStore((s) => s.setNdiOutputEnabled);
-  const toggleAudienceOutput = useAppStore((s) => s.toggleAudienceOutput);
-  const toggleStageOutput = useAppStore((s) => s.toggleStageOutput);
+  const setStoreOutputEnabled = useAppStore((s) => s.setNdiOutputEnabled);
+  const { record } = useObservabilityPort();
+  const setOutputEnabled = useCallback((name: NdiOutputName, enabled: boolean) => {
+    record('ndi', `NDI output ${enabled ? 'enabled' : 'disabled'}`, { name });
+    void setStoreOutputEnabled(name, enabled).catch((error) => {
+      record('error', 'Failed to toggle NDI output', { name, enabled, error: String(error) }, 'error');
+    });
+  }, [record, setStoreOutputEnabled]);
   const updateOutputConfig = useAppStore((s) => s.updateNdiOutputConfig);
   return useMemo(
     () => ({
       state: { outputConfigs, outputState },
       actions: {
         setOutputEnabled,
-        toggleAudienceOutput,
-        toggleStageOutput,
         updateOutputConfig,
       },
     }),
-    [outputConfigs, outputState, setOutputEnabled, toggleAudienceOutput, toggleStageOutput, updateOutputConfig],
+    [outputConfigs, outputState, setOutputEnabled, updateOutputConfig],
   );
 }
 
@@ -226,6 +213,7 @@ export function useStatusBarState(): StatusBarStateSlice {
       isRunningOperation: s.isRunningOperation,
       operationText: s.operationText,
       statusText: s.statusText,
+      statusSeq: s.statusSeq,
     })),
   );
 }
@@ -234,17 +222,14 @@ export function useNdiDiagnostics(): NdiDiagnostics | null {
   return useAppStore((s) => s.ndiDiagnostics);
 }
 
-export function useNdiLiveState(): NdiLiveStateSlice {
-  return useAppStore(
-    useShallow((s) => ({
-      audienceLive: isSenderLive(s.ndiDiagnostics?.senders.audience ?? null),
-      stageLive: isSenderLive(s.ndiDiagnostics?.senders.stage ?? null),
-    })),
-  );
-}
-
-function isSenderLive(sender: NdiDiagnostics['senders']['audience'] | null): boolean {
-  if (!sender) return false;
-  if (sender.connectionCount === 0) return false;
-  return sender.performance.framesSent > 0;
+/**
+ * The single reading of each NDI output (off / ready / live / unavailable),
+ * shared by the toolbar toggles, the status bar and the menu. Selects by string
+ * key so per-frame diagnostics updates do not re-render subscribers.
+ */
+export function useNdiOutputStatus(): Record<NdiOutputName, NdiOutputStatus> {
+  const keys = useAppStore(useShallow((s) => (
+    ndiOutputRecord((name) => ndiOutputStatusKey(deriveNdiOutputStatus(name, s.ndiOutputState, s.ndiDiagnostics)))
+  )));
+  return useMemo(() => ndiOutputRecord((name) => ndiOutputStatusFromKey(keys[name])), [keys]);
 }

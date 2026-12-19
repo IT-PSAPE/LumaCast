@@ -17,6 +17,11 @@ interface StagedCollectionResult<T extends { id: Id }> {
   currentItem: T | null;
   hasPendingChanges: boolean;
   isPushingChanges: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoDraft: () => void;
+  redoDraft: () => void;
+  withHistoryBatch: <R>(batchId: string | undefined, action: () => R) => R;
   setCurrentItemId: React.Dispatch<React.SetStateAction<Id | null>>;
   setStagedItems: React.Dispatch<React.SetStateAction<T[] | null>>;
   setIsPushingChanges: (value: boolean) => void;
@@ -29,7 +34,60 @@ export function useStagedCollection<T extends { id: Id }>({
   workbenchModeKey,
   currentWorkbenchMode,
 }: StagedCollectionConfig<T>): StagedCollectionResult<T> {
-  const [stagedItems, setStagedItems] = useState<T[] | null>(null);
+  const [stagedItems, setStagedItemsRaw] = useState<T[] | null>(null);
+  const stagedItemsRef = useRef<T[] | null>(null);
+  const persistedItemsRef = useRef(persistedItems);
+  stagedItemsRef.current = stagedItems;
+  persistedItemsRef.current = persistedItems;
+  const pastRef = useRef<T[][]>([]);
+  const futureRef = useRef<T[][]>([]);
+  const activeBatchRef = useRef<string | null>(null);
+  const lastBatchRef = useRef<string | null>(null);
+  const withHistoryBatch = useCallback(<R,>(batchId: string | undefined, action: () => R): R => {
+    const previous = activeBatchRef.current;
+    activeBatchRef.current = batchId ?? null;
+    try { return action(); } finally { activeBatchRef.current = previous; }
+  }, []);
+  const [, setHistoryRevision] = useState(0);
+  const setStagedItems = useCallback<React.Dispatch<React.SetStateAction<T[] | null>>>((value) => {
+    const current = stagedItemsRef.current;
+    const next = typeof value === 'function' ? value(current) : value;
+    if (next === current) return;
+    if (next === null) {
+      pastRef.current = [];
+      futureRef.current = [];
+      lastBatchRef.current = null;
+    } else if (collectionSignature(next, signatureOf) !== collectionSignature(current ?? persistedItemsRef.current, signatureOf)) {
+      const batchId = activeBatchRef.current;
+      if (!batchId || batchId !== lastBatchRef.current) {
+        pastRef.current.push(current ?? persistedItemsRef.current);
+        if (pastRef.current.length > 100) pastRef.current.shift();
+        futureRef.current = [];
+      }
+      lastBatchRef.current = batchId;
+    }
+    stagedItemsRef.current = next;
+    setStagedItemsRaw(next);
+    setHistoryRevision((revision) => revision + 1);
+  }, [signatureOf]);
+  const undoDraft = useCallback(() => {
+    const previous = pastRef.current.pop();
+    if (!previous) return;
+    lastBatchRef.current = null;
+    futureRef.current.push(stagedItemsRef.current ?? persistedItemsRef.current);
+    stagedItemsRef.current = previous;
+    setStagedItemsRaw(previous);
+    setHistoryRevision((revision) => revision + 1);
+  }, []);
+  const redoDraft = useCallback(() => {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    lastBatchRef.current = null;
+    pastRef.current.push(stagedItemsRef.current ?? persistedItemsRef.current);
+    stagedItemsRef.current = next;
+    setStagedItemsRaw(next);
+    setHistoryRevision((revision) => revision + 1);
+  }, []);
   const [currentItemId, setCurrentItemId] = useState<Id | null>(null);
   const [isPushingChanges, setIsPushingChanges] = useState(false);
   const previousWorkbenchModeRef = useRef(currentWorkbenchMode);
@@ -76,6 +134,11 @@ export function useStagedCollection<T extends { id: Id }>({
     currentItem,
     hasPendingChanges,
     isPushingChanges,
+    canUndo: pastRef.current.length > 0,
+    canRedo: futureRef.current.length > 0,
+    undoDraft,
+    redoDraft,
+    withHistoryBatch,
     setCurrentItemId,
     setStagedItems,
     setIsPushingChanges,

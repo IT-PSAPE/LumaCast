@@ -5,9 +5,10 @@ name: CI
 # workspaces the change actually touches (tool/ci/affected-apps.mjs) and only
 # those apps' pipelines run. A change under apps/<app> selects that app; a
 # change under packages/<pkg> selects every app that imports the package,
-# directly or through other packages; shared tooling selects every app; and
-# documentation selects none. The per-app pipeline itself lives in
-# ci-release.yml and is never triggered directly.
+# directly or through other packages; a package missing from head selects every
+# app because its former dependents are unknown. Shared tooling selects every
+# app; documentation selects none. ci-validate.yml owns read-only validation;
+# release-enabled apps wrap it with ci-release.yml. Neither is triggered directly.
 #
 # Baseline for a push: the head of the last successful push run of this
 # workflow on the branch, so an app whose run failed is retried by the next
@@ -16,7 +17,7 @@ name: CI
 #
 # Manual runs choose their apps: `all` (default), a comma-separated list such as
 # `cast,flux`, or `affected` to apply the same detection as a push. A manual run
-# on main also packages and publishes each selected app whose manifest version
+# on main also packages and publishes each selected release-enabled app whose manifest version
 # is unpublished and newer than its latest release, but only when `release` is
 # checked; otherwise it is CI-only.
 
@@ -28,12 +29,21 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,chord).
+        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,chord,recast,soundboard,stream).
         required: false
         default: all
         type: string
+      cast_resources:
+        description: Build Cast engines or check selected Cast and Cloud installers without publishing.
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - build-engines
+          - package
       release:
-        description: Package and publish each selected app whose manifest version is not yet released (main only).
+        description: Publish eligible selected apps on main (Cast, Cloud, Flux, Chord).
         required: false
         default: false
         type: boolean
@@ -48,6 +58,7 @@ jobs:
   detect:
     name: Detect affected apps
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
@@ -56,19 +67,25 @@ jobs:
       cloud: ${{ steps.affected.outputs.cloud }}
       flux: ${{ steps.affected.outputs.flux }}
       chord: ${{ steps.affected.outputs.chord }}
+      soundboard: ${{ steps.affected.outputs.soundboard }}
+      stream: ${{ steps.affected.outputs.stream }}
+      recast: ${{ steps.affected.outputs.recast }}
       apps: ${{ steps.affected.outputs.apps }}
       any: ${{ steps.affected.outputs.any }}
 
     steps:
       - name: Checkout history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
+
+      - name: Warn when the prebuilt NDI addon is stale
+        run: node tool/ci/check-ndi-prebuilt.mjs
 
       - name: Resolve baseline
         id: baseline
@@ -81,9 +98,15 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REQUESTED_APPS: ${{ inputs.apps }}
           BRANCH: ${{ github.ref_name }}
+          CAST_RESOURCES: ${{ inputs.cast_resources }}
+          PUBLISH: ${{ inputs.release }}
         run: |
           set -euo pipefail
 
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$PUBLISH" == true && "${CAST_RESOURCES:-none}" != none ]]; then
+            echo "::error::Cast preparation cannot be combined with publishing."
+            exit 1
+          fi
           MODE="diff"
           BASE=""
           HEAD="$GITHUB_SHA"
@@ -143,6 +166,46 @@ jobs:
             node tool/ci/affected-apps.mjs --base "$BASE" --head "$HEAD" --format github | tee -a "$GITHUB_OUTPUT"
           fi
 
+  cast-engines:
+    name: Build Cast media engine (${{ matrix.target }})
+    needs: detect
+    if: github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'build-engines' && !inputs.release && needs.detect.outputs.cast == 'true'
+    runs-on: ubuntu-24.04
+    # Keep Linux compatible with glibc 2.35 while using current MinGW tools for Windows.
+    container: ${{ matrix.target == 'linux' && 'ubuntu:22.04' || 'ubuntu:24.04' }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, win32]
+    steps:
+      - name: Install build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl git python3 build-essential patch nasm ninja-build pkg-config cmake
+          if [[ "${{ matrix.target }}" == win32 ]]; then
+            apt-get install -y g++-mingw-w64-x86-64-posix
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Compile from pinned sources
+        shell: bash
+        run: bash tool/release/ffmpeg/build-x64.sh "${{ matrix.target }}" "$RUNNER_TEMP/output"
+      - name: Archive engine and corresponding source
+        shell: bash
+        run: tar -C "$RUNNER_TEMP/output" -czf "$RUNNER_TEMP/ffmpeg-${{ matrix.target }}.tar.gz" ffmpeg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ffmpeg-${{ matrix.target }}-x64
+          path: ${{ runner.temp }}/ffmpeg-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   cast:
     name: Cast
     needs: detect
@@ -150,6 +213,7 @@ jobs:
     uses: ./.github/workflows/ci-release.yml
     with:
       app: cast
+      preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
     permissions:
       contents: write
@@ -168,6 +232,7 @@ jobs:
     uses: ./.github/workflows/ci-release.yml
     with:
       app: cloud
+      preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
     permissions:
       contents: write
@@ -206,6 +271,86 @@ jobs:
       group: app-chord-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+  # These apps share validation, while their native packaging and release
+  # policies remain outside the automatic publishing pipeline.
+  soundboard:
+    name: Soundboard
+    needs: detect
+    if: needs.detect.outputs.soundboard == 'true'
+    uses: ./.github/workflows/ci-validate.yml
+    with:
+      app: soundboard
+    permissions:
+      contents: read
+    concurrency:
+      group: app-soundboard-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+  stream:
+    name: Stream
+    needs: detect
+    if: needs.detect.outputs.stream == 'true'
+    uses: ./.github/workflows/ci-validate.yml
+    with:
+      app: stream
+    permissions:
+      contents: read
+    concurrency:
+      group: app-stream-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+  recast:
+    name: Recast
+    needs: detect
+    if: needs.detect.outputs.recast == 'true'
+    uses: ./.github/workflows/ci-validate.yml
+    with:
+      app: recast
+    permissions:
+      contents: read
+    concurrency:
+      group: app-recast-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+  # Measure the complete suite once, independent of the selected apps.
+  coverage:
+    name: Coverage
+    needs: detect
+    if: needs.detect.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Select declared npm
+        run: npm run ci:setup-npm
+
+      - name: Install dependencies
+        run: npm run ci:install
+
+      - name: Whole-suite unit tests with coverage
+        run: node tool/ci/run.mjs --all --only coverage
+
+      - name: Verify the portable playback package
+        run: npm run verify:portable --workspace @lumacast/playback
+
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-summary
+          if-no-files-found: warn
+          retention-days: 14
+          path: coverage/coverage-summary.json
+
   # A single required status for branch protection: green when every selected
   # app passed, and also when nothing was selected (documentation-only change).
   summary:
@@ -213,35 +358,29 @@ jobs:
     needs:
       - detect
       - cast
+      - cast-engines
       - cloud
       - flux
       - chord
+      - soundboard
+      - stream
+      - recast
+      - coverage
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
       - name: Evaluate app results
         shell: bash
         env:
-          APPS: ${{ needs.detect.outputs.apps }}
-          DETECT: ${{ needs.detect.result }}
-          CAST: ${{ needs.cast.result }}
-          CLOUD: ${{ needs.cloud.result }}
-          FLUX: ${{ needs.flux.result }}
-          CHORD: ${{ needs.chord.result }}
-        run: |
-          set -euo pipefail
-          echo "Selected apps: ${APPS:-[]}"
-          echo "detect=$DETECT cast=$CAST cloud=$CLOUD flux=$FLUX chord=$CHORD"
-          if [ "$DETECT" != "success" ]; then
-            echo "::error::Affected-app detection failed."
-            exit 1
-          fi
-          for result in "$CAST" "$CLOUD" "$FLUX" "$CHORD"; do
-            case "$result" in
-              success|skipped) ;;
-              *)
-                echo "::error::An app pipeline ended with '$result'."
-                exit 1
-                ;;
-            esac
-          done
+          CI_JOB_RESULTS: ${{ toJSON(needs) }}
+          CHECK_INSTALLERS: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' }}
+        run: node tool/ci/check-results.mjs

@@ -17,7 +17,7 @@ export function SourcePlaybackSection() {
     <SectionShell title="Source playback" subtitle="DOM video quality samples plus canvas video-pool counts from current APIs.">
       {list.length === 0 ? (
         <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded border border-secondary px-3 py-2 text-sm text-secondary md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-control border border-secondary px-3 py-2 text-body-sm text-secondary md:grid-cols-4">
             <Stat label="DOM videos mounted" value="0" />
             <Stat label="Canvas layer videos" value={formatNumber(videoPool.layerVideoCount)} />
             <Stat label="Canvas detached videos" value={formatNumber(videoPool.detachedVideoCount)} />
@@ -29,11 +29,11 @@ export function SourcePlaybackSection() {
             <Stat label="Canvas warm misses" value={formatNumber(videoPool.warmMissCount)} />
             <Stat label="Canvas warm wasted" value={formatNumber(videoPool.warmWastedCount)} />
           </div>
-          <p className="text-sm text-tertiary">No video elements in the DOM.</p>
+          <p className="text-body-sm text-tertiary">No video elements in the DOM.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded border border-secondary px-3 py-2 text-sm text-secondary md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-control border border-secondary px-3 py-2 text-body-sm text-secondary md:grid-cols-5">
             <Stat label="DOM videos mounted" value={formatNumber(mountedCount)} />
             <Stat label="DOM playing" value={formatNumber(playingCount)} />
             <Stat label="DOM resident" value={formatNumber(residentCount)} />
@@ -53,12 +53,12 @@ export function SourcePlaybackSection() {
               ? (video.droppedVideoFrames / video.totalVideoFrames) * 100
               : 0;
             return (
-              <div key={video.elementKey} className="rounded border border-secondary px-3 py-2">
+              <div key={video.elementKey} className="rounded-control border border-secondary px-3 py-2">
                 <div className="flex items-center justify-between gap-3 pb-1">
-                  <span className="truncate text-sm font-medium text-primary">{video.label}</span>
-                  <span className="text-xs text-tertiary">{video.isPlaying ? 'playing' : 'paused'}</span>
+                  <span className="truncate text-label-sm text-primary">{video.label}</span>
+                  <span className="text-body-sm text-tertiary">{video.isPlaying ? 'playing' : 'paused'}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-4">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-4">
                   <Stat label="Decoded fps" value={video.decodedFps.toFixed(1)} highlight={video.isPlaying && video.decodedFps < 24} />
                   <Stat label="Total frames" value={formatNumber(video.totalVideoFrames)} />
                   <Stat label="Dropped" value={`${formatNumber(video.droppedVideoFrames)} (${dropRate.toFixed(2)}%)`} highlight={dropRate > 1} />

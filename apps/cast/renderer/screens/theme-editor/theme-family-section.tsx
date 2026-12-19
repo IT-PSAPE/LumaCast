@@ -1,6 +1,5 @@
 import type { ThemeOwnerType } from '@lumacast/composition';
-import { Plus } from 'lucide-react';
-import { Label } from '@lumacast/ui';
+import { Button, EmptyState, Label, Plus } from '@lumacast/ui';
 import { useThemeEditorScreen } from './screen-context';
 import { ThemeFamilyList } from './theme-family-list';
 
@@ -27,17 +26,16 @@ function ThemeFamily({ themeType, heading, createLabel }: {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label.xs className="px-1 text-tertiary">{heading}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{heading}</Label.sm>
       {themes.length === 0 ? (
-        <button
-          type="button"
-          onClick={() => actions.createTheme(themeType)}
-          aria-label={`Create ${createLabel} theme`}
-          className="flex w-full items-center justify-center gap-1.5 rounded-xs border border-dashed border-tertiary/70 px-2 py-2.5 text-tertiary transition-colors hover:border-secondary hover:text-secondary focus-visible:ring-2 focus-visible:ring-brand"
-        >
-          <Plus size={14} strokeWidth={1.75} aria-hidden />
-          <span className="text-xs">Create {createLabel} theme</span>
-        </button>
+        <EmptyState.Root variant="dropzone">
+          <EmptyState.Action>
+            <Button onClick={() => actions.createTheme(themeType)} label={`Create ${createLabel} theme`}>
+              <Plus aria-hidden />
+              Create {createLabel} theme
+            </Button>
+          </EmptyState.Action>
+        </EmptyState.Root>
       ) : (
         <ThemeFamilyList themeType={themeType} themes={themes} />
       )}

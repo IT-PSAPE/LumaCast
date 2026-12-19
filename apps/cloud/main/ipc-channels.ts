@@ -18,6 +18,7 @@ export const IPC_CHANNELS = {
   open: 'suite-open',
   reveal: 'suite-reveal',
   openReleaseNotes: 'suite-open-release-notes',
+  openLogs: 'cloud-open-logs',
   checkForSelfUpdate: 'cloud-check-for-update',
   installSelfUpdate: 'cloud-install-update',
 } as const;

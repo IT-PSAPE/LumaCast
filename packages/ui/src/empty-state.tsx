@@ -1,9 +1,27 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from './cn';
+import { cv } from './cv';
+import { Label, Body } from './text';
 
-function Root({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+const rootStyles = cv({
+  base: 'flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center',
+  variants: {
+    // `dropzone` outlines the empty region so it reads as a target for dropped files.
+    variant: { plain: '', dropzone: 'rounded-container border border-dashed border-primary' },
+    fill: { true: 'size-full min-h-0 min-w-0 justify-center-safe overflow-y-auto *:shrink-0', false: '' },
+  },
+  defaultVariants: { variant: 'plain', fill: false },
+});
+
+export interface EmptyStateRootProps extends HTMLAttributes<HTMLDivElement> {
+  variant?: 'plain' | 'dropzone';
+  /** Fills a bounded content area so the message centers across the entire pane. */
+  fill?: boolean;
+}
+
+function Root({ variant, fill, className, ...props }: EmptyStateRootProps) {
   return (
-    <div className={cn('flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center', className)} {...props} />
+    <div className={rootStyles({ variant, fill, className })} {...props} />
   );
 }
 
@@ -13,21 +31,21 @@ function Icon({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-function Title({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
+function Title({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return (
-    <p className={cn('max-w-[16rem] text-xs font-medium text-secondary', className)} {...props} />
+    <Label.md tone="secondary" weight="strong" className={cn('max-w-empty-state-copy whitespace-normal text-center wrap-anywhere', className)} {...props} />
   );
 }
 
 function Description({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className={cn('max-w-[16rem] text-xs text-tertiary', className)} {...props} />
+    <Body.md tone="muted" className={cn('max-w-empty-state-copy text-center wrap-anywhere', className)} {...props} />
   );
 }
 
 function Action({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('mt-1 flex items-center gap-2', className)} {...props} />
+    <div className={cn('mt-1 flex flex-wrap items-center justify-center gap-2', className)} {...props} />
   );
 }
 

@@ -1,34 +1,31 @@
-import { useCallback } from 'react';
-import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { useStageEditor } from '@renderer/contexts/asset-editor/asset-editor-context';
+import { ResourceList } from '../shared/resource-list';
+import { ResourceListItem } from '../shared/resource-list-item';
 import { useStageEditorScreen } from './screen-context';
-import { StageListItem } from './stage-list-item';
-
-const stageId = (stage: ReturnType<typeof useStageEditorScreen>['state']['stages'][number]) => stage.id;
 
 export function StageList() {
-  const { state } = useStageEditorScreen();
-  const { reorderStage } = useStageEditor();
-
-  const commitReorder = useCallback(
-    // Unguarded: a rejection is what reverts the optimistic order.
-    ({ id, toIndex }: SortableOrderCommit) => reorderStage(id, toIndex),
-    [reorderStage],
-  );
-
-  const { items: stages, dnd } = useSortableOrder({
-    items: state.stages,
-    getId: stageId,
-    commit: commitReorder,
-  });
-
+  const { state, actions } = useStageEditorScreen();
+  const { reorderStage, duplicateStage, deleteStage, requestNameFocus } = useStageEditor();
   return (
-    <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label="Stages">
-        {stages.map((stage, index) => (
-          <StageListItem key={stage.id} stage={stage} index={index} isActive={state.currentStageId === stage.id} />
-        ))}
-      </div>
-    </SortableList.Root>
+    <ResourceList
+      items={state.stages}
+      currentId={state.currentStageId}
+      scope="stage-editor"
+      ariaLabel="Stages"
+      reorder={reorderStage}
+      onOpen={actions.selectStage}
+      renderRow={(stage, row) => (
+        <ResourceListItem
+          {...row}
+          id={stage.id}
+          name={stage.name}
+          noun="stage"
+          preview={{ width: stage.width, height: stage.height, background: stage.background ?? null, elements: stage.elements }}
+          onDuplicate={duplicateStage}
+          onDelete={deleteStage}
+          onRename={requestNameFocus}
+        />
+      )}
+    />
   );
 }

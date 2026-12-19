@@ -1,6 +1,6 @@
 # Lensfun calibration data
 
-`profiles.json` is a transformed subset of the Lensfun contributors' database, from https://github.com/lensfun/lensfun at revision `7314a049f33b89f8a59ae3d7c65a086cc1a85dc6`.
+The calibration profiles embedded in the imaging runtime are a transformed subset of the Lensfun contributors' database, from https://github.com/lensfun/lensfun at revision `7314a049f33b89f8a59ae3d7c65a086cc1a85dc6`.
 
 The database and this adaptation are licensed under **Creative Commons Attribution-ShareAlike 3.0 Unported**. Full terms are in `COPYING`. Attribution: Lensfun project and its database contributors, https://lensfun.github.io/.
 

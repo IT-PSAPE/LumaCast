@@ -1,17 +1,26 @@
 name: App CI and Release
 
-# Common CI and release pipeline for every application workspace. Only the gating
+# CI and publishing wrapper for release-enabled apps. Only the gating
 # workflow, ci.yml, calls it, once per app the change affects, with the `app` input;
 # nothing else may call it. Each app owns `apps/<app>/package.json` as the single
 # source of its release version and publishes under its own `<app>-v<version>`
 # tag and `<app>-feed` update feed.
 on:
   workflow_call:
+    outputs:
+      package_result:
+        description: Result of the complete installer matrix for the selected app.
+        value: ${{ jobs.package.outputs.package_result }}
     inputs:
       app:
-        description: Application workspace to validate and release (cast, cloud, flux, or chord).
+        description: Application workspace to validate. Publishing remains limited to release-enabled apps.
         required: true
         type: string
+      preflight:
+        description: Build installers on a manual run without signing, uploading or publishing.
+        required: false
+        default: false
+        type: boolean
       release:
         description: A manual dispatch packages and publishes only when this is true.
         required: false
@@ -26,85 +35,44 @@ env:
 
 jobs:
   validate:
-    name: ${{ inputs.app }} validate
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Resolve app manifest
-        shell: bash
-        env:
-          APP: ${{ inputs.app }}
-        run: |
-          set -euo pipefail
-          case "$APP" in
-            cast|cloud|flux|chord) ;;
-            *)
-              echo "::error::Unsupported app '$APP'; expected cast, cloud, flux, or chord."
-              exit 1
-              ;;
-          esac
-          if [ ! -f "apps/$APP/package.json" ]; then
-            echo "::error::apps/$APP/package.json is missing; the app manifest owns the release version."
-            exit 1
-          fi
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install Playwright browser dependencies
-        if: inputs.app == 'cast'
-        run: npx playwright install --with-deps chromium
-
-      - name: Configure Electron sandbox helper
-        if: inputs.app == 'cast'
-        run: |
-          sudo chown root:root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-
-      # One definition of "CI passes": tool/ci/run.mjs runs the same typecheck,
-      # architecture, scoped unit, native, build, and end-to-end steps here and
-      # on a developer machine (`npm run ci -- --app <app> --e2e`).
-      - name: Validate ${{ inputs.app }}
-        run: node tool/ci/run.mjs --app ${{ inputs.app }} --e2e
+    uses: ./.github/workflows/ci-validate.yml
+    with:
+      app: ${{ inputs.app }}
 
   native-gpu:
     name: Cast native GPU ${{ matrix.platform }}
     if: inputs.app == 'cast'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: windows-latest, platform: windows }
-          - { os: macos-14, platform: macos }
+          - { os: macos-15, platform: macos }
           - { os: ubuntu-latest, platform: linux }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Setup Python on Windows
         if: matrix.platform == 'windows'
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - name: Install Linux graphics headers
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev
+      - name: Select declared npm
+        run: npm run ci:setup-npm
+
       - name: Install dependencies
-        run: npm ci
+        run: npm run ci:install
+      - name: Prepare app Electron
+        run: node tool/ci/prepare-electron.mjs --app cast
       - name: Build native NDI addon
         run: npm run build:ndi-native
       - name: Verify addon exports
@@ -118,10 +86,13 @@ jobs:
     needs: [validate, native-gpu]
     if: >-
       always() && needs.validate.result == 'success' &&
+      needs.validate.outputs.release_app == 'true' &&
       (inputs.app != 'cast' || needs.native-gpu.result == 'success') &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
+      ((github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && (inputs.app == 'cast' || inputs.app == 'cloud')))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       app: ${{ steps.detect.outputs.app }}
       version: ${{ steps.detect.outputs.version }}
@@ -134,11 +105,17 @@ jobs:
 
     steps:
       - name: Checkout history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
       - name: Detect stable version increase
+        if: ${{ !inputs.preflight }}
         id: detect
         shell: bash
         env:
@@ -218,7 +195,7 @@ jobs:
           # Every app packages Windows, macOS, and Linux with the same formula.
           # Signing secrets are optional; unsigned artifacts are produced when
           # they are absent. Only Cast builds the native NDI addon.
-          MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win"},{"os":"macos-14","platform":"macos","builder_flag":"--mac"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux"}]}'
+          MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win","bundle_prefix":"WINDOWS"},{"os":"macos-15","platform":"macos","builder_flag":"--mac","bundle_prefix":"MACOS"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux","bundle_prefix":"LINUX"}]}'
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   package:
@@ -226,21 +203,37 @@ jobs:
     needs:
       - validate
       - detect
-    if: needs.detect.outputs.should_release == 'true'
+    # The Cast-only GPU job is skipped for Cloud. Require the actual gate
+    # and validation results instead of implicit success across all ancestors.
+    if: >-
+      !cancelled() && needs.validate.result == 'success' && needs.detect.result == 'success' &&
+      (needs.detect.outputs.should_release == 'true' || inputs.preflight)
+    # GitHub denies read-only tokens access to unpublished release assets.
+    # Only main releases and manual installer checks can reach this job.
+    # Keep checkout credentials ephemeral and scope the download token to preparation.
+    permissions:
+      contents: write
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    outputs:
+      package_result: ${{ steps.verify.outputs.package_result }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.detect.outputs.packaging_matrix) }}
 
     env:
       APP: ${{ inputs.app }}
+      LUMASTREAM_GOOGLE_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_GOOGLE_CLIENT_ID || '' }}
+      LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID || '' }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -248,29 +241,50 @@ jobs:
 
       - name: Setup Python on Windows
         if: matrix.platform == 'windows'
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
+      - name: Select declared npm
+        run: npm run ci:setup-npm
+
       - name: Install dependencies
-        run: npm ci
+        run: npm run ci:install
+
+      - name: Prepare app Electron
+        run: node tool/ci/prepare-electron.mjs
 
       - name: Ensure native packages
         run: npm run ensure:native-deps
 
       - name: Install Linux graphics headers
         if: inputs.app == 'cast' && matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev
+        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev binutils
 
       - name: Build native NDI addon
         if: inputs.app == 'cast'
         run: npm run build:ndi-native
 
+      - name: Prepare approved Cast Stream resources
+        if: inputs.app == 'cast'
+        env:
+          CAST_RELEASE_BUNDLE_URL: ${{ vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)] }}
+          CAST_RELEASE_BUNDLE_SHA256: ${{ vars[format('CAST_{0}_BUNDLE_SHA256', matrix.bundle_prefix)] }}
+          CAST_RELEASE_BUNDLE_TOKEN: >-
+            ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], format('https://api.github.com/repos/{0}/releases/assets/', github.repository))
+              && github.token || (startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '') }}
+        run: node packages/stream-host/script/prepare-cast-release.mjs
+
       - name: Build application
         run: npm run build:${{ inputs.app }}
 
+      - name: Disable signing during installer checks
+        if: inputs.preflight
+        shell: bash
+        run: echo 'CSC_IDENTITY_AUTO_DISCOVERY=false' >> "$GITHUB_ENV"
+
       - name: Configure macOS signing
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && !inputs.preflight
         shell: bash
         env:
           APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
@@ -290,11 +304,11 @@ jobs:
             } >> "$GITHUB_ENV"
           else
             echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::warning::Apple signing secrets are absent; producing unsigned macOS artifacts."
+            echo "::warning title=Unsigned macOS release::Apple signing secrets (APPLE_CSC_LINK and related) are absent, so this macOS build is unsigned and not notarized. Gatekeeper will warn users and macOS auto-update can fail. The release still publishes by owner decision."
           fi
 
       - name: Configure Windows signing
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && !inputs.preflight
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -308,17 +322,58 @@ jobs:
             } >> "$GITHUB_ENV"
           else
             echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::warning::Windows signing secrets are absent; producing unsigned Windows artifacts."
+            echo "::warning title=Unsigned Windows release::Windows signing secrets (WIN_CSC_LINK) are absent, so this Windows build is unsigned and SmartScreen will warn users. The release still publishes by owner decision."
           fi
 
       - name: Package application
+        working-directory: apps/${{ inputs.app }}
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: npx electron-builder --projectDir "apps/$APP" --publish never ${{ matrix.builder_flag }}
+        run: npx electron-builder --publish never ${{ matrix.builder_flag }}
+
+      - name: Verify macOS updater framework links
+        if: matrix.platform == 'macos' && (inputs.app == 'cast' || inputs.app == 'cloud')
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import os, pathlib, stat, zipfile
+          app = os.environ['APP']
+          archive, = (pathlib.Path('apps') / app / 'dist').glob('*.zip')
+          frameworks = ['Electron Framework']
+          if app == 'cast':
+              frameworks.append('ZoomSDK')
+          with zipfile.ZipFile(archive) as bundle:
+              for name in frameworks:
+                  root = f'Luma{app.title()}.app/Contents/Frameworks/{name}.framework'
+                  for entry in [name, 'Versions/Current']:
+                      item = bundle.getinfo(f'{root}/{entry}')
+                      if not stat.S_ISLNK(item.external_attr >> 16):
+                          raise SystemExit(f'Broken framework link in {archive.name}: {item.filename}')
+          PYTHON
+
+      - name: Verify installer and updater files
+        id: verify
+        if: inputs.preflight
+        shell: bash
+        working-directory: apps/${{ inputs.app }}/dist
+        run: |
+          set -euo pipefail
+          case "${{ matrix.platform }}" in
+            windows) assets=(latest.yml *.exe) ;;
+            macos) assets=(latest-mac.yml *.dmg *.zip) ;;
+            linux) assets=(latest-linux.yml *.AppImage *.deb) ;;
+            *) exit 1 ;;
+          esac
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty installer output $asset"
+              exit 1
+            fi
+          done
+          echo 'package_result=success' >> "$GITHUB_OUTPUT"
 
       - name: Upload packaged artifacts
-        uses: actions/upload-artifact@v7
+        if: ${{ !inputs.preflight }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ inputs.app }}-${{ matrix.platform }}
           if-no-files-found: error
@@ -337,8 +392,11 @@ jobs:
     needs:
       - detect
       - package
-    if: needs.detect.outputs.should_release == 'true'
+    if: >-
+      !cancelled() && needs.detect.result == 'success' && needs.package.result == 'success' &&
+      needs.detect.outputs.should_release == 'true' && !inputs.preflight
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -347,18 +405,54 @@ jobs:
       TAG: ${{ needs.detect.outputs.tag }}
 
     steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Download packaged artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           pattern: release-${{ needs.detect.outputs.app }}-*
           merge-multiple: true
+
+      - name: Check release installers and updater metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          for asset in latest.yml latest-mac.yml latest-linux.yml *.exe *.dmg *.zip *.AppImage *.deb; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty release asset $asset"
+              exit 1
+            fi
+          done
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
+      # Signs suite-manifest.json (every asset's name, size and SHA-512 plus the
+      # latest*.yml digests) with the pinned Ed25519 key so LumaCloud can prove
+      # a release is the owner's. Warning-only by owner decision: with
+      # no SUITE_MANIFEST_SIGNING_KEY secret the release publishes without a
+      # manifest. The key is only ever read from the environment, never echoed.
+      - name: Sign release manifest
+        shell: bash
+        env:
+          SUITE_MANIFEST_SIGNING_KEY: ${{ secrets.SUITE_MANIFEST_SIGNING_KEY }}
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: node tool/release/sign-manifest.mjs --app "$APP" --version "$VERSION" --tag "$TAG" --dir artifacts
 
       - name: Publish immutable version release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           MAKE_LATEST: ${{ inputs.app == 'cast' }}
+          # Signing stays warning-only by owner decision; the release notes
+          # say which platforms shipped unsigned so users are not surprised.
+          MAC_SIGNED: ${{ secrets.APPLE_CSC_LINK != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
           set -euo pipefail
 
@@ -380,10 +474,15 @@ jobs:
           if [ -n "$ROW" ]; then
             IS_DRAFT="$(printf '%s' "$ROW" | cut -f2)"
           else
+            UNSIGNED=""
+            [ "$MAC_SIGNED" = "true" ] || UNSIGNED="macOS"
+            [ "$WIN_SIGNED" = "true" ] || UNSIGNED="${UNSIGNED:+$UNSIGNED and }Windows"
+            printf '%s\n' "${UNSIGNED:+**Unsigned ${UNSIGNED} artifacts:** this release was built without code-signing credentials, so the operating system may warn when you open it (Gatekeeper on macOS, SmartScreen on Windows) and automatic updates may fail on ${UNSIGNED}.}" > "$RUNNER_TEMP/signing-notes.md"
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --draft \
               --generate-notes \
+              --notes-file "$RUNNER_TEMP/signing-notes.md" \
               --title "$TAG" \
               --target "$GITHUB_SHA" > /dev/null
             IS_DRAFT=true
@@ -415,6 +514,7 @@ jobs:
       needs.detect.result == 'success' &&
       (needs.release.result == 'success' || needs.release.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -425,17 +525,20 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
 
+      - name: Select declared npm
+        run: npm run ci:setup-npm
+
       - name: Install dependencies
-        run: npm ci
+        run: npm run ci:install
 
       - name: Guard feed update
         id: guard

@@ -1,0 +1,207 @@
+.source-properties-modal {
+  width: min(var(--spacing-width-xl), 94vw);
+  max-height: 90vh;
+}
+
+.sources-add-modal {
+  height: min(var(--spacing-overlay-height-lg), 90vh);
+  max-height: 90vh;
+}
+
+.sources-add-modal__body {
+  display: grid;
+  grid-template-columns: var(--spacing-width-xs) minmax(0, 1fr);
+  grid-template-areas: "create existing";
+  min-height: 0;
+  flex: 1;
+}
+
+.sources-add-modal__existing,
+.sources-add-modal__create {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.sources-add-modal__existing { grid-area: existing; }
+
+.sources-add-modal__create {
+  grid-area: create;
+  border-right: var(--stroke-hairline) solid var(--border-color-primary);
+}
+
+.sources-add-modal__section-heading {
+  display: flex;
+  min-height: var(--spacing-indicator-min);
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.sources-add-modal__filters {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.sources-add-modal__source-scroll,
+.sources-add-modal__create-scroll {
+  min-height: 0;
+  flex: 1;
+  border-top: var(--stroke-hairline) solid var(--border-color-primary);
+}
+
+.sources-add-modal__create-scroll [data-orientation="vertical"] {
+  opacity: .4;
+}
+
+.sources-add-modal__create-scroll [data-orientation="vertical"][data-hovering],
+.sources-add-modal__create-scroll [data-orientation="vertical"][data-scrolling] {
+  opacity: 1;
+}
+
+.sources-add-modal__source-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--spacing-width-xs), 1fr));
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+}
+
+.sources-add-modal__preview {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  color: var(--text-color-tertiary);
+}
+
+.sources-add-modal__preview-frame,
+.sources-add-modal__preview-color {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sources-add-modal__video-decoder {
+  position: absolute;
+  width: var(--stroke-hairline);
+  height: var(--stroke-hairline);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sources-add-modal__preview-color {
+  display: block;
+}
+
+.sources-add-modal__preview-fallback svg {
+  width: var(--spacing-icon-md);
+  height: var(--spacing-icon-md);
+}
+
+.sources-add-modal__preview-text {
+  display: -webkit-box;
+  max-width: 90%;
+  overflow: hidden;
+  color: var(--text-color-primary);
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  font-weight: var(--text-body-sm--font-weight);
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.sources-add-modal__create-group {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+
+.sources-add-modal__create-group + .sources-add-modal__create-group {
+  border-top: var(--stroke-hairline) solid var(--border-color-primary);
+}
+
+.sources-add-modal__composition-thumb {
+  display: block;
+  width: calc(calc(var(--spacing) * 8) + var(--space-2-5));
+  height: calc(var(--spacing) * 6);
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border-color-primary);
+  border-radius: var(--radius-hairline);
+  background: var(--color-black);
+}
+
+.sources-add-modal__unavailable {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  color: var(--text-color-tertiary);
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--text-caption--font-weight);
+}
+
+@media (max-width: 720px), (max-height: 560px) {
+  .sources-add-modal {
+    height: 90vh;
+  }
+
+  .sources-add-modal__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, .8fr);
+    grid-template-areas: "create" "existing";
+  }
+
+  .sources-add-modal__create {
+    border-right: 0;
+    border-bottom: var(--stroke-hairline) solid var(--border-color-primary);
+  }
+
+  .sources-add-modal__section-heading {
+    min-height: var(--spacing-toolbar-sm);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .sources-add-modal__filters {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+
+  .sources-add-modal__source-scroll,
+  .sources-add-modal__create-scroll {
+    border-top: 0;
+  }
+
+  .sources-add-modal__create-group {
+    align-content: start;
+  }
+
+  .sources-add-modal__create-group + .sources-add-modal__create-group {
+    border-top: 0;
+  }
+
+  .sources-add-modal__source-list {
+    grid-template-columns: repeat(auto-fill, minmax(var(--spacing-width-xs), 1fr));
+    padding: var(--space-2);
+  }
+}
+
+/* Package fields inside the properties panel: spacing between stacked controls
+   (zero specificity so legacy `.device-property` etc. margins still win), a
+   shared inline-label column so sliders and selects line up, and the volume
+   slider filling the row beside its mute button. */
+:where(.source-properties) > :not(.property-heading),
+:where(.filter-details) > :not(summary) { margin-top: var(--space-1); }
+.source-properties label[for] { min-width: calc(calc(var(--spacing) * 8) * 2); }
+.source-properties label[for] + div { min-width: 0; flex-grow: 1; }
+.volume-property > :first-child { min-width: 0; flex: 1; }

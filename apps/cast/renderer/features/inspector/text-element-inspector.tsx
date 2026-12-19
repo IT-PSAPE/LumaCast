@@ -1,202 +1,119 @@
-import type { StrokePosition, TextCaseTransform } from '@lumacast/composition';
-import { cn, SegmentedControl, EmptyState, Label } from '@lumacast/ui';
-import { ColorPicker } from '../../components/form/color-picker';
-import { FieldIcon, FieldInput, FieldSelect } from '../../components/form/field';
+import { AlignBottomSimple, AlignCenterVerticalSimple, AlignTopSimple } from '@phosphor-icons/react';
+import { Checkbox, ColorField, Field, InspectorField, InspectorSection, SegmentedControl, Select, Textarea, ToggleGroup, TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, TextB, TextItalic, TextStrikethrough, TextUnderline } from '@lumacast/ui';
+import { FieldInput } from '../../components/form/field';
+import { OutlineSection, ShadowSection } from './style-sections';
 import { useTextInspector } from './use-text-inspector';
 
-import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight,
-  AlignHorizontalSpaceBetween,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
-  Baseline, Bold, Italic,
-  MoveHorizontal,
-  MoveVertical,
-  Maximize2,
-  RulerDimensionLine,
-  Strikethrough, Sun, Type, Underline,
-} from 'lucide-react';
-import { Section } from './inspector-section';
-import { parseNumber } from '@renderer/utils/slides';
+const FONT_WEIGHTS = ['100', '200', '300', '400', '500', '600', '700', '800', '900'];
 
-export function TextElementInspector() {
+/** The Text section: what the text says and how its letters are set. */
+export function TextContentSection() {
   const result = useTextInspector();
-
-  if (!result) {
-    return <EmptyState.Root><EmptyState.Title>Select an object to edit text properties.</EmptyState.Title></EmptyState.Root>;
-  }
+  if (!result) return null;
 
   const { state, actions } = result;
   const { textPayload, formatting, textVisual, activeFormattingStyles, fontOptions } = state;
-  const {
-    handleTextChange, handleFontFamilyChange, handleWeightChange,
-    handleFontSizeChange, handleAutoFitToggle, handleMaxFontSizeChange,
-    handleLineHeightChange, handleLetterSpacingChange, handleTextColorChange,
-    handleCaseChange, handleTextStyleToggle, handleVerticalAlighmentChange,
-    handleHorizontalAlighmentChange, updateTextVisual,
-  } = actions;
+  const locked = Boolean(textPayload.locked);
 
   return (
-    <fieldset className={cn('m-0 min-w-0 border-0 p-0', textPayload.locked && 'opacity-50')} disabled={textPayload.locked}>
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Content</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <FieldInput value={textPayload.text} onChange={handleTextChange} />
-        </Section.Body>
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Typography</Label.xs>
-          <div className="ml-auto flex items-center gap-1.5">
-            <Label.xs>Auto-fit</Label.xs>
-            <Section.Checkbox checked={formatting.autoFit} onChange={handleAutoFitToggle} />
-          </div>
-        </Section.Header>
-        <Section.Body>
-          <Section.Row>
-            <FieldSelect value={formatting.fontFamily} onChange={handleFontFamilyChange} options={fontOptions} />
-            <FieldInput type="text" value={formatting.weight} onChange={handleWeightChange} />
-          </Section.Row>
-          <Section.Row>
-            {formatting.autoFit ? (
-              <FieldInput type="number" value={formatting.autoFitMaxFontSize} onChange={handleMaxFontSizeChange}>
-                <FieldIcon><Maximize2 className="size-4" /></FieldIcon>
-              </FieldInput>
-            ) : (
-              <FieldInput type="number" value={formatting.fontSize} onChange={handleFontSizeChange}>
-                <FieldIcon><Type className="size-4" /></FieldIcon>
-              </FieldInput>
-            )}
-            <FieldInput type="number" value={formatting.lineHeight} onChange={handleLineHeightChange}>
-              <FieldIcon><Baseline className="size-4" /></FieldIcon>
-            </FieldInput>
-          </Section.Row>
-          <Section.Row>
-            <FieldInput type="number" value={formatting.letterSpacing} onChange={handleLetterSpacingChange} step={0.5} ariaLabel="Letter spacing">
-              <FieldIcon><AlignHorizontalSpaceBetween className="size-4" /></FieldIcon>
-            </FieldInput>
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Formatting</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <SegmentedControl label="Text formatting" selectionMode="multiple" value={activeFormattingStyles} onValueChange={handleTextStyleToggle} className="w-full [&>button]:flex-1">
-            <SegmentedControl.Icon value="bold" title="Bold" fill>
-              <Bold className="size-4" />
+    <InspectorSection id="text" disabled={locked}>
+      <InspectorSection.Header>Text</InspectorSection.Header>
+      <InspectorSection.Body>
+        <Textarea aria-label="Text content" value={textPayload.text} onValueChange={actions.handleTextChange} />
+        <InspectorSection.Row columns={2}>
+          <Field labelPlacement="hidden">
+            <Field.Label>Font family</Field.Label>
+            <Select value={formatting.fontFamily} onValueChange={actions.handleFontFamilyChange} className="w-full">
+              {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
+          </Field>
+          <Field labelPlacement="hidden">
+            <Field.Label>Font weight</Field.Label>
+            <Select value={formatting.weight} onValueChange={actions.handleWeightChange} className="w-full">
+              {(FONT_WEIGHTS.includes(formatting.weight) ? FONT_WEIGHTS : [formatting.weight, ...FONT_WEIGHTS]).map((weight) => <Select.Option key={weight} value={weight}>{weight}</Select.Option>)}
+            </Select>
+          </Field>
+        </InspectorSection.Row>
+        <InspectorSection.Row columns={2}>
+          {formatting.autoFit ? (
+            <FieldInput type="number" prefix="Max" suffix="px" ariaLabel="Maximum font size" value={formatting.autoFitMaxFontSize} onChange={actions.handleMaxFontSizeChange} />
+          ) : (
+            <FieldInput type="number" prefix="Size" suffix="px" ariaLabel="Font size" value={formatting.fontSize} onChange={actions.handleFontSizeChange} />
+          )}
+          <FieldInput type="number" prefix="Line" ariaLabel="Line height" value={formatting.lineHeight} onChange={actions.handleLineHeightChange} />
+        </InspectorSection.Row>
+        <InspectorSection.Row columns={2}>
+          <FieldInput type="number" prefix="Spacing" suffix="px" ariaLabel="Letter spacing" value={formatting.letterSpacing} onChange={actions.handleLetterSpacingChange} step={0.5} />
+          <Checkbox label="Auto-fit" disabled={locked} checked={formatting.autoFit} onCheckedChange={actions.handleAutoFitToggle} />
+        </InspectorSection.Row>
+        <ToggleGroup fill aria-label="Text formatting" value={activeFormattingStyles} onValueChange={actions.handleTextStyleToggle}>
+          <ToggleGroup.Icon value="bold" label="Bold">
+            <TextB className="size-icon-md" />
+          </ToggleGroup.Icon>
+          <ToggleGroup.Icon value="italic" label="Italic">
+            <TextItalic className="size-icon-md" />
+          </ToggleGroup.Icon>
+          <ToggleGroup.Icon value="underline" label="Underline">
+            <TextUnderline className="size-icon-md" />
+          </ToggleGroup.Icon>
+          <ToggleGroup.Icon value="strikethrough" label="Strikethrough">
+            <TextStrikethrough className="size-icon-md" />
+          </ToggleGroup.Icon>
+        </ToggleGroup>
+        <InspectorSection.Row columns={2}>
+          <SegmentedControl fill className="w-full" value={formatting.alignment} onValueChange={actions.handleHorizontalAlighmentChange} aria-label="Horizontal text alignment">
+            <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left">
+              <TextAlignLeft className="size-icon-md" />
             </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="italic" title="Italic" fill>
-              <Italic className="size-4" />
+            <SegmentedControl.Icon fill value="center" title="Align center" aria-label="Align center">
+              <TextAlignCenter className="size-icon-md" />
             </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="underline" title="Underline" fill>
-              <Underline className="size-4" />
+            <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right">
+              <TextAlignRight className="size-icon-md" />
             </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="strikethrough" title="Strikethrough" fill>
-              <Strikethrough className="size-4" />
+            <SegmentedControl.Icon fill value="justify" title="Justify text" aria-label="Justify text">
+              <TextAlignJustify className="size-icon-md" />
             </SegmentedControl.Icon>
           </SegmentedControl>
-          <Section.Row>
-            <FieldSelect value={formatting.caseTransform} onChange={handleCaseChange}>
-              <FieldSelect.Option value={'none' satisfies TextCaseTransform}>None</FieldSelect.Option>
-              <FieldSelect.Option value={'uppercase' satisfies TextCaseTransform}>Uppercase</FieldSelect.Option>
-              <FieldSelect.Option value={'sentence' satisfies TextCaseTransform}>Sentence</FieldSelect.Option>
-            </FieldSelect>
-            <ColorPicker value={textVisual.color} onChange={handleTextColorChange} />
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
+          <SegmentedControl fill className="w-full" value={formatting.verticalAlign} onValueChange={actions.handleVerticalAlighmentChange} aria-label="Vertical text alignment">
+            <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top">
+              <AlignTopSimple className="size-icon-md" />
+            </SegmentedControl.Icon>
+            <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle">
+              <AlignCenterVerticalSimple className="size-icon-md" />
+            </SegmentedControl.Icon>
+            <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom">
+              <AlignBottomSimple className="size-icon-md" />
+            </SegmentedControl.Icon>
+          </SegmentedControl>
+        </InspectorSection.Row>
+        <InspectorField label="Case">
+          <Select value={formatting.caseTransform} onValueChange={actions.handleCaseChange} className="w-full">
+            <Select.Option value="none">None</Select.Option>
+            <Select.Option value="uppercase">Uppercase</Select.Option>
+            <Select.Option value="sentence">Sentence</Select.Option>
+          </Select>
+        </InspectorField>
+        <InspectorField label="Color">
+          <ColorField value={textVisual.color} onValueChange={actions.handleTextColorChange} />
+        </InspectorField>
+      </InspectorSection.Body>
+    </InspectorSection>
+  );
+}
 
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Alignment</Label.xs>
-        </Section.Header>
-        <Section.Body>
-          <div className="flex gap-2">
-            <SegmentedControl fill className="w-full" value={formatting.alignment} onValueChange={handleHorizontalAlighmentChange} aria-label="Horizontal text alignment">
-              <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left">
-                <AlignLeft className="size-4" />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="center" title="Align center" aria-label="Align center">
-                <AlignCenter className="size-4" />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right">
-                <AlignRight className="size-4" />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="justify" title="Justify text" aria-label="Justify text">
-                <AlignJustify className="size-4" />
-              </SegmentedControl.Icon>
-            </SegmentedControl>
+/** The letters' own Outline and Drop shadow. The text element's box has its own, with the shape sections. */
+export function TextStyleSections() {
+  const result = useTextInspector();
+  if (!result) return null;
 
-            <SegmentedControl fill className="w-full" value={formatting.verticalAlign} onValueChange={handleVerticalAlighmentChange} aria-label="Vertical text alignment">
-              <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top">
-                <AlignVerticalJustifyStart className="size-4" />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle">
-                <AlignVerticalJustifyCenter className="size-4" />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom">
-                <AlignVerticalJustifyEnd className="size-4" />
-              </SegmentedControl.Icon>
-            </SegmentedControl>
-          </div>
-        </Section.Body>
-      </Section.Root>
+  const { state: { textPayload, textVisual }, actions: { updateTextVisual } } = result;
+  const locked = Boolean(textPayload.locked);
 
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Text Stroke</Label.xs>
-          <Section.Checkbox className='ml-auto' checked={textVisual.strokeEnabled} onChange={(enabled) => updateTextVisual({ strokeEnabled: enabled })} />
-        </Section.Header>
-        {textVisual.strokeEnabled ? (
-          <Section.Body>
-            <Section.Row>
-              <ColorPicker value={textVisual.strokeColor} onChange={(value: string) => { updateTextVisual({ strokeColor: value }); }} />
-            </Section.Row>
-            <Section.Row>
-              <FieldSelect value={textVisual.strokePosition} onChange={(value: string) => { updateTextVisual({ strokePosition: value as StrokePosition }); }}>
-                <FieldSelect.Option value={'inside' satisfies StrokePosition}>Inside</FieldSelect.Option>
-                <FieldSelect.Option value={'center' satisfies StrokePosition}>Center</FieldSelect.Option>
-                <FieldSelect.Option value={'outside' satisfies StrokePosition}>Outside</FieldSelect.Option>
-              </FieldSelect>
-              <FieldInput type="number" value={textVisual.strokeWidth} onChange={(value: string) => { updateTextVisual({ strokeWidth: Math.max(0, parseNumber(value, textVisual.strokeWidth)) }); }}>
-                <FieldIcon><RulerDimensionLine size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-          </Section.Body>
-        ) : null}
-      </Section.Root>
-
-      <Section.Root>
-        <Section.Header>
-          <Label.xs>Text Shadow</Label.xs>
-          <Section.Checkbox className='ml-auto' checked={textVisual.shadowEnabled} onChange={(enabled) => updateTextVisual({ shadowEnabled: enabled })} />
-        </Section.Header>
-        {textVisual.shadowEnabled ? (
-          <Section.Body>
-            <Section.Row>
-              <FieldInput type="number" value={textVisual.shadowOffsetX} onChange={(value: string) => { updateTextVisual({ shadowOffsetX: parseNumber(value, textVisual.shadowOffsetX) }); }}>
-                <FieldIcon><MoveHorizontal size={14} /></FieldIcon>
-              </FieldInput>
-              <FieldInput type="number" value={textVisual.shadowOffsetY} onChange={(value: string) => { updateTextVisual({ shadowOffsetY: parseNumber(value, textVisual.shadowOffsetY) }); }}>
-                <FieldIcon><MoveVertical size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-            <Section.Row>
-              <FieldInput type="number" value={textVisual.shadowBlur} onChange={(value: string) => { updateTextVisual({ shadowBlur: Math.max(0, parseNumber(value, textVisual.shadowBlur)) }); }}>
-                <FieldIcon><Sun size={14} /></FieldIcon>
-              </FieldInput>
-            </Section.Row>
-            <Section.Row>
-              <ColorPicker value={textVisual.shadowColor} onChange={(value: string) => { updateTextVisual({ shadowColor: value }); }} />
-            </Section.Row>
-          </Section.Body>
-        ) : null}
-      </Section.Root>
-    </fieldset>
+  return (
+    <>
+      <OutlineSection title="Outline" value={textVisual} disabled={locked} onChange={updateTextVisual} />
+      <ShadowSection title="Drop shadow" value={textVisual} disabled={locked} onChange={updateTextVisual} />
+    </>
   );
 }

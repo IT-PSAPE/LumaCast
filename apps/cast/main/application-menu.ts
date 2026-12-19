@@ -1,6 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
+import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_MENU_EVENTS, type InlineWindowMenuBounds } from '@lumacast/protocol';
-import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
+import {
+  FILE_SHORTCUTS, WORKBENCH_MODE_MENU, WORKBENCH_SHORTCUT_MODES, fileCommandEnabled, menuShortcutAccelerator,
+  type AppMenuCommandId, type AppMenuState, type FileCommandId,
+} from '@lumacast/commands';
 
 export interface InlineWindowMenuItem {
   id: string;
@@ -26,12 +31,7 @@ export interface ApplicationMenuDescriptor {
   items: SerializableMenuItem[];
 }
 
-export interface ApplicationMenuDiagnostics {
-  requestedRebuilds: number;
-  actualRebuilds: number;
-}
-
-const DEFAULT_APP_MENU_STATE: AppMenuState = {
+export const DEFAULT_APP_MENU_STATE: AppMenuState = {
   workbenchMode: 'show',
   slideBrowserMode: 'grid',
   hasCurrentPlaylist: false,
@@ -52,7 +52,16 @@ const DEFAULT_APP_MENU_STATE: AppMenuState = {
   canGoToPreviousSlide: false,
   canGoToNextSlide: false,
   canExportWorkspace: false,
+  canExportCurrentItem: false,
+  canSave: false,
+  canCreateStreamScene: false,
+  canCreateStreamPlaylist: false,
+  canSelectAll: false,
+  hasBlockingOverlay: false,
+  undoLabel: null,
+  redoLabel: null,
   audienceOutputEnabled: false,
+  hasStageOutput: true,
   stageOutputEnabled: false,
 };
 
@@ -65,9 +74,9 @@ function isDevelopment(): boolean {
   return !app.isPackaged;
 }
 
-function sendMenuCommand(browserWindow: BrowserWindow | null, commandId: AppMenuCommandId) {
+function sendMenuCommand(browserWindow: BrowserWindow | null, commandId: AppMenuCommandId, accelerator: boolean) {
   if (!browserWindow || browserWindow.isDestroyed()) return;
-  browserWindow.webContents.send(APP_MENU_EVENTS.command, commandId);
+  browserWindow.webContents.send(APP_MENU_EVENTS.command, { commandId, source: accelerator ? 'accelerator' : 'menu' });
 }
 
 function commandDescriptor(
@@ -78,43 +87,41 @@ function commandDescriptor(
 }
 
 function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
+  function fileItem(id: FileCommandId): SerializableMenuItem {
+    const { label, accelerator } = FILE_SHORTCUTS[id];
+    const enabled = fileCommandEnabled(id, state) && !state.hasBlockingOverlay;
+    return commandDescriptor(id, {
+      label: id === 'file.newPlaylist' && state.workbenchMode === 'stream' ? 'New Stream Playlist' : label,
+      accelerator: enabled && !state.hasEditableFocus ? accelerator : undefined,
+      registerAccelerator: false,
+      enabled,
+    });
+  }
+
+  const fileItems: SerializableMenuItem[] = state.workbenchMode === 'stream'
+    ? [fileItem('file.newScene'), fileItem('file.newPlaylist')]
+    : [
+      fileItem('file.reviewFile'),
+      { type: 'separator' },
+      fileItem('file.newPresentation'),
+      fileItem('file.newLyric'),
+      { type: 'separator' },
+      fileItem('file.newPlaylist'),
+      fileItem('file.newSeparator'),
+      fileItem('file.newSlide'),
+      { type: 'separator' },
+      fileItem('file.exportCurrentItem'),
+      fileItem('file.exportWorkspace'),
+      fileItem('file.save'),
+    ];
   return [
-    commandDescriptor('file.newPresentation', {
-      label: 'New Presentation',
-      accelerator: 'CmdOrCtrl+N',
-    }),
-    commandDescriptor('file.newLyric', {
-      label: 'New Lyric',
-    }),
+    ...fileItems,
     { type: 'separator' },
-    commandDescriptor('file.newPlaylist', {
-      label: 'New Playlist',
-    }),
-    commandDescriptor('file.newSeparator', {
-      label: 'New Separator',
-      enabled: state.hasCurrentPlaylist,
-    }),
-    commandDescriptor('file.newSlide', {
-      label: 'New Slide',
-      accelerator: 'CmdOrCtrl+Shift+N',
-      enabled: state.hasCurrentItem,
-    }),
-    { type: 'separator' },
-    commandDescriptor('file.exportCurrentItem', {
-      label: 'Export Current Item…',
-      enabled: state.hasCurrentItem,
-    }),
-    commandDescriptor('file.exportWorkspace', {
-      label: 'Export Workspace…',
-      enabled: state.canExportWorkspace,
-    }),
-    { type: 'separator' },
-    commandDescriptor('app.openSettings', {
-      label: 'Settings',
-      accelerator: 'CmdOrCtrl+,',
-    }),
-    commandDescriptor('app.checkForUpdates', {
-      label: 'Check for Updates…',
+    commandDescriptor('app.openShortcuts', {
+      label: 'Keyboard Shortcuts…',
+      accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? menuShortcutAccelerator('openShortcuts') : undefined,
+      registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
     }),
     { type: 'separator' },
     process.platform === 'darwin'
@@ -126,10 +133,8 @@ function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
 // While a text field has focus the Edit menu is the browser's own. Chromium
 // on macOS performs a field's cut/copy/paste/undo only through the menu
 // item's native selector; an app command bound to the same chord swallows
-// the keystroke instead (the renderer then drops the echo it never handled,
-// see ADR-0022 amendment), which is how paste into a text box went missing.
-// Duplicate and Select None keep their place, disabled, so the menu's shape
-// stays familiar while typing.
+// the keystroke instead, leaving the native edit action unhandled.
+// Duplicate and Select None remain disabled while typing.
 function buildTextEditingMenu(): SerializableMenuItem[] {
   return [
     { role: 'undo' },
@@ -140,15 +145,11 @@ function buildTextEditingMenu(): SerializableMenuItem[] {
     { role: 'paste' },
     commandDescriptor('edit.duplicate', {
       label: 'Duplicate',
-      accelerator: 'CmdOrCtrl+D',
-      registerAccelerator: false,
       enabled: false,
     }),
     { role: 'delete' },
     commandDescriptor('edit.clearSelection', {
       label: 'Select None',
-      accelerator: 'Escape',
-      registerAccelerator: false,
       enabled: false,
     }),
     { type: 'separator' },
@@ -156,115 +157,95 @@ function buildTextEditingMenu(): SerializableMenuItem[] {
     { type: 'separator' },
     commandDescriptor('view.openCommandPalette', {
       label: 'Command Palette…',
-      accelerator: 'CmdOrCtrl+K',
-      registerAccelerator: false,
+      enabled: true,
     }),
   ];
 }
 
 function buildEditMenu(state: AppMenuState): SerializableMenuItem[] {
   if (state.hasEditableFocus) return buildTextEditingMenu();
+  const accelerator = (value: string, enabled: boolean) => enabled && !state.hasBlockingOverlay ? value : undefined;
   return [
     commandDescriptor('edit.undo', {
-      label: 'Undo',
-      accelerator: process.platform === 'darwin' ? 'Cmd+Z' : 'Ctrl+Z',
+      label: state.undoLabel ?? 'Undo',
+      accelerator: accelerator(menuShortcutAccelerator('undo')!, state.canUndo),
       registerAccelerator: false,
       enabled: state.canUndo,
     }),
     commandDescriptor('edit.redo', {
-      label: 'Redo',
-      accelerator: process.platform === 'darwin' ? 'Cmd+Shift+Z' : 'Ctrl+Shift+Z',
+      label: state.redoLabel ?? 'Redo',
+      accelerator: accelerator(menuShortcutAccelerator('redo')!, state.canRedo),
       registerAccelerator: false,
       enabled: state.canRedo,
     }),
     { type: 'separator' },
     commandDescriptor('edit.cut', {
       label: 'Cut',
-      accelerator: 'CmdOrCtrl+X',
+      accelerator: accelerator(menuShortcutAccelerator('cutSelection')!, state.canCut),
       registerAccelerator: false,
       enabled: state.canCut,
     }),
     commandDescriptor('edit.copy', {
       label: 'Copy',
-      accelerator: 'CmdOrCtrl+C',
+      accelerator: accelerator(menuShortcutAccelerator('copySelection')!, state.canCopy),
       registerAccelerator: false,
       enabled: state.canCopy,
     }),
     commandDescriptor('edit.paste', {
       label: 'Paste',
-      accelerator: 'CmdOrCtrl+V',
+      accelerator: accelerator(menuShortcutAccelerator('pasteSelection')!, state.canPaste),
       registerAccelerator: false,
       enabled: state.canPaste,
     }),
     commandDescriptor('edit.duplicate', {
       label: 'Duplicate',
-      accelerator: 'CmdOrCtrl+D',
+      accelerator: accelerator(menuShortcutAccelerator('duplicateSelection')!, state.canDuplicate),
       registerAccelerator: false,
       enabled: state.canDuplicate,
     }),
     commandDescriptor('edit.delete', {
       label: 'Delete',
-      accelerator: 'Delete',
-      registerAccelerator: false,
       enabled: state.canDelete,
     }),
     commandDescriptor('edit.clearSelection', {
       label: 'Select None',
-      accelerator: 'Escape',
-      registerAccelerator: false,
       enabled: state.canClearSelection,
     }),
     { type: 'separator' },
-    { role: 'selectAll' },
+    commandDescriptor('edit.selectAll', {
+      label: 'Select All', accelerator: accelerator('CmdOrCtrl+A', state.canSelectAll),
+      registerAccelerator: false, enabled: state.canSelectAll,
+    }),
     { type: 'separator' },
     commandDescriptor('view.openCommandPalette', {
       label: 'Command Palette…',
-      accelerator: 'CmdOrCtrl+K',
+      accelerator: !state.hasBlockingOverlay ? menuShortcutAccelerator('openCommandPalette') : undefined,
       registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
     }),
   ];
 }
 
+const VIEW_MODES: readonly (readonly [AppMenuCommandId, string, AppMenuState['workbenchMode']])[] = [
+  ...WORKBENCH_SHORTCUT_MODES.map((mode) => [WORKBENCH_MODE_MENU[mode].commandId, WORKBENCH_MODE_MENU[mode].label, mode] as const),
+  ['app.openSettings', 'Settings', 'settings'],
+];
+
 function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
   return [
-    commandDescriptor('view.mode.show', {
-      label: 'Show',
+    ...VIEW_MODES.map(([commandId, label, mode], index) => commandDescriptor(commandId, {
+      label,
+      accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay
+        ? index < 7 ? menuShortcutAccelerator('switchWorkbenchMode', String(index + 1)) : menuShortcutAccelerator('openSettings') : undefined,
+      registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
       type: 'radio',
-      checked: state.workbenchMode === 'show',
-    }),
-    commandDescriptor('view.mode.deckEditor', {
-      label: 'Slides',
-      type: 'radio',
-      checked: state.workbenchMode === 'item-editor',
-    }),
-    commandDescriptor('view.mode.overlayEditor', {
-      label: 'Overlays',
-      type: 'radio',
-      checked: state.workbenchMode === 'overlay-editor',
-    }),
-    commandDescriptor('view.mode.themeEditor', {
-      label: 'Themes',
-      type: 'radio',
-      checked: state.workbenchMode === 'theme-editor',
-    }),
-    commandDescriptor('view.mode.stageEditor', {
-      label: 'Stage',
-      type: 'radio',
-      checked: state.workbenchMode === 'stage-editor',
-    }),
-    commandDescriptor('view.mode.macroEditor', {
-      label: 'Macros',
-      type: 'radio',
-      checked: state.workbenchMode === 'macro-editor',
-    }),
-    commandDescriptor('view.mode.settings', {
-      label: 'Settings',
-      type: 'radio',
-      checked: state.workbenchMode === 'settings',
-    }),
+      checked: state.workbenchMode === mode,
+    })),
     { type: 'separator' },
     {
       label: 'Slide Browser Layout',
+      enabled: !state.hasBlockingOverlay && (state.workbenchMode === 'show' || state.workbenchMode === 'item-editor'),
       submenu: [
         commandDescriptor('view.slideBrowser.grid', {
           label: 'Grid',
@@ -279,8 +260,8 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
       ],
     },
     { type: 'separator' },
-    { role: 'reload' },
-    { role: 'forceReload' },
+    { id: 'reload-workbench', label: 'Reload', accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? 'CmdOrCtrl+R' : undefined, enabled: !state.hasBlockingOverlay },
+    { id: 'force-reload-workbench', label: 'Force Reload', accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? 'CmdOrCtrl+Shift+R' : undefined, enabled: !state.hasBlockingOverlay },
     { role: 'toggleDevTools' },
     { type: 'separator' },
     { role: 'resetZoom' },
@@ -292,36 +273,38 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
 }
 
 function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
+  const show = state.workbenchMode === 'show' && !state.hasBlockingOverlay;
   return [
     commandDescriptor('playback.takeSlide', {
       label: 'Take Slide',
-      accelerator: 'Enter',
-      registerAccelerator: false,
-      enabled: state.canTakeSlide,
+      enabled: show && state.canTakeSlide,
     }),
     commandDescriptor('playback.previousSlide', {
       label: 'Previous Slide',
-      accelerator: 'Left',
-      registerAccelerator: false,
-      enabled: state.canGoToPreviousSlide,
+      enabled: show && state.canGoToPreviousSlide,
     }),
     commandDescriptor('playback.nextSlide', {
       label: 'Next Slide',
-      accelerator: 'Right',
-      registerAccelerator: false,
-      enabled: state.canGoToNextSlide,
+      enabled: show && state.canGoToNextSlide,
+    }),
+    { type: 'separator' },
+    commandDescriptor('playback.clearAllLayers', {
+      label: 'Clear All Layers',
+      enabled: show,
     }),
     { type: 'separator' },
     commandDescriptor('playback.toggleAudienceOutput', {
       label: 'Audience Output',
       type: 'checkbox',
+      enabled: show,
       checked: state.audienceOutputEnabled,
     }),
-    commandDescriptor('playback.toggleStageOutput', {
+    ...(state.hasStageOutput ? [commandDescriptor('playback.toggleStageOutput', {
       label: 'Stage Output',
       type: 'checkbox',
+      enabled: show,
       checked: state.stageOutputEnabled,
-    }),
+    })] : []),
   ];
 }
 
@@ -342,8 +325,6 @@ function buildWindowMenu(): SerializableMenuItem[] {
 
 function buildHelpMenu(): SerializableMenuItem[] {
   return [
-    { id: 'help.checkForUpdates', label: 'Check for Updates…' },
-    { type: 'separator' },
     { id: 'learn-more', label: 'LumaCast Website' },
   ];
 }
@@ -407,68 +388,31 @@ function buildApplicationMenuDescriptor(
   };
 }
 
-export function applicationMenuDescriptorsEqual(
-  a: ApplicationMenuDescriptor,
-  b: ApplicationMenuDescriptor,
-): boolean {
-  if (a.webContentsId !== b.webContentsId) return false;
-  return menuItemsArrayEqual(a.items, b.items);
-}
-
-function menuItemsArrayEqual(a: SerializableMenuItem[], b: SerializableMenuItem[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (!menuItemEqual(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-function menuItemEqual(a: SerializableMenuItem, b: SerializableMenuItem): boolean {
-  if (a.id !== b.id) return false;
-  if (a.commandId !== b.commandId) return false;
-  if (a.label !== b.label) return false;
-  if (a.accelerator !== b.accelerator) return false;
-  if (a.registerAccelerator !== b.registerAccelerator) return false;
-  if (a.enabled !== b.enabled) return false;
-  if (a.visible !== b.visible) return false;
-  if (a.checked !== b.checked) return false;
-  if (a.role !== b.role) return false;
-  if (a.type !== b.type) return false;
-  return menuItemsArrayEqual(a.submenu ?? [], b.submenu ?? []);
-}
-
 function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWindow | null): MenuItemConstructorOptions {
-  const base: MenuItemConstructorOptions = {
-    ...(item.id !== undefined ? { id: item.id } : {}),
-    ...(item.label !== undefined ? { label: item.label } : {}),
-    ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
-    ...(item.registerAccelerator !== undefined ? { registerAccelerator: item.registerAccelerator } : {}),
-    ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
-    ...(item.visible !== undefined ? { visible: item.visible } : {}),
-    ...(item.checked !== undefined ? { checked: item.checked } : {}),
-    ...(item.role !== undefined ? { role: item.role } : {}),
-    ...(item.type !== undefined ? { type: item.type } : {}),
-  };
+  const { commandId, submenu, ...base } = item;
 
-  if (item.commandId) {
-    return { ...base, click: () => { sendMenuCommand(browserWindow, item.commandId!); } };
-  }
-
-  if (item.id === 'help.checkForUpdates') {
-    return {
-      ...base,
-      click: () => {
-        sendMenuCommand(BrowserWindow.getFocusedWindow(), 'app.checkForUpdates');
-      },
-    };
+  if (commandId) {
+    return { ...base, click: (_item, _window, event) => { sendMenuCommand(browserWindow, commandId, event?.triggeredByAccelerator === true); } };
   }
 
   if (item.id === 'learn-more') {
     return { ...base, click: () => { void shell.openExternal('https://github.com/IT-PSAPE/LumaCast'); } };
   }
 
-  if (item.submenu) {
-    return { ...base, submenu: item.submenu.map((child) => toMenuTemplateItem(child, browserWindow)) };
+  if (item.id === 'reload-workbench' || item.id === 'force-reload-workbench') {
+    const ignoreCache = item.id === 'force-reload-workbench';
+    return {
+      ...base,
+      enabled: base.enabled !== false && !!browserWindow && workbenchReloadHandlers.has(browserWindow),
+      click: () => {
+        if (!browserWindow || browserWindow.isDestroyed()) return;
+        void workbenchReloadHandlers.get(browserWindow)?.(ignoreCache);
+      },
+    };
+  }
+
+  if (submenu) {
+    return { ...base, submenu: submenu.map((child) => toMenuTemplateItem(child, browserWindow)) };
   }
 
   return base;
@@ -506,7 +450,7 @@ export function updateApplicationMenu(browserWindow: BrowserWindow | null, state
     requestedRebuildCount += 1;
   }
 
-  if (installedDescriptor && applicationMenuDescriptorsEqual(installedDescriptor, nextDescriptor)) {
+  if (installedDescriptor && isDeepStrictEqual(installedDescriptor, nextDescriptor)) {
     return;
   }
 
@@ -517,13 +461,6 @@ export function updateApplicationMenu(browserWindow: BrowserWindow | null, state
     actualRebuildCount += 1;
     logMenuRebuild(nextDescriptor);
   }
-}
-
-export function getApplicationMenuDiagnostics(): ApplicationMenuDiagnostics {
-  return {
-    requestedRebuilds: requestedRebuildCount,
-    actualRebuilds: actualRebuildCount,
-  };
 }
 
 export function resetApplicationMenuState(): void {
@@ -547,11 +484,11 @@ export function popupInlineWindowMenu(
   bounds: InlineWindowMenuBounds,
 ): Promise<void> {
   const menu = Menu.getApplicationMenu();
-  const submenu = menu?.items.find((item) => item.id === menuId)?.submenu;
-  if (!submenu) return Promise.resolve();
+  const popup = menuId === 'application-menu' ? menu : menu?.items.find((item) => item.id === menuId)?.submenu;
+  if (!popup) return Promise.resolve();
 
   return new Promise((resolve) => {
-    submenu.popup({
+    popup.popup({
       window: browserWindow,
       x: Math.round(bounds.x),
       y: Math.round(bounds.y),

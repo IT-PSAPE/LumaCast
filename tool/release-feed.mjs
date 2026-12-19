@@ -51,7 +51,7 @@ export function parseUpdateMetadata(text, source = 'update metadata', app) {
   try {
     parsed = yaml.load(text);
   } catch (error) {
-    throw new Error(`${describe(source)} is not valid YAML: ${error.message}`);
+    throw new Error(`${describe(source)} is not valid YAML: ${error.message}`, { cause: error });
   }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {

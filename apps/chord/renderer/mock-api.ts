@@ -16,9 +16,17 @@ export function createMockApi(): ChordDesktopAPI {
   return {
     newProject: async () => ({ project: createEmptyProject(nowIso(), createId()), path: null }),
     openProject: async () => null,
+    writeRecovery: async () => {},
+    clearRecovery: async () => {},
+    listRecovery: async () => [],
+    readRecovery: async () => null,
+    createPortableCopy: async () => null,
+    cancelPortableCopy: async () => {},
     saveProject: async () => null,
     recentProjects: async () => [],
     setDocumentState: async () => {},
+    documentNavigationReady: async () => {},
+    requestWindowClose: async () => false,
 
     importMedia: async () => null,
     admitFiles: async (): Promise<ImportedFile[]> => [],
@@ -34,8 +42,11 @@ export function createMockApi(): ChordDesktopAPI {
     exportClose: async () => {},
     exportAbort: async () => {},
     revealPath: async () => {},
+    showApplicationMenu: async () => {},
+    setEditableFocus: async () => {},
 
     onMenuCommand: () => () => {},
-    onOpenDocument: () => () => {},
+    onOpenProjectRequest: () => () => {},
+    onPortableCopyProgress: () => () => {},
   };
 }

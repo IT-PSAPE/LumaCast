@@ -4,7 +4,7 @@ import type { CueKind } from '@lumacast/automation';
 
 // Deliberately independent of `@core/utils` — the migrations module operates
 // on a raw SQLite handle only and must stay runnable outside the app's
-// module-alias/bundler setup (see fixture generation tooling).
+// module-alias/bundler setup.
 export const createId = (): string => crypto.randomUUID();
 export const nowIso = (): string => new Date().toISOString();
 
@@ -75,7 +75,7 @@ export const parseJson = <T>(value: string): T => {
     return JSON.parse(value) as T;
   } catch (error) {
     console.error('[DB migrations] Failed to parse JSON:', error, value.slice(0, 200));
-    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`);
+    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`, { cause: error });
   }
 };
 
