@@ -88,6 +88,7 @@ export function AudioTransportControls() {
     <MediaTransport
       kind="Audio"
       name={armed?.name ?? null}
+      mediaId={armed?.id ?? null}
       isPlaying={audio.isPlaying}
       loopEnabled={audio.loopEnabled}
       muted={audio.muted}
@@ -95,11 +96,13 @@ export function AudioTransportControls() {
       currentTime={shownTime}
       duration={safeDuration}
       onTogglePlayback={audio.togglePlayback}
+      onSeek={handleSeek}
       onToggleLoop={audio.toggleLoop}
       onStop={audio.clearAudio}
       onToggleMuted={audio.toggleMuted}
       onVolumeChange={audio.setVolume}
       shortcutsScope="audio-focus"
+      shortcutsEnabled={!overlayOpen}
       sync={<SyncButton controller={audioSync} />}
       actions={(
         <>

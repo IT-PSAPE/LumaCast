@@ -161,12 +161,27 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
   return (
     <>
       <Accordion.Item value={timer.id} className="border-b border-secondary last:border-b-0">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable timer row owns its shortcuts. */}
         <div
           {...triggerHandlers}
           id={rowId}
           ref={triggerRef}
           role="group"
           aria-label={timer.name}
+          data-shortcut-id={timer.id}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            triggerHandlers.onKeyDown(event);
+            if (event.defaultPrevented || event.nativeEvent.isComposing
+              || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            if (event.key === 'F2' || event.key === ' ') {
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.repeat) return;
+              if (event.key === 'F2') renameRef.current?.startEditing();
+              else if (!isCountdownToTime) onToggle();
+            }
+          }}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Accordion.Trigger

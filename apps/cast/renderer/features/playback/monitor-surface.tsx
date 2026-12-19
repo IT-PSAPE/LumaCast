@@ -18,7 +18,7 @@ export function MonitorSurface({ label }: { label?: ReactNode }) {
 
   return (
     <BindingProvider value={bindingValue}>
-      <SurfaceFrame label={label} checkerboard={checkerboard}>
+      <SurfaceFrame preview label={label} checkerboard={checkerboard}>
         <LazySceneStage scene={showScene} surface="monitor" className="h-full w-full" />
       </SurfaceFrame>
     </BindingProvider>

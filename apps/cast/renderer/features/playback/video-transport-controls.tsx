@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { usePresentationLayerActions, useVideo } from '../../contexts/playback/playback-context';
+import { useWorkbench } from '../../contexts/workbench-context';
 import { MediaTransport } from './media-transport-controls';
 import { VideoFilmstripTrack } from './video-filmstrip-track';
 
@@ -7,6 +8,7 @@ import { VideoFilmstripTrack } from './video-filmstrip-track';
 // video once its sync data can be stored; until then the row ends at volume.
 export function VideoTransportControls() {
   const video = useVideo();
+  const { overlayStack } = useWorkbench();
   const { clearLayer } = usePresentationLayerActions();
   const armed = video.currentVideoAsset;
   const hasVideo = Boolean(armed);
@@ -43,6 +45,7 @@ export function VideoTransportControls() {
     <MediaTransport
       kind="Video"
       name={armed?.name ?? null}
+      mediaId={armed?.id ?? null}
       isPlaying={video.isPlaying}
       loopEnabled={video.loopEnabled}
       muted={video.muted}
@@ -50,10 +53,12 @@ export function VideoTransportControls() {
       currentTime={shownTime}
       duration={safeDuration}
       onTogglePlayback={video.togglePlayback}
+      onSeek={handleSeek}
       onToggleLoop={video.toggleLoop}
       onStop={() => clearLayer('video')}
       onToggleMuted={video.toggleMuted}
       onVolumeChange={video.setVolume}
+      shortcutsEnabled={overlayStack.stack.length === 0}
       track={(
         <VideoFilmstripTrack
           src={armed?.src}

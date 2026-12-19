@@ -8,9 +8,12 @@ import { NDI_OUTPUT_WIDTH, NDI_OUTPUT_HEIGHT } from '@lumacast/protocol';
 // only when the mode needs one (all-mode grid); in single mode the header
 // dropdown already names the surface, so no label is composed and the badge is
 // absent.
-export function SurfaceFrame({ label, checkerboard = false, children }: { label?: ReactNode; checkerboard?: boolean; children: ReactNode }) {
+export function SurfaceFrame({ label, checkerboard = false, preview = false, children }: { preview?: boolean; label?: ReactNode; checkerboard?: boolean; children: ReactNode }) {
   return (
-    <div className="relative max-h-full max-w-full w-full">
+    <div
+      {...(preview ? { 'data-shortcut-panel': 'preview', role: 'region', 'aria-label': 'Preview', tabIndex: -1 } : {})}
+      className="relative max-h-full max-w-full w-full focus-visible:ring-2 focus-visible:ring-brand"
+    >
       <SceneFrame
         width={NDI_OUTPUT_WIDTH}
         height={NDI_OUTPUT_HEIGHT}

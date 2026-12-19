@@ -115,6 +115,64 @@ function scrub(name: string) {
 }
 
 describe('playback transport controls', () => {
+  it.each([
+    ['Audio', AudioTransportControls, 'audio'],
+    ['Video', VideoTransportControls, 'video'],
+  ] as const)('uses exact shortcuts for the focused %s transport', (kind, Controls, key) => {
+    fixture.playing = false;
+    const { rerender } = render(<Controls />);
+    const transport = screen.getByRole('region', { name: `${kind} transport` });
+    const player = fixture[key];
+    expect(transport.getAttribute('data-shortcut-panel')).toBe('transport');
+    expect(transport.getAttribute('data-shortcut-id')).toBe(key);
+    transport.focus();
+    expect(document.activeElement).toBe(transport);
+    expect(fireEvent.keyDown(transport, { key: ' ' })).toBe(false);
+    expect(player.togglePlayback).toHaveBeenCalledOnce();
+    fireEvent.keyDown(transport, { key: 'l' });
+    fireEvent.keyDown(transport, { key: 'u' });
+    expect(player.toggleLoop).toHaveBeenCalledOnce();
+    expect(player.toggleMuted).toHaveBeenCalledOnce();
+    fireEvent.keyDown(transport, { key: 'ArrowRight' });
+    fireEvent.keyDown(transport, { key: 'ArrowLeft' });
+    expect(player.seekTo).toHaveBeenNthCalledWith(1, 8);
+    expect(player.seekTo).toHaveBeenNthCalledWith(2, 0);
+    for (const event of [
+      { key: 'l', ctrlKey: true },
+      { key: 'u', shiftKey: true },
+      { key: ' ', metaKey: true },
+      { key: 'l', isComposing: true },
+    ]) expect(fireEvent.keyDown(transport, event)).toBe(true);
+    fireEvent.keyDown(transport, { key: 'l', repeat: true });
+    expect(player.toggleLoop).toHaveBeenCalledOnce();
+
+    // Buttons and sliders keep their activation and navigation keys.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Play' }), { key: ' ' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: `${kind} scrubber` }), { key: 'ArrowRight' });
+    expect(player.togglePlayback).toHaveBeenCalledOnce();
+    expect(player.seekTo.mock.calls.some(([time]) => time === 13)).toBe(false);
+
+    fixture.overlay = true;
+    rerender(<Controls />);
+    expect(fireEvent.keyDown(transport, { key: 'u' })).toBe(true);
+    expect(player.toggleMuted).toHaveBeenCalledOnce();
+  });
+
+  it('clamps seeks and stops transport shortcuts when no clip is picked', () => {
+    fixture.time = 18;
+    const { rerender } = render(<VideoTransportControls />);
+    const transport = screen.getByRole('region', { name: 'Video transport' });
+    fireEvent.keyDown(transport, { key: 'ArrowRight' });
+    expect(fixture.video.seekTo).toHaveBeenCalledWith(20);
+    fixture.videoArmed = false;
+    rerender(<VideoTransportControls />);
+    expect(transport.getAttribute('data-shortcut-id')).toBe('empty');
+    fireEvent.keyDown(transport, { key: ' ' });
+    fireEvent.keyDown(transport, { key: 'l' });
+    expect(fixture.video.togglePlayback).not.toHaveBeenCalled();
+    expect(fixture.video.toggleLoop).not.toHaveBeenCalled();
+  });
+
   it('drives audio controls, pauses during scrubbing and resumes playback', () => {
     const { rerender } = render(<AudioTransportControls />);
     expect(screen.getByText('Song audio')).toBeTruthy();

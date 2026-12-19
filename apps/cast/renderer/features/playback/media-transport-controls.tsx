@@ -1,6 +1,7 @@
 import { Pause, Play, SpeakerHigh, SpeakerX, Stop } from '@phosphor-icons/react';
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Button, Popover, Repeat, cn } from '@lumacast/ui';
+import { controlOwnsShortcutKey } from '../../utils/keyboard-shortcut-target';
 import { VolumeControl } from './volume-control';
 import { formatPlaybackTime } from './format-playback-time';
 
@@ -34,6 +35,8 @@ export interface MediaTransportProps {
   kind: 'Video' | 'Audio';
   /** The picked clip's name; null while nothing is picked. */
   name: string | null;
+  /** Identifies the picked clip, including when two clips share a name. */
+  mediaId: string | null;
   isPlaying: boolean;
   loopEnabled: boolean;
   muted: boolean;
@@ -42,6 +45,7 @@ export interface MediaTransportProps {
   currentTime: number;
   duration: number;
   onTogglePlayback: () => void;
+  onSeek: (seconds: number) => void;
   onToggleLoop: () => void;
   /** Takes the clip off Program, as the Program panel's Clear does. */
   onStop: () => void;
@@ -56,12 +60,13 @@ export interface MediaTransportProps {
   error?: string | null;
   /** Shortcut scope for the whole player (audio opts into M). */
   shortcutsScope?: string;
+  shortcutsEnabled?: boolean;
 }
 
 export function MediaTransport({
-  kind, name, isPlaying, loopEnabled, muted, volume, currentTime, duration,
-  onTogglePlayback, onToggleLoop, onStop, onToggleMuted, onVolumeChange,
-  sync, actions, track, error, shortcutsScope,
+  kind, name, mediaId, isPlaying, loopEnabled, muted, volume, currentTime, duration,
+  onTogglePlayback, onSeek, onToggleLoop, onStop, onToggleMuted, onVolumeChange,
+  sync, actions, track, error, shortcutsScope, shortcutsEnabled = true,
 }: MediaTransportProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const compact = useIsNarrow(rootRef, COMPACT_TRANSPORT_WIDTH);
@@ -72,12 +77,44 @@ export function MediaTransport({
   const soundIcon = muted ? <SpeakerX /> : <SpeakerHigh />;
   const muteLabel = muted ? `Unmute ${noun}` : `Mute ${noun}`;
 
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!shortcutsEnabled || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target || !event.currentTarget.contains(target) || target.closest('input, textarea, select, [contenteditable="true"]')
+      || controlOwnsShortcutKey(event.nativeEvent, target)) return;
+    if (!hasMedia) return;
+
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (duration <= 0 || !Number.isFinite(currentTime)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSeek(Math.max(0, Math.min(duration, currentTime + (event.key === 'ArrowLeft' ? -5 : 5))));
+      return;
+    }
+    const action = event.key === ' ' ? onTogglePlayback
+      : event.key.toLowerCase() === 'l' ? onToggleLoop
+      : event.key.toLowerCase() === 'u' ? onToggleMuted
+      : null;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) action();
+  }
+
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable transport region provides its documented shortcuts.
     <div
       ref={rootRef}
       data-shortcuts-scope={shortcutsScope}
+      data-shortcut-panel="transport"
+      data-shortcut-id={mediaId ?? 'empty'}
+      role="region"
+      aria-label={`${kind} transport`}
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
       data-ui-region={`${noun}-transport`}
-      className="mt-2 flex flex-col gap-1.5 rounded-container bg-secondary p-2"
+      className="mt-2 flex flex-col gap-1.5 rounded-container bg-secondary p-2 outline-none focus-visible:ring-2 focus-visible:ring-brand"
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex shrink-0 items-center gap-1">

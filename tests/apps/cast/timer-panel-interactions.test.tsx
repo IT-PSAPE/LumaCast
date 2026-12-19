@@ -115,6 +115,33 @@ describe('duration inputs', () => {
 });
 
 describe('timer panel', () => {
+  it('uses focused row shortcuts without affecting child controls or clock timers', () => {
+    render(<Panel />);
+    const row = group('Countdown');
+    expect(row.getAttribute('data-shortcut-id')).toBe('count');
+    row.focus();
+    expect(document.activeElement).toBe(row);
+    expect(fireEvent.keyDown(row, { key: ' ' })).toBe(false);
+    expect(fixture.toggle).toHaveBeenCalledOnce();
+    fireEvent.keyDown(row, { key: ' ', repeat: true });
+    fireEvent.keyDown(row, { key: ' ', shiftKey: true });
+    fireEvent.keyDown(group('Clock'), { key: ' ' });
+    expect(fixture.toggle).toHaveBeenCalledOnce();
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Reset' }), { key: ' ' });
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Reset' }), { key: 'Delete' });
+    expect(fixture.toggle).toHaveBeenCalledOnce();
+    expect(fixture.deleteTimer).not.toHaveBeenCalled();
+    fireEvent.keyDown(within(row).getByRole('button', { name: 'Reset' }), { key: 'F2' });
+    expect(screen.queryByRole('textbox', { name: 'Timer name' })).toBeNull();
+    fireEvent.keyDown(row, { key: 'F2', ctrlKey: true });
+    expect(screen.queryByRole('textbox', { name: 'Timer name' })).toBeNull();
+    expect(fireEvent.keyDown(row, { key: 'F2' })).toBe(false);
+    const name = screen.getByRole('textbox', { name: 'Timer name' });
+    fireEvent.change(name, { target: { value: 'Renamed' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(fixture.updateTimer).toHaveBeenCalledWith('count', { name: 'Renamed' });
+  });
+
   it('handles empty and filtered lists, creation, toggles and resets', () => {
     fixture.timers = [];
     const view = render(<Panel />);
