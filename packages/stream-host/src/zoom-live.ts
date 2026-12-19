@@ -183,7 +183,7 @@ export class ZoomLiveService {
   async getZak(signal?: AbortSignal, expectedUserId?: string): Promise<string> {
     const parent = signal ? AbortSignal.any([signal, this.authController.signal]) : this.authController.signal;
     const result = await withZoomProviderDeadline(parent, (requestSignal) =>
-      this.apiRequest<{ token?: string }>('users/me/token?type=zak', requestSignal, {}, undefined, expectedUserId));
+      this.apiRequest<{ token?: string }>('users/me/zak', requestSignal, {}, undefined, expectedUserId));
     if (!result.token) throw new Error('Zoom did not return a ZAK for the connected account. Check the user:read:zak app scope.');
     return result.token;
   }

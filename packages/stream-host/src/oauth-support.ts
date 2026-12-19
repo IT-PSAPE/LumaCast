@@ -94,11 +94,12 @@ export class EncryptedAuthFile<T extends { tokens: OAuthTokens }> {
 
   async load(signal?: AbortSignal): Promise<T | null> {
     signal?.throwIfAborted();
-    if (!this.secureStorage.isEncryptionAvailable()) return null;
     try {
       const raw = JSON.parse(await readFile(this.filePath, { encoding: 'utf8', signal })) as { version?: number; encrypted?: unknown };
       signal?.throwIfAborted();
-      if (raw.version !== 1 || typeof raw.encrypted !== 'string') return null;
+      if (raw.version !== 1 || typeof raw.encrypted !== 'string' || !raw.encrypted) return null;
+      // On macOS even checking availability can open a Keychain prompt.
+      if (!this.secureStorage.isEncryptionAvailable()) return null;
       const value = JSON.parse(this.secureStorage.decryptString(Buffer.from(raw.encrypted, 'base64'))) as T;
       if (!value?.tokens?.accessToken || !value.tokens.refreshToken || !Number.isFinite(value.tokens.expiresAt) || !this.isValid(value)) return null;
       return value;

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { RecordingPreferencesStore } from '../../../packages/stream-host/src/recording-preferences-store';
 import { StreamCredentialsLockedError, StreamSettingsStore } from '../../../packages/stream-host/src/stream-settings-store';
+import { YouTubeLiveService } from '../../../packages/stream-host/src/youtube-live';
+import { ZoomLiveService } from '../../../packages/stream-host/src/zoom-live';
 
 vi.mock('electron', () => ({ safeStorage: {} }));
 
@@ -25,6 +27,34 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.restoreAllMocks();
   await rm(directory, { recursive: true, force: true });
+});
+
+it('opens Channels without accessing the keychain when no accounts are stored', async () => {
+  const storage = { ...secureStorage, isEncryptionAvailable: vi.fn(() => false) };
+  const youtube = new YouTubeLiveService(directory, {} as never, 'youtube', vi.fn(), vi.fn(), storage);
+  const zoom = new ZoomLiveService(directory, 'zoom', vi.fn(), vi.fn(), storage);
+  expect(await youtube.getAccount()).toBeNull();
+  expect(await zoom.getAccount()).toBeNull();
+  expect(storage.isEncryptionAvailable).not.toHaveBeenCalled();
+
+  await expect(zoom.connect()).rejects.toThrow('Secure credential storage is unavailable');
+  expect(storage.isEncryptionAvailable).toHaveBeenCalledOnce();
+});
+
+it('requests a Zoom access key for the connected user with the user:read:zak endpoint', async () => {
+  const encoded = secureStorage.encryptString(JSON.stringify({
+    account: { userId: 'host' },
+    tokens: { accessToken: 'test-access', refreshToken: 'test-refresh', expiresAt: Date.now() + 3_600_000 },
+  }));
+  await writeFile(path.join(directory, 'zoom-auth.json'), JSON.stringify({ version: 1, encrypted: encoded.toString('base64') }));
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ token: 'test-zak' }));
+  const zoom = new ZoomLiveService(directory, 'zoom', vi.fn(), request, secureStorage);
+  await expect(zoom.getZak(undefined, 'another-user')).rejects.toThrow('account changed');
+  expect(request).not.toHaveBeenCalled();
+  expect(await zoom.getZak(undefined, 'host')).toBe('test-zak');
+  expect(request).toHaveBeenCalledExactlyOnceWith('https://api.zoom.us/v2/users/me/zak', expect.objectContaining({
+    headers: { authorization: 'Bearer test-access' },
+  }));
 });
 
 const files = async (prefix: string) => (await readdir(directory)).filter((name) => name.startsWith(prefix));
