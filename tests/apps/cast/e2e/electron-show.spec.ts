@@ -81,7 +81,7 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
     await withCast(directory, async (page) => {
       const button = (name: string) => page.getByRole('button', { name, exact: true });
       await button('Welcome Slides').first().click();
-      await button('Edit').click();
+      await page.getByLabel('Application views', { exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
       await button('Add').click();
       await page.getByRole('menuitem', { name: 'New slide' }).click();
       await expect(button('2')).toBeVisible();
@@ -101,21 +101,27 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
       const status = page.getByRole('status', { name: 'Status', exact: true });
       await expect(status).toHaveText('Live slide 1 of 2');
       const browser = page.locator('[data-shortcut-panel="slide-browser"]');
-      await button('1').press('ArrowRight');
+      await page.keyboard.press('Shift+ArrowRight');
       await expect(status).toHaveText('Live slide 1 of 2');
-      await browser.press('Shift+ArrowRight');
-      await expect(status).toHaveText('Live slide 1 of 2');
-      await browser.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
       await expect(status).toHaveText('Live slide 2 of 2');
       await page.keyboard.press('ArrowLeft');
       await expect(status).toHaveText('Live slide 1 of 2');
+      await page.keyboard.press('2');
+      await expect(status).toHaveText('Live slide 2 of 2');
+      await page.keyboard.press('1');
+      await expect(status).toHaveText('Live slide 1 of 2');
       await page.getByRole('tab', { name: 'Timers' }).click();
       await button('Add timer').click();
+      const timer = page.getByRole('group', { name: 'Timer 1', exact: true });
+      await timer.press('F2');
+      await page.getByRole('textbox', { name: 'Timer name' }).press('Escape');
+      await expect(timer).toBeFocused();
       await button('Start').press('Delete');
       await button('Reset').press('Backspace');
       await browser.press('ArrowRight');
       await expect(status).toHaveText('Live slide 2 of 2');
-      await page.getByRole('group', { name: 'Timer 1', exact: true }).press('Delete');
+      await timer.press('Delete');
       await expect(page.getByText('Delete "Timer 1"?', { exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(button('Start')).toBeVisible();
@@ -132,8 +138,11 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
 
     await withCast(directory, async (page) => {
       await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
-      await page.getByRole('grid', { name: 'Current slides' }).getByRole('button').nth(1).click();
+      await page.getByLabel('Application views', { exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
+      const slides = page.getByRole('grid', { name: 'Current slides' }).getByRole('button');
+      await slides.first().click();
+      await page.keyboard.press('ArrowDown');
+      await expect(slides.nth(1)).toBeFocused();
       await expect(page.getByRole('textbox', { name: 'Slide notes' })).toHaveValue(notes);
       await page.getByRole('button', { name: 'Add', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Slide timing' }).click();
@@ -260,6 +269,35 @@ test('slide view shortcuts work from a focused slide and appear in Settings', as
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.press('ControlOrMeta+d');
       await expect(grid.getByRole('button', { name: '2', exact: true })).toBeVisible();
+
+      const status = page.getByRole('status', { name: 'Status', exact: true });
+      for (const view of [grid, list]) {
+        if (view === list) await page.keyboard.press('Alt+2');
+        const first = view.getByRole('button', { name: '1', exact: true });
+        const second = view.getByRole('button', { name: '2', exact: true });
+        await first.click();
+        await expect(browser).toBeFocused();
+        await page.keyboard.press('2');
+        await expect(status).toHaveText('Live slide 2 of 2');
+        await page.keyboard.press('ArrowLeft');
+        await expect(status).toHaveText('Live slide 1 of 2');
+        await page.keyboard.press('ArrowRight');
+        await expect(status).toHaveText('Live slide 2 of 2');
+
+        // Tabbed rows select first. The next Take must use that selection.
+        await first.press('Enter');
+        await expect(browser).toBeFocused();
+        await expect(status).toHaveText('Live slide 2 of 2');
+        await page.keyboard.press('Enter');
+        await expect(status).toHaveText('Live slide 1 of 2');
+        await second.press('Enter');
+        await page.keyboard.down('Space');
+        await page.keyboard.press('1');
+        await page.keyboard.up('Space');
+        await expect(status).toHaveText('Live slide 1 of 2');
+        await page.keyboard.press('Space');
+        await expect(status).toHaveText('Live slide 2 of 2');
+      }
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Shortcuts', exact: true }).click();
@@ -539,6 +577,14 @@ test('page keys, focused Stream commands and Space cancellation stay local in El
       await expect(page.locator('[data-shortcut-panel="stream-sources"]')).toBeVisible();
       await preview.press('Alt+1');
       await expect(page.locator('[data-shortcut-panel="stream-mixer"]')).toBeVisible();
+      const scenes = page.locator('[data-shortcut-panel="stream-scenes"]');
+      await scenes.getByRole('button', { name: /Scene 1/ }).first().click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      await expect(scenes.getByRole('textbox', { name: /Rename scene/ })).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('Opening scene');
+      await page.keyboard.press('Enter');
+      await expect(scenes.getByRole('button', { name: /Opening scene/ }).first()).toBeFocused();
       const library = page.locator('[data-shortcut-panel="stream-library"]');
       await library.press('ControlOrMeta+f');
       const search = library.getByLabel('Search', { exact: true });
@@ -616,6 +662,18 @@ test('editor page keys and canvas history operate on the visible draft', async (
       await expect(objects).toHaveCount(count);
       await canvas.press('r');
       await expect(objects).toHaveCount(count + 1);
+      // Click through the keyboard overlay into the rendered shape.
+      const selected = canvas.getByRole('option', { selected: true });
+      const bounds = await selected.boundingBox();
+      if (!bounds) throw new Error('The new shape has no bounds');
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await expect(canvas).toBeFocused();
+      const width = page.getByLabel('Width', { exact: true });
+      const initialWidth = Number(await width.inputValue());
+      await page.keyboard.press('Alt+ArrowRight');
+      await expect(width).toHaveValue(String(initialWidth + 1));
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(width).toHaveValue(String(initialWidth));
       await canvas.press('ControlOrMeta+d');
       await expect(objects).toHaveCount(count + 2);
       await canvas.press('ControlOrMeta+z');
