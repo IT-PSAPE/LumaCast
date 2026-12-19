@@ -54,6 +54,8 @@ describe('shell IPC', () => {
       hasCurrentPlaylist: true, hasCurrentItem: false, hasCurrentSlide: false, hasMultipleSlides: false, hasEditableSelection: false,
       canUndo: false, canRedo: false, canCut: false, canCopy: false, canPaste: false, hasEditableFocus: false, canDuplicate: false, canDelete: false,
       canClearSelection: false, canTakeSlide: false, canGoToPreviousSlide: false, canGoToNextSlide: false, canExportWorkspace: true,
+      canExportCurrentItem: false, canSave: false, canCreateStreamScene: false, canCreateStreamPlaylist: false,
+      canSelectAll: false, hasBlockingOverlay: false, undoLabel: null, redoLabel: null,
       audienceOutputEnabled: false, hasStageOutput: true, stageOutputEnabled: false,
     };
     handlers.updateAppMenuState(event, { ...state, ignored: true } as never);

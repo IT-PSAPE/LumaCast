@@ -24,6 +24,7 @@ vi.mock('../../../apps/cast/renderer/runtime/cast-gateway', () => ({
   castApi: { duplicateItem: state.duplicate, setLyricBlankSlides: state.blank },
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
+  itemRefKey: (ref: { type: string; id: string }) => `${ref.type}:${ref.id}`,
   useProjectContent: () => ({ slideElementsBySlideId: new Map() }),
 }));
 vi.mock('../../../apps/cast/renderer/hooks/use-media-proxy-map', () => ({ useMediaProxyMap: () => new Map() }));

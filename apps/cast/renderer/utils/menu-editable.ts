@@ -11,7 +11,11 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 // detection so menu clicks and chords agree on what "text focused" means.
 export function getMenuEditableTarget(node: EventTarget | Node | null): HTMLElement | null {
   if (!(node instanceof HTMLElement)) return null;
-  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node;
+  if (node instanceof HTMLInputElement) {
+    return ['text', 'search', 'url', 'tel', 'email', 'password', 'number'].includes(node.type) ? node : null;
+  }
+  if (node instanceof HTMLTextAreaElement) return node;
+  if (node.closest('[contenteditable]')?.getAttribute('contenteditable') === 'false') return null;
   if (node.isContentEditable) return node;
   return node.closest<HTMLElement>('[contenteditable="true"]');
 }
@@ -172,8 +176,11 @@ const STALE_MENU_CLICK_GUARD_MS = 350;
 
 const lastMenuCommandKeydownAt = new Map<AppMenuCommandId, number>();
 
-export function noteMenuCommandKeydown(event: KeyboardEvent): void {
-  const command = menuCommandForEvent(event);
+export function noteMenuCommandKeydown(
+  event: KeyboardEvent, platform: 'darwin' | 'other' = 'other',
+  mode: import('@lumacast/commands').AppMenuState['workbenchMode'] = 'show',
+): void {
+  const command = menuCommandForEvent(event, platform, mode);
   if (command !== null) lastMenuCommandKeydownAt.set(command, Date.now());
 }
 

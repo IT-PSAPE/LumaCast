@@ -2,19 +2,25 @@ import { useMemo, useSyncExternalStore } from 'react';
 import type { ItemRef } from '@lumacast/composition';
 import { Button, Field, Modal, Switch } from '@lumacast/ui';
 import { useProjectContent } from '../../contexts/use-project-content';
-import { pickItems, useBundleExport, useExportGroups, type ExportKind, type ExportPicks } from './bundle-export';
+import { pickEverything, pickItems, useBundleExport, useExportGroups, type ExportKind, type ExportPicks } from './bundle-export';
 import { ExportPicker } from './export-picker';
 
-let openFor: readonly ItemRef[] | null = null;
+type ExportTarget = { kind: 'items'; itemRefs: readonly ItemRef[] } | { kind: 'workspace' };
+let openFor: ExportTarget | null = null;
 const listeners = new Set<() => void>();
-function setOpenFor(next: readonly ItemRef[] | null) {
+function setOpenFor(next: ExportTarget | null) {
   openFor = next;
   for (const listener of listeners) listener();
 }
 
 /** Opens Export with these items ticked, plus their themes. */
 export function openExportDialog(itemRefs: readonly ItemRef[]) {
-  if (itemRefs.length > 0) setOpenFor(itemRefs);
+  if (itemRefs.length > 0) setOpenFor({ kind: 'items', itemRefs });
+}
+
+/** Opens Export with all exportable workspace content ticked. */
+export function openWorkspaceExportDialog() {
+  setOpenFor({ kind: 'workspace' });
 }
 
 /** Mounted once in the app shell. */
@@ -24,20 +30,21 @@ export function closeExportDialog() {
 }
 
 export function ExportDialogHost() {
-  const itemRefs = useSyncExternalStore(
+  const target = useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     () => openFor,
   );
-  if (!itemRefs) return null;
-  // A new key per opening, so the picks start fresh each time.
-  return <ExportDialog key={itemRefs.map((ref) => ref.id).join(',')} itemRefs={itemRefs} onClose={() => setOpenFor(null)} />;
+  if (!target) return null;
+  const key = target.kind === 'workspace' ? 'workspace' : target.itemRefs.map((ref) => `${ref.type}:${ref.id}`).join(',');
+  return <ExportDialog key={key} target={target} onClose={() => setOpenFor(null)} />;
 }
 
-function ExportDialog({ itemRefs, onClose }: { itemRefs: readonly ItemRef[]; onClose: () => void }) {
+function ExportDialog({ target, onClose }: { target: ExportTarget; onClose: () => void }) {
+  const itemRefs = target.kind === 'items' ? target.itemRefs : [];
   const { presentationsById, lyricsById } = useProjectContent();
   const groups = useExportGroups();
-  const defaultPicks: ExportPicks = useMemo(() => pickItems(itemRefs, (ref) =>
-    (ref.type === 'presentation' ? presentationsById.get(ref.id)?.themeId : lyricsById.get(ref.id)?.themeId) ?? null), [itemRefs, lyricsById, presentationsById]);
+  const defaultPicks: ExportPicks = useMemo(() => target.kind === 'workspace' ? pickEverything(groups) : pickItems(target.itemRefs, (ref) =>
+    (ref.type === 'presentation' ? presentationsById.get(ref.id)?.themeId : lyricsById.get(ref.id)?.themeId) ?? null), [groups, lyricsById, presentationsById, target]);
   const exporter = useBundleExport(groups, defaultPicks);
   const titles = itemRefs
     .map((ref) => (ref.type === 'presentation' ? presentationsById.get(ref.id)?.title : lyricsById.get(ref.id)?.title))

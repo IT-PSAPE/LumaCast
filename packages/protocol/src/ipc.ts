@@ -375,7 +375,7 @@ export interface NdiEventPayloads {
 }
 
 export interface AppMenuEventPayloads {
-  command: AppMenuCommandId;
+  command: { commandId: AppMenuCommandId; source: 'menu' | 'accelerator' };
 }
 
 export interface MediaDerivativeEventPayloads {

@@ -7,14 +7,18 @@
 // stay in app/core/ipc.ts since those describe the event/subscription
 // channel shape, not the command vocabulary itself.
 export const APP_MENU_COMMAND_IDS = [
+  'file.reviewFile',
   'file.newPresentation',
+  'file.newScene',
   'file.newLyric',
   'file.newPlaylist',
   'file.newSeparator',
   'file.newSlide',
   'file.exportCurrentItem',
   'file.exportWorkspace',
+  'file.save',
   'app.openSettings',
+  'app.openShortcuts',
   'edit.undo',
   'edit.redo',
   'edit.cut',
@@ -23,6 +27,7 @@ export const APP_MENU_COMMAND_IDS = [
   'edit.duplicate',
   'edit.delete',
   'edit.clearSelection',
+  'edit.selectAll',
   'view.openCommandPalette',
   'view.mode.show',
   'view.mode.stream',
@@ -31,7 +36,6 @@ export const APP_MENU_COMMAND_IDS = [
   'view.mode.themeEditor',
   'view.mode.stageEditor',
   'view.mode.automationEditor',
-  'view.mode.settings',
   'view.slideBrowser.grid',
   'view.slideBrowser.list',
   'playback.takeSlide',
@@ -43,6 +47,20 @@ export const APP_MENU_COMMAND_IDS = [
 ] as const;
 
 export type AppMenuCommandId = (typeof APP_MENU_COMMAND_IDS)[number];
+
+export const WORKBENCH_SHORTCUT_MODES = [
+  'show', 'stream', 'item-editor', 'theme-editor', 'overlay-editor', 'stage-editor', 'automation-editor',
+] as const;
+
+export const WORKBENCH_MODE_MENU = {
+  show: { commandId: 'view.mode.show', label: 'Show' },
+  stream: { commandId: 'view.mode.stream', label: 'Stream' },
+  'item-editor': { commandId: 'view.mode.deckEditor', label: 'Edit' },
+  'theme-editor': { commandId: 'view.mode.themeEditor', label: 'Themes' },
+  'overlay-editor': { commandId: 'view.mode.overlayEditor', label: 'Overlays' },
+  'stage-editor': { commandId: 'view.mode.stageEditor', label: 'Stage' },
+  'automation-editor': { commandId: 'view.mode.automationEditor', label: 'Automations' },
+} as const satisfies Record<(typeof WORKBENCH_SHORTCUT_MODES)[number], { commandId: AppMenuCommandId; label: string }>;
 
 export interface AppMenuState {
   workbenchMode: 'show' | 'stream' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'automation-editor' | 'settings';
@@ -72,6 +90,14 @@ export interface AppMenuState {
   canGoToPreviousSlide: boolean;
   canGoToNextSlide: boolean;
   canExportWorkspace: boolean;
+  canExportCurrentItem: boolean;
+  canSave: boolean;
+  canCreateStreamScene: boolean;
+  canCreateStreamPlaylist: boolean;
+  canSelectAll: boolean;
+  hasBlockingOverlay: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
   audienceOutputEnabled: boolean;
   /** False once Stage has been removed from the outputs. */
   hasStageOutput: boolean;

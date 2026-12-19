@@ -215,6 +215,8 @@ describe('slide selection and staged edits', () => {
     expect(fireEvent.keyDown(list, { key: 'a', ctrlKey: true })).toBe(false);
     expect(actions.selectAll).toHaveBeenCalledOnce();
     fireEvent.keyDown(list, { key: 'D', metaKey: true });
+    expect(actions.duplicateSelected).not.toHaveBeenCalled();
+    fireEvent.keyDown(list, { key: 'd', ctrlKey: true });
     fireEvent.keyDown(list, { key: 'Backspace' });
     expect(fireEvent.keyDown(getByLabelText('Dragged slide'), { key: 'Escape', code: 'Escape' })).toBe(true);
     expect(fireEvent.keyDown(list, { key: 'Escape', code: 'Escape' })).toBe(true);

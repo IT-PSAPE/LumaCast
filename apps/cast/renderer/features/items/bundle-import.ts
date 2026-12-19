@@ -147,7 +147,7 @@ export function useBundleImport() {
   }
 
   /** Imports the file. Stops to ask only when something already exists here or needs connecting. */
-  async function importFile(filePath: string) {
+  async function importFile(filePath: string, requireReview = false) {
     if (state.busy) return;
     setState({ busy: true, error: null });
     let inspection: BundleInspection;
@@ -158,7 +158,7 @@ export function useBundleImport() {
       return;
     }
     setState({ busy: false });
-    if (inspection.conflicts.length === 0 && inspection.connections.length === 0) {
+    if (!requireReview && inspection.conflicts.length === 0 && inspection.connections.length === 0) {
       await finalize(filePath, null);
       return;
     }
@@ -176,6 +176,19 @@ export function useBundleImport() {
     }
   }
 
+  async function chooseAndReview() {
+    if (state.busy || state.review) return;
+    try {
+      const filePath = await castApi.chooseBundleImportPath();
+      if (filePath) await importFile(filePath, true);
+      if (state.error) setStatusText(state.error);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Import failed.';
+      setState({ error: message });
+      setStatusText(message);
+    }
+  }
+
   function updateReview(change: (review: ImportReview) => ImportReview) {
     if (state.review) setState({ review: change(state.review) });
   }
@@ -185,6 +198,7 @@ export function useBundleImport() {
     actions: {
       importFile,
       chooseAndImport,
+      chooseAndReview,
       confirm: () => (state.review ? finalize(state.review.filePath, state.review) : Promise.resolve()),
       cancel: () => setState({ review: null }),
       setDecision: (key: string, action: BundleConflictAction) => updateReview((review) => ({ ...review, decisions: { ...review.decisions, [key]: action } })),

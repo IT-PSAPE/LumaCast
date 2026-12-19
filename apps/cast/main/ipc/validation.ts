@@ -41,6 +41,7 @@ const APP_MENU_BOOLEAN_KEYS = [
   'canUndo', 'canRedo', 'canCut', 'canCopy', 'canPaste', 'hasEditableFocus', 'canDuplicate', 'canDelete',
   'canClearSelection', 'canTakeSlide', 'canGoToPreviousSlide', 'canGoToNextSlide', 'canExportWorkspace',
   'audienceOutputEnabled', 'hasStageOutput', 'stageOutputEnabled',
+  'canExportCurrentItem', 'canSave', 'canCreateStreamScene', 'canCreateStreamPlaylist', 'canSelectAll', 'hasBlockingOverlay',
 ] as const satisfies readonly (keyof AppMenuState)[];
 
 /** Strict decode of the renderer's menu state: enums and booleans only, unknown keys dropped. */
@@ -64,6 +65,13 @@ export function decodeAppMenuState(value: unknown, context: CodecContext): AppMe
     const flag = record[key];
     if (typeof flag !== 'boolean') throw new CodecError(childContext(context, key), `must be a boolean, got ${typeof flag}`);
     state[key] = flag;
+  }
+  for (const key of ['undoLabel', 'redoLabel'] as const) {
+    const label = record[key];
+    if (label !== null && (typeof label !== 'string' || label.length > 200)) {
+      throw new CodecError(childContext(context, key), 'must be a string of at most 200 characters or null');
+    }
+    state[key] = label;
   }
   return state;
 }

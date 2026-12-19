@@ -34,6 +34,10 @@ export type ShortcutActionId =
   | 'globalUndo'
   | 'globalRedo'
   | 'openCommandPalette'
+  | 'openSettings'
+  | 'openShortcuts'
+  | 'switchWorkbenchMode'
+  | 'focusNextPanel'
   | 'setSlideBrowserMode'
   | 'takeSlide'
   | 'deleteSelected'
@@ -138,6 +142,22 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: 'k',
     modifiers: { meta: true, shift: false, alt: false },
     accelerator: { mac: 'Cmd+K', other: 'Ctrl+K' },
+  },
+  {
+    id: 'openSettings', label: 'Open settings', category: 'navigation', context: 'always',
+    key: ',', modifiers: { meta: true }, accelerator: { mac: 'Cmd+,', other: 'Ctrl+,' },
+  },
+  {
+    id: 'openShortcuts', label: 'Open shortcuts', category: 'navigation', context: 'always',
+    key: '/', modifiers: { meta: true }, accelerator: { mac: 'Cmd+/', other: 'Ctrl+/' },
+  },
+  {
+    id: 'switchWorkbenchMode', label: 'Switch page', category: 'view', context: 'always',
+    key: '1-7', modifiers: { meta: true }, accelerator: { mac: 'Cmd+1–7', other: 'Ctrl+1–7' },
+  },
+  {
+    id: 'focusNextPanel', label: 'Move focus to next panel', category: 'navigation', context: 'always',
+    key: 'F6', modifiers: { shift: 'any' }, accelerator: { mac: 'F6 / Shift+F6', other: 'F6 / Shift+F6' },
   },
   {
     id: 'setSlideBrowserMode',

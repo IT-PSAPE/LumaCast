@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Item = {
   id?: string; label?: string; role?: string; enabled?: boolean; checked?: boolean;
-  registerAccelerator?: boolean; submenu?: Item[]; click?: () => void;
+  registerAccelerator?: boolean; accelerator?: string; submenu?: Item[];
+  click?: (item?: unknown, window?: unknown, event?: { triggeredByAccelerator?: boolean }) => void;
 };
 const fake = vi.hoisted(() => ({
   app: { isPackaged: true },
@@ -48,45 +49,69 @@ describe('native application menu', () => {
     const state = {
       ...DEFAULT_APP_MENU_STATE, hasCurrentPlaylist: true, hasCurrentItem: true, canUndo: true,
       canTakeSlide: true, audienceOutputEnabled: true, hasStageOutput: false,
+      canCreateStreamScene: true,
       workbenchMode: 'stream' as const, slideBrowserMode: 'list' as const,
     };
     const items = menuItems(window, state);
-    expect(find(items, 'New Separator').enabled).toBe(true);
-    expect(find(items, 'New Slide').enabled).toBe(true);
-    expect(find(items, 'Export Workspace…').enabled).toBe(false);
+    expect(find(items, 'New Stream Scene').enabled).toBe(true);
+    expect(find(items, 'New Stream Playlist').enabled).toBe(false);
+    expect(() => find(items, 'New Separator')).toThrow();
     expect(find(items, 'Undo')).toMatchObject({ enabled: true, registerAccelerator: false });
     expect(find(items, 'Clear All Layers').enabled).toBe(false);
     expect(find(items, 'Audience Output').checked).toBe(true);
     expect(find(items, 'Stream').checked).toBe(true);
     expect(find(items, 'List').checked).toBe(true);
     expect(() => find(items, 'Stage Output')).toThrow();
-    find(items, 'New Presentation').click!();
-    expect(window.webContents.send).toHaveBeenCalledWith(APP_MENU_EVENTS.command, 'file.newPresentation');
+    find(items, 'New Stream Scene').click!();
+    expect(window.webContents.send).toHaveBeenCalledWith(APP_MENU_EVENTS.command, { commandId: 'file.newScene', source: 'menu' });
+    find(items, 'New Stream Scene').click!(undefined, undefined, { triggeredByAccelerator: true });
+    expect(window.webContents.send).toHaveBeenLastCalledWith(APP_MENU_EVENTS.command, { commandId: 'file.newScene', source: 'accelerator' });
     const destroyed = { ...window, isDestroyed: () => true };
     find(menuItems(destroyed), 'New Presentation').click!();
     find(menuItems(), 'New Presentation').click!();
-    expect(window.webContents.send).toHaveBeenCalledTimes(1);
+    expect(window.webContents.send).toHaveBeenCalledTimes(2);
   });
 
-  it('shows File shortcuts in Show and reserves Stream and Settings for their own keys', () => {
+  it('shows applicable File shortcuts and reserves Stream and Settings for their own keys', () => {
     const items = menuItems();
     expect(find(items, 'New Playlist')).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+P', registerAccelerator: false, enabled: true });
     expect(find(items, 'New Lyric')).toHaveProperty('accelerator', 'CmdOrCtrl+Shift+L');
-    expect(find(items, 'New Separator')).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+S', enabled: false });
-    expect(find(items, 'Export Current Item…')).toMatchObject({ accelerator: 'CmdOrCtrl+E', enabled: false });
-    expect(find(items, 'Export Workspace…')).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+E', enabled: false });
-    for (const workbenchMode of ['stream', 'settings'] as const) {
-      const other = menuItems(null, { ...DEFAULT_APP_MENU_STATE, workbenchMode, hasCurrentPlaylist: true });
-      expect(find(other, 'New Separator')).toMatchObject({ accelerator: undefined, enabled: true });
-    }
+    expect(find(items, 'Review LumaCast File…')).toMatchObject({ accelerator: 'CmdOrCtrl+O', enabled: true });
+    expect(find(items, 'New Separator')).toMatchObject({ accelerator: undefined, enabled: false });
+    expect(find(items, 'Export Item…')).toMatchObject({ accelerator: undefined, enabled: false });
+    expect(find(items, 'Export Workspace…')).toMatchObject({ accelerator: undefined, enabled: false });
+    const stream = menuItems(null, { ...DEFAULT_APP_MENU_STATE, workbenchMode: 'stream', canCreateStreamScene: true, canCreateStreamPlaylist: true });
+    expect(find(stream, 'New Stream Scene')).toMatchObject({ accelerator: 'CmdOrCtrl+N', enabled: true });
+    expect(find(stream, 'New Stream Playlist')).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+P', enabled: true });
+    expect(() => find(stream, 'New Presentation')).toThrow();
+    const settings = menuItems(null, { ...DEFAULT_APP_MENU_STATE, workbenchMode: 'settings' });
+    expect(find(settings, 'New Playlist')).toMatchObject({ accelerator: undefined, enabled: false });
   });
 
   it('uses native editing roles while a text field has focus', () => {
     const items = menuItems(null, { ...DEFAULT_APP_MENU_STATE, hasEditableFocus: true });
     const edit = find(items, 'Edit').submenu!;
     expect(edit.map((item) => item.role)).toEqual(expect.arrayContaining(['undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll']));
-    expect(find(edit, 'Duplicate')).toMatchObject({ enabled: false, registerAccelerator: false });
-    expect(find(edit, 'Select None')).toMatchObject({ enabled: false, registerAccelerator: false });
+    expect(find(edit, 'Duplicate')).toMatchObject({ enabled: false });
+    expect(find(edit, 'Select None')).toMatchObject({ enabled: false });
+  });
+
+  it('keeps scoped playback and selection keys out of native accelerators', () => {
+    const items = menuItems(null, {
+      ...DEFAULT_APP_MENU_STATE, canTakeSlide: true, canGoToNextSlide: true, canDelete: true,
+      canClearSelection: true, undoLabel: 'Undo rename playlist', canUndo: true,
+    });
+    for (const label of ['Take Slide', 'Previous Slide', 'Next Slide', 'Clear All Layers', 'Delete', 'Select None']) {
+      expect(find(items, label).accelerator).toBeUndefined();
+    }
+    expect(find(items, 'Undo rename playlist')).toMatchObject({ enabled: true, accelerator: 'CmdOrCtrl+Z' });
+    expect(find(items, 'Keyboard Shortcuts…')).toMatchObject({ accelerator: 'CmdOrCtrl+/' });
+    expect(find(items, 'Settings')).toMatchObject({ accelerator: 'CmdOrCtrl+,' });
+    const view = find(items, 'View').submenu!;
+    expect(find(view, 'Edit')).toMatchObject({ accelerator: 'CmdOrCtrl+3' });
+    const blocked = menuItems(null, { ...DEFAULT_APP_MENU_STATE, hasBlockingOverlay: true });
+    expect(find(blocked, 'Keyboard Shortcuts…')).toMatchObject({ enabled: false, accelerator: undefined });
+    expect(find(blocked, 'Show')).toMatchObject({ enabled: false, accelerator: undefined });
   });
 
   it('uses the platform native menu roles and undo accelerators', () => {
@@ -94,10 +119,10 @@ describe('native application menu', () => {
     try {
       for (const platform of ['darwin', 'linux'] as const) {
         Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
-        const items = menuItems();
+        const items = menuItems(null, { ...DEFAULT_APP_MENU_STATE, canUndo: true, canRedo: true });
         expect(find(items, 'Undo')).toMatchObject({ registerAccelerator: false });
-        expect(find(items, 'Undo')).toHaveProperty('accelerator', platform === 'darwin' ? 'Cmd+Z' : 'Ctrl+Z');
-        expect(find(items, 'Redo')).toHaveProperty('accelerator', platform === 'darwin' ? 'Cmd+Shift+Z' : 'Ctrl+Shift+Z');
+        expect(find(items, 'Undo')).toHaveProperty('accelerator', 'CmdOrCtrl+Z');
+        expect(find(items, 'Redo')).toHaveProperty('accelerator', 'CmdOrCtrl+Shift+Z');
         const file = find(items, 'File').submenu!;
         expect(file.at(-1)?.role).toBe(platform === 'darwin' ? 'close' : 'quit');
         expect(items.some((item) => item.role === 'appMenu')).toBe(platform === 'darwin');

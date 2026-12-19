@@ -19,6 +19,8 @@ const fixture = vi.hoisted(() => ({
   deleteSlide: vi.fn(async () => undefined),
   palette: vi.fn(),
   clear: vi.fn(),
+  setWorkbenchMode: vi.fn(),
+  setSettingsTab: vi.fn(),
   mode: 'show',
 }));
 
@@ -51,7 +53,7 @@ vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({
   useCommandPalette: () => ({ open: fixture.palette }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
-  useWorkbench: () => ({ state: { workbenchMode: fixture.mode }, overlayStack: { stack: [] } }),
+  useWorkbench: () => ({ state: { workbenchMode: fixture.mode }, actions: { setWorkbenchMode: fixture.setWorkbenchMode, setSettingsTab: fixture.setSettingsTab }, overlayStack: { stack: [] } }),
 }));
 vi.mock('../../../apps/cast/renderer/runtime/cast-gateway', () => ({ castApi: {} }));
 
@@ -95,7 +97,7 @@ it.each<[string, Record<string, string>]>([
   const target = addTarget(tag, attributes);
   expect(press(target, 'Enter').defaultPrevented).toBe(false);
   expect(fixture.take).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
   expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
   expect(press(target, ' ').defaultPrevented).toBe(false);
   expect(fixture.take).not.toHaveBeenCalled();
@@ -106,7 +108,7 @@ it('claims Enter before a local handler stops propagation', () => {
   target.addEventListener('keydown', (event) => event.stopPropagation());
   press(target, 'Enter');
   expect(fixture.take).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
 });
 
 it.each([
@@ -123,7 +125,7 @@ it.each([
   expect(activate).toHaveBeenCalledOnce();
   expect(fixture.take).not.toHaveBeenCalled();
   expect(fixture.deleteSlide).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim(command)).toBe(true);
+  expect(consumeLiveMenuClaim(command)).toBe(false);
 });
 
 it.each<[string, Record<string, string>]>([
@@ -135,7 +137,7 @@ it.each<[string, Record<string, string>]>([
 ])('keeps navigation and typeahead in %s controls', (tag, attributes) => {
   const target = addTarget(tag, attributes);
   expect(press(target, 'ArrowRight').defaultPrevented).toBe(false);
-  expect(consumeLiveMenuClaim('playback.nextSlide')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.nextSlide')).toBe(false);
   press(target, '1');
   expect(fixture.next).not.toHaveBeenCalled();
   expect(fixture.take).not.toHaveBeenCalled();
@@ -148,9 +150,9 @@ it.each<[string, Record<string, string>]>([
 ])('leaves editing keys in %s fields', (tag, attributes) => {
   const target = addTarget(tag, attributes);
   expect(press(target, 'Enter').defaultPrevented).toBe(false);
-  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
   press(target, 'Backspace');
-  expect(consumeLiveMenuClaim('edit.delete')).toBe(true);
+  expect(consumeLiveMenuClaim('edit.delete')).toBe(false);
   expect(press(target, 'k', { ctrlKey: true }).defaultPrevented).toBe(false);
   expect(consumeLiveMenuClaim('view.openCommandPalette')).toBe(true);
   expect(fixture.take).not.toHaveBeenCalled();
@@ -158,22 +160,47 @@ it.each<[string, Record<string, string>]>([
   expect(fixture.palette).not.toHaveBeenCalled();
 });
 
-it('keeps bare surface Take and slide navigation, deletion and app chords from tiles', () => {
-  const surface = addTarget('div');
-  const tile = addTarget('div', { role: 'button', tabindex: '0' });
+it('routes Show keys from the slide browser background without acting on tiles', () => {
+  const surface = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  const tile = document.createElement('div');
+  tile.setAttribute('role', 'button');
+  tile.tabIndex = 0;
+  surface.append(tile);
   expect(press(surface, 'Enter').defaultPrevented).toBe(true);
   expect(press(surface, ' ').defaultPrevented).toBe(true);
   expect(fixture.take).toHaveBeenCalledTimes(2);
-  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(true);
-  expect(press(tile, 'ArrowRight').defaultPrevented).toBe(true);
+  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
+  expect(press(surface, 'ArrowRight').defaultPrevented).toBe(true);
   expect(fixture.next).toHaveBeenCalledOnce();
-  expect(consumeLiveMenuClaim('playback.nextSlide')).toBe(true);
-  expect(press(tile, 'ArrowLeft').defaultPrevented).toBe(true);
+  expect(consumeLiveMenuClaim('playback.nextSlide')).toBe(false);
+  expect(press(surface, 'ArrowLeft').defaultPrevented).toBe(true);
   expect(fixture.previous).toHaveBeenCalledOnce();
-  expect(press(tile, 'Backspace').defaultPrevented).toBe(true);
-  expect(fixture.deleteSlide).toHaveBeenCalledWith('slide');
-  expect(press(tile, 'k', { metaKey: true }).defaultPrevented).toBe(true);
+  expect(press(tile, 'ArrowRight').defaultPrevented).toBe(false);
+  expect(press(tile, 'Backspace').defaultPrevented).toBe(false);
+  expect(fixture.deleteSlide).not.toHaveBeenCalled();
+  expect(press(tile, 'k', { ctrlKey: true }).defaultPrevented).toBe(true);
   expect(fixture.palette).toHaveBeenCalledOnce();
+});
+
+it('keeps Space on a checkbox inside the slide browser', () => {
+  const browser = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  browser.append(checkbox);
+  expect(press(checkbox, ' ').defaultPrevented).toBe(false);
+  expect(fixture.take).not.toHaveBeenCalled();
+  expect(press(checkbox, '3', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledWith('item-editor');
+});
+
+it('does not advance Show for modified or repeated browser arrows', () => {
+  const browser = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  expect(press(browser, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(false);
+  expect(press(browser, 'ArrowLeft', { shiftKey: true }).defaultPrevented).toBe(false);
+  expect(press(browser, 'ArrowRight', { repeat: true }).defaultPrevented).toBe(false);
+  expect(press(browser, 'ArrowLeft', { repeat: true }).defaultPrevented).toBe(false);
+  expect(fixture.next).not.toHaveBeenCalled();
+  expect(fixture.previous).not.toHaveBeenCalled();
 });
 
 it('keeps playback disabled in Settings and honors an explicit menu command without a keydown', () => {
@@ -184,7 +211,7 @@ it('keeps playback disabled in Settings and honors an explicit menu command with
   expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
   press(target, 'Enter');
   expect(fixture.take).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
   expect(consumeLiveMenuClaim('playback.takeSlide')).toBe(false);
 });
 
@@ -202,8 +229,8 @@ it.each([false, true])('keeps clear separate from row deletion (ignored scope %s
   row.focus();
   press(row, 'Backspace', { ctrlKey: true, shiftKey: true });
   expect(onDelete).not.toHaveBeenCalled();
-  expect(fixture.clear).toHaveBeenCalledTimes(ignored ? 0 : 1);
-  expect(consumeLiveMenuClaim('playback.clearAllLayers')).toBe(true);
+  expect(fixture.clear).not.toHaveBeenCalled();
+  expect(consumeLiveMenuClaim('playback.clearAllLayers')).toBe(false);
 });
 
 it('claims the native Delete echo when the context trigger handles the key', () => {
@@ -214,7 +241,7 @@ it('claims the native Delete echo when the context trigger handles the key', () 
   expect(press(row, 'Delete').defaultPrevented).toBe(true);
   expect(onDelete).toHaveBeenCalledOnce();
   expect(fixture.deleteSlide).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim('edit.delete')).toBe(true);
+  expect(consumeLiveMenuClaim('edit.delete')).toBe(false);
 });
 
 it('does not delete a bin row or slide from a nested field or tile', () => {
@@ -226,7 +253,7 @@ it('does not delete a bin row or slide from a nested field or tile', () => {
   for (const target of [view.getByRole('textbox'), view.getByRole('button', { name: 'Tile' })]) {
     target.focus();
     expect(press(target, 'Backspace').defaultPrevented).toBe(false);
-    expect(consumeLiveMenuClaim('edit.delete')).toBe(true);
+    expect(consumeLiveMenuClaim('edit.delete')).toBe(false);
   }
   expect(onDelete).not.toHaveBeenCalled();
   expect(fixture.deleteSlide).not.toHaveBeenCalled();
@@ -238,7 +265,64 @@ it.each(['stream', 'settings'])('claims clear without executing it in %s', (mode
   renderHook(useKeyboardShortcuts);
   press(addTarget('div'), 'Backspace', { ctrlKey: true, shiftKey: true });
   expect(fixture.clear).not.toHaveBeenCalled();
-  expect(consumeLiveMenuClaim('playback.clearAllLayers')).toBe(true);
+  expect(consumeLiveMenuClaim('playback.clearAllLayers')).toBe(false);
+});
+
+it('switches pages and opens Shortcuts with exact platform modifiers', () => {
+  const panel = addTarget('div', { 'data-shortcut-panel': 'slide-browser', 'data-shortcuts-scope': 'ignore', tabindex: '-1' });
+  expect(press(panel, '2', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledWith('stream');
+  expect(press(panel, '/', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.setSettingsTab).toHaveBeenCalledWith('shortcuts');
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledWith('settings');
+  expect(press(panel, '2', { ctrlKey: true, metaKey: true }).defaultPrevented).toBe(false);
+  expect(press(panel, '2', { metaKey: true }).defaultPrevented).toBe(false);
+  expect(press(panel, '/', { ctrlKey: true, altKey: true }).defaultPrevented).toBe(false);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledTimes(2);
+});
+
+it.each(['show', 'stream', 'settings'])('opens Settings once with Mod+, from %s', (mode) => {
+  cleanup();
+  fixture.mode = mode;
+  renderHook(useKeyboardShortcuts);
+  const panel = addTarget('div', { 'data-shortcut-panel': mode === 'show' ? 'slide-browser' : 'assets', 'data-shortcuts-scope': 'ignore', tabindex: '-1' });
+  expect(press(panel, ',', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledExactlyOnceWith('settings');
+  expect(fixture.setSettingsTab).not.toHaveBeenCalled();
+  expect(menuCommandClaimRegistry.consume('app.openSettings')).toBe(true);
+  expect(menuCommandClaimRegistry.consume('app.openSettings')).toBe(false);
+  expect(press(panel, ',', { ctrlKey: true, repeat: true }).defaultPrevented).toBe(false);
+  expect(press(panel, ',', { ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledTimes(1);
+});
+
+it('leaves app-wide page and Settings keys to an active drag', () => {
+  const panel = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  const drag = addTarget('span', { 'data-sortable-dragging': '' });
+  expect(press(panel, ',', { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(press(panel, '2', { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(fixture.setWorkbenchMode).not.toHaveBeenCalled();
+  drag.remove();
+  expect(press(panel, ',', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.setWorkbenchMode).toHaveBeenCalledExactlyOnceWith('settings');
+});
+
+it('cycles marked panels with F6 even when a panel ignores other shortcuts', () => {
+  const browser = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  const playlist = addTarget('div', { 'data-shortcut-panel': 'playlist', 'data-shortcuts-scope': 'ignore', tabindex: '-1' });
+  browser.focus();
+  expect(press(browser, 'F6').defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(playlist);
+  expect(press(playlist, 'F6', { shiftKey: true }).defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(browser);
+});
+
+it('claims an unsupported Edit menu chord before a panel stops propagation', () => {
+  const panel = addTarget('div', { 'data-shortcut-panel': 'playlist', 'data-shortcuts-scope': 'ignore', tabindex: '-1' });
+  panel.addEventListener('keydown', (event) => event.stopPropagation());
+  press(panel, 'd', { ctrlKey: true });
+  expect(menuCommandClaimRegistry.consume('edit.duplicate')).toBe(true);
+  expect(fixture.deleteSlide).not.toHaveBeenCalled();
 });
 
 it('matches only the exact list selection chords', () => {

@@ -105,6 +105,8 @@ describe('Cast IPC boundary', () => {
       hasCurrentPlaylist: true, hasCurrentItem: true, hasCurrentSlide: true, hasMultipleSlides: false, hasEditableSelection: false,
       canUndo: false, canRedo: false, canCut: false, canCopy: false, canPaste: false, hasEditableFocus: false, canDuplicate: false, canDelete: false,
       canClearSelection: false, canTakeSlide: true, canGoToPreviousSlide: false, canGoToNextSlide: true, canExportWorkspace: true,
+      canExportCurrentItem: true, canSave: false, canCreateStreamScene: false, canCreateStreamPlaylist: false,
+      canSelectAll: false, hasBlockingOverlay: false, undoLabel: null, redoLabel: null,
       audienceOutputEnabled: false, hasStageOutput: true, stageOutputEnabled: false,
     };
     expect(decodeAppMenuState({ ...state, ignored: 'value' }, context)).toEqual(state);
@@ -113,6 +115,8 @@ describe('Cast IPC boundary', () => {
     expect(() => decodeAppMenuState({ ...state, workbenchMode: 'bad' }, context)).toThrow(/workbenchMode/);
     expect(() => decodeAppMenuState({ ...state, slideBrowserMode: 'bad' }, context)).toThrow(/slideBrowserMode/);
     expect(() => decodeAppMenuState({ ...state, stageOutputEnabled: 1 }, context)).toThrow(/stageOutputEnabled/);
+    expect(() => decodeAppMenuState({ ...state, undoLabel: 1 }, context)).toThrow(/undoLabel/);
+    expect(() => decodeAppMenuState({ ...state, redoLabel: 'x'.repeat(201) }, context)).toThrow(/redoLabel/);
   });
 
   it('bounds NDI frame dimensions and audio buffers', () => {

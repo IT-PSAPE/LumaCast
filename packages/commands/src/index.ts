@@ -16,3 +16,6 @@ export * from './file-shortcuts';
 export * from './menu-command-claims';
 export * from './actions';
 export * from './action-registry';
+
+export * from './workspace-menu';
+export * from './shortcut-accelerators';

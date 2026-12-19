@@ -2,6 +2,9 @@
 // run yet. Composite controls also own navigation and typeahead keys.
 const CONTROL = [
   'button', 'a[href]', 'summary', 'select', 'option', 'audio[controls]', 'video[controls]',
+  'input[type="button"]', 'input[type="submit"]', 'input[type="reset"]',
+  'input[type="checkbox"]', 'input[type="radio"]', 'input[type="range"]',
+  'input[type="color"]', 'input[type="file"]',
   '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="radio"]',
   '[role="switch"]', '[role="tab"]', '[role="menuitem"]', '[role="menuitemcheckbox"]',
   '[role="menuitemradio"]', '[role="option"]', '[role="treeitem"]', '[role="gridcell"]',
@@ -12,12 +15,50 @@ const CONTROL = [
 
 const NAVIGATION_CONTROL = [
   'select', 'option', 'audio[controls]', 'video[controls]',
+  'input[type="checkbox"]', 'input[type="radio"]', 'input[type="range"]',
   '[role="radio"]', '[role="tab"]', '[role="menuitem"]', '[role="menuitemcheckbox"]',
   '[role="menuitemradio"]', '[role="option"]', '[role="treeitem"]', '[role="gridcell"]',
   '[role="row"]', '[role="slider"]', '[role="spinbutton"]', '[role="scrollbar"]',
   '[role="combobox"]', '[role="listbox"]', '[role="menu"]', '[role="menubar"]',
   '[role="radiogroup"]', '[role="tablist"]', '[role="tree"]', '[role="grid"]',
 ].join(',');
+
+const FOCUSABLE_PANEL = '[data-shortcut-panel], [role="region"][tabindex], [role="grid"][tabindex], [role="listbox"][tabindex]';
+
+export function shortcutPanelForTarget(target: HTMLElement | null): string | null {
+  if (!target) return null;
+  const explicit = target.closest<HTMLElement>('[data-shortcut-panel]');
+  if (explicit) return explicit.dataset.shortcutPanel || null;
+  const fallback = target.closest<HTMLElement>('[role="grid"][aria-label], [role="listbox"][aria-label], [role="region"][aria-label]');
+  const label = fallback?.getAttribute('aria-label')?.toLowerCase();
+  if (label === 'slides' || label === 'slide browser') return 'slide-browser';
+  if (label === 'slide elements' || label === 'canvas') return 'canvas';
+  return null;
+}
+
+export function focusShortcutPanel(backwards: boolean): boolean {
+  const panels = [...document.querySelectorAll<HTMLElement>(FOCUSABLE_PANEL)].filter((panel) => {
+    if (!panel.hasAttribute('data-shortcut-panel') && panel.closest('[data-shortcut-panel]')) return false;
+    if (panel.closest('[aria-hidden="true"], [hidden], [inert]')) return false;
+    if (panel.checkVisibility && !panel.checkVisibility({ visibilityProperty: true })) return false;
+    const style = window.getComputedStyle(panel);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  });
+  if (panels.length === 0) return false;
+  // The last containing panel in DOM order is the innermost panel.
+  let current = -1;
+  for (let index = panels.length - 1; index >= 0; index -= 1) {
+    if (panels[index].contains(document.activeElement)) { current = index; break; }
+  }
+  const next = current < 0 ? (backwards ? panels.length - 1 : 0)
+    : (current + (backwards ? panels.length - 1 : 1)) % panels.length;
+  panels[next].focus();
+  return document.activeElement === panels[next];
+}
+
+export function isControlTarget(target: HTMLElement | null): boolean {
+  return Boolean(target?.closest(CONTROL));
+}
 
 /** Return true only for keys belonging to the focused control. */
 export function controlOwnsShortcutKey(event: KeyboardEvent, target: HTMLElement | null): boolean {

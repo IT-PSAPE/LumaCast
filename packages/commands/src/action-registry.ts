@@ -47,16 +47,12 @@ export function isPlaybackAutomationEdit(actionId: ActionId): boolean {
 export const ACTION_IDS: readonly ActionId[] = Object.keys(ACTION_METADATA) as ActionId[];
 
 // `ShortcutActionId` predates this registry (see the package-level TODO this
-// file resolves) and every one of its 20 members already has an
-// agent-meaningful canonical action, so none map to null. Two pairs of
+// file resolves). F6 focus cycling has no agent-meaningful action. Two pairs of
 // dual-purpose shortcuts collapse to the branch judged canonical:
 //   - `nudgeOrGoNext`/`nudgeOrGoPrev` -> `slide.next`/`slide.previous`: both
 //     only nudge an element when editing WITH a selection; their `always`
 //     context and primary behavior is slide navigation.
-//   - `deleteSelected` -> `slide.delete`: by the same reasoning as above (see
-//     `use-keyboard-shortcuts.ts`'s `deleteSelected` handler), element
-//     deletion only fires with a specific element selected while editing;
-//     the broader, always-available behavior is deleting the current slide.
+// `deleteSelected` is scoped to a focused canvas selection.
 export const SHORTCUT_ACTION_TO_ACTION_ID: Readonly<Record<ShortcutActionId, ActionId | null>> = {
   copySelection: 'element.copy',
   cutSelection: 'element.cut',
@@ -67,9 +63,13 @@ export const SHORTCUT_ACTION_TO_ACTION_ID: Readonly<Record<ShortcutActionId, Act
   globalUndo: 'edit.undo',
   globalRedo: 'edit.redo',
   openCommandPalette: 'commandPalette.open',
+  openSettings: 'workbench.openSettings',
+  openShortcuts: 'workbench.openSettings',
+  switchWorkbenchMode: 'workbench.setMode',
+  focusNextPanel: null,
   setSlideBrowserMode: 'workbench.setSlideBrowserMode',
   takeSlide: 'slide.take',
-  deleteSelected: 'slide.delete',
+  deleteSelected: 'element.deleteMany',
   clearSelection: 'element.clearSelection',
   nudgeOrGoNext: 'slide.next',
   nudgeOrGoPrev: 'slide.previous',
@@ -84,23 +84,28 @@ export const SHORTCUT_ACTION_TO_ACTION_ID: Readonly<Record<ShortcutActionId, Act
 // `AppMenuCommandId` predates this registry too (same TODO). `edit.delete`
 // mirrors the `deleteSelected` shortcut judgment call above (they are
 // literally the same dispatch, see `use-app-menu.ts`'s `edit.delete` case).
-export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, ActionId>> = {
+export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, ActionId | null>> = {
+  'file.reviewFile': 'project.inspectBundle',
   'file.newPresentation': 'item.create',
+  'file.newScene': null,
   'file.newLyric': 'item.create',
   'file.newPlaylist': 'playlist.create',
   'file.newSeparator': 'separator.create',
   'file.newSlide': 'slide.create',
   'file.exportCurrentItem': 'project.exportBundle',
   'file.exportWorkspace': 'project.exportBundle',
+  'file.save': 'editor.saveChanges',
   'app.openSettings': 'workbench.openSettings',
+  'app.openShortcuts': 'workbench.openSettings',
   'edit.undo': 'edit.undo',
   'edit.redo': 'edit.redo',
   'edit.cut': 'element.cut',
   'edit.copy': 'element.copy',
   'edit.paste': 'element.paste',
   'edit.duplicate': 'element.duplicateSelection',
-  'edit.delete': 'slide.delete',
+  'edit.delete': null,
   'edit.clearSelection': 'element.clearSelection',
+  'edit.selectAll': 'element.select',
   'view.openCommandPalette': 'commandPalette.open',
   'view.mode.show': 'workbench.setMode',
   'view.mode.stream': 'workbench.setMode',
@@ -109,7 +114,6 @@ export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, Ac
   'view.mode.themeEditor': 'workbench.setMode',
   'view.mode.stageEditor': 'workbench.setMode',
   'view.mode.automationEditor': 'workbench.setMode',
-  'view.mode.settings': 'workbench.openSettings',
   'view.slideBrowser.grid': 'workbench.setSlideBrowserMode',
   'view.slideBrowser.list': 'workbench.setSlideBrowserMode',
   'playback.takeSlide': 'slide.take',

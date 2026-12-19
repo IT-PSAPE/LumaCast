@@ -2,7 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_MENU_EVENTS, type InlineWindowMenuBounds } from '@lumacast/protocol';
-import { FILE_SHORTCUTS, fileCommandEnabled, type AppMenuCommandId, type AppMenuState, type FileCommandId } from '@lumacast/commands';
+import {
+  FILE_SHORTCUTS, WORKBENCH_MODE_MENU, WORKBENCH_SHORTCUT_MODES, fileCommandEnabled, menuShortcutAccelerator,
+  type AppMenuCommandId, type AppMenuState, type FileCommandId,
+} from '@lumacast/commands';
 
 export interface InlineWindowMenuItem {
   id: string;
@@ -49,6 +52,14 @@ export const DEFAULT_APP_MENU_STATE: AppMenuState = {
   canGoToPreviousSlide: false,
   canGoToNextSlide: false,
   canExportWorkspace: false,
+  canExportCurrentItem: false,
+  canSave: false,
+  canCreateStreamScene: false,
+  canCreateStreamPlaylist: false,
+  canSelectAll: false,
+  hasBlockingOverlay: false,
+  undoLabel: null,
+  redoLabel: null,
   audienceOutputEnabled: false,
   hasStageOutput: true,
   stageOutputEnabled: false,
@@ -63,9 +74,9 @@ function isDevelopment(): boolean {
   return !app.isPackaged;
 }
 
-function sendMenuCommand(browserWindow: BrowserWindow | null, commandId: AppMenuCommandId) {
+function sendMenuCommand(browserWindow: BrowserWindow | null, commandId: AppMenuCommandId, accelerator: boolean) {
   if (!browserWindow || browserWindow.isDestroyed()) return;
-  browserWindow.webContents.send(APP_MENU_EVENTS.command, commandId);
+  browserWindow.webContents.send(APP_MENU_EVENTS.command, { commandId, source: accelerator ? 'accelerator' : 'menu' });
 }
 
 function commandDescriptor(
@@ -78,28 +89,39 @@ function commandDescriptor(
 function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
   function fileItem(id: FileCommandId): SerializableMenuItem {
     const { label, accelerator } = FILE_SHORTCUTS[id];
+    const enabled = fileCommandEnabled(id, state) && !state.hasBlockingOverlay;
     return commandDescriptor(id, {
-      label,
-      accelerator: state.workbenchMode === 'stream' || state.workbenchMode === 'settings' ? undefined : accelerator,
+      label: id === 'file.newPlaylist' && state.workbenchMode === 'stream' ? 'New Stream Playlist' : label,
+      accelerator: enabled && !state.hasEditableFocus ? accelerator : undefined,
       registerAccelerator: false,
-      enabled: fileCommandEnabled(id, state),
+      enabled,
     });
   }
 
+  const fileItems: SerializableMenuItem[] = state.workbenchMode === 'stream'
+    ? [fileItem('file.newScene'), fileItem('file.newPlaylist')]
+    : [
+      fileItem('file.reviewFile'),
+      { type: 'separator' },
+      fileItem('file.newPresentation'),
+      fileItem('file.newLyric'),
+      { type: 'separator' },
+      fileItem('file.newPlaylist'),
+      fileItem('file.newSeparator'),
+      fileItem('file.newSlide'),
+      { type: 'separator' },
+      fileItem('file.exportCurrentItem'),
+      fileItem('file.exportWorkspace'),
+      fileItem('file.save'),
+    ];
   return [
-    fileItem('file.newPresentation'),
-    fileItem('file.newLyric'),
+    ...fileItems,
     { type: 'separator' },
-    fileItem('file.newPlaylist'),
-    fileItem('file.newSeparator'),
-    fileItem('file.newSlide'),
-    { type: 'separator' },
-    fileItem('file.exportCurrentItem'),
-    fileItem('file.exportWorkspace'),
-    { type: 'separator' },
-    commandDescriptor('app.openSettings', {
-      label: 'Settings',
-      accelerator: 'CmdOrCtrl+,',
+    commandDescriptor('app.openShortcuts', {
+      label: 'Keyboard Shortcuts…',
+      accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? menuShortcutAccelerator('openShortcuts') : undefined,
+      registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
     }),
     { type: 'separator' },
     process.platform === 'darwin'
@@ -112,8 +134,7 @@ function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
 // on macOS performs a field's cut/copy/paste/undo only through the menu
 // item's native selector; an app command bound to the same chord swallows
 // the keystroke instead, leaving the native edit action unhandled.
-// Duplicate and Select None keep their place, disabled, so the menu's shape
-// stays familiar while typing.
+// Duplicate and Select None remain disabled while typing.
 function buildTextEditingMenu(): SerializableMenuItem[] {
   return [
     { role: 'undo' },
@@ -124,15 +145,11 @@ function buildTextEditingMenu(): SerializableMenuItem[] {
     { role: 'paste' },
     commandDescriptor('edit.duplicate', {
       label: 'Duplicate',
-      accelerator: 'CmdOrCtrl+D',
-      registerAccelerator: false,
       enabled: false,
     }),
     { role: 'delete' },
     commandDescriptor('edit.clearSelection', {
       label: 'Select None',
-      accelerator: 'Escape',
-      registerAccelerator: false,
       enabled: false,
     }),
     { type: 'separator' },
@@ -140,96 +157,95 @@ function buildTextEditingMenu(): SerializableMenuItem[] {
     { type: 'separator' },
     commandDescriptor('view.openCommandPalette', {
       label: 'Command Palette…',
-      accelerator: 'CmdOrCtrl+K',
-      registerAccelerator: false,
+      enabled: true,
     }),
   ];
 }
 
 function buildEditMenu(state: AppMenuState): SerializableMenuItem[] {
   if (state.hasEditableFocus) return buildTextEditingMenu();
+  const accelerator = (value: string, enabled: boolean) => enabled && !state.hasBlockingOverlay ? value : undefined;
   return [
     commandDescriptor('edit.undo', {
-      label: 'Undo',
-      accelerator: process.platform === 'darwin' ? 'Cmd+Z' : 'Ctrl+Z',
+      label: state.undoLabel ?? 'Undo',
+      accelerator: accelerator(menuShortcutAccelerator('undo')!, state.canUndo),
       registerAccelerator: false,
       enabled: state.canUndo,
     }),
     commandDescriptor('edit.redo', {
-      label: 'Redo',
-      accelerator: process.platform === 'darwin' ? 'Cmd+Shift+Z' : 'Ctrl+Shift+Z',
+      label: state.redoLabel ?? 'Redo',
+      accelerator: accelerator(menuShortcutAccelerator('redo')!, state.canRedo),
       registerAccelerator: false,
       enabled: state.canRedo,
     }),
     { type: 'separator' },
     commandDescriptor('edit.cut', {
       label: 'Cut',
-      accelerator: 'CmdOrCtrl+X',
+      accelerator: accelerator(menuShortcutAccelerator('cutSelection')!, state.canCut),
       registerAccelerator: false,
       enabled: state.canCut,
     }),
     commandDescriptor('edit.copy', {
       label: 'Copy',
-      accelerator: 'CmdOrCtrl+C',
+      accelerator: accelerator(menuShortcutAccelerator('copySelection')!, state.canCopy),
       registerAccelerator: false,
       enabled: state.canCopy,
     }),
     commandDescriptor('edit.paste', {
       label: 'Paste',
-      accelerator: 'CmdOrCtrl+V',
+      accelerator: accelerator(menuShortcutAccelerator('pasteSelection')!, state.canPaste),
       registerAccelerator: false,
       enabled: state.canPaste,
     }),
     commandDescriptor('edit.duplicate', {
       label: 'Duplicate',
-      accelerator: 'CmdOrCtrl+D',
+      accelerator: accelerator(menuShortcutAccelerator('duplicateSelection')!, state.canDuplicate),
       registerAccelerator: false,
       enabled: state.canDuplicate,
     }),
     commandDescriptor('edit.delete', {
       label: 'Delete',
-      accelerator: 'Delete',
-      registerAccelerator: false,
       enabled: state.canDelete,
     }),
     commandDescriptor('edit.clearSelection', {
       label: 'Select None',
-      accelerator: 'Escape',
-      registerAccelerator: false,
       enabled: state.canClearSelection,
     }),
     { type: 'separator' },
-    { role: 'selectAll' },
+    commandDescriptor('edit.selectAll', {
+      label: 'Select All', accelerator: accelerator('CmdOrCtrl+A', state.canSelectAll),
+      registerAccelerator: false, enabled: state.canSelectAll,
+    }),
     { type: 'separator' },
     commandDescriptor('view.openCommandPalette', {
       label: 'Command Palette…',
-      accelerator: 'CmdOrCtrl+K',
+      accelerator: !state.hasBlockingOverlay ? menuShortcutAccelerator('openCommandPalette') : undefined,
       registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
     }),
   ];
 }
 
 const VIEW_MODES: readonly (readonly [AppMenuCommandId, string, AppMenuState['workbenchMode']])[] = [
-  ['view.mode.show', 'Show', 'show'],
-  ['view.mode.stream', 'Stream', 'stream'],
-  ['view.mode.deckEditor', 'Slides', 'item-editor'],
-  ['view.mode.overlayEditor', 'Overlays', 'overlay-editor'],
-  ['view.mode.themeEditor', 'Themes', 'theme-editor'],
-  ['view.mode.stageEditor', 'Stage', 'stage-editor'],
-  ['view.mode.automationEditor', 'Automations', 'automation-editor'],
-  ['view.mode.settings', 'Settings', 'settings'],
+  ...WORKBENCH_SHORTCUT_MODES.map((mode) => [WORKBENCH_MODE_MENU[mode].commandId, WORKBENCH_MODE_MENU[mode].label, mode] as const),
+  ['app.openSettings', 'Settings', 'settings'],
 ];
 
 function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
   return [
-    ...VIEW_MODES.map(([commandId, label, mode]) => commandDescriptor(commandId, {
+    ...VIEW_MODES.map(([commandId, label, mode], index) => commandDescriptor(commandId, {
       label,
+      accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay
+        ? index < 7 ? menuShortcutAccelerator('switchWorkbenchMode', String(index + 1)) : menuShortcutAccelerator('openSettings') : undefined,
+      registerAccelerator: false,
+      enabled: !state.hasBlockingOverlay,
       type: 'radio',
       checked: state.workbenchMode === mode,
     })),
     { type: 'separator' },
     {
       label: 'Slide Browser Layout',
+      enabled: !state.hasBlockingOverlay && (state.workbenchMode === 'show' || state.workbenchMode === 'item-editor'),
       submenu: [
         commandDescriptor('view.slideBrowser.grid', {
           label: 'Grid',
@@ -244,8 +260,8 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
       ],
     },
     { type: 'separator' },
-    { id: 'reload-workbench', label: 'Reload', accelerator: 'CmdOrCtrl+R' },
-    { id: 'force-reload-workbench', label: 'Force Reload', accelerator: 'CmdOrCtrl+Shift+R' },
+    { id: 'reload-workbench', label: 'Reload', accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? 'CmdOrCtrl+R' : undefined, enabled: !state.hasBlockingOverlay },
+    { id: 'force-reload-workbench', label: 'Force Reload', accelerator: !state.hasEditableFocus && !state.hasBlockingOverlay ? 'CmdOrCtrl+Shift+R' : undefined, enabled: !state.hasBlockingOverlay },
     { role: 'toggleDevTools' },
     { type: 'separator' },
     { role: 'resetZoom' },
@@ -257,42 +273,36 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
 }
 
 function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
+  const show = state.workbenchMode === 'show' && !state.hasBlockingOverlay;
   return [
     commandDescriptor('playback.takeSlide', {
       label: 'Take Slide',
-      accelerator: 'Enter',
-      registerAccelerator: false,
-      enabled: state.canTakeSlide,
+      enabled: show && state.canTakeSlide,
     }),
     commandDescriptor('playback.previousSlide', {
       label: 'Previous Slide',
-      accelerator: 'Left',
-      registerAccelerator: false,
-      enabled: state.canGoToPreviousSlide,
+      enabled: show && state.canGoToPreviousSlide,
     }),
     commandDescriptor('playback.nextSlide', {
       label: 'Next Slide',
-      accelerator: 'Right',
-      registerAccelerator: false,
-      enabled: state.canGoToNextSlide,
+      enabled: show && state.canGoToNextSlide,
     }),
     { type: 'separator' },
     commandDescriptor('playback.clearAllLayers', {
       label: 'Clear All Layers',
-      accelerator: 'CmdOrCtrl+Shift+Backspace',
-      registerAccelerator: false,
-      // Stream and Settings cannot act on Show's output.
-      enabled: state.workbenchMode !== 'stream' && state.workbenchMode !== 'settings',
+      enabled: show,
     }),
     { type: 'separator' },
     commandDescriptor('playback.toggleAudienceOutput', {
       label: 'Audience Output',
       type: 'checkbox',
+      enabled: show,
       checked: state.audienceOutputEnabled,
     }),
     ...(state.hasStageOutput ? [commandDescriptor('playback.toggleStageOutput', {
       label: 'Stage Output',
       type: 'checkbox',
+      enabled: show,
       checked: state.stageOutputEnabled,
     })] : []),
   ];
@@ -382,7 +392,7 @@ function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWi
   const { commandId, submenu, ...base } = item;
 
   if (commandId) {
-    return { ...base, click: () => { sendMenuCommand(browserWindow, commandId); } };
+    return { ...base, click: (_item, _window, event) => { sendMenuCommand(browserWindow, commandId, event?.triggeredByAccelerator === true); } };
   }
 
   if (item.id === 'learn-more') {
@@ -393,7 +403,7 @@ function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWi
     const ignoreCache = item.id === 'force-reload-workbench';
     return {
       ...base,
-      enabled: !!browserWindow && workbenchReloadHandlers.has(browserWindow),
+      enabled: base.enabled !== false && !!browserWindow && workbenchReloadHandlers.has(browserWindow),
       click: () => {
         if (!browserWindow || browserWindow.isDestroyed()) return;
         void workbenchReloadHandlers.get(browserWindow)?.(ignoreCache);

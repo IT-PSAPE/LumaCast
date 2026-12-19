@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { SHORTCUTS, matchesShortcut, menuCommandForEvent, menuCommandClaimRegistry, type ShortcutActionId } from '@lumacast/commands';
+import { useEffect, useRef } from 'react';
+import { SHORTCUTS, WORKBENCH_SHORTCUT_MODES, hasPrimaryModifier, matchesShortcut, menuCommandForEvent, menuCommandClaimRegistry, getWorkspaceMenu, runWorkspaceMenuCommand, type ShortcutActionId, type WorkspaceMenuOwner } from '@lumacast/commands';
 import { useCast } from '../contexts/app-context';
 import { useSlides } from '../contexts/slide-context';
 import { useElements } from '../contexts/canvas/canvas-context';
@@ -7,11 +7,15 @@ import { useDeckBrowser } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useWorkbench } from '../contexts/workbench-context';
-import { controlOwnsShortcutKey, isContextMenuDeleteTrigger } from './keyboard-shortcut-target';
+import { castApi } from '../runtime/cast-gateway';
+import { controlOwnsShortcutKey, focusShortcutPanel, isContextMenuDeleteTrigger, isControlTarget, shortcutPanelForTarget } from '../utils/keyboard-shortcut-target';
 
 function isEditableTarget(target: HTMLElement | null): boolean {
   if (!target) return false;
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLInputElement) {
+    return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file'].includes(target.type);
+  }
+  if (target instanceof HTMLTextAreaElement) return true;
   if (target.isContentEditable) return true;
   return target.closest<HTMLElement>('[contenteditable="true"]') !== null;
 }
@@ -25,34 +29,60 @@ function isExcludedTarget(target: HTMLElement | null): boolean {
 }
 
 export function useKeyboardShortcuts(): void {
+  const nudgeBatchRef = useRef<{ key: string; id: string } | null>(null);
   const { setStatusText, undo: globalUndoAction, redo: globalRedoAction } = useCast();
   const { open: openCommandPalette } = useCommandPalette();
-  const { slides, currentSlide, activateSlide, takeSlide, goNext, goPrev, deleteSlide } = useSlides();
+  const { slides, activateSlide, takeSlide, goNext, goPrev } = useSlides();
   const { selectedElementId, effectiveElements, selectElements, clearSelection, deleteSelected, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo } = useElements();
   const { setSlideBrowserMode } = useDeckBrowser();
-  const { state: { workbenchMode }, overlayStack } = useWorkbench();
+  const { state: { workbenchMode }, actions: { setWorkbenchMode, setSettingsTab }, overlayStack } = useWorkbench();
   const isEditSlideBrowser = workbenchMode === 'item-editor' || workbenchMode === 'overlay-editor' || workbenchMode === 'theme-editor' || workbenchMode === 'stage-editor';
+  const editorMenuOwner: WorkspaceMenuOwner | null = isEditSlideBrowser || workbenchMode === 'automation-editor' ? workbenchMode as WorkspaceMenuOwner : null;
   const isShowMode = workbenchMode === 'show';
   // Stream owns its shortcuts, and Settings controls own their activation keys.
   // Neither screen may dispatch shortcuts to the Show project or output.
-  const showShortcutsDisabled = workbenchMode === 'stream' || workbenchMode === 'settings';
+  const showShortcutsDisabled = workbenchMode === 'stream' || workbenchMode === 'settings' || workbenchMode === 'automation-editor';
+  const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
   const clearAllOutput = useClearAllOutput();
 
+  useEffect(() => { nudgeBatchRef.current = null; }, [selectedElementId, workbenchMode]);
+
   useEffect(() => {
+    const batchFor = (event: KeyboardEvent) => {
+      if (!nudgeBatchRef.current || nudgeBatchRef.current.key !== event.key) {
+        nudgeBatchRef.current = { key: event.key, id: `nudge:${Date.now()}:${Math.random()}` };
+      }
+      return nudgeBatchRef.current.id;
+    };
+    const targetFor = (event: KeyboardEvent) => event.target instanceof HTMLElement ? event.target : null;
+    const panelFor = (event: KeyboardEvent) => shortcutPanelForTarget(targetFor(event));
+    const canvasFocused = (event: KeyboardEvent) => isEditSlideBrowser && panelFor(event) === 'canvas';
+    const validSelection = Boolean(selectedElementId && effectiveElements.some((element) => element.id === selectedElementId));
+    const browserFocused = (event: KeyboardEvent) => isShowMode && panelFor(event) === 'slide-browser' && !isControlTarget(targetFor(event));
+
     function isOwnedKey(event: KeyboardEvent): boolean {
       const target = event.target instanceof HTMLElement ? event.target : null;
-      return event.isComposing || isExcludedTarget(target) || controlOwnsShortcutKey(event, target) || overlayStack.stack.length > 0;
+      const panelFocusKey = event.key === 'F6' && target?.closest('[data-shortcut-panel]') && !isEditableTarget(target);
+      const appNavigationKey = !isEditableTarget(target) && hasPrimaryModifier(event, platform)
+        && !event.altKey && (event.key.toLowerCase() === 'z' || (!event.shiftKey
+          && (/^[1-7]$/.test(event.key) || event.key === '/' || event.key === ',' || event.key.toLowerCase() === 'k')));
+      return event.isComposing || event.key === 'Dead' || event.getModifierState?.('AltGraph')
+        || document.querySelector('[data-sortable-dragging]') !== null
+        || (isExcludedTarget(target) && !panelFocusKey && !appNavigationKey)
+        || controlOwnsShortcutKey(event, target) || overlayStack.stack.length > 0;
     }
 
     function claimMenuCommand(event: KeyboardEvent) {
-      const menuCommand = menuCommandForEvent(event);
+      const menuCommand = menuCommandForEvent(event, platform, workbenchMode);
       if (menuCommand) menuCommandClaimRegistry.claim(menuCommand);
     }
 
     function onKeyDownCapture(event: KeyboardEvent) {
+      if (nudgeBatchRef.current && event.key !== nudgeBatchRef.current.key) nudgeBatchRef.current = null;
       // Some controls stop propagation. Claim the native accelerator before
       // their handlers run so a menu echo cannot act on the slide underneath.
-      if (isOwnedKey(event) || isContextMenuDeleteTrigger(event)) claimMenuCommand(event);
+      const command = menuCommandForEvent(event, platform, workbenchMode);
+      if (command?.startsWith('edit.') || isOwnedKey(event) || isContextMenuDeleteTrigger(event)) claimMenuCommand(event);
     }
 
     function onKeyDown(event: KeyboardEvent) {
@@ -79,12 +109,17 @@ export function useKeyboardShortcuts(): void {
       // claim any parallel native-menu accelerator.
       if (isOwnedKey(event)) return;
 
-      if (isEditSlideBrowser && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+      if (canvasFocused(event) && !event.repeat && hasPrimaryModifier(event, platform)
+        && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
         selectElements(effectiveElements.filter((element) => !element.payload.locked && element.payload.visible !== false).map((element) => element.id));
         event.preventDefault();
         return;
       }
 
+      // A loaded editor explicitly gives history back to Cast after a save.
+      // Never infer this from a disabled or empty draft command.
+      const workspace = getWorkspaceMenu(editorMenuOwner);
+      const committed = workspace?.ownsHistory === false;
       const handlers: Record<ShortcutActionId, (event: KeyboardEvent, payload?: string) => boolean> = {
         copySelection: () => { copySelection(); return true; },
         cutSelection: () => { void cutSelection().catch(() => undefined); return true; },
@@ -94,9 +129,26 @@ export function useKeyboardShortcuts(): void {
         ungroupSelection: () => { void ungroupSelection().catch(() => undefined); return true; },
         undo: () => { void undo().catch(() => undefined); return true; },
         redo: () => { void redo().catch(() => undefined); return true; },
-        globalUndo: () => { void globalUndoAction().catch(() => undefined); return true; },
-        globalRedo: () => { void globalRedoAction().catch(() => undefined); return true; },
+        globalUndo: () => {
+          if (editorMenuOwner && !committed) void runWorkspaceMenuCommand(editorMenuOwner, 'edit.undo').catch(() => undefined);
+          else void globalUndoAction().catch(() => undefined);
+          return true;
+        },
+        globalRedo: () => {
+          if (editorMenuOwner && !committed) void runWorkspaceMenuCommand(editorMenuOwner, 'edit.redo').catch(() => undefined);
+          else void globalRedoAction().catch(() => undefined);
+          return true;
+        },
         openCommandPalette: () => { openCommandPalette(); return true; },
+        openSettings: () => { setWorkbenchMode('settings'); return true; },
+        openShortcuts: () => { setSettingsTab('shortcuts'); setWorkbenchMode('settings'); return true; },
+        switchWorkbenchMode: (_event, digit) => {
+          const mode = WORKBENCH_SHORTCUT_MODES[Number(digit) - 1];
+          if (!mode) return false;
+          setWorkbenchMode(mode);
+          return true;
+        },
+        focusNextPanel: (e) => focusShortcutPanel(e.shiftKey),
         setSlideBrowserMode: (_event, digit) => {
           switch (digit) {
             case '1':
@@ -111,40 +163,45 @@ export function useKeyboardShortcuts(): void {
               return false;
           }
         },
-        takeSlide: () => { takeSlide(); return true; },
-        clearAllLayers: () => { clearAllOutput(); return true; },
+        takeSlide: (e) => { if (!browserFocused(e)) return false; takeSlide(); return true; },
+        clearAllLayers: (e) => {
+          if (!isShowMode || isControlTarget(targetFor(e)) || (panelFor(e) && panelFor(e) !== 'slide-browser')) return false;
+          clearAllOutput(); return true;
+        },
         deleteSelected: () => {
-          if (isEditSlideBrowser && selectedElementId) { void deleteSelected().catch(() => undefined); return true; }
-          if (currentSlide && (isEditSlideBrowser || isShowMode)) { void deleteSlide(currentSlide.id).catch(() => undefined); return true; }
+          if (validSelection) { void deleteSelected().catch(() => undefined); return true; }
           return false;
         },
         clearSelection: () => { clearSelection(); return true; },
         nudgeOrGoNext: (e) => {
-          if (isEditSlideBrowser) {
+          if (canvasFocused(e)) {
             // nudgeSelection → updateElementsBatch rejects when an element no
             // longer exists (#214); mutatePatch has already reported the
             // failure, so absorb the rethrow here.
-            if (selectedElementId) { void nudgeSelection(e.shiftKey ? 10 : 1, 0).catch(() => undefined); return true; }
+            if (validSelection) { void nudgeSelection(e.shiftKey ? 10 : 1, 0, batchFor(e)).catch(() => undefined); return true; }
             return false;
           }
           // goNext already decides armed-advance vs browse-only — the menu
           // command (use-app-menu.ts) shares the same decision by calling the
           // same context method.
+          if (!browserFocused(e) || e.shiftKey || e.repeat) return false;
           goNext();
           return true;
         },
         nudgeOrGoPrev: (e) => {
-          if (isEditSlideBrowser) {
+          if (canvasFocused(e)) {
             // See nudgeOrGoNext: same race, same absorption.
-            if (selectedElementId) { void nudgeSelection(e.shiftKey ? -10 : -1, 0).catch(() => undefined); return true; }
+            if (validSelection) { void nudgeSelection(e.shiftKey ? -10 : -1, 0, batchFor(e)).catch(() => undefined); return true; }
             return false;
           }
+          if (!browserFocused(e) || e.shiftKey || e.repeat) return false;
           goPrev();
           return true;
         },
-        nudgeUp: (e) => { void nudgeSelection(0, e.shiftKey ? -10 : -1).catch(() => undefined); return true; },
-        nudgeDown: (e) => { void nudgeSelection(0, e.shiftKey ? 10 : 1).catch(() => undefined); return true; },
+        nudgeUp: (e) => { void nudgeSelection(0, e.shiftKey ? -10 : -1, batchFor(e)).catch(() => undefined); return true; },
+        nudgeDown: (e) => { void nudgeSelection(0, e.shiftKey ? 10 : 1, batchFor(e)).catch(() => undefined); return true; },
         activateSlide: (_event, digit) => {
+          if (!browserFocused(_event)) return false;
           const jumpTo = Number(digit) - 1;
           if (jumpTo < slides.length) { activateSlide(jumpTo); return true; }
           return false;
@@ -152,32 +209,50 @@ export function useKeyboardShortcuts(): void {
       };
 
       for (const def of SHORTCUTS) {
-        if (showShortcutsDisabled && def.id !== 'openCommandPalette') continue;
-        if (def.context === 'editSlideBrowser' && !isEditSlideBrowser) continue;
-        if (def.context === 'editWithSelection' && !(isEditSlideBrowser && selectedElementId)) continue;
-        const match = matchesShortcut(event, def);
+        const automationHistory = workbenchMode === 'automation-editor' && workspace
+          && (def.id === 'globalUndo' || def.id === 'globalRedo');
+        if (committed && (def.id === 'undo' || def.id === 'redo')) continue;
+        if (showShortcutsDisabled && !automationHistory && !['openCommandPalette', 'openSettings', 'openShortcuts', 'switchWorkbenchMode', 'focusNextPanel'].includes(def.id)) continue;
+        if (def.context === 'editSlideBrowser' && !canvasFocused(event)) continue;
+        if (def.context === 'editWithSelection' && !(canvasFocused(event) && validSelection)) continue;
+        if (def.id === 'copySelection' && !validSelection) continue;
+        if (def.id === 'deleteSelected' && !(canvasFocused(event) && validSelection)) continue;
+        if (def.id === 'clearSelection' && !canvasFocused(event)) continue;
+        if (def.id === 'setSlideBrowserMode' && panelFor(event) !== 'slide-browser') continue;
+        if (event.repeat && !['nudgeOrGoNext', 'nudgeOrGoPrev', 'nudgeUp', 'nudgeDown'].includes(def.id)) continue;
+        const match = matchesShortcut(event, def, platform);
         if (!match) continue;
         const acted = handlers[def.id](event, typeof match === 'string' ? match : undefined);
         if (acted) {
           menuCommandClaimRegistry.claimForShortcut(def.id);
+          claimMenuCommand(event);
           event.preventDefault();
           return;
         }
       }
 
-      // The key was not Cast's to act on. Claim the parallel native-menu command so its echo does not run either.
-      // Copy stays unclaimed: its echo also copies plain selected text, which works in every mode.
-      if (showShortcutsDisabled) {
-        const menuCommand = menuCommandForEvent(event);
-        if (menuCommand && menuCommand !== 'edit.copy') menuCommandClaimRegistry.claim(menuCommand);
+      // The focused panel declined this command. Suppress a matching native
+      // accelerator so it cannot act on a hidden canvas or slide selection.
+      const menuCommand = menuCommandForEvent(event, platform, workbenchMode);
+      if (menuCommand && (menuCommand.startsWith('edit.') || menuCommand.startsWith('playback.'))) {
+        menuCommandClaimRegistry.claim(menuCommand);
       }
     }
 
+    function onKeyUp(event: KeyboardEvent) {
+      if (nudgeBatchRef.current?.key === event.key) nudgeBatchRef.current = null;
+    }
+    function cancelNudge() { nudgeBatchRef.current = null; }
+
     window.addEventListener('keydown', onKeyDownCapture, true);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', cancelNudge);
     return () => {
       window.removeEventListener('keydown', onKeyDownCapture, true);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', cancelNudge);
     };
-  }, [isEditSlideBrowser, isShowMode, showShortcutsDisabled, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
+  }, [workbenchMode, editorMenuOwner, isEditSlideBrowser, isShowMode, showShortcutsDisabled, platform, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette, setSettingsTab, setWorkbenchMode]);
 }

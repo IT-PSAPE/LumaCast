@@ -31,6 +31,9 @@ export function ImportDialog() {
     <Modal open onClose={actions.cancel} closeDisabled={busy} size="lg">
       <Modal.Header><Modal.Title>Import {title}</Modal.Title></Modal.Header>
       <Modal.Body className="overflow-y-auto">
+        <p className="px-4 py-4 text-body-sm text-secondary">
+          {inspection.contentCount} {inspection.contentCount === 1 ? 'item' : 'items'} in this file.
+        </p>
         {inspection.conflicts.length > 0 ? (
           <section className="flex flex-col gap-4 px-4 py-4">
             <header className="flex flex-col gap-0.5">

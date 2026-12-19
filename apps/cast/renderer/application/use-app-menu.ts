@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FILE_SHORTCUTS, fileCommandEnabled, fileCommandForEvent, menuCommandClaimRegistry, type AppMenuCommandId, type AppMenuState } from '@lumacast/commands';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
-  consumeLiveMenuClaim,
-  getMenuEditableTarget,
-  isMenuScopeIgnored,
-  isReadOnlyEditableTarget,
-  noteMenuCommandKeydown,
-  pasteClipboardTextIntoEditable,
-  tryNativeEditCommand,
+  FILE_SHORTCUTS, WORKBENCH_MODE_MENU, WORKBENCH_SHORTCUT_MODES, fileCommandEnabled, fileCommandForEvent, getWorkspaceMenu, menuCommandClaimRegistry, menuCommandForEvent,
+  runWorkspaceMenuCommand, subscribeWorkspaceMenus,
+  type AppMenuCommandId, type AppMenuState, type WorkspaceMenuCommand, type WorkspaceMenuOwner,
+} from '@lumacast/commands';
+import {
+  consumeLiveMenuClaim, getMenuEditableTarget, isMenuScopeIgnored, isReadOnlyEditableTarget,
+  noteMenuCommandKeydown, pasteClipboardTextIntoEditable, tryNativeEditCommand,
 } from '../utils/menu-editable';
 import { useCast } from '../contexts/app-context';
 import { AUDIENCE_CHANNEL_ID, STAGE_CHANNEL_ID, useOutputChannelActions, useOutputChannels } from '../contexts/output-channels';
@@ -18,28 +17,53 @@ import { useSlides } from '../contexts/slide-context';
 import { useWorkbench } from '../contexts/workbench-context';
 import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
-import { openExportDialog, useDeckBrowser, useLyricEditor } from '../features/items';
+import {
+  openExportDialog, openWorkspaceExportDialog, runDeckItemShortcut, useBundleImport,
+  useDeckBrowser, useDeckShortcutTarget, useLyricEditor,
+} from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { castApi, guarded } from '@renderer/runtime/cast-gateway';
+import { shortcutPanelForTarget } from '../utils/keyboard-shortcut-target';
+import { runFocusedMenuCommand, useFocusedMenuCommands, type FocusedMenuCommand } from '../utils/focused-menu-actions';
 
-/** Commands that act on Show's slides or selection. */
-const SHOW_MENU_COMMANDS: ReadonlySet<AppMenuCommandId> = new Set<AppMenuCommandId>([
-  'edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', 'edit.clearSelection',
-  'playback.takeSlide', 'playback.previousSlide', 'playback.nextSlide', 'playback.clearAllLayers',
+const EDIT_COMMANDS = new Set<AppMenuCommandId>([
+  'edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate',
+  'edit.delete', 'edit.clearSelection', 'edit.selectAll',
+]);
+const FOCUSED_COMMANDS = new Set<AppMenuCommandId>([
+  'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', 'edit.clearSelection', 'edit.selectAll',
 ]);
 
-function hasEditableFocus(): boolean {
-  return getMenuEditableTarget(document.activeElement as HTMLElement | null) !== null;
+function menuFocus() {
+  return {
+    target: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    textSelected: Boolean(window.getSelection()?.toString()),
+    hasClipboard: hasClipboardContent(),
+  };
+}
+
+function isDialogTarget(target: HTMLElement | null): boolean {
+  return Boolean(target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="menubar"], [aria-modal="true"], .browser-interaction-region'));
+}
+
+function isMenuDragActive(): boolean {
+  return Boolean(document.querySelector('[data-sortable-dragging], [data-source-dragging]'));
+}
+
+function allowsFileShortcut(target: HTMLElement | null): boolean {
+  if (!target || getMenuEditableTarget(target) || isDialogTarget(target)) return !target;
+  const ignored = target.closest('[data-shortcuts-scope="ignore"]');
+  if (ignored && !ignored.hasAttribute('data-file-shortcuts')) return false;
+  return !target.closest('[data-shortcut-panel="assets"], [data-shortcut-panel="resources"]');
 }
 
 export function useAppMenu(): void {
-  // A boolean, not a change counter. This hook sits at the shell root, so
-  // every state it sets re-renders the whole app; focus moves usually land
-  // on the same answer and React bails out. The counter it replaces
-  // re-rendered everything on each focusin/focusout/selectionchange/mouseup
-  // — one full app render per keystroke — which is what made Settings crawl
-  // once a 400-model catalog was on screen.
-  const [isEditableTargetFocused, setEditableTargetFocused] = useState(hasEditableFocus);
+  const [focus, setFocus] = useState(menuFocus);
+  const refreshFocus = useCallback(() => {
+    const next = menuFocus();
+    setFocus((current) => current.target === next.target && current.textSelected === next.textSelected
+      && current.hasClipboard === next.hasClipboard ? current : next);
+  }, []);
   const cast = useCast();
   const { toggle: toggleOutput } = useOutputChannelActions();
   const outputs = useOutputChannels();
@@ -52,331 +76,240 @@ export function useAppMenu(): void {
   const elements = useElements();
   const workbench = useWorkbench();
   const deckBrowser = useDeckBrowser();
+  const deckTargets = useDeckShortcutTarget();
   const { openNew: openNewLyric } = useLyricEditor();
-  const { presentations, lyrics } = useProjectContent();
+  const { actions: { chooseAndReview } } = useBundleImport();
+  const content = useProjectContent();
   const { open: openCommandPalette } = useCommandPalette();
   const clearAllOutput = useClearAllOutput();
-
-  const overlayOpen = workbench.overlayStack.stack.length > 0;
-  const isEditWorkbench = workbench.state.workbenchMode === 'item-editor'
-    || workbench.state.workbenchMode === 'overlay-editor'
-    || workbench.state.workbenchMode === 'theme-editor'
-    || workbench.state.workbenchMode === 'stage-editor';
-  const isShowWorkbench = workbench.state.workbenchMode === 'show';
-  // Stream and Settings must not dispatch commands to Show's slides.
-  const showCommandsDisabled = workbench.state.workbenchMode === 'stream' || workbench.state.workbenchMode === 'settings';
-  const hasElementSelection = elements.selectedElementIds.length > 0;
-  const itemCount = presentations.length + lyrics.length;
+  const mode = workbench.state.workbenchMode;
+  const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
+  const owner: WorkspaceMenuOwner | null = mode === 'show' || mode === 'settings' ? null : mode;
+  const workspace = useSyncExternalStore(subscribeWorkspaceMenus, () => getWorkspaceMenu(owner));
+  const panel = shortcutPanelForTarget(focus.target);
+  const focusedCommands = useFocusedMenuCommands(focus.target);
+  const editable = getMenuEditableTarget(focus.target);
+  const blocked = workbench.overlayStack.stack.length > 0 || isDialogTarget(focus.target) || isMenuDragActive();
+  const control = focus.target?.closest('button, a[href], input, textarea, select, [role="button"], [role="menuitem"], [role="slider"]');
+  const layerSurface = control?.getAttribute('role') === 'button' && control.tagName !== 'BUTTON' && control.closest('[data-layer-id]');
+  const childControl = Boolean(control && !layerSurface);
+  const canvasFocused = (panel === 'canvas' || panel === 'layers')
+    && !childControl && (mode === 'item-editor' || mode === 'overlay-editor' || mode === 'theme-editor' || mode === 'stage-editor');
+  const focusedLayerId = panel === 'layers' ? focus.target?.closest<HTMLElement>('[data-layer-id]')?.dataset.layerId : undefined;
+  const selectedCanvas = canvasFocused && elements.selectedElementIds.length > 0
+    && (!focusedLayerId || elements.selectedElementIds.includes(focusedLayerId));
+  const hasWorkspaceCommand = useCallback((command: WorkspaceMenuCommand) => Boolean(workspace?.commands.includes(command)), [workspace]);
+  const hasFocusedCommand = useCallback((command: FocusedMenuCommand) => focusedCommands.includes(command), [focusedCommands]);
+  const canExportWorkspace = Boolean(content.presentations.length || content.lyrics.length || content.presentationThemes?.length
+    || content.lyricThemes?.length || content.overlayThemes?.length || content.overlays?.length
+    || content.stages?.length || content.automations?.length);
+  const inOtherBin = Boolean(focus.target?.closest('[data-shortcut-panel="assets"], [data-shortcut-panel="resources"]'));
+  const canExportCurrentItem = !inOtherBin && (deckTargets === null ? navigation.currentItemRef !== null : deckTargets.length > 0);
+  const ownsHistory = mode === 'stream' || Boolean(workspace?.ownsHistory);
+  const canUndo = ownsHistory ? hasWorkspaceCommand('edit.undo') : mode !== 'settings' && cast.canUndo;
+  const canRedo = ownsHistory ? hasWorkspaceCommand('edit.redo') : mode !== 'settings' && cast.canRedo;
+  const undoLabel = (ownsHistory ? workspace?.undoLabel : cast.undoLabel)?.slice(0, 200) ?? null;
+  const redoLabel = (ownsHistory ? workspace?.redoLabel : cast.redoLabel)?.slice(0, 200) ?? null;
 
   const menuState = useMemo<AppMenuState>(() => ({
-    workbenchMode: workbench.state.workbenchMode,
+    workbenchMode: mode,
     slideBrowserMode: deckBrowser.slideBrowserMode,
     hasCurrentPlaylist: navigation.currentPlaylistId !== null,
     hasCurrentItem: navigation.currentItem !== null,
     hasCurrentSlide: slides.currentSlide !== null,
     hasMultipleSlides: slides.slides.length > 1,
-    hasEditableSelection: hasElementSelection,
-    canUndo: showCommandsDisabled ? isEditableTargetFocused : cast.canUndo || (isEditWorkbench && hasElementSelection) || isEditableTargetFocused,
-    canRedo: showCommandsDisabled ? isEditableTargetFocused : cast.canRedo || isEditableTargetFocused,
-    canCut: isEditableTargetFocused || (isEditWorkbench && hasElementSelection),
-    // Always allow Copy: Electron disables menu accelerators when this is
-    // false, so gating it on focus would suppress Cmd+C for plain DOM text
-    // selections (e.g. selecting text in a panel label). The handler decides
-    // what to copy at fire time.
-    canCopy: true,
-    canPaste: isEditableTargetFocused || (isEditWorkbench && hasClipboardContent()),
-    // Flips the Edit menu to native roles while typing; see AppMenuState.
-    hasEditableFocus: isEditableTargetFocused,
-    canDuplicate: isEditWorkbench && hasElementSelection,
-    canDelete: isEditableTargetFocused
-      || (isEditWorkbench && hasElementSelection)
-      || ((isEditWorkbench || isShowWorkbench) && slides.currentSlide !== null),
-    canClearSelection: isEditWorkbench && hasElementSelection,
-    canTakeSlide: !showCommandsDisabled && slides.currentSlide !== null,
-    canGoToPreviousSlide: !showCommandsDisabled && slides.currentSlideIndex > 0,
-    canGoToNextSlide: !showCommandsDisabled && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1,
-    canExportWorkspace: itemCount > 0,
+    hasEditableSelection: selectedCanvas,
+    canUndo: Boolean(editable) || (!blocked && canUndo),
+    canRedo: Boolean(editable) || (!blocked && canRedo),
+    canCut: Boolean(editable && !isReadOnlyEditableTarget(editable)) || (!blocked && (selectedCanvas || hasFocusedCommand('edit.cut') || hasWorkspaceCommand('edit.cut'))),
+    canCopy: Boolean(editable) || (!blocked && (focus.textSelected || selectedCanvas || hasFocusedCommand('edit.copy') || hasWorkspaceCommand('edit.copy'))),
+    canPaste: Boolean(editable && !isReadOnlyEditableTarget(editable)) || (!blocked && (
+      (canvasFocused && focus.hasClipboard) || hasFocusedCommand('edit.paste') || hasWorkspaceCommand('edit.paste'))),
+    hasEditableFocus: Boolean(editable),
+    canDuplicate: !blocked && !editable && (selectedCanvas || hasFocusedCommand('edit.duplicate')
+      || hasWorkspaceCommand('edit.duplicate') || Boolean(deckTargets?.length)),
+    canDelete: !blocked && !editable && (selectedCanvas || hasFocusedCommand('edit.delete') || hasWorkspaceCommand('edit.delete')),
+    canClearSelection: !blocked && !editable && (selectedCanvas || hasFocusedCommand('edit.clearSelection') || hasWorkspaceCommand('edit.clearSelection')),
+    canSelectAll: !blocked && !editable && ((canvasFocused && elements.effectiveElements.some(
+      (element) => !element.payload.locked && element.payload.visible !== false,
+    )) || hasFocusedCommand('edit.selectAll') || hasWorkspaceCommand('edit.selectAll')),
+    canTakeSlide: mode === 'show' && slides.currentSlide !== null,
+    canGoToPreviousSlide: mode === 'show' && slides.currentSlideIndex > 0,
+    canGoToNextSlide: mode === 'show' && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1,
+    canExportWorkspace,
+    canExportCurrentItem,
+    canSave: hasWorkspaceCommand('file.save'),
+    canCreateStreamScene: mode === 'stream' && hasWorkspaceCommand('file.newScene'),
+    canCreateStreamPlaylist: mode === 'stream' && hasWorkspaceCommand('file.newPlaylist'),
+    hasBlockingOverlay: blocked,
+    undoLabel: canUndo ? undoLabel : null,
+    redoLabel: canRedo ? redoLabel : null,
     audienceOutputEnabled,
     hasStageOutput,
     stageOutputEnabled,
   }), [
-    audienceOutputEnabled,
-    cast.canRedo,
-    cast.canUndo,
-    deckBrowser.slideBrowserMode,
-    itemCount,
-    hasElementSelection,
-    hasStageOutput,
-    isEditWorkbench,
-    isShowWorkbench,
-    showCommandsDisabled,
-    isEditableTargetFocused,
-    navigation.currentItem,
-    navigation.currentPlaylistId,
-    slides.currentSlide,
-    slides.currentSlideIndex,
-    slides.slides.length,
-    stageOutputEnabled,
-    workbench.state.workbenchMode,
+    mode, deckBrowser.slideBrowserMode, navigation.currentPlaylistId, navigation.currentItem, slides.currentSlide,
+    slides.slides.length, slides.currentSlideIndex, selectedCanvas, editable, blocked, canUndo, canRedo, focus.textSelected,
+    focus.hasClipboard, canvasFocused, deckTargets, canExportWorkspace, canExportCurrentItem, elements.effectiveElements,
+    undoLabel, redoLabel, audienceOutputEnabled, hasStageOutput, stageOutputEnabled, hasWorkspaceCommand, hasFocusedCommand,
   ]);
 
-  // Only focus moves can change which element is active; the menu state
-  // reads nothing from the text selection (Copy is always enabled and decides
-  // what to copy at fire time), so selectionchange/mouseup are not observed.
   useEffect(() => {
-    const refresh = () => { setEditableTargetFocused(hasEditableFocus()); };
-    document.addEventListener('focusin', refresh);
-    document.addEventListener('focusout', refresh);
+    // focusout fires before the next element becomes active.
+    const afterFocus = () => { queueMicrotask(refreshFocus); };
+    document.addEventListener('focusin', refreshFocus);
+    document.addEventListener('focusout', afterFocus);
+    document.addEventListener('selectionchange', refreshFocus);
+    window.addEventListener('keyup', refreshFocus);
+    window.addEventListener('mouseup', refreshFocus);
     return () => {
-      document.removeEventListener('focusin', refresh);
-      document.removeEventListener('focusout', refresh);
+      document.removeEventListener('focusin', refreshFocus);
+      document.removeEventListener('focusout', afterFocus);
+      document.removeEventListener('selectionchange', refreshFocus);
+      window.removeEventListener('keyup', refreshFocus);
+      window.removeEventListener('mouseup', refreshFocus);
     };
-  }, []);
+  }, [refreshFocus]);
 
-  useEffect(() => {
-    void castApi.updateAppMenuState(menuState);
-  }, [menuState]);
+  useEffect(() => { void castApi.updateAppMenuState(menuState); }, [menuState]);
 
-  // Both go through the same picker as the library and Settings, so a file
-  // always holds what the person can see ticked.
-  const exportCurrentItem = useCallback(() => {
-    if (navigation.currentItemRef) openExportDialog([navigation.currentItemRef]);
-  }, [navigation.currentItemRef]);
+  const handleMenuCommand = useCallback(async (commandId: AppMenuCommandId, source: 'menu' | 'accelerator') => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const editableTarget = getMenuEditableTarget(active);
+    const activePanel = shortcutPanelForTarget(active);
+    if (isMenuDragActive()) return;
+    const dialogOpen = workbench.overlayStack.stack.length > 0 || isDialogTarget(active);
+    if (dialogOpen && (!editableTarget || !EDIT_COMMANDS.has(commandId))) return;
+    if (source === 'accelerator' && (editableTarget || (isMenuScopeIgnored(active) && !allowsFileShortcut(active)))) return;
+    if (source === 'accelerator' && commandId.startsWith('file.') && !allowsFileShortcut(active)) return;
 
-  const exportWorkspace = useCallback(() => {
-    if (itemCount === 0) return;
-    workbench.actions.setSettingsTab('transfer');
-    workbench.actions.setWorkbenchMode('settings');
-  }, [itemCount, workbench.actions]);
+    if (commandId.startsWith('file.')) {
+      if ((editableTarget && source === 'accelerator') || dialogOpen) return;
+      const fileCommand = commandId as keyof typeof FILE_SHORTCUTS;
+      if (!fileCommandEnabled(fileCommand, menuState)) return;
+      if (owner && (mode === 'stream' || commandId === 'file.save')) {
+        await runWorkspaceMenuCommand(owner, commandId as WorkspaceMenuCommand);
+        return;
+      }
+      switch (commandId) {
+        case 'file.reviewFile': await chooseAndReview(); return;
+        case 'file.newPresentation': await navigation.createPresentation(); return;
+        case 'file.newLyric': openNewLyric(); return;
+        case 'file.newPlaylist': await navigation.createPlaylist(); return;
+        case 'file.newSeparator': await navigation.createSeparator(); return;
+        case 'file.newSlide': await slides.createSlide(); return;
+        case 'file.exportCurrentItem':
+          if (deckTargets !== null) { if (deckTargets.length) runDeckItemShortcut('export'); }
+          else if (navigation.currentItemRef) openExportDialog([navigation.currentItemRef]);
+          return;
+        case 'file.exportWorkspace': openWorkspaceExportDialog(); return;
+        default: return;
+      }
+    }
 
-  const handleMenuCommand = useCallback(async (commandId: AppMenuCommandId) => {
-    // Fire-time focus snapshot: a focused editable field owns its edit
-    // commands even when the native execCommand reports failure, and an
-    // open modal overlay or scope-ignored region owns everything except
-    // text edits on text fields. File/settings/view commands are never
-    // blocked here.
-    const activeElement = document.activeElement as HTMLElement | null;
-    const editableTarget = getMenuEditableTarget(activeElement);
-    const outOfScope = isMenuScopeIgnored(activeElement) || overlayOpen;
-    // Text fields retain native editing. Playback and selection commands never reach Show from these screens,
-    // including when a non-text input has focus or a native accelerator echoes a keydown.
-    if (showCommandsDisabled && SHOW_MENU_COMMANDS.has(commandId)
-      && (!editableTarget || commandId.startsWith('playback.') || commandId === 'edit.clearSelection')) {
-      if (commandId === 'edit.copy') tryNativeEditCommand('copy');
+    if (EDIT_COMMANDS.has(commandId)) {
+      if (editableTarget) {
+        if (commandId === 'edit.paste') await pasteClipboardTextIntoEditable(editableTarget);
+        else if (commandId === 'edit.copy') tryNativeEditCommand('copy');
+        else if (!isReadOnlyEditableTarget(editableTarget)) {
+          const native = { 'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.cut': 'cut', 'edit.delete': 'delete', 'edit.selectAll': 'selectAll' } as const;
+          if (commandId in native) tryNativeEditCommand(native[commandId as keyof typeof native]);
+        }
+        return;
+      }
+      if (dialogOpen) return;
+      if (owner && hasWorkspaceCommand(commandId as WorkspaceMenuCommand)) {
+        await runWorkspaceMenuCommand(owner, commandId as WorkspaceMenuCommand);
+        return;
+      }
+      if (commandId === 'edit.undo' || commandId === 'edit.redo') {
+        if (ownsHistory || mode === 'settings') return;
+        if (commandId === 'edit.undo' && canUndo) await cast.undo();
+        if (commandId === 'edit.redo' && canRedo) await cast.redo();
+        return;
+      }
+      if (commandId === 'edit.copy' && window.getSelection()?.toString()) {
+        tryNativeEditCommand('copy');
+        return;
+      }
+      if (FOCUSED_COMMANDS.has(commandId) && hasFocusedCommand(commandId as FocusedMenuCommand)) {
+        await runFocusedMenuCommand(active, commandId as FocusedMenuCommand);
+        return;
+      }
+      if (commandId === 'edit.duplicate' && deckTargets !== null) {
+        if (deckTargets.length) runDeckItemShortcut('duplicate');
+        return;
+      }
+      if (!canvasFocused || activePanel !== panel) return;
+      switch (commandId) {
+        case 'edit.cut': if (selectedCanvas) { await elements.cutSelection(); refreshFocus(); } return;
+        case 'edit.copy': if (selectedCanvas) { elements.copySelection(); refreshFocus(); } return;
+        case 'edit.paste': if (focus.hasClipboard) await elements.pasteSelection(); return;
+        case 'edit.duplicate': if (selectedCanvas) await elements.duplicateSelection(); return;
+        case 'edit.delete': if (selectedCanvas) await elements.deleteSelected(); return;
+        case 'edit.clearSelection': if (selectedCanvas) elements.clearSelection(); return;
+        case 'edit.selectAll':
+          elements.selectElements(elements.effectiveElements.filter((element) => !element.payload.locked && element.payload.visible !== false).map((element) => element.id));
+          return;
+      }
+    }
+
+    const targetMode = WORKBENCH_SHORTCUT_MODES.find((entry) => WORKBENCH_MODE_MENU[entry].commandId === commandId);
+    if (targetMode) {
+      workbench.actions.setWorkbenchMode(targetMode);
       return;
     }
     switch (commandId) {
-      case 'file.newPresentation':
-        await navigation.createPresentation();
-        return;
-      case 'file.newLyric':
-        openNewLyric();
-        return;
-      case 'file.newPlaylist':
-        await navigation.createPlaylist();
-        return;
-      case 'file.newSeparator':
-        await navigation.createSeparator();
-        return;
-      case 'file.newSlide':
-        await slides.createSlide();
-        return;
-      case 'file.exportCurrentItem':
-        exportCurrentItem();
-        return;
-      case 'file.exportWorkspace':
-        exportWorkspace();
-        return;
-      case 'app.openSettings':
-      case 'view.mode.settings':
+      case 'app.openShortcuts':
+        workbench.actions.setSettingsTab('shortcuts');
         workbench.actions.setWorkbenchMode('settings');
         return;
-      case 'edit.undo':
-        // An editable target owns undo even when native execCommand fails:
-        // falling through would replay global history behind the field's
-        // own undo stack. A modal/scope region without an editable target
-        // swallows the command so nothing underneath is undone.
-        if (editableTarget) {
-          if (!isReadOnlyEditableTarget(editableTarget)) tryNativeEditCommand('undo');
-          return;
-        }
-        if (outOfScope) return;
-        if (isEditWorkbench) {
-          // elements.undo → applySnapshot → updateElementsBatch rejects when an
-          // element no longer exists (#214), which an undo can race with a
-          // concurrent delete. mutatePatch has already reported the failure, so
-          // absorb the rethrow here.
-          await elements.undo().catch(() => undefined);
-          return;
-        }
-        await cast.undo();
+      case 'app.openSettings':
+        workbench.actions.setWorkbenchMode('settings');
         return;
-      case 'edit.redo':
-        if (editableTarget) {
-          if (!isReadOnlyEditableTarget(editableTarget)) tryNativeEditCommand('redo');
-          return;
-        }
-        if (outOfScope) return;
-        if (isEditWorkbench) {
-          // See edit.undo above: same race, same absorption.
-          await elements.redo().catch(() => undefined);
-          return;
-        }
-        await cast.redo();
-        return;
-      case 'edit.cut':
-        if (editableTarget) {
-          if (!isReadOnlyEditableTarget(editableTarget)) tryNativeEditCommand('cut');
-          return;
-        }
-        if (outOfScope) return;
-        await elements.cutSelection();
-        return;
-      case 'edit.copy':
-        // Copy is broader than the other edit commands: a plain DOM
-        // selection (e.g. selecting label text in a panel) is copyable even
-        // when nothing editable has focus. Run execCommand directly so that
-        // selection gets copied; when it reports nothing copied, an
-        // editable target or an out-of-scope region still owns the command
-        // and only the plain canvas case falls through to element copy.
-        if (tryNativeEditCommand('copy')) return;
-        if (editableTarget || outOfScope) return;
-        elements.copySelection();
-        return;
-      case 'edit.paste':
-        // Editable paste never reaches canvas state: native paste first,
-        // then the async clipboard-read/insert fallback (a no-op on
-        // read-only fields and on clipboard errors or focus changes).
-        if (editableTarget) {
-          await pasteClipboardTextIntoEditable(editableTarget);
-          return;
-        }
-        if (outOfScope) return;
-        await elements.pasteSelection();
-        return;
-      case 'edit.duplicate':
-        // Duplicate has no text-field meaning; a focused field or an
-        // out-of-scope region blocks the canvas duplicate underneath.
-        if (editableTarget || outOfScope) return;
-        await elements.duplicateSelection();
-        return;
-      case 'edit.delete':
-        // Like undo: an editable target owns delete even when native
-        // execCommand fails, so canvas/slide deletion never fires while
-        // typing. Read-only fields swallow the command untouched.
-        if (editableTarget) {
-          if (!isReadOnlyEditableTarget(editableTarget)) tryNativeEditCommand('delete');
-          return;
-        }
-        if (outOfScope) return;
-        if (elements.selectedElementId) {
-          await elements.deleteSelected();
-          return;
-        }
-        if (slides.currentSlide) {
-          await slides.deleteSlide(slides.currentSlide.id);
-        }
-        return;
-      case 'edit.clearSelection':
-        if (outOfScope) return;
-        elements.clearSelection();
-        return;
-      case 'view.openCommandPalette':
-        openCommandPalette();
-        return;
-      case 'view.mode.show':
-        workbench.actions.setWorkbenchMode('show');
-        return;
-      case 'view.mode.stream':
-        workbench.actions.setWorkbenchMode('stream');
-        return;
-      case 'view.mode.deckEditor':
-        workbench.actions.setWorkbenchMode('item-editor');
-        return;
-      case 'view.mode.overlayEditor':
-        workbench.actions.setWorkbenchMode('overlay-editor');
-        return;
-      case 'view.mode.themeEditor':
-        workbench.actions.setWorkbenchMode('theme-editor');
-        return;
-      case 'view.mode.stageEditor':
-        workbench.actions.setWorkbenchMode('stage-editor');
-        return;
-      case 'view.mode.automationEditor':
-        workbench.actions.setWorkbenchMode('automation-editor');
-        return;
-      case 'view.slideBrowser.grid':
-        deckBrowser.setSlideBrowserMode('grid');
-        return;
-      case 'view.slideBrowser.list':
-        deckBrowser.setSlideBrowserMode('list');
-        return;
-      case 'playback.takeSlide':
-        // Playback commands fire underneath modal overlays and
-        // scope-ignored regions via native accelerators; swallow them
-        // there. A merely focused text field does not block an explicit
-        // playback click.
-        if (outOfScope) return;
-        slides.takeSlide();
-        return;
-      case 'playback.previousSlide':
-        if (outOfScope) return;
-        slides.goPrev();
-        return;
-      case 'playback.nextSlide':
-        if (outOfScope) return;
-        slides.goNext();
-        return;
-      case 'playback.clearAllLayers':
-        if (outOfScope) return;
-        clearAllOutput();
-        return;
-      case 'playback.toggleAudienceOutput':
-        if (outOfScope) return;
-        toggleOutput(AUDIENCE_CHANNEL_ID);
-        return;
-      case 'playback.toggleStageOutput':
-        if (outOfScope) return;
-        toggleOutput(STAGE_CHANNEL_ID);
-        return;
+      case 'view.openCommandPalette': openCommandPalette(); return;
+      case 'view.slideBrowser.grid': if (mode === 'show' || mode === 'item-editor') deckBrowser.setSlideBrowserMode('grid'); return;
+      case 'view.slideBrowser.list': if (mode === 'show' || mode === 'item-editor') deckBrowser.setSlideBrowserMode('list'); return;
+      case 'playback.takeSlide': if (mode === 'show' && slides.currentSlide) slides.takeSlide(); return;
+      case 'playback.previousSlide': if (mode === 'show' && slides.currentSlideIndex > 0) slides.goPrev(); return;
+      case 'playback.nextSlide': if (mode === 'show' && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1) slides.goNext(); return;
+      case 'playback.clearAllLayers': if (mode === 'show') clearAllOutput(); return;
+      case 'playback.toggleAudienceOutput': if (mode === 'show') toggleOutput(AUDIENCE_CHANNEL_ID); return;
+      case 'playback.toggleStageOutput': if (mode === 'show' && hasStageOutput) toggleOutput(STAGE_CHANNEL_ID); return;
     }
-  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, showCommandsDisabled, navigation, openCommandPalette, openNewLyric, overlayOpen, slides, toggleOutput, workbench.actions]);
+  }, [
+    workbench, menuState, owner, mode, chooseAndReview, navigation, openNewLyric, slides, deckTargets, ownsHistory,
+    canUndo, canRedo, cast, canvasFocused, panel, selectedCanvas, elements, focus.hasClipboard, openCommandPalette,
+    deckBrowser, clearAllOutput, toggleOutput, hasStageOutput, refreshFocus, hasWorkspaceCommand, hasFocusedCommand,
+  ]);
 
   useEffect(() => {
     function onCapture(event: KeyboardEvent) {
-      noteMenuCommandKeydown(event);
-      // Claim even cancelled or locally consumed keys. macOS can still send
-      // a native menu command when registerAccelerator is false.
-      const command = fileCommandForEvent(event);
+      noteMenuCommandKeydown(event, platform, mode);
+      // Claim before local controls can stop propagation or cancel the event.
+      const command = menuCommandForEvent(event, platform, mode);
       if (command) menuCommandClaimRegistry.claim(command);
     }
-
     function onFileShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || overlayOpen || showCommandsDisabled) return;
-      const command = fileCommandForEvent(event);
-      if (!command || !fileCommandEnabled(command, menuState)) return;
-      if (castApi.platform === 'darwin' ? !event.metaKey : !event.ctrlKey) return;
-      if (getMenuEditableTarget(event.target)) return;
-      // A playlist or Deck row can export the item it just opened without
-      // enabling Show's playback and deletion keys in the surrounding bin.
-      const ignored = event.target instanceof Element ? event.target.closest('[data-shortcuts-scope="ignore"]') : null;
-      if (ignored && !ignored.hasAttribute('data-file-shortcuts')) return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || blocked || isMenuDragActive() || mode === 'stream' || mode === 'settings') return;
+      const command = fileCommandForEvent(event, platform, mode);
+      // Editor save is owned by the mounted editor's draft handler.
+      if (!command || command === 'file.save' || !fileCommandEnabled(command, menuState)) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!allowsFileShortcut(target)) return;
       event.preventDefault();
-      void guarded(FILE_SHORTCUTS[command].label, () => handleMenuCommand(command));
+      void guarded(FILE_SHORTCUTS[command].label, () => handleMenuCommand(command, 'accelerator'));
     }
-
     window.addEventListener('keydown', onCapture, true);
     window.addEventListener('keydown', onFileShortcut);
     return () => {
       window.removeEventListener('keydown', onCapture, true);
       window.removeEventListener('keydown', onFileShortcut);
     };
-  }, [handleMenuCommand, menuState, overlayOpen, showCommandsDisabled]);
+  }, [handleMenuCommand, menuState, blocked, platform, mode]);
 
-  useEffect(() => {
-    return castApi.onAppMenuCommand((commandId) => {
-      if (consumeLiveMenuClaim(commandId)) return;
-      void handleMenuCommand(commandId);
-    });
-  }, [handleMenuCommand]);
+  useEffect(() => castApi.onAppMenuCommand(({ commandId, source }) => {
+    if (source === 'accelerator' && consumeLiveMenuClaim(commandId)) return;
+    void guarded('Menu command', () => handleMenuCommand(commandId, source));
+  }), [handleMenuCommand]);
 }
