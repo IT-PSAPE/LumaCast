@@ -4,7 +4,7 @@
 // app is valid only when the detector did not select it.
 import { pathToFileURL } from 'node:url';
 
-export function checkCiResults(needs) {
+export function checkCiResults(needs, checkInstallers = false) {
   if (!needs || typeof needs !== 'object' || Array.isArray(needs)) {
     throw new Error('CI job results are missing.');
   }
@@ -31,6 +31,9 @@ export function checkCiResults(needs) {
     if (needs[app]?.result !== 'success') {
       throw new Error(`Selected application '${app}' validation ended with '${needs[app]?.result ?? 'missing'}'.`);
     }
+    if (checkInstallers && (app === 'cast' || app === 'cloud') && needs[app].outputs?.package_result !== 'success') {
+      throw new Error(`Installer checks for '${app}' ended with '${needs[app].outputs?.package_result ?? 'missing'}'.`);
+    }
   }
   for (const [name, job] of Object.entries(needs)) {
     if (name === 'detect') continue;
@@ -43,7 +46,7 @@ export function checkCiResults(needs) {
 
 export function main(env = process.env) {
   try {
-    const selected = checkCiResults(JSON.parse(env.CI_JOB_RESULTS ?? 'null'));
+    const selected = checkCiResults(JSON.parse(env.CI_JOB_RESULTS ?? 'null'), env.CHECK_INSTALLERS === 'true');
     process.stdout.write(`Validated selected apps: ${selected.join(', ') || 'none'}.\n`);
     return 0;
   } catch (error) {

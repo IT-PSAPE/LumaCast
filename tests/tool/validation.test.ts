@@ -38,6 +38,23 @@ it('requires results for every selected app even when other jobs pass', () => {
   expect(checkCiResults({ ...jobs, cast: { result: 'success' } })).toEqual(['cast']);
 });
 
+it('requires every selected installer matrix to pass during a packaging check', () => {
+  const packaged = { result: 'success', outputs: { package_result: 'success' } };
+  const jobs = {
+    detect: { result: 'success', outputs: { apps: '["cast","cloud"]' } },
+    cast: packaged,
+    cloud: packaged,
+  };
+  expect(checkCiResults(jobs, true)).toEqual(['cast', 'cloud']);
+  for (const app of ['cast', 'cloud']) {
+    for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
+      const incomplete = { ...jobs, [app]: { result: 'success', outputs: { package_result: result } } };
+      expect(() => checkCiResults(incomplete, true)).toThrow(`Installer checks for '${app}'`);
+      expect(checkCiResults(incomplete)).toEqual(['cast', 'cloud']);
+    }
+  }
+});
+
 it('allows a new stable version once and blocks older releases from replacing it', () => {
   const push = {
     app: 'cast', eventName: 'push', tagExists: false, previousVersionSource: 'app-manifest',

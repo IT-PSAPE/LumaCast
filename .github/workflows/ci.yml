@@ -382,4 +382,5 @@ jobs:
         shell: bash
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
+          CHECK_INSTALLERS: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' }}
         run: node tool/ci/check-results.mjs

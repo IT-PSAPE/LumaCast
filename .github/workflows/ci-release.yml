@@ -7,6 +7,10 @@ name: App CI and Release
 # tag and `<app>-feed` update feed.
 on:
   workflow_call:
+    outputs:
+      package_result:
+        description: Result of the complete installer matrix for the selected app.
+        value: ${{ jobs.package.outputs.package_result }}
     inputs:
       app:
         description: Application workspace to validate. Publishing remains limited to release-enabled apps.
@@ -199,9 +203,15 @@ jobs:
     needs:
       - validate
       - detect
-    if: needs.detect.outputs.should_release == 'true' || inputs.preflight
+    # The Cast-only GPU job is skipped for Cloud. Require the actual gate
+    # and validation results instead of implicit success across all ancestors.
+    if: >-
+      !cancelled() && needs.validate.result == 'success' && needs.detect.result == 'success' &&
+      (needs.detect.outputs.should_release == 'true' || inputs.preflight)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    outputs:
+      package_result: ${{ steps.verify.outputs.package_result }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.detect.outputs.packaging_matrix) }}
@@ -335,6 +345,27 @@ jobs:
                           raise SystemExit(f'Broken framework link in {archive.name}: {item.filename}')
           PYTHON
 
+      - name: Verify installer and updater files
+        id: verify
+        if: inputs.preflight
+        shell: bash
+        working-directory: apps/${{ inputs.app }}/dist
+        run: |
+          set -euo pipefail
+          case "${{ matrix.platform }}" in
+            windows) assets=(latest.yml *.exe) ;;
+            macos) assets=(latest-mac.yml *.dmg *.zip) ;;
+            linux) assets=(latest-linux.yml *.AppImage *.deb) ;;
+            *) exit 1 ;;
+          esac
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty installer output $asset"
+              exit 1
+            fi
+          done
+          echo 'package_result=success' >> "$GITHUB_OUTPUT"
+
       - name: Upload packaged artifacts
         if: ${{ !inputs.preflight }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -356,7 +387,9 @@ jobs:
     needs:
       - detect
       - package
-    if: needs.detect.outputs.should_release == 'true'
+    if: >-
+      !cancelled() && needs.detect.result == 'success' && needs.package.result == 'success' &&
+      needs.detect.outputs.should_release == 'true' && !inputs.preflight
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
