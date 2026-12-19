@@ -12,6 +12,11 @@ on:
         description: Application workspace to validate. Publishing remains limited to release-enabled apps.
         required: true
         type: string
+      preflight:
+        description: Build installers on a manual run without signing, uploading or publishing.
+        required: false
+        default: false
+        type: boolean
       release:
         description: A manual dispatch packages and publishes only when this is true.
         required: false
@@ -79,8 +84,9 @@ jobs:
       always() && needs.validate.result == 'success' &&
       needs.validate.outputs.release_app == 'true' &&
       (inputs.app != 'cast' || needs.native-gpu.result == 'success') &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
+      ((github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))) ||
+        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && inputs.app == 'cast'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -105,6 +111,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Detect stable version increase
+        if: ${{ !inputs.preflight }}
         id: detect
         shell: bash
         env:
@@ -192,7 +199,7 @@ jobs:
     needs:
       - validate
       - detect
-    if: needs.detect.outputs.should_release == 'true'
+    if: needs.detect.outputs.should_release == 'true' || inputs.preflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -246,14 +253,21 @@ jobs:
         env:
           CAST_RELEASE_BUNDLE_URL: ${{ vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)] }}
           CAST_RELEASE_BUNDLE_SHA256: ${{ vars[format('CAST_{0}_BUNDLE_SHA256', matrix.bundle_prefix)] }}
-          CAST_RELEASE_BUNDLE_TOKEN: ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '' }}
+          CAST_RELEASE_BUNDLE_TOKEN: >-
+            ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], format('https://api.github.com/repos/{0}/releases/assets/', github.repository))
+              && github.token || (startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '') }}
         run: npm run prepare:cast-release --workspace apps/cast
 
       - name: Build application
         run: npm run build:${{ inputs.app }}
 
+      - name: Disable signing during installer checks
+        if: inputs.preflight
+        shell: bash
+        run: echo 'CSC_IDENTITY_AUTO_DISCOVERY=false' >> "$GITHUB_ENV"
+
       - name: Configure macOS signing
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && !inputs.preflight
         shell: bash
         env:
           APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
@@ -277,7 +291,7 @@ jobs:
           fi
 
       - name: Configure Windows signing
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && !inputs.preflight
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -310,6 +324,7 @@ jobs:
         run: npx electron-builder --projectDir "apps/$APP" --publish never ${{ matrix.builder_flag }}
 
       - name: Upload packaged artifacts
+        if: ${{ !inputs.preflight }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ inputs.app }}-${{ matrix.platform }}

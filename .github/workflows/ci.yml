@@ -33,6 +33,15 @@ on:
         required: false
         default: all
         type: string
+      cast_resources:
+        description: Optional Cast preparation without publishing. Select cast in Apps.
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - build-engines
+          - package
       release:
         description: Publish eligible selected apps on main (Cast, Cloud, Flux, Chord).
         required: false
@@ -89,9 +98,15 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REQUESTED_APPS: ${{ inputs.apps }}
           BRANCH: ${{ github.ref_name }}
+          CAST_RESOURCES: ${{ inputs.cast_resources }}
+          PUBLISH: ${{ inputs.release }}
         run: |
           set -euo pipefail
 
+          if [[ "$EVENT_NAME" == workflow_dispatch && "$PUBLISH" == true && "${CAST_RESOURCES:-none}" != none ]]; then
+            echo "::error::Cast preparation cannot be combined with publishing."
+            exit 1
+          fi
           MODE="diff"
           BASE=""
           HEAD="$GITHUB_SHA"
@@ -151,6 +166,38 @@ jobs:
             node tool/ci/affected-apps.mjs --base "$BASE" --head "$HEAD" --format github | tee -a "$GITHUB_OUTPUT"
           fi
 
+  cast-engines:
+    name: Build Cast media engine (${{ matrix.target }})
+    needs: detect
+    if: github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'build-engines' && !inputs.release && needs.detect.outputs.cast == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, win32]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm ninja-build pkg-config cmake g++-mingw-w64-x86-64-posix
+      - name: Compile from pinned sources
+        shell: bash
+        run: bash tool/release/ffmpeg/build-x64.sh "${{ matrix.target }}" "$RUNNER_TEMP/output"
+      - name: Archive engine and corresponding source
+        shell: bash
+        run: tar -C "$RUNNER_TEMP/output" -czf "$RUNNER_TEMP/ffmpeg-${{ matrix.target }}.tar.gz" ffmpeg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ffmpeg-${{ matrix.target }}-x64
+          path: ${{ runner.temp }}/ffmpeg-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   cast:
     name: Cast
     needs: detect
@@ -158,6 +205,7 @@ jobs:
     uses: ./.github/workflows/ci-release.yml
     with:
       app: cast
+      preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
     permissions:
       contents: write
@@ -301,6 +349,7 @@ jobs:
     needs:
       - detect
       - cast
+      - cast-engines
       - cloud
       - flux
       - chord
