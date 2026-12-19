@@ -23,7 +23,8 @@ env:
 jobs:
   validate:
     name: ${{ inputs.app }} validate
-    runs-on: ubuntu-latest
+    # Playwright 1.58 cannot install Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       release_app: ${{ steps.app.outputs.release_app }}
