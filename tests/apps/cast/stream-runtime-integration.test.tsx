@@ -96,7 +96,7 @@ describe('embedded Stream runtime', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Open audio settings')).toBeTruthy();
     expect(startStreamRuntime).toHaveBeenCalledTimes(2);
-    expect(fixture.outputMounted).toHaveBeenCalledOnce();
+    await waitFor(() => expect(fixture.outputMounted).toHaveBeenCalledOnce());
     expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: true });
     const suppression = () => (fixture.provider.mock.calls.at(-1)?.[0] as {
       suppressOutputErrorNotification: (id: string) => boolean;
@@ -117,6 +117,7 @@ describe('embedded Stream runtime', () => {
     view.rerender(host());
     expect(outlet.textContent).toBe('');
     expect(screen.queryByText('Open audio settings')).toBeNull();
+    expect(fixture.outputMounted).toHaveBeenCalledOnce();
     expect(fixture.outputUnmounted).not.toHaveBeenCalled();
     view.unmount();
     expect(fixture.outputUnmounted).toHaveBeenCalledOnce();
@@ -160,8 +161,10 @@ describe('embedded Stream runtime', () => {
     fixture.context.features.replayBuffer.replayBufferStartedAt = 7;
     const view = render(host());
     await screen.findByText('Open audio settings');
-    expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500 }));
-    expect(fixture.summaryPublished).toHaveBeenCalledWith({ text: 'Live · stream unstable · Recording · Replay buffer on', tone: 'warning' });
+    await waitFor(() => {
+      expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500 }));
+      expect(fixture.summaryPublished).toHaveBeenCalledWith({ text: 'Live · stream unstable · Recording · Replay buffer on', tone: 'warning' });
+    });
     fixture.workbench.overlayStack.stack = ['dialog'];
     fixture.context.features.streaming = { streamStatus: { state: 'error' }, streamHealth: {} };
     view.rerender(host());
