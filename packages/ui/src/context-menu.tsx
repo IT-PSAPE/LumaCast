@@ -442,8 +442,12 @@ export function useContextMenuTrigger({
       },
       onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
         if (inert) return;
-        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        if (event.target !== event.currentTarget || event.nativeEvent.isComposing) return;
+        const menuKey = event.key === 'ContextMenu' && !event.shiftKey
+          || event.key === 'F10' && event.shiftKey;
+        if (menuKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
           event.preventDefault();
+          if (event.repeat) return;
           const rect = event.currentTarget.getBoundingClientRect();
           openAt?.({
             x: Math.round(rect.left + rect.width / 2),
@@ -458,7 +462,7 @@ export function useContextMenuTrigger({
           && (event.key === 'Delete' || event.key === 'Backspace')) {
           event.preventDefault();
           event.stopPropagation();
-          onDelete();
+          if (!event.repeat) onDelete();
         }
       },
       onTouchStart(event: ReactTouchEvent<HTMLElement>) {

@@ -78,7 +78,7 @@ function Overlay(_props: ThumbnailOverlayProps) {
  * role, and Enter or Space activates it (the same handler as a click, so
  * Shift/Ctrl/Cmd range and toggle selection work from the keyboard too). A
  * caller that supplies its own role, tabIndex or key handling (the sortable
- * tiles spread dnd-kit's, whose Space/Enter lifts the tile) keeps it: those win,
+ * tiles spread dnd-kit's, whose Space lifts the tile) keeps it: those win,
  * and a key event the caller already handled (`defaultPrevented`) is not
  * activated again. Keys typed inside a nested field never activate the tile.
  */
@@ -93,6 +93,7 @@ function activationProps(
       onKeyDown?.(event);
       if (!activatable || event.defaultPrevented || event.target !== event.currentTarget) return;
       if (event.key !== 'Enter' && event.key !== ' ') return;
+      if (event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
       onClick(event as unknown as MouseEvent<HTMLDivElement>);
     },

@@ -158,6 +158,7 @@ export function ResizeHandle({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const decrease = isHorizontal ? 'ArrowLeft' : 'ArrowUp';
     const increase = isHorizontal ? 'ArrowRight' : 'ArrowDown';
     if (e.key === decrease || e.key === increase) {
@@ -168,14 +169,14 @@ export function ResizeHandle({
       const base = value;
       const target = base === undefined ? undefined : clampValue(base + delta, min, max);
       keyGesture(target === undefined || base === undefined ? delta : target - base, base);
-    } else if (variant !== 'panel' && (e.key === 'Home' || e.key === 'End') && value !== undefined) {
+    } else if (!e.shiftKey && variant !== 'panel' && (e.key === 'Home' || e.key === 'End') && value !== undefined) {
       const bound = e.key === 'Home' ? min : max;
       if (bound === undefined) return;
       e.preventDefault();
       keyGesture(bound - value, value);
-    } else if (e.key === 'Enter' && onReset) {
+    } else if (!e.shiftKey && e.key === 'Enter' && onReset) {
       e.preventDefault();
-      onReset('keyboard');
+      if (!e.repeat) onReset('keyboard');
     }
   };
 

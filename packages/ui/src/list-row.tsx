@@ -114,7 +114,13 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
   let surfaceEl: ReactElement;
   if (as === 'button') {
     surfaceEl = (
-      <button type="button" disabled={disabled} onClick={onClick} {...common} {...extra} onKeyDown={surfaceKeyDown}>
+      <button type="button" disabled={disabled} onClick={onClick} {...common} {...extra} onKeyDown={(event) => {
+        surfaceKeyDown?.(event);
+        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')
+          && (event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) {
+          event.preventDefault();
+        }
+      }}>
         {surface}
       </button>
     );
@@ -127,7 +133,13 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
         onClick={disabled ? (event) => event.preventDefault() : onClick}
         {...common}
         {...extra}
-        onKeyDown={surfaceKeyDown}
+        onKeyDown={(event) => {
+          surfaceKeyDown?.(event);
+          if (event.target === event.currentTarget && event.key === 'Enter'
+            && (event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) {
+            event.preventDefault();
+          }
+        }}
       >
         {surface}
       </a>
@@ -144,7 +156,8 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
           surfaceKeyDown?.(event);
           if (event.defaultPrevented || disabled || event.target !== event.currentTarget) return;
-          if (event.key === 'Enter' || event.key === ' ') {
+          if ((event.key === 'Enter' || event.key === ' ') && !event.repeat && !event.nativeEvent.isComposing
+            && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             event.preventDefault();
             event.currentTarget.click();
           }

@@ -61,7 +61,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('thumbnail controls', () => {
-  it('activates tiles by click, Enter and Space while preserving modifiers and nested fields', () => {
+  it('activates tiles by click or plain Enter and Space without activating from nested fields', () => {
     const click = vi.fn();
     const keyDown = vi.fn();
     render(
@@ -76,12 +76,14 @@ describe('thumbnail controls', () => {
     expect(tile.tabIndex).toBe(0);
     expect(tile.querySelector('[style]')?.getAttribute('style')).toContain('--thumbnail-aspect-ratio: 2');
     fireEvent.keyDown(tile, { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(tile, { key: ' ', repeat: true });
+    fireEvent.keyDown(tile, { key: 'Enter' });
     fireEvent.keyDown(tile, { key: ' ' });
     fireEvent.keyDown(tile, { key: 'Escape' });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     fireEvent.click(tile);
     expect(click).toHaveBeenCalledTimes(3);
-    expect(keyDown).toHaveBeenCalledTimes(4);
+    expect(keyDown).toHaveBeenCalledTimes(6);
     expect(screen.getByText('Live').className).toContain('left-1');
     expect(screen.getByText('Ready').className).toContain('bottom-1');
   });

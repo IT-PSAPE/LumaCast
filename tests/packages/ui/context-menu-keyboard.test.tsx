@@ -39,7 +39,22 @@ it('only deletes for unmodified Delete or Backspace on the trigger itself', () =
   expect(onDelete).not.toHaveBeenCalled();
   fireEvent.keyDown(row, { key: 'Delete' });
   fireEvent.keyDown(row, { key: 'Backspace' });
+  fireEvent.keyDown(row, { key: 'Backspace', repeat: true });
   expect(onDelete).toHaveBeenCalledTimes(2);
+});
+
+it('opens a keyboard menu only for the exact shortcut on the trigger', () => {
+  const view = render(<ContextMenu.Root><Trigger onDelete={vi.fn()}><input aria-label="Child" /></Trigger></ContextMenu.Root>);
+  const row = view.getByRole('button');
+  for (const [target, keys] of [
+    [row, { key: 'F10', shiftKey: true, ctrlKey: true }],
+    [row, { key: 'ContextMenu', altKey: true }],
+    [view.getByRole('textbox'), { key: 'F10', shiftKey: true }],
+  ] as const) {
+    expect(fireEvent.keyDown(target, keys)).toBe(true);
+  }
+  expect(view.queryByRole('menu')).toBeNull();
+  expect(fireEvent.keyDown(row, { key: 'F10', shiftKey: true })).toBe(false);
 });
 
 it('does not delete the wrapper for a child input or nested tile', () => {

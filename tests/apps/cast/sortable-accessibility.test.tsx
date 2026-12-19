@@ -55,3 +55,29 @@ it('rejects starts while disabled and discards a drag disabled before the drop',
   expect(result.current.items).toEqual(ids);
   expect(commit).not.toHaveBeenCalled();
 });
+
+it('lifts and drops with plain Space only, ignoring held and modified keys', async () => {
+  const commit = vi.fn();
+  function List() {
+    const { dnd } = useSortableOrder({ items: ids, getId, commit });
+    return <SortableList.Root {...dnd}><SortableList.Item id={ids[0]}>First</SortableList.Item>
+      <SortableList.Item id={ids[1]}>Second</SortableList.Item></SortableList.Root>;
+  }
+  render(<List />);
+  const first = screen.getByRole('button', { name: 'First' });
+  fireEvent.keyDown(first, { key: 'Enter', code: 'Enter' });
+  fireEvent.keyDown(first, { key: ' ', code: 'Space', ctrlKey: true });
+  fireEvent.keyDown(first, { key: ' ', code: 'Space', repeat: true });
+  expect(document.querySelector('[data-sortable-dragging]')).toBeNull();
+  fireEvent.keyDown(first, { key: ' ', code: 'Space' });
+  await waitFor(() => expect(document.querySelector('[data-sortable-dragging]')).not.toBeNull());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  for (const key of [
+    { key: 'Enter', code: 'Enter' },
+    { key: ' ', code: 'Space', repeat: true },
+    { key: ' ', code: 'Space', shiftKey: true },
+  ]) fireEvent.keyDown(document, key);
+  expect(document.querySelector('[data-sortable-dragging]')).not.toBeNull();
+  fireEvent.keyDown(document, { key: ' ', code: 'Space' });
+  await waitFor(() => expect(document.querySelector('[data-sortable-dragging]')).toBeNull());
+});

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   closestCenter,
@@ -33,6 +33,7 @@ import { createVirtualizedGridSortingStrategy } from './virtualized-grid-sorting
 const POINTER_ACTIVATION_DISTANCE = 5;
 const TOUCH_ACTIVATION_DELAY_MS = 180;
 const TOUCH_ACTIVATION_TOLERANCE = 6;
+const SORTABLE_KEYBOARD_CODES = { start: ['Space'], end: ['Space'], cancel: ['Escape'] };
 
 export interface SortableListRootProps {
   /** Visible id order — pass `dnd.ids` from useSortableOrder. */
@@ -172,8 +173,25 @@ function Root({
     useSensor(TouchSensor, {
       activationConstraint: { delay: TOUCH_ACTIVATION_DELAY_MS, tolerance: TOUCH_ACTIVATION_TOLERANCE },
     }),
-    useSensor(KeyboardSensor, { coordinateGetter }),
+    useSensor(KeyboardSensor, { coordinateGetter, keyboardCodes: SORTABLE_KEYBOARD_CODES }),
   );
+  useEffect(() => {
+    if (!isDragging) return;
+    // The sensor listens on the document. Ignore a held lift key and modified
+    // keys before it can drop, cancel or move the row.
+    function guardDragKeys(event: KeyboardEvent) {
+      const activation = event.key === ' ' || event.key === 'Enter' || event.key === 'Escape';
+      const direction = event.key.startsWith('Arrow');
+      if (!activation && !direction) return;
+      if (event.key === 'Enter' || event.isComposing || event.metaKey || event.ctrlKey || event.altKey
+        || event.shiftKey || (activation && event.repeat)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    document.addEventListener('keydown', guardDragKeys, true);
+    return () => document.removeEventListener('keydown', guardDragKeys, true);
+  }, [isDragging]);
   const contextValue = useMemo(() => ({ useDragOverlay: dragOverlay !== null, disabled }), [disabled, dragOverlay]);
   const accessibility = useMemo<NonNullable<ComponentProps<typeof DndContext>['accessibility']>>(() => {
     const label = (id: Id) => getItemLabel?.(id)?.trim() || 'item';
@@ -370,7 +388,16 @@ export function useSortableItem(id: Id, disabled: boolean | { draggable: true; d
       // Keep the pressed marker until the gesture ends. A concurrent deletion
       // can disable the list while the keyboard sensor still owns Escape.
       if (isDisabled) return isDragging ? attributes : {};
-      return { ...attributes, ...listeners };
+      const keyDown = listeners?.onKeyDown;
+      return {
+        ...attributes,
+        ...listeners,
+        ...(keyDown ? { onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+          if (event.target !== event.currentTarget || event.key !== ' ' || event.repeat
+            || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+          keyDown(event);
+        } } : {}),
+      };
     },
     [attributes, isDisabled, isDragging, listeners],
   );
