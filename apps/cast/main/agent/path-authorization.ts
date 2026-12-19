@@ -297,7 +297,7 @@ interface DenyRule {
 
 function safeRealpathSync(candidate: string): string {
   try {
-    return fs.realpathSync(candidate);
+    return fs.realpathSync.native(candidate);
   } catch {
     return candidate;
   }
@@ -358,9 +358,9 @@ function buildDenyRules(homeDir: string, platform: NodeJS.Platform): DenyRule[] 
   ];
 
   if (platform === 'win32') {
-    rules.push({ root: 'C:\\Windows' });
+    rules.push({ root: safeRealpathSync('C:\\Windows') });
     const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
-    if (systemRoot) rules.push({ root: systemRoot });
+    if (systemRoot) rules.push({ root: safeRealpathSync(systemRoot) });
   }
 
   return rules;
@@ -484,7 +484,9 @@ export class PathAuthorizer {
     for (const root of this.getAllowedRoots()) {
       let realRoot: string;
       try {
-        realRoot = fs.realpathSync(root);
+        // Match fs.promises.realpath on the file, including Windows long names
+        // and on-disk casing. Keep the containment check case-sensitive.
+        realRoot = fs.realpathSync.native(root);
       } catch {
         continue;
       }

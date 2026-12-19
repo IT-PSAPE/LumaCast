@@ -53,6 +53,17 @@ describe('agent path authorization boundaries', () => {
     await expect(authorizer.authorizeRead(note, document)).rejects.toMatchObject({ code: 'outside-allowed-roots' });
   });
 
+  it.runIf(process.platform === 'win32')('resolves Windows folder grants to the same on-disk spelling as files', async () => {
+    const root = path.join(directory, 'SharedDocs');
+    await fs.mkdir(root);
+    const note = await file(path.join('SharedDocs', 'note.txt'), 'notes');
+    const alias = path.join(directory, 'shareddocs');
+    const authorizer = new PathAuthorizer(() => [alias]);
+    await expect(authorizer.authorizeRead(note, { purpose: 'document' })).resolves.toMatchObject({
+      path: await fs.realpath(note),
+    });
+  });
+
   it('denies the configured Windows system root even when granted', async () => {
     const system = path.join(directory, 'system-root');
     await fs.mkdir(system);
