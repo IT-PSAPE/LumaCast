@@ -1,228 +1,96 @@
-# LumaCast Keyboard Shortcuts
+# LumaCast keyboard shortcuts
 
-Open **Settings → Shortcuts** for the reference on your platform. Global Stream
-hotkeys are configured separately under **Settings → Stream → Hotkeys**.
+Open **Settings → Shortcuts** with **Mod+/**. Search by action, page or key. **Live** marks actions that can affect playback or output.
 
-The native menu lives in `apps/cast/main/application-menu.ts` and the renderer
-uses `packages/commands/src/shortcuts.ts`. When both claim a shortcut, the
-renderer handles the keystroke. Register overlapping shortcuts in
-`SHORTCUT_TO_MENU_COMMAND` in `packages/commands/src/menu-command-claims.ts`.
+**Mod** means Command on macOS and Ctrl on Windows or Linux. **Alt** means Option on macOS. Use the exact combination shown. Text fields, dialogs, menus and focused controls keep their own keys. Space acts on release. Changing focus, selection or source, or pressing another key first, cancels it.
 
-## Application Menu
+## System-wide shortcuts
 
-Native menu accelerators. `CmdOrCtrl` resolves to `Cmd` on macOS and `Ctrl` on
-Windows/Linux.
+These work while LumaCast is running, even when another app is in front.
 
-### File
+Select a field, hold **Cmd, Ctrl or Option** on Mac or **Ctrl or Alt** on Windows and Linux, then press **one** letter, number, function key or punctuation key. You can add Shift. Try **Ctrl+Shift+F8** for Audience. Release the keys and choose **Apply shortcuts** to check availability. Delete or Backspace clears the field. Esc cancels.
 
-| Action | Accelerator | Notes |
-| --- | --- | --- |
-| New Presentation | CmdOrCtrl+N | |
-| New Lyric | CmdOrCtrl+Shift+L | |
-| New Playlist | CmdOrCtrl+Shift+P | always enabled (playlists are global; no library scoping) |
-| New Separator | CmdOrCtrl+Shift+S | enabled only with a current playlist |
-| New Slide | CmdOrCtrl+Shift+N | enabled only with a current item |
-| Export Current Item… | CmdOrCtrl+E | enabled only with a current item; opens Export with that item ticked |
-| Export Workspace… | CmdOrCtrl+Shift+E | enabled only when export is available; opens Settings › Import & Export |
-| Settings | CmdOrCtrl+, | |
-| Close (macOS) / Quit (Windows, Linux) | native role default | |
+On Mac, **Cmd+Q** quits and **Cmd+W** closes a window. **Cmd+Q+W** has two letter keys and cannot be assigned. On a US keyboard, use **Shift+Period** for **>**.
 
-Creation and export shortcuts are available in Show and the editors. They follow
-the File menu’s selection requirements and work from playlist and Deck rows.
-Text fields, open dialogs, other ignored regions, Stream and Settings keep their
-own keys. Holding a shortcut does not repeat it. The File menu remains clickable.
-
-The File menu and Settings reference share `packages/commands/src/file-shortcuts.ts`.
-`use-app-menu.ts` dispatches the same actions for keypresses and menu clicks.
-
-### Edit
-
-| Action | Accelerator | Notes |
-| --- | --- | --- |
-| Undo | Cmd+Z / Ctrl+Z | |
-| Redo | Cmd+Shift+Z / Ctrl+Shift+Z | |
-| Cut | CmdOrCtrl+X | enabled only with a cuttable selection |
-| Copy | CmdOrCtrl+C | enabled only with a copyable selection |
-| Paste | CmdOrCtrl+V | |
-| Duplicate | CmdOrCtrl+D | enabled only with a selection |
-| Delete | Delete | enabled with current slide in Show, or selection/slide in editor |
-| Select None | Escape | |
-| Select All | native role default (`selectAll`) | |
-| Command Palette… | CmdOrCtrl+K | |
-
-### View
-
-Workbench mode switch (radio items, no accelerator): Show, Stream, Slides, Overlays,
-Themes, Stage, Automations, Settings.
-
-The Slide Browser Layout switch selects Grid or List. The Show page always
-uses playlist tabs.
-
-Below that, standard Electron window roles: Reload, Force Reload, Toggle
-Developer Tools, Reset Zoom, Zoom In, Zoom Out, Toggle Fullscreen — all at
-their platform-default accelerators.
-
-### Playback
-
-| Action | Accelerator | Notes |
-| --- | --- | --- |
-| Take Slide | Enter | enabled only when a slide can be taken |
-| Previous Slide | Left Arrow | enabled only when a previous slide exists |
-| Next Slide | Right Arrow | enabled only when a next slide exists |
-| Clear All Layers (black output) | CmdOrCtrl+Shift+Backspace | Enabled except in Stream and Settings. Stops audio and clears every layer. |
-| Audience Output (toggle) | — | |
-| Stage Output (toggle) | — | |
-
-### Window
-
-Standard Electron window roles: Minimize, Zoom, Bring All to Front, Window
-list (macOS); Minimize, Close (Windows/Linux).
-
-### Help
-
-An external website link. Update checks are owned by LumaCloud.
-
-## Multiple selection
-
-Ctrl-click (Windows/Linux) or Cmd-click (macOS) toggles individual objects or
-list entries. Shift-click selects a range in lists and toggles canvas objects.
-Dragging empty canvas space draws a selection box; holding Shift, Ctrl, or Cmd
-adds to the selection. Drag a selected object to move the selected unlocked,
-visible objects together. Delete, duplicate, group, alignment, and distribution
-actions use the canvas selection; the inspector exposes common group controls.
-
-Resource and slide context menus act on all selected entries when opened on a
-selected entry. Modifier selection does not activate live content. Where a list
-supports reordering, dragging a selected row moves the selected rows together
-in their existing order. Ctrl/Cmd+A selects the focused list's entries or the
-editable canvas's unlocked, visible objects; Escape clears selection. Text
-fields keep their normal editing shortcuts.
-
-## In-App Shortcuts
-
-Defined in `packages/commands/src/shortcuts.ts` and dispatched by
-`use-keyboard-shortcuts.ts`. All entries are suppressed when the focused
-element is an `<input>`, `<textarea>`, a `contenteditable` region, or is
-inside an element marked `data-shortcuts-scope="ignore"`. An open modal or text composition
-also suspends these shortcuts. Enter and Space activate the focused control.
-Lists, tabs, sliders and similar controls keep their navigation, type-ahead,
-Delete and Backspace keys. Modifier matching is exact. Only modifiers marked
-`any` can be pressed or released (e.g. nudge arrows tolerate Shift).
-
-`context` column: `always` fires in Show and editor modes. Stream and Settings
-leave Show shortcuts inactive, while the command palette remains available.
-`editSlideBrowser` fires only in `item-editor`, `overlay-editor`, `theme-editor`,
-or `stage-editor` mode. `editWithSelection` additionally requires an active
-element selection.
-
-| Action | Mac | Windows/Linux | Context |
+| Action | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Copy | Cmd+C | Ctrl+C | editSlideBrowser |
-| Cut | Cmd+X | Ctrl+X | editWithSelection |
-| Paste | Cmd+V | Ctrl+V | editSlideBrowser |
-| Duplicate | Cmd+D | Ctrl+D | editWithSelection |
-| Group selection | Cmd+G | Ctrl+G | editWithSelection |
-| Ungroup selection | Cmd+Shift+G | Ctrl+Shift+G | editWithSelection |
-| Undo | Cmd+Z | Ctrl+Z | editSlideBrowser |
-| Redo | Cmd+Shift+Z | Ctrl+Shift+Z | editSlideBrowser |
-| Undo (app-wide) | Cmd+Z | Ctrl+Z | always |
-| Redo (app-wide) | Cmd+Shift+Z | Ctrl+Shift+Z | always |
-| Open command palette | Cmd+K | Ctrl+K | always |
-| Switch slide view (grid / list) | Option+1–2 | Alt+1–2 | always |
-| Take selected slide | Enter / Space | Enter / Space | always, outside focused controls |
-| Activate slide by number | 1–9 | 1–9 | always |
-| Clear all layers (black output) | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | always, except Stream and Settings |
-| Delete selected element or slide | Delete / Backspace | Delete / Backspace | always |
-| Clear selection | Escape | Escape | editWithSelection |
-| Nudge right (editing) or next slide | Right Arrow | Right Arrow | always |
-| Nudge left (editing) or previous slide | Left Arrow | Left Arrow | always |
-| Nudge selection up (Shift = 10px) | Up Arrow | Up Arrow | editWithSelection |
-| Nudge selection down (Shift = 10px) | Down Arrow | Down Arrow | editWithSelection |
+| Start selected destinations or stop streaming | Ctrl+Alt+F9 | Ctrl+Alt+F9 | Ctrl+Shift+F9 |
+| Start or stop recording | Ctrl+Alt+F10 | Ctrl+Alt+F10 | Ctrl+Shift+F10 |
+| Start or stop the replay buffer | Ctrl+Alt+F11 | Ctrl+Alt+F11 | Ctrl+Shift+F11 |
+| Save replay while the buffer is running | Ctrl+Alt+F12 | Ctrl+Alt+Shift+F11 | Ctrl+Shift+F12 |
 
-Number keys activate the chosen slide live and fire `slide.activate`. Enter or
-Space takes the selection and also fires `slide.take`.
+Use **Control** for these defaults even on Mac. With no destinations selected, starting a stream opens setup.
 
-Note: `clearAllLayers` runs the same action as the program panel's "Clear all
-layers" button (`useClearAllOutput`: stops audio, clears the content, media,
-video and overlay layers, and signals that no slide is live). It is a modified
-chord on purpose, so a stray keypress cannot blank a live output; plain
-Delete/Backspace remains `deleteSelected`.
-The Clear All chord does nothing in regions marked to ignore shortcuts, including
-the asset bins.
+**Audience, Stage and additional outputs** each have an optional on/off shortcut. Assign these under Outputs. Expand **Scenes and sources** to assign scene switches or visibility toggles. These actions start unassigned. Check routing and Studio mode before using them live.
 
-Note: `deleteSelected` fires in Show to delete the current slide and in
-edit modes to delete the selected element (else the current slide);
-`globalUndo`/`globalRedo` fire app-wide; see `use-keyboard-shortcuts.ts` for
-exact dispatch conditions.
+## In the app
 
-
-## Canvas keyboard editing
-
-The slide canvas is drawn with Konva, which assistive technology cannot see, so
-the editable stage renders a transparent overlay (`ElementKeyboardLayer`,
-`apps/cast/renderer/features/canvas/element-keyboard-layer.tsx`): a labelled
-multiselectable `listbox` named "Slide elements" with one `option` per element,
-placed exactly over the element's bounds. Each option is named by kind and first
-words (for example "Text element: Welcome to the service", "Shape element",
-"Image element: Logo (locked)"). It has one tab stop (roving tabindex); a visible
-focus ring follows the focused element and selection follows focus, so the canvas
-transformer always shows what is focused. A polite live region announces every
-selection change and every keyboard move or resize.
-
-| Key (focus on a slide element) | Action |
+| Keys | Action |
 | --- | --- |
-| Tab / Shift+Tab | Enter or leave the element list |
-| Page Down / Page Up | Focus and select the next / previous element |
-| Home / End | Focus and select the first / last element |
-| Enter / Space | Select the focused element |
-| Shift+Space, Ctrl/Cmd+Space | Add or remove it from a multi-selection |
-| Arrow keys | Move the selection 1px (Shift: 10px); locked elements do not move |
-| Alt+Arrow keys | Resize the selection 1px (Shift: 10px), minimum 16px; locked elements do not resize |
-| Delete / Backspace | Delete the selection (undo with Cmd/Ctrl+Z) |
-| Escape | Clear the selection |
+| Mod+, · Mod+/ · Mod+K | Settings · Shortcuts · Command palette |
+| Mod+1 through Mod+7 | Show · Stream · Edit · Themes · Overlay · Stage · Automations |
+| F6 / Shift+F6 | Next / previous visible panel |
+| Tab / Shift+Tab | Next / previous control |
+| Mod+C / X / V / D | Copy / cut / paste / duplicate a supported selection |
+| Mod+A · Esc | Select all in the focused area · clear or cancel |
+| Mod+Z / Mod+Shift+Z | Undo / redo. Lyrics and Stream also accept Mod+Y for redo |
+| Mod+S | Save the editor or automation draft without running it |
 
-If focus is on an element that is not selected, the first Arrow or Delete press
-selects it instead of acting, so a keystroke never edits a stale selection. These
-keys are consumed by the overlay; the app-wide handlers above still apply when
-focus is anywhere else in an edit mode. The layers panel is the other keyboard
-path to selecting elements, including reordering.
+Fields and drafts have their own history. Committed Cast edits share project history. Each Stream collection keeps separate history. A change that would alter live output can block undo or redo. Check the Edit menu for the next action.
 
-## Workbench keyboard operation
+## Show and library
 
-- **Automation flow.** Delete or Backspace on a removable step or path removes
-  it. The trigger, Otherwise path and paths at the minimum count are protected.
-  Nodes cannot be removed while running. Modified Delete/Backspace never removes
-  a node.
-- **Bin and timer context rows.** Delete or Backspace invokes the row's delete
-  action only when the context-menu wrapper itself has focus. A focused tile or
-  child field does not invoke it. Use the tile's context menu to delete it.
-  Modified Delete/Backspace never invokes this action. Show shortcuts pause
-  while a timer control has focus. Delete and Backspace on Start or Reset
-  leave the current slide untouched.
-- **Panel and dock resize.** Every split handle is a focusable separator (Tab to it,
-  then Arrow keys resize the adjacent panes, Shift makes the step 10 times larger,
-  Home/End jump to the minimum or maximum, Enter resets). Handles have a visible
-  focus ring.
-- **Slide, item, overlay, stage and media tiles.** A tile that opens or selects on
-  click is focusable and takes Enter or Space with the same Shift/Ctrl/Cmd
-  modifiers as a click. Sortable tiles and rows keep dnd-kit's keyboard reorder:
-  Space/Enter lift the row, Arrow keys move it, Space/Enter drop, Escape cancels.
-- **Renaming.** Names are plain text until you start renaming: double-click the
-  name, or choose Rename from the item's context menu. While renaming, Enter
-  commits, Escape cancels, and Space/Enter never start a drag.
-- **Command palette (Cmd/Ctrl+K).** Focus stays in the search field; Arrow keys
-  move the active result (announced via `aria-activedescendant`), Enter runs it,
-  Escape closes, and Tab does not leave the palette.
-- **Announcements.** Take, Clear and layer changes write the status bar's polite
-  live region, including a repeat of the same message (for example Clear twice).
-  Output state (Audience/Stage off, ready, live, unavailable) is announced when it
-  changes.
-- **Panel errors.** If a region (canvas, inspector, library, playback panel, chat)
-  hits an error it shows "This panel hit an error" with a "Reload panel" button;
-  live output is not affected.
+| Focus | Keys and actions |
+| --- | --- |
+| Slide browser background | ← / → browse or advance live when armed · 1–9 activate · Enter / Space take |
+| Slide browser | Alt+1 grid · Alt+2 list |
+| Show outside controls and bins | Mod+Shift+Backspace stops audio and clears all layers |
+| Playlist | Page Up / Page Down browse adjacent items without going live |
+| Slide selection | Mod+A select all · Mod+D duplicate · Delete / Backspace request deletion |
+| Bins | Mod+F search where available · Mod+I import into Images, Videos or Audio |
+| Audio or video transport | Space play/pause · ← / → seek 5 seconds · L loop · U mute |
+| Audio bin or transport | M add a marker while playing or paused |
+| Timer row | Space start/pause, except for countdowns to a clock time |
 
-## Audio markers and focused editing
+**Files in Show and Cast editors** — Mod+O reviews a LumaCast file. Mod+N creates a presentation. Use Mod+Shift with L for a lyric, P for a playlist, S for a separator or N for a slide. Mod+E exports the current item or Deck selection. Mod+Shift+E opens workspace export.
 
-`M` records a marker at the exact audio playhead while focus is inside the audio bin or transport. It works while playing or paused. Editable fields, open overlays, modifier chords, and key repeat do not record markers.
+## Stream
 
-Text fields retain native cut/copy/paste and undo. Mouse-driven Edit menu commands also remain owned by the focused field when a native edit cannot run; they never fall through to canvas or global history. Clipboard fallback insertion is discarded if focus, selection, value, or editability changes during the read.
+**Live / Edit** changes the layout. With **Studio mode** on, scene choices go to Preview. With it off, choices and edits can change Program immediately.
+
+| Focus | Keys and actions |
+| --- | --- |
+| Workspace | Alt+1 Live · Alt+2 Edit · Mod+N new scene · Mod+Shift+P new Stream playlist |
+| Library | Mod+F search |
+| Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 rename |
+| Preview | Mod+Enter transition to Program when Studio mode and the scene allow it |
+| Sources | A add · ↑ / ↓ select · Shift extends · Mod+↑ / ↓ reorder siblings · F2 rename |
+| Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
+| Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
+| Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |
+| Media transport | Space play/pause the focused source |
+| Interactive browser | Esc returns control to LumaCast |
+
+Source copy and paste stay within Stream. Cut is limited to reversible Preview selections, such as unlocked text or color sources without assigned shortcuts.
+
+## Edit, Themes, Overlay and Stage
+
+| Focus | Keys and actions |
+| --- | --- |
+| Left panel | ↑ / ↓ browse assets or slides |
+| Canvas | T text · R shape · I image picker · V video picker |
+| Objects | Page Up / Page Down previous / next · Home / End first / last · Enter / Space select |
+| Selection | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
+| Selection | Mod+G / Mod+Shift+G group / ungroup · Delete / Backspace remove |
+| Layers | F2 rename · L lock/unlock · H hide/show · [ / ] move back/forward · add Shift for back/front |
+| Text | Mod+Enter edit or commit · Esc cancel · Mod+B / I / U bold / italic / underline |
+| Lyrics | Mod+Enter save · Mod+F find · Enter / Shift+Enter next / previous match · ↑ / ↓ move selected blocks |
+
+## Other controls
+
+- **Rows** — Enter chooses, Shift+Space toggles selection where supported. F2 renames. Shift+F10 or Menu opens a context menu where available. Space on a non-sortable media tile can start playback.
+- **Reordering** — Space picks up a sortable row, arrows move it, Space drops it and Esc cancels.
+- **Dividers** — Axis arrows resize. Shift moves faster. Home / End jump to limits. Enter toggles collapsible panes.
+- **Automations** — When idle, A adds a step, T focuses the trigger, F fits the flow, Mod+D duplicates and Delete / Backspace removes eligible steps or paths. Run is explicit.
+- **Palette** — ↑ / ↓ choose, Enter opens and Esc closes. Use Play, Apply or Run for live effects.
+- **Assistant** — Enter sends, Shift+Enter adds a line and Esc stops generation or denies a pending request. Focus Allow and activate it separately to grant permission.

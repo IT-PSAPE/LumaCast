@@ -15,11 +15,11 @@ export const STREAM_SETTINGS_ENTRIES: readonly StreamSettingsEntry[] = [
   { page: 'recording', tab: 'stream-recording' },
   { page: 'video', tab: 'stream-video' },
   { page: 'audio', tab: 'stream-audio' },
-  { page: 'hotkeys', tab: 'stream-hotkeys' },
   { page: 'advanced', tab: 'stream-advanced' },
 ];
 
-export function streamSettingsTabFor(page: StreamSettingsPageId): StreamSettingsTabId {
+export function streamSettingsTabFor(page: StreamSettingsPageId): StreamSettingsTabId | 'shortcuts' {
+  if (page === 'hotkeys') return 'shortcuts';
   const entry = STREAM_SETTINGS_ENTRIES.find((candidate) => candidate.page === page);
   if (!entry) throw new Error(`Unknown Stream settings page: ${page}`);
   return entry.tab;

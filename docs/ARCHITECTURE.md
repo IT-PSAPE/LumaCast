@@ -54,6 +54,20 @@ Cast and Stream keep separate local profiles. Recording tracks carry a
 profile and process identity until the writer releases them. See
 [recording recovery](../apps/stream/README.md#recording-recovery).
 
+## Keyboard shortcuts
+
+Cast routes keyboard events to the focused control or panel before page and
+workbench commands. Space waits for release on the same target. The native
+menu uses the same command definitions and the active editor or panel's
+actions. Cast project history, editor drafts and Stream collections have
+separate undo owners.
+
+Electron registers [system-wide shortcuts](keyboard-shortcuts.md) for the
+workbench. Output bindings follow local channel IDs. Stream reads bindings
+from its profile and collection without starting capture devices. Its first
+command can start Studio and is delivered once the project is ready. Recording
+a binding temporarily releases both sets of shortcuts.
+
 ## Checks
 
 `npm run check:architecture` checks import direction and process boundaries.
