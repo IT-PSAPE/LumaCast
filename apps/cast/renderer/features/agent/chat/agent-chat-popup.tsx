@@ -8,6 +8,7 @@ import { Composer } from './agent-chat-composer';
 import { HeaderMenu } from './agent-chat-thread-menu';
 import { ThreadList } from './agent-chat-thread-list';
 import { Transcript } from './agent-chat-transcript';
+import { isPlainAgentKey } from '../agent-keyboard';
 
 // ─── Root ─────────────────────────────────────────────────
 // A bespoke floating overlay rather than an anchored Popover: it must stay
@@ -24,9 +25,9 @@ function Root() {
   useEffect(() => {
     if (!state.open) return undefined;
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || !isTopmost) return;
+      if (event.defaultPrevented || event.key !== 'Escape' || !isPlainAgentKey(event) || !isTopmost) return;
       event.preventDefault();
-      actions.close();
+      if (!event.repeat) actions.close();
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);

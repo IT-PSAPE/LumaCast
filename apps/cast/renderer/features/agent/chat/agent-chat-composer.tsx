@@ -5,6 +5,7 @@ import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { useAgentChat } from './agent-chat-context';
 import { isConfigured } from './agent-chat-format';
 import { ModelPicker } from './agent-chat-model-picker';
+import { isPlainAgentKey } from '../agent-keyboard';
 
 function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
   if (!el) return;
@@ -106,17 +107,17 @@ export function Composer() {
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     // Enter while an IME composition is open confirms the candidate, not the message.
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && isPlainAgentKey(event.nativeEvent)) {
       event.preventDefault();
-      commitSend();
+      if (!event.repeat) commitSend();
       return;
     }
-    if (event.key === 'Escape' && running) {
+    if (event.key === 'Escape' && isPlainAgentKey(event.nativeEvent) && running) {
       // Stop generation without also letting the same keypress close the
       // popup (Root's Escape handler is a separate `window` listener).
       event.preventDefault();
       event.stopPropagation();
-      void actions.stop();
+      if (!event.repeat) void actions.stop();
     }
   }
 

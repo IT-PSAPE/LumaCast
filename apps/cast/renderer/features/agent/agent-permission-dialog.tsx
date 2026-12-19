@@ -5,11 +5,12 @@
 // requests arrive from the dispatcher's async loop, not from a React event, and
 // more than one can be outstanding while the user is still reading the first.
 // The queue shows them one at a time in arrival order.
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ActionRiskClass } from '@lumacast/commands';
 import { describeAgentPrincipal } from '@lumacast/protocol';
 import { getQueue, popAgentPermission, subscribe, type AgentPermissionAnswer } from './permission-queue';
 import { Modal, Button, cn } from '@lumacast/ui';
+import { isPlainAgentKey, useAgentButtonKeys } from './agent-keyboard';
 
 export { denyAllAgentPermissionPrompts, requestAgentPermission, type AgentPermissionAnswer, type AgentPermissionPrompt } from './permission-queue';
 
@@ -45,28 +46,28 @@ function paramEntries(params: unknown): ParamField[] {
 export function AgentPermissionDialog() {
   const entries = useSyncExternalStore(subscribe, getQueue, getQueue);
   const current = entries[0] ?? null;
+  const denyRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const buttonKeys = useAgentButtonKeys(current?.prompt);
 
   const answer = useCallback((value: AgentPermissionAnswer) => {
     if (current) popAgentPermission(value, current.prompt);
   }, [current]);
 
   const hasPrompt = current !== null;
-  // The dialog is not dismissible (a stray backdrop click must not answer a
-  // permission prompt), so Escape and Enter are handled here: Escape denies,
-  // Enter allows once. A focused button already owns Enter; without that guard
-  // the key would answer the focused button *and* allow the next queued prompt.
+  // Each prompt starts on Deny. A permission requires a fresh activation of
+  // the focused Allow button, including when another prompt is already queued.
+  useEffect(() => { if (current) denyRef.current?.focus(); }, [current]);
+
   useEffect(() => {
     if (!hasPrompt) return undefined;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        answer('deny');
-      } else if (event.key === 'Enter') {
-        if (event.target instanceof Element && event.target.closest('button')) return;
-        event.preventDefault();
-        answer('allow-once');
-      }
+      if (event.defaultPrevented || event.key !== 'Escape' || !isPlainAgentKey(event)) return;
+      const owner = event.target instanceof Element ? event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') : null;
+      if (owner && !owner.contains(contentRef.current)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) answer('deny');
     }
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
@@ -78,8 +79,8 @@ export function AgentPermissionDialog() {
   const fields = paramEntries(prompt.params);
 
   return (
-    <Modal open onClose={() => answer('deny')}  dismissible={false} size="sm"><Modal.Header><Modal.Title>{prompt.title}</Modal.Title></Modal.Header>
-      <div data-ui-region="agent-permission-dialog" className="flex min-h-0 flex-1 flex-col">
+    <Modal open onClose={() => answer('deny')} dismissible={false} size="sm" initialFocus={denyRef}><Modal.Header><Modal.Title>{prompt.title}</Modal.Title></Modal.Header>
+      <div ref={contentRef} data-shortcut-id={prompt.requestId} data-ui-region="agent-permission-dialog" className="flex min-h-0 flex-1 flex-col" {...buttonKeys}>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
           <span
             className={cn(
@@ -103,7 +104,7 @@ export function AgentPermissionDialog() {
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-primary px-4 py-3">
-          <Button variant="ghost" onClick={() => answer('deny')}>Deny</Button>
+          <Button ref={denyRef} variant="ghost" onClick={() => answer('deny')}>Deny</Button>
           {prompt.interlock || prompt.allowAlways === false ? null : (
             <Button variant="default" onClick={() => answer('always-allow')}>
               {`Always allow ${prompt.risk}`}

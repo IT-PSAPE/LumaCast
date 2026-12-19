@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentPermissionDialog } from '@renderer/features/agent/agent-permission-dialog';
 import {
@@ -54,11 +54,69 @@ describe('agent permission dialog', () => {
     });
     expect(screen.getByRole('alert').textContent).toContain('output is live');
     expect(screen.queryByRole('button', { name: /always allow/i })).toBeNull();
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Deny' }), { key: 'Enter' });
+    const deny = screen.getByRole('button', { name: 'Deny' });
+    await waitFor(() => expect(document.activeElement).toBe(deny));
+    fireEvent.keyDown(deny, { key: 'Enter' });
     expect(getQueue()).toHaveLength(2);
     fireEvent.keyDown(document, { key: 'Enter' });
+    expect(getQueue()).toHaveLength(2);
+    const allow = screen.getByRole('button', { name: 'Allow once' });
+    act(() => allow.focus());
+    expect(fireEvent.keyDown(allow, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(allow, { key: 'Enter', ctrlKey: true })).toBe(false);
+    expect(getQueue()).toHaveLength(2);
+    fireEvent.keyDown(allow, { key: ' ' });
+    fireEvent.keyUp(allow, { key: ' ' });
     await expect(first).resolves.toBe('allow-once');
     expect(screen.queryByRole('button', { name: /always allow/i })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Deny' })));
+    fireEvent.keyDown(document, { key: 'Escape', shiftKey: true });
+    expect(getQueue()).toHaveLength(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await expect(second).resolves.toBe('deny');
+  });
+
+  it('activates only a fresh confirmed Space through the workbench keyboard preflight', async () => {
+    const { installShortcutPreflight } = await import('@renderer/application/shortcut-preflight');
+    const dispose = installShortcutPreflight();
+    try {
+      render(<AgentPermissionDialog />);
+      let result!: ReturnType<typeof requestAgentPermission>;
+      act(() => { result = requestAgentPermission(prompt({ requestId: 'space' })); });
+      const allow = screen.getByRole('button', { name: 'Allow once' });
+      act(() => allow.focus());
+      fireEvent.keyDown(allow, { key: ' ' });
+      fireEvent.keyDown(allow, { key: 'Shift', shiftKey: true });
+      fireEvent.keyUp(allow, { key: 'Shift' });
+      fireEvent.keyUp(allow, { key: ' ' });
+      expect(getQueue()).toHaveLength(1);
+      fireEvent.keyDown(allow, { key: ' ' });
+      expect(getQueue()).toHaveLength(1);
+      fireEvent.keyUp(allow, { key: ' ' });
+      await expect(result).resolves.toBe('allow-once');
+    } finally { dispose(); }
+  });
+
+  it('cancels a Space activation when the focused button or prompt changes', async () => {
+    render(<AgentPermissionDialog />);
+    let first!: ReturnType<typeof requestAgentPermission>;
+    let second!: ReturnType<typeof requestAgentPermission>;
+    act(() => {
+      first = requestAgentPermission(prompt({ requestId: 'first' }));
+      second = requestAgentPermission(prompt({ requestId: 'second' }));
+    });
+    const allow = screen.getByRole('button', { name: 'Allow once' });
+    act(() => allow.focus());
+    fireEvent.keyDown(allow, { key: ' ' });
+    act(() => screen.getByRole('button', { name: 'Deny' }).focus());
+    fireEvent.keyUp(screen.getByRole('button', { name: 'Deny' }), { key: ' ' });
+    expect(getQueue()).toHaveLength(2);
+    act(() => allow.focus());
+    fireEvent.keyDown(allow, { key: ' ' });
+    act(() => cancelAgentPermissionPrompt('first'));
+    fireEvent.keyUp(screen.getByRole('button', { name: 'Allow once' }), { key: ' ' });
+    await expect(first).resolves.toBe('deny');
+    expect(getQueue()).toHaveLength(1);
     fireEvent.keyDown(document, { key: 'Escape' });
     await expect(second).resolves.toBe('deny');
   });

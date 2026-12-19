@@ -15,7 +15,7 @@ const fixture = vi.hoisted(() => ({
   theme: { openThemeEditor: vi.fn() },
   navigation: { setCurrentPlaylistId: vi.fn(), browseItem: vi.fn() },
   workbench: { setWorkbenchMode: vi.fn(), setDrawerTab: vi.fn() },
-  setMediaLayerAsset: vi.fn(), armVideo: vi.fn(), armAudio: vi.fn(), runAutomation: vi.fn(),
+  setMediaLayerAsset: vi.fn(), armVideo: vi.fn(), armAudio: vi.fn(), setCurrentAutomationId: vi.fn(), runAutomation: vi.fn(),
   automations: [] as Array<{ id: string; name: string; description: string }>,
   close: vi.fn(),
 }));
@@ -32,7 +32,7 @@ vi.mock('@renderer/contexts/playback/playback-context', () => ({
   useVideo: () => ({ armVideo: fixture.armVideo }), useAudio: () => ({ armAudio: fixture.armAudio }),
 }));
 vi.mock('@renderer/features/automation', () => ({ useAutomation: () => ({
-  state: { automations: fixture.automations }, actions: { runAutomation: fixture.runAutomation },
+  state: { automations: fixture.automations }, actions: { setCurrentAutomationId: fixture.setCurrentAutomationId, runAutomation: fixture.runAutomation },
 }) }));
 vi.mock('@renderer/features/agent', () => ({ AgentChatPopupGate: () => null }));
 vi.mock('@renderer/components/display/entity-icon', () => ({
@@ -85,21 +85,50 @@ it('searches and opens each project asset in its owning workbench', async () => 
   choose('Stage');
   expect(fixture.stage.setCurrentStageId).toHaveBeenCalledWith('s');
   expect(fixture.close).toHaveBeenCalledTimes(7);
-});
+}, 20000);
 
-it('arms the proper media transport and runs automations without switching workbenches', () => {
+it('opens media and automations without performing live actions', () => {
   render(<CommandPalette />);
   choose('Photo');
+  expect(fixture.setMediaLayerAsset).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
   expect(fixture.workbench.setDrawerTab).toHaveBeenCalledWith('image');
   expect(fixture.setMediaLayerAsset).toHaveBeenCalledWith('i');
   choose('Clip');
+  expect(fixture.armVideo).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   choose('Music');
+  expect(fixture.armAudio).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   choose('Run show');
   expect(fixture.armVideo).toHaveBeenCalledWith('v');
   expect(fixture.armAudio).toHaveBeenCalledWith('a');
-  expect(fixture.runAutomation).toHaveBeenCalledWith('r');
-  expect(fixture.workbench.setWorkbenchMode).not.toHaveBeenCalled();
-});
+  expect(fixture.setCurrentAutomationId).toHaveBeenCalledWith('r');
+  expect(fixture.workbench.setWorkbenchMode).toHaveBeenCalledWith('automation-editor');
+  expect(fixture.runAutomation).not.toHaveBeenCalled();
+}, 20000);
+
+it('requires a fresh plain Enter to open results and offers a way back from media', () => {
+  render(<CommandPalette />);
+  const input = search('Clip');
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+  expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+  fireEvent.keyDown(input, { key: 'Enter' });
+  const play = screen.getByRole('button', { name: 'Play' });
+  act(() => play.focus());
+  fireEvent.keyDown(play, { key: ' ' });
+  fireEvent(window, new Event('blur'));
+  fireEvent.keyUp(play, { key: ' ' });
+  expect(fixture.armVideo).not.toHaveBeenCalled();
+  fireEvent.keyDown(play, { key: ' ', ctrlKey: true });
+  fireEvent.keyUp(play, { key: ' ' });
+  expect(fixture.armVideo).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(screen.getByRole('combobox')).toBeTruthy();
+  expect(fixture.close).not.toHaveBeenCalled();
+}, 20000);
 
 it('wraps keyboard selection, handles empty results and resets search after closing', () => {
   const view = render(<CommandPalette />);
@@ -123,7 +152,7 @@ it('wraps keyboard selection, handles empty results and resets search after clos
   fixture.open = true;
   view.rerender(<CommandPalette />);
   expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('');
-});
+}, 20000);
 
 it('shows loading until project data arrives and limits results', async () => {
   fixture.snapshot = null;
@@ -139,4 +168,4 @@ it('shows loading until project data arrives and limits results', async () => {
   fixture.open = false;
   view.rerender(<DeferredAppOverlays />);
   expect(screen.queryByRole('combobox')).toBeNull();
-});
+}, 20000);

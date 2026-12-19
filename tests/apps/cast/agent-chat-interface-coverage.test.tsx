@@ -108,7 +108,9 @@ describe('agent chat interface', () => {
     await openChat();
     fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
     const row = await screen.findByRole('button', { name: /Conversation a/ });
-    fireEvent.keyDown(row, { key: 'Enter' });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: ' ' });
+    fireEvent.keyUp(row, { key: ' ' });
     await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
     fireEvent.doubleClick(screen.getByText('Conversation a', { selector: '[data-rename-field="display"]' }));
     const name = screen.getByRole('textbox', { name: 'Name' });
@@ -117,11 +119,15 @@ describe('agent chat interface', () => {
     await waitFor(() => expect(gateway.rename).toHaveBeenCalledWith({ id: 'a', title: 'Sunday' }));
     fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
     const updated = await screen.findByRole('button', { name: /Sunday/ });
-    fireEvent.click(within(updated).getByRole('button', { name: 'Delete thread' }));
+    const deleteThread = within(updated.parentElement!).getByRole('button', { name: 'Delete thread' });
+    act(() => deleteThread.focus());
+    fireEvent.keyDown(deleteThread, { key: ' ' });
+    expect(gateway.get).not.toHaveBeenCalledWith({ id: 'b' });
+    fireEvent.keyUp(deleteThread, { key: ' ' });
     const dialog = await screen.findByRole('alertdialog', { name: /Delete "Sunday"/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(gateway.remove).not.toHaveBeenCalled();
-    fireEvent.click(within(updated).getByRole('button', { name: 'Delete thread' }));
+    fireEvent.click(deleteThread);
     const confirm = await screen.findByRole('alertdialog');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(gateway.remove).toHaveBeenCalledWith({ id: 'a' }));

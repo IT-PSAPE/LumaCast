@@ -14,7 +14,7 @@ import {
   useStageEditor,
   useThemeEditor,
 } from '@renderer/contexts/asset-editor/asset-editor-context';
-import { Label, ListRow, Modal, TextField } from '@lumacast/ui';
+import { Button, Label, ListRow, Modal, TextField } from '@lumacast/ui';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useAutomation } from '../features/automation';
 
@@ -36,6 +36,7 @@ interface ResultItem {
   subtitle?: string;
   icon: ResultIcon;
   onSelect: () => void;
+  keepOpen?: boolean;
 }
 
 type ResultIcon =
@@ -78,22 +79,40 @@ export function CommandPalette() {
   const { setMediaLayerAsset } = usePresentationMediaLayer();
   const video = useVideo();
   const audio = useAudio();
-  const { state: { automations }, actions: { runAutomation } } = useAutomation();
+  const { state: { automations }, actions: { setCurrentAutomationId } } = useAutomation();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const backRef = useRef<HTMLButtonElement | null>(null);
+  const pressedButtonRef = useRef<HTMLButtonElement | null>(null);
   const listId = useId();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mediaId, setMediaId] = useState<string | null>(null);
+  const [failedPreview, setFailedPreview] = useState<string | null>(null);
+  const openedMedia = mediaAssets.find((asset) => asset.id === mediaId) ?? null;
+  const previewSrc = openedMedia?.thumbnailSrc || (openedMedia?.type === 'image' ? openedMedia.src : null);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
       setActiveIndex(0);
+      setMediaId(null);
+      setFailedPreview(null);
       return;
     }
     queueMicrotask(() => {
       inputRef.current?.focus();
     });
   }, [isOpen]);
+
+  useEffect(() => {
+    if (mediaId) backRef.current?.focus();
+  }, [mediaId]);
+
+  useEffect(() => {
+    const cancel = () => { pressedButtonRef.current = null; };
+    window.addEventListener('blur', cancel);
+    return () => window.removeEventListener('blur', cancel);
+  }, []);
 
   const results = useMemo<ResultItem[]>(() => {
     if (!snapshot) return [];
@@ -181,17 +200,8 @@ export function CommandPalette() {
         label: asset.name,
         subtitle: `Media · ${asset.type}`,
         icon: { kind: 'media', asset },
-        onSelect: () => {
-          // Behaves like clicking the asset in its bin: arms the relevant
-          // layer. Image assets live in the resource drawer; video assets
-          // should arm the video transport and begin playback immediately.
-          if (asset.type === 'video') {
-            video.armVideo(asset.id);
-            return;
-          }
-          workbenchActions.setDrawerTab('image');
-          setMediaLayerAsset(asset.id);
-        },
+        keepOpen: true,
+        onSelect: () => setMediaId(asset.id),
       }));
 
     const audioResults: ResultItem[] = mediaAssets
@@ -202,11 +212,8 @@ export function CommandPalette() {
         label: asset.name,
         subtitle: 'Audio',
         icon: { kind: 'media', asset },
-        onSelect: () => {
-          // Same behavior as clicking an audio row in the audio bin: arm it
-          // for playback. Don't switch screens — the user is presenting.
-          audio.armAudio(asset.id);
-        },
+        keepOpen: true,
+        onSelect: () => setMediaId(asset.id),
       }));
 
     const automationResults: ResultItem[] = automations.map((automation) => ({
@@ -216,7 +223,8 @@ export function CommandPalette() {
       subtitle: automation.description || 'Automation',
       icon: { kind: 'automation' },
       onSelect: () => {
-        void runAutomation(automation.id);
+        setCurrentAutomationId(automation.id);
+        workbenchActions.setWorkbenchMode('automation-editor');
       },
     }));
 
@@ -246,8 +254,8 @@ export function CommandPalette() {
   }, [
     snapshot, presentations, lyrics, mediaAssets,
     presentationThemes, lyricThemes,
-    overlayEditor, themeEditor, stageEditor, audio, automations, runAutomation,
-    setMediaLayerAsset, video, query, navigation, workbenchActions,
+    overlayEditor, themeEditor, stageEditor, automations, setCurrentAutomationId,
+    query, navigation, workbenchActions,
   ]);
 
   const sectionedResults = useMemo(() => groupBySection(results), [results]);
@@ -263,6 +271,8 @@ export function CommandPalette() {
   }, [isOpen, activeIndex, listId]);
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.getModifierState?.('AltGraph')
+      || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (event.key === 'Tab') {
       // Focus stays in the search field: results are chosen with the arrow keys,
       // so Tab must not walk out of the palette into the workbench behind it.
@@ -276,14 +286,74 @@ export function CommandPalette() {
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const target = results[activeIndex];
-      if (!target) return;
-      target.onSelect();
-      close();
+      if (!target || event.repeat) return;
+      selectResult(target);
     }
+  }
+
+  function selectResult(target: ResultItem) {
+    target.onSelect();
+    if (!target.keepOpen) close();
+  }
+
+  function applyMedia() {
+    if (!openedMedia) return;
+    if (openedMedia.type === 'audio') audio.armAudio(openedMedia.id);
+    else if (openedMedia.type === 'video') video.armVideo(openedMedia.id);
+    else {
+      workbenchActions.setDrawerTab('image');
+      setMediaLayerAsset(openedMedia.id);
+    }
+    setMediaId(null);
+    close();
+  }
+
+  function handleMediaKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const button = event.target;
+    if (event.key !== ' ' || !event.repeat) pressedButtonRef.current = null;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!(button instanceof HTMLButtonElement)) return;
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+      || event.nativeEvent.isComposing || document.activeElement !== button) {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.nativeEvent.isComposing) pressedButtonRef.current = null;
+      event.preventDefault();
+      return;
+    }
+    if (event.key === ' ') {
+      event.preventDefault();
+      pressedButtonRef.current = button;
+    }
+  }
+
+  function handleMediaKeyUp(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== ' ') return;
+    const button = pressedButtonRef.current;
+    pressedButtonRef.current = null;
+    if (!(event.target instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    if (button === event.target && document.activeElement === button && !event.metaKey && !event.ctrlKey
+      && !event.altKey && !event.shiftKey && !event.nativeEvent.isComposing) button.click();
   }
 
   return (
     <Modal open={isOpen} onClose={close} placement="top" size="sm"><Modal.Title className="sr-only">Command palette</Modal.Title>
+      {openedMedia ? (
+        <div data-shortcut-id={openedMedia.id} className="flex flex-col gap-3 p-4" onKeyDownCapture={handleMediaKeyDown}
+          onKeyUpCapture={handleMediaKeyUp} onBlurCapture={() => { pressedButtonRef.current = null; }}>
+          {previewSrc && previewSrc !== failedPreview ? (
+            <img src={previewSrc} alt="" className="max-h-40 w-full rounded-control bg-secondary object-contain"
+              onError={() => setFailedPreview(previewSrc)} />
+          ) : null}
+          <div className="flex items-center gap-2">
+            <MediaAssetIcon asset={openedMedia} className="size-icon-md" />
+            <Label.md>{openedMedia.name}</Label.md>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button ref={backRef} variant="ghost" onClick={() => { setMediaId(null); queueMicrotask(() => inputRef.current?.focus()); }}>Back</Button>
+            <Button variant="primary" onClick={applyMedia}>{openedMedia.type === 'image' ? 'Apply' : 'Play'}</Button>
+          </div>
+        </div>
+      ) : <>
             <div className="p-2">
               <TextField
                 ref={inputRef}
@@ -327,7 +397,7 @@ export function CommandPalette() {
                                 as="button"
                                 density="compact"
                                 selected={isActive}
-                                onClick={() => { item.onSelect(); close(); }}
+                                onClick={() => selectResult(item)}
                                 surfaceProps={{
                                   role: 'option',
                                   id: `${listId}-option-${flatIndex}`,
@@ -349,6 +419,7 @@ export function CommandPalette() {
                 </div>
               )}
             </div>
+      </>}
     </Modal>
   );
 }
