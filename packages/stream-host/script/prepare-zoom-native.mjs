@@ -12,12 +12,15 @@ const stageRoot = path.join(nativeDir, 'stage');
 const require = createRequire(path.join(process.cwd(), 'package.json'));
 const sdkRoot = process.env.ZOOM_MEETING_SDK_ROOT ? path.resolve(process.env.ZOOM_MEETING_SDK_ROOT) : '';
 const platform = process.platform;
+const sdkPackageRoot = path.dirname(sdkRoot);
+const driver = path.join(sdkPackageRoot, 'Plugins', 'ZoomAudioDevice.driver');
 
 if (platform !== 'win32' && platform !== 'darwin') throw new Error('Zoom Meeting SDK packages are available for Windows and macOS only.');
 if (!sdkRoot) throw new Error('Set ZOOM_MEETING_SDK_ROOT to the extracted Zoom Meeting SDK directory before building the native sender.');
 const requiredInputs = platform === 'win32'
   ? [path.join(sdkRoot, 'h'), path.join(sdkRoot, 'lib', 'sdk.lib'), path.join(sdkRoot, 'bin')]
-  : [path.join(sdkRoot, 'ZoomSDK.framework'), path.join(sdkRoot, 'protobuf.framework')];
+  : [path.join(sdkRoot, 'ZoomSDK.framework'), path.join(sdkRoot, 'protobuf.framework'), driver];
+requiredInputs.push(path.join(sdkPackageRoot, 'OSS-LICENSE.pdf'));
 for (const input of requiredInputs) {
   try { await stat(input); }
   catch { throw new Error(`The Zoom SDK directory is incomplete: missing ${input}`); }
@@ -42,20 +45,27 @@ await rm(stageDirectory, { recursive: true, force: true });
 await rm(licenseDirectory, { recursive: true, force: true });
 await mkdir(stageDirectory, { recursive: true });
 await mkdir(licenseDirectory, { recursive: true });
-await cp(addon, path.join(stageDirectory, path.basename(addon)));
 
 if (platform === 'win32') {
   await cp(path.join(sdkRoot, 'bin'), path.join(stageDirectory, 'bin'), { recursive: true });
 } else {
-  for (const name of ['ZoomSDK.framework', 'protobuf.framework']) {
-    await cp(path.join(sdkRoot, name), path.join(stageDirectory, name), { recursive: true, dereference: false, verbatimSymlinks: true });
-  }
-  // The addon loads the vendor frameworks beside itself via its @loader_path runpath.
+  // SDK authentication looks for companion libraries in the app’s Contents/Frameworks.
+  // Preserve framework symlinks, but don't distribute the build-time SDK headers.
+  const copyOptions = { recursive: true, dereference: false, verbatimSymlinks: true };
+  const frameworks = path.join(stageRoot, 'Frameworks');
+  await rm(frameworks, { recursive: true, force: true });
+  await cp(sdkRoot, frameworks, {
+    ...copyOptions,
+    filter: (source) => !['Headers', 'PrivateHeaders', 'Modules'].includes(path.basename(source)),
+  });
+  const plugins = path.join(stageRoot, 'PlugIns');
+  await rm(plugins, { recursive: true, force: true });
+  await cp(driver, path.join(plugins, 'ZoomAudioDevice.driver'), copyOptions);
 }
-
-const sdkPackageRoot = platform === 'win32' ? path.dirname(sdkRoot) : path.dirname(sdkRoot);
-for (const name of ['OSS-LICENSE.pdf', 'README.md', 'CHANGELOG.md', 'version.txt']) {
+await cp(addon, path.join(stageDirectory, path.basename(addon)));
+await cp(path.join(sdkPackageRoot, 'OSS-LICENSE.pdf'), path.join(licenseDirectory, 'OSS-LICENSE.pdf'));
+for (const name of ['README.md', 'CHANGELOG.md', 'version.txt']) {
   try { await cp(path.join(sdkPackageRoot, name), path.join(licenseDirectory, name)); }
-  catch { /* Some extracted SDK layouts keep notices one directory above the selected root. */ }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 process.stdout.write(`Prepared Zoom Meeting SDK ${platform} runtime for Electron ${electronVersion}.\n`);

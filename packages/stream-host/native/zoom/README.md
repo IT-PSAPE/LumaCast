@@ -13,6 +13,8 @@ build for the same platform and architecture as the Electron app. Set
 Windows x64, point it at the extracted SDK's `x64` directory (containing `h`,
 `lib/sdk.lib`, and `bin`). On macOS, point it at the extracted SDK's `ZoomSDK`
 directory (containing `ZoomSDK.framework` and its companion frameworks).
+Keep `OSS-LICENSE.pdf` beside the platform directory. On macOS keep the
+sibling `Plugins/ZoomAudioDevice.driver` in place.
 
 ```powershell
 $env:ZOOM_MEETING_SDK_ROOT = 'C:\sdk\zoom-meeting-sdk\x64'
@@ -29,8 +31,9 @@ Keep the SDK packages outside source control. Windows needs the SDK `lib`
 directory at build time and the vendor runtime DLLs from its `bin` directory at
 runtime. Package those DLLs beside the app executable or in a directory added
 to the process DLL search path before the addon is loaded. macOS needs the
-`ZoomSDK.framework` from the SDK package available at link and runtime; embed it
-in the app bundle and ensure its framework runpath is signed with the app.
+SDK runtime in `Contents/Frameworks` and the audio driver in `Contents/PlugIns`.
+The addon can load successfully while SDK authorization fails if the
+frameworks are only beside the addon in Resources.
 LumaStream packaging must place the `.node` file and native SDK runtime files in
 an unpacked resources location so Electron can load them outside ASAR.
 

@@ -72,8 +72,11 @@ mac:
     - Contents/Resources/media-engine/ffmpeg
     - Contents/Resources/application-audio/lumastream-audio-tap
     - Contents/Resources/zoom-sdk/lumastream-zoom-sdk.node
-    - Contents/Resources/zoom-sdk/ZoomSDK.framework/Versions/A/ZoomSDK
-    - Contents/Resources/zoom-sdk/protobuf.framework/Versions/A/protobuf
+  extraFiles:
+    - from: ../../packages/stream-host/native/zoom/stage/Frameworks
+      to: Frameworks
+    - from: ../../packages/stream-host/native/zoom/stage/PlugIns/ZoomAudioDevice.driver
+      to: PlugIns/ZoomAudioDevice.driver
   extraResources:
     - from: ../../packages/stream-host/vendor/ffmpeg/bin
       to: media-engine

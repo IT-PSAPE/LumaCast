@@ -58,7 +58,7 @@ async function prepareCastRelease() {
       const output = execFileSync('readelf', ['-d', engine], { encoding: 'utf8' });
       assertPortableLinuxDependencies(output);
     } else if (platform === 'darwin') {
-      execFileSync('lipo', ['-verify_arch', arch === 'arm64' ? 'arm64' : 'x86_64', engine], { stdio: 'pipe' });
+      execFileSync('lipo', [engine, '-verify_arch', arch === 'arm64' ? 'arm64' : 'x86_64'], { stdio: 'pipe' });
     }
     const sdk = path.join(bundle, 'zoom-sdk', 'SDK');
     if (platform !== 'linux') await requireFile(path.join(bundle, 'zoom-sdk', 'OSS-LICENSE.pdf'));

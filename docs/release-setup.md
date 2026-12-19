@@ -109,16 +109,20 @@ repository variables. The ZIP root contains the following files.
 
 | Path | Contents |
 | --- | --- |
-| `bundle.json` | `{"format":1,"platform":"darwin","arch":"x64"}`, matching the runner and target |
+| `bundle.json` | `{"format":1,"platform":"darwin","arch":"arm64"}`, matching the runner and target |
 | `ffmpeg/bin/ffmpeg` or `ffmpeg/bin/ffmpeg.exe` | LGPL FFmpeg with SRT and RIST output, AAC, and the platform encoders checked by `prepare-media-engine.mjs` |
 | `ffmpeg/bin/*.dll` | Windows shared-build DLLs, if applicable |
 | `ffmpeg/third-party/NOTICE.md` and `COPYING.LGPL` | Notices and applicable license for the exact build |
 | `ffmpeg/third-party/corresponding-source.tar.gz` and `build-materials.tar.gz` | Complete corresponding source and build materials for the exact binary and its dependencies |
-| `zoom-sdk/SDK/` | Windows x64 SDK root containing `h`, `lib/sdk.lib`, and `bin`, or macOS SDK root containing `ZoomSDK.framework` and `protobuf.framework` |
+| `zoom-sdk/SDK/` | Windows x64 SDK root containing `h`, `lib/sdk.lib`, and `bin`, or the complete macOS `ZoomSDK` directory including companion frameworks and helpers |
+| `zoom-sdk/Plugins/ZoomAudioDevice.driver` | macOS audio plug-in from the same SDK |
 | `zoom-sdk/OSS-LICENSE.pdf` | Zoom SDK notices approved for redistribution |
 
-Zoom files are required on Windows and macOS only. Preserve macOS framework
-symlinks in the ZIP. macOS FFmpeg must link only system libraries. Linux x64
+Use the Luma Suite Meeting SDK downloads from Zoom Marketplace. Preserve
+macOS framework symlinks in the ZIP. Windows and macOS require native SDKs.
+The Linux x64 SDK archive may be retained under `zoom-sdk/` in private build
+inputs. It is excluded from installers because the Linux SDK lacks the
+Production Studio sender interface used here. macOS FFmpeg must link only system libraries. Linux x64
 FFmpeg must link only the base C/C++ runtime, and the build checks its
 dependencies with `readelf`. Build against a compatible Linux baseline.
 Application audio and Zoom are unavailable on Linux. The release script builds
@@ -134,12 +138,20 @@ Configure these repository variables before releasing Cast.
 - `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
   Windows and macOS builds.
 
-For a private GitHub release asset, use its
-`https://api.github.com/repos/OWNER/REPO/releases/assets/ID` URL and set the
-optional `CAST_RELEASE_BUNDLE_TOKEN` secret to a token with read access to
-that repository's release assets. The token is used only for the GitHub API
-request. Public HTTPS assets need no token. Keep SDK bundles private when
-their terms require it. Do not place OAuth client secrets in these variables.
+For GitHub assets, use the API URL
+`https://api.github.com/repos/OWNER/REPO/releases/assets/ID`. The workflow
+uses its own token for this repository. Set `CAST_RELEASE_BUNDLE_TOKEN` only
+for a separate private repository, with read access to its release assets.
+Keep SDK archives private. Never publish the build-input draft or attach
+these ZIPs to a public release. Keep OAuth client secrets out of the build.
+
+For a manual CI run, select `cast` in Apps and leave publishing unchecked.
+
+- `cast_resources=build-engines` compiles Windows and Linux FFmpeg from
+  [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
+  the media engine and its source and build materials for bundle assembly.
+- `cast_resources=package` builds installers using the configured resources
+  on all three platforms without signing, uploading or publishing them.
 
 For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,
 then set exactly one of `CAST_RELEASE_BUNDLE_URL` or

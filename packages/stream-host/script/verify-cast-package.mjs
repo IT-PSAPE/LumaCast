@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { mediaEngineExecutableName } from './media-engine-platform.mjs';
 import { fileMatchesSha256 } from './media-engine-staging.mjs';
@@ -7,19 +7,6 @@ async function requireFile(filename) {
   let info;
   try { info = await stat(filename); } catch { /* Report the packaged path below. */ }
   if (!info?.isFile() || !info.size) throw new Error(`Cast package is missing a nonempty ${filename}.`);
-}
-
-async function containsDll(directory) {
-  let entries;
-  try { entries = await readdir(directory, { withFileTypes: true }); } catch { return false; }
-  for (const entry of entries) {
-    if (entry.isFile() && entry.name.toLowerCase().endsWith('.dll')) {
-      await requireFile(path.join(directory, entry.name));
-      return true;
-    }
-    if (entry.isDirectory() && await containsDll(path.join(directory, entry.name))) return true;
-  }
-  return false;
 }
 
 /** Run after extraResources are copied and before signing or creating installers. */
@@ -52,10 +39,13 @@ export async function verifyCastPackage(resources, platform, arch) {
     await requireFile(path.join(resources, 'zoom-sdk', 'lumastream-zoom-sdk.node'));
     await requireFile(path.join(resources, 'third-party', 'zoom', 'OSS-LICENSE.pdf'));
     if (platform === 'win32') {
-      if (!await containsDll(path.join(resources, 'zoom-sdk', 'bin'))) throw new Error('Cast package is missing the Windows Zoom SDK DLLs.');
+      await requireFile(path.join(resources, 'zoom-sdk', 'bin', 'sdk.dll'));
     } else {
-      await requireFile(path.join(resources, 'zoom-sdk', 'ZoomSDK.framework', 'Versions', 'A', 'ZoomSDK'));
-      await requireFile(path.join(resources, 'zoom-sdk', 'protobuf.framework', 'Versions', 'A', 'protobuf'));
+      const contents = path.dirname(resources);
+      for (const name of ['ZoomSDK', 'protobuf', 'ZoomKit', 'Prism']) {
+        await requireFile(path.join(contents, 'Frameworks', name + '.framework', name));
+      }
+      await requireFile(path.join(contents, 'PlugIns', 'ZoomAudioDevice.driver', 'Contents', 'MacOS', 'ZoomAudioDevice'));
     }
   }
 }

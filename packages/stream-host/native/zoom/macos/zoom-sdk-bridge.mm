@@ -71,11 +71,8 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
       }
 
       authService_ = [sdk_ getAuthService];
-      meetingService_ = [sdk_ getMeetingService];
-      if (!authService_ || !meetingService_) return failure("Zoom SDK services are unavailable.");
-
+      if (!authService_) return failure("Zoom SDK authentication service is unavailable.");
       authService_.delegate = callbacks_;
-      meetingService_.delegate = callbacks_;
 
       ZoomSDKAuthContext* authContext = [[ZoomSDKAuthContext alloc] init];
       authContext.publicAppKey = toNSString(publicAppKey);
@@ -106,7 +103,10 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
       if (!authService_ || !authService_.isAuthorized) {
         return failure("Zoom SDK is not authorized yet.");
       }
+      // SDK 7 returns nil for the meeting service until SDK authentication completes.
+      meetingService_ = [sdk_ getMeetingService];
       if (!meetingService_) return failure("Zoom Meeting Service is unavailable.");
+      meetingService_.delegate = callbacks_;
 
       ZoomSDKStartMeetingUseZakElements* options = [[ZoomSDKStartMeetingUseZakElements alloc] init];
       options.zak = toNSString(zak);
@@ -155,7 +155,7 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
       ZoomSDKPSVideoSourceCapability* capability = [[ZoomSDKPSVideoSourceCapability alloc] init];
       capability.width = static_cast<int>(width);
       capability.height = static_cast<int>(height);
-      capability.format = ZoomSDKFrameDataFormat_I420_FULL;
+      capability.format = ZoomSDKFrameDataFormat_I420_Full;
       ZoomSDKError result = [studioController_ startPSMode:capability];
       if (result != ZoomSDKError_Success) {
         return failure("Zoom Production Studio start failed (" + std::to_string(result) + ").");
@@ -189,7 +189,7 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
                                            width:width
                                           height:height
                                       frameLength:static_cast<unsigned int>(length)
-                                          format:ZoomSDKFrameDataFormat_I420_FULL];
+                                          format:ZoomSDKFrameDataFormat_I420_Full];
     return result == ZoomSDKError_Success
                ? success("Video frame sent.")
                : failure("Zoom rejected the video frame (" + std::to_string(result) + ").");

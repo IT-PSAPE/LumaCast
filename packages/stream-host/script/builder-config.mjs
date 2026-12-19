@@ -7,9 +7,9 @@ export function withoutZoomResources(config) {
     && /(^|\/)native\/zoom\/stage\//.test(resource.from.replaceAll('\\', '/'));
 
   for (const platform of ['win', 'mac']) {
-    const resources = localConfig[platform]?.extraResources;
-    if (Array.isArray(resources)) {
-      localConfig[platform].extraResources = resources.filter((resource) => !isZoomStage(resource));
+    for (const key of ['extraResources', 'extraFiles']) {
+      const resources = localConfig[platform]?.[key];
+      if (Array.isArray(resources)) localConfig[platform][key] = resources.filter((resource) => !isZoomStage(resource));
     }
   }
 

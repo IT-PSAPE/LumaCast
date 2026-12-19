@@ -78,6 +78,11 @@ mac:
     NSAudioCaptureUsageDescription: LumaCast records application and system audio for Stream's Audio Output Capture and Application Audio Capture sources.
     NSScreenCaptureUsageDescription: LumaCast records displays and windows for Stream's Display Capture and Window Capture sources.
   # Signing walks the native binaries in the bundle.
+  extraFiles:
+    - from: ../../packages/stream-host/native/zoom/stage/Frameworks
+      to: Frameworks
+    - from: ../../packages/stream-host/native/zoom/stage/PlugIns/ZoomAudioDevice.driver
+      to: PlugIns/ZoomAudioDevice.driver
   extraResources:
     - from: ../../packages/stream-host/vendor/ffmpeg/bin
       to: media-engine
