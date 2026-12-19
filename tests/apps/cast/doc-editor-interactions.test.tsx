@@ -8,7 +8,8 @@ const clipboard = vi.hoisted(() => ({
   readClipboardText: vi.fn<() => Promise<string>>(),
   writeClipboardText: vi.fn<(text: string) => Promise<void>>(),
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { ...clipboard, platform: 'darwin' } }));
+const platform = vi.hoisted(() => ({ value: 'darwin' }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { ...clipboard, get platform() { return platform.value; } } }));
 
 const initial: Block[] = [
   { id: 'one', content: 'First line\nSecond line' },
@@ -31,7 +32,7 @@ function mountEditor(blocks: Block[] = initial, options: { disabled?: boolean; t
 
 const slide = (n: number) => screen.getByRole('textbox', { name: `Slide ${n} lyrics` }) as HTMLTextAreaElement;
 const button = (name: string) => screen.getByRole('button', { name });
-function key(el: Element, keyName: string, modifiers: Record<string, boolean> = {}) {
+function key(el: Element, keyName: string, modifiers: KeyboardEventInit = {}) {
   return fireEvent.keyDown(el, { key: keyName, ...modifiers });
 }
 function caret(el: HTMLTextAreaElement, start: number, end = start) {
@@ -48,6 +49,7 @@ async function chooseAction(n: number, label: string) {
 }
 
 beforeEach(() => {
+  platform.value = 'darwin';
   clipboard.readClipboardText.mockReset().mockResolvedValue('');
   clipboard.writeClipboardText.mockReset().mockResolvedValue();
 });
@@ -90,10 +92,10 @@ describe('lyric document editing', () => {
     expect(document.activeElement).toBe(slide(2));
     key(slide(2), 'z', { metaKey: true, shiftKey: true });
     expect(editor.contents()[1]).toBe('Third bright light');
-    key(slide(2), 'z', { ctrlKey: true });
+    key(slide(2), 'z', { metaKey: true });
     fireEvent.change(slide(2), { target: { value: 'New words' } });
     expect((button('Redo') as HTMLButtonElement).disabled).toBe(true);
-    key(slide(2), 'y', { ctrlKey: true });
+    key(slide(2), 'y', { metaKey: true });
     expect(editor.contents()[1]).toBe('New words');
   });
 
@@ -107,7 +109,7 @@ describe('lyric document editing', () => {
     key(slide(2), 'Backspace');
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Last line']);
     expect(slide(1).selectionStart).toBe('First line'.length);
-    key(slide(1), 'z', { ctrlKey: true });
+    key(slide(1), 'z', { metaKey: true });
     expect(editor.contents()).toHaveLength(4);
   });
 
@@ -170,12 +172,12 @@ describe('lyric document editing', () => {
     expect(key(slide(1), 'v', { metaKey: true })).toBe(false);
     await waitFor(() => expect(editor.contents()).toEqual(['before middle after']));
     clipboard.readClipboardText.mockResolvedValueOnce('');
-    key(slide(1), 'v', { ctrlKey: true });
+    key(slide(1), 'v', { metaKey: true });
     await act(async () => {});
     expect(editor.contents()).toEqual(['before middle after']);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     clipboard.readClipboardText.mockRejectedValueOnce(new Error('Unavailable'));
-    key(slide(1), 'v', { ctrlKey: true });
+    key(slide(1), 'v', { metaKey: true });
     await waitFor(() => expect(log).toHaveBeenCalledWith('[DocEditor] clipboard failed', expect.any(Error)));
     expect(editor.contents()).toEqual(['before middle after']);
   });
@@ -236,7 +238,7 @@ describe('finding and replacing lyrics', () => {
       { id: 'a', content: 'Love love' },
       { id: 'b', content: 'LOVE and love' },
     ]);
-    expect(key(slide(1), 'f', { ctrlKey: true })).toBe(false);
+    expect(key(slide(1), 'f', { metaKey: true })).toBe(false);
     const find = screen.getByLabelText('Find');
     const replacement = screen.getByLabelText('Replace with');
     expect((button('Next match') as HTMLButtonElement).disabled).toBe(true);
@@ -258,7 +260,7 @@ describe('finding and replacing lyrics', () => {
     expect(editor.contents()).toEqual(['Love peace', 'LOVE and peace']);
     expect(screen.getByTestId('doc-find-count').textContent).toBe('No matches');
     expect((button('Replace') as HTMLButtonElement).disabled).toBe(true);
-    key(screen.getByTestId('doc-list'), 'z', { ctrlKey: true });
+    key(screen.getByTestId('doc-list'), 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['Love peace', 'LOVE and love']);
     key(find, 'Escape');
     expect(screen.queryByLabelText('Find')).toBeNull();
@@ -297,7 +299,7 @@ function row(n: number): HTMLDivElement {
 function selectEverySlide(n = 1) {
   const el = slide(n);
   caret(el, 0, el.value.length);
-  expect(key(el, 'a', { ctrlKey: true })).toBe(false);
+  expect(key(el, 'a', { metaKey: true })).toBe(false);
   return document.activeElement as HTMLElement;
 }
 
@@ -324,7 +326,7 @@ describe('slide selection', () => {
     key(document.activeElement!, 'Backspace');
     expect(editor.contents()).toEqual(['']);
     expect(document.activeElement).toBe(slide(1));
-    key(slide(1), 'z', { ctrlKey: true });
+    key(slide(1), 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Last line']);
   });
 
@@ -362,7 +364,7 @@ describe('slide selection', () => {
   it('copies and cuts selected slides only after a successful clipboard write', async () => {
     const editor = mountEditor();
     const root = selectEverySlide(2);
-    key(root, 'c', { ctrlKey: true });
+    key(root, 'c', { metaKey: true });
     expect(clipboard.writeClipboardText).toHaveBeenLastCalledWith('First line\nSecond line\n\nThird line\n\nLast line');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     clipboard.writeClipboardText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
@@ -371,7 +373,7 @@ describe('slide selection', () => {
     expect(editor.contents()).toHaveLength(3);
     key(root, 'x', { metaKey: true });
     await waitFor(() => expect(editor.contents()).toEqual(['']));
-    key(slide(1), 'z', { ctrlKey: true });
+    key(slide(1), 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Last line']);
   });
 
@@ -412,7 +414,7 @@ describe('dragging lyric slides', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     fireEvent.pointerUp(document, { button: 0, clientX: 10, clientY: 70 });
     await waitFor(() => expect(editor.contents()).toEqual(['Third line', 'Last line', 'First line\nSecond line']));
-    key(document.activeElement!, 'z', { ctrlKey: true });
+    key(document.activeElement!, 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Last line']);
     // dnd-kit suppresses the click following a drag until its sensor detaches.
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 75)); });
@@ -440,11 +442,11 @@ describe('editor interaction boundaries', () => {
   it('duplicates the focused or active slide and adds below the active slide', () => {
     const editor = mountEditor();
     caret(slide(2), 2);
-    key(slide(2), 'd', { ctrlKey: true });
+    key(slide(2), 'd', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Third line', 'Last line']);
     fireEvent.click(button('Add slide'));
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Third line', '', 'Last line']);
-    key(screen.getByTestId('doc-list'), 'd', { ctrlKey: true });
+    key(screen.getByTestId('doc-list'), 'd', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Third line', '', '', 'Last line']);
   });
 
@@ -489,7 +491,7 @@ describe('editor interaction boundaries', () => {
     const editor = mountEditor(initial, { disabled: true });
     fireEvent.change(slide(1), { target: { value: 'not saved' } });
     paste(slide(1), 'not saved');
-    key(slide(1), 'v', { ctrlKey: true });
+    key(slide(1), 'v', { metaKey: true });
     expect(clipboard.readClipboardText).not.toHaveBeenCalled();
     expect(editor.contents()).toEqual(initial.map(b => b.content));
   });
@@ -525,9 +527,9 @@ describe('editing lifecycle and shortcuts', () => {
       fireEvent.change(slide(1), { target: { value: 'One two three' } });
       act(() => { vi.advanceTimersByTime(1001); });
       fireEvent.change(slide(1), { target: { value: 'One two three four' } });
-      key(slide(1), 'z', { ctrlKey: true });
+      key(slide(1), 'z', { metaKey: true });
       expect(editor.contents()).toEqual(['One two three']);
-      key(slide(1), 'z', { ctrlKey: true });
+      key(slide(1), 'z', { metaKey: true });
       expect(editor.contents()).toEqual(['One']);
       expect((button('Undo') as HTMLButtonElement).disabled).toBe(true);
     } finally {
@@ -551,9 +553,9 @@ describe('editing lifecycle and shortcuts', () => {
     const find = screen.getByLabelText('Find') as HTMLInputElement;
     await waitFor(() => expect(document.activeElement).toBe(find));
     fireEvent.change(find, { target: { value: 'one' } });
-    key(find, 'd', { ctrlKey: true });
+    key(find, 'd', { metaKey: true });
     expect(editor.contents()).toEqual(['one one']);
-    key(find, 'f', { ctrlKey: true });
+    key(find, 'f', { metaKey: true });
     expect(find.selectionStart).toBe(0);
     expect(find.selectionEnd).toBe(3);
     fireEvent.click(button('Find and replace'));
@@ -624,7 +626,7 @@ describe('empty and asynchronous editing', () => {
     let finishRead!: (value: string) => void;
     clipboard.readClipboardText.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
     caret(slide(1), 5);
-    key(slide(1), 'v', { ctrlKey: true });
+    key(slide(1), 'v', { metaKey: true });
     editor.rerender(<DocEditor initialBlocks={[{ id: 'a', content: 'Saved' }]} disabled onChange={editor.changes} />);
     await act(async () => { finishRead(' late'); });
     expect(editor.contents()).toEqual(['Saved']);
@@ -689,7 +691,7 @@ describe('delayed cut operations', () => {
       finishWrite = resolve;
       failWrite = reject;
     }));
-    key(document.activeElement!, 'x', { ctrlKey: true });
+    key(document.activeElement!, 'x', { metaKey: true });
     expect(clipboard.writeClipboardText).toHaveBeenLastCalledWith('Third line');
     return {
       editor,
@@ -766,7 +768,7 @@ describe('delayed paste operations', () => {
     let finishRead!: (text: string) => void;
     clipboard.readClipboardText.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
     caret(slide(2), 5);
-    key(slide(2), 'v', { ctrlKey: true });
+    key(slide(2), 'v', { metaKey: true });
     return { editor, finishRead: () => act(async () => { finishRead(' inserted'); }) };
   }
 
@@ -821,13 +823,13 @@ describe('history and focus boundaries', () => {
     const list = screen.getByTestId('doc-list');
     act(() => {
       for (let i = 0; i < 101; i += 1) {
-        list.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+        list.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
       }
     });
     expect(editor.doc().linesPerSlide).toBe(1);
     expect((button('Undo') as HTMLButtonElement).disabled).toBe(true);
     expect((button('Redo') as HTMLButtonElement).disabled).toBe(false);
-    key(list, 'y', { ctrlKey: true });
+    key(list, 'y', { metaKey: true });
     expect(editor.doc().linesPerSlide).toBe(2);
   });
 
@@ -842,7 +844,7 @@ describe('history and focus boundaries', () => {
     expect(editor.contents()).toEqual(['Two']);
     const root = document.activeElement!;
     expect(root.getAttribute('role')).toBe('presentation');
-    key(root, 'z', { ctrlKey: true });
+    key(root, 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['One']);
   });
 
@@ -879,7 +881,7 @@ describe('multi-slide selection boundaries', () => {
     expect(editor.contents()).toEqual(['A', 'D', 'B', 'C']);
     key(root, 'ArrowDown');
     expect(editor.contents()).toEqual(['A', 'D', 'B', 'C']);
-    key(root, 'd', { ctrlKey: true });
+    key(root, 'd', { metaKey: true });
     expect(editor.contents()).toEqual(['A', 'D', 'B', 'C', 'B', 'C']);
     key(root, 'Delete');
     expect(editor.contents()).toEqual(['A', 'D', 'B', 'C']);
@@ -889,8 +891,8 @@ describe('multi-slide selection boundaries', () => {
 describe('search and selection cancellation', () => {
   it('keeps empty searches and missing replacements harmless when using Enter', () => {
     const editor = mountEditor();
-    key(slide(1), 'z', { ctrlKey: true });
-    key(slide(1), 'y', { ctrlKey: true });
+    key(slide(1), 'z', { metaKey: true });
+    key(slide(1), 'y', { metaKey: true });
     fireEvent.click(button('Find and replace'));
     const find = screen.getByLabelText('Find');
     const replace = screen.getByLabelText('Replace with');
@@ -950,10 +952,10 @@ describe('consecutive layout changes', () => {
       editor.ref.current!.setLinesPerSlide(1);
     });
     expect(editor.contents()).toEqual(['One', 'Two', 'Three']);
-    key(screen.getByTestId('doc-list'), 'z', { ctrlKey: true });
+    key(screen.getByTestId('doc-list'), 'z', { metaKey: true });
     expect(editor.contents()).toEqual(['One\nTwo', 'Three']);
     expect(document.activeElement).toBe(slide(2));
-    key(slide(2), 'z', { ctrlKey: true });
+    key(slide(2), 'z', { metaKey: true });
     expect(editor.doc().blocks.map(b => b.id)).toEqual(['a', 'b', 'c']);
   });
 
@@ -967,12 +969,61 @@ describe('consecutive layout changes', () => {
 });
 
 describe('editor-wide keyboard commands', () => {
+  it('leaves row buttons in control of their keys', () => {
+    const editor = mountEditor();
+    selectEverySlide();
+    const more = button('More for slide 2');
+    act(() => more.focus());
+    key(more, 'Delete');
+    key(more, 'Backspace');
+    key(more, 'd', { metaKey: true });
+    expect(editor.contents()).toEqual(initial.map(b => b.content));
+  });
+
+  it('requires the platform modifier and rejects extra modifiers, composition and repeated commands', () => {
+    const editor = mountEditor();
+    const input = slide(1);
+    caret(input, 0);
+    for (const modifiers of [
+      { ctrlKey: true },
+      { metaKey: true, ctrlKey: true },
+      { metaKey: true, altKey: true },
+      { metaKey: true, shiftKey: true },
+    ]) key(input, 'd', modifiers);
+    fireEvent.keyDown(input, { key: 'd', metaKey: true, isComposing: true });
+    fireEvent.keyDown(input, { key: 'd', metaKey: true, repeat: true });
+    expect(editor.contents()).toEqual(initial.map(b => b.content));
+    key(input, 'v', { metaKey: true, ctrlKey: true });
+    expect(clipboard.readClipboardText).not.toHaveBeenCalled();
+    platform.value = 'linux';
+    key(input, 'd', { metaKey: true });
+    expect(editor.contents()).toHaveLength(3);
+    key(input, 'd', { ctrlKey: true });
+    expect(editor.contents()).toHaveLength(4);
+  });
+
+  it('keeps modified Enter out of find and replace actions', () => {
+    const editor = mountEditor([{ id: 'a', content: 'one one' }]);
+    fireEvent.click(button('Find and replace'));
+    const find = screen.getByLabelText('Find');
+    const replace = screen.getByLabelText('Replace with');
+    fireEvent.change(find, { target: { value: 'one' } });
+    fireEvent.change(replace, { target: { value: 'two' } });
+    key(find, 'Enter', { metaKey: true });
+    key(replace, 'Enter', { shiftKey: true });
+    key(replace, 'Enter', { metaKey: true });
+    fireEvent.keyDown(replace, { key: 'Enter', isComposing: true });
+    expect(editor.contents()).toEqual(['one one']);
+    key(replace, 'Enter');
+    expect(editor.contents()).toEqual(['two one']);
+  });
+
   it('duplicates the active slide when focus is on the toolbar', () => {
     const editor = mountEditor();
     act(() => editor.ref.current!.activateBlock('two'));
     const find = button('Find and replace');
     act(() => find.focus());
-    key(find, 'd', { ctrlKey: true });
+    key(find, 'd', { metaKey: true });
     expect(editor.contents()).toEqual(['First line\nSecond line', 'Third line', 'Third line', 'Last line']);
     expect(document.activeElement).toBe(slide(3));
   });
@@ -981,7 +1032,7 @@ describe('editor-wide keyboard commands', () => {
     const editor = mountEditor();
     const find = button('Find and replace');
     act(() => find.focus());
-    key(find, 'a', { ctrlKey: true });
+    key(find, 'a', { metaKey: true });
     expect([1, 2, 3].map(n => row(n).dataset.selected)).toEqual(['true', 'true', 'true']);
     caret(slide(2), 3);
     fireEvent.click(slide(2));

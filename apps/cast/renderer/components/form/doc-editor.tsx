@@ -3,6 +3,7 @@ import type { DragStartEvent } from '@dnd-kit/core'
 import { MagnifyingGlass } from '@phosphor-icons/react'
 import { ArrowUUpLeft, Button, CaretDown, CaretUp, Plus, ScrollArea, Separator, TextAa, TextField, X, cn } from '@lumacast/ui'
 import { SortableBlock, type BlockAction, type BlockHighlight } from './doc-sortable-block'
+import { isEditorComposition, isEditorMod } from './doc-keyboard'
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '../layout/sortable-list'
 import { castApi } from '@renderer/runtime/cast-gateway'
 import {
@@ -827,8 +828,10 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     const handleRootKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
         // Keys pressed in the More menu bubble here through its portal: not ours.
         if (!rootRef.current?.contains(event.target as Node)) return
-        if (disabledRef.current) return
-        const isMod = event.metaKey || event.ctrlKey
+        // A row's own controls keep their keys.
+        if (event.target instanceof Element && event.target.closest('[data-no-drag]')) return
+        if (disabledRef.current || event.defaultPrevented || isEditorComposition(event.nativeEvent)) return
+        const isMod = isEditorMod(event)
         const keyLower = event.key.toLowerCase()
         const targetIsTextarea = event.target instanceof HTMLTextAreaElement
         // The find bar's inputs own their text editing — only find-specific
@@ -839,29 +842,33 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         // single consistent history / command surface. Cmd/Ctrl+Enter is left
         // alone: it bubbles to whoever saves.
         if (!targetIsFindInput) {
-            if (isMod && !event.altKey && keyLower === 'z') {
+            if ((isMod || isEditorMod(event, true)) && keyLower === 'z') {
                 event.preventDefault()
                 event.stopPropagation()
+                if (event.repeat) return
                 if (event.shiftKey) redo()
                 else undo()
                 return
             }
-            if (isMod && !event.altKey && !event.shiftKey && keyLower === 'y') {
+            if (isMod && keyLower === 'y') {
                 event.preventDefault()
                 event.stopPropagation()
+                if (event.repeat) return
                 redo()
                 return
             }
-            if (isMod && !event.altKey && !event.shiftKey && keyLower === 'd') {
+            if (isMod && keyLower === 'd') {
                 event.preventDefault()
                 event.stopPropagation()
+                if (event.repeat) return
                 duplicateBlocks()
                 return
             }
         }
-        if (isMod && !event.altKey && !event.shiftKey && keyLower === 'f') {
+        if (isMod && keyLower === 'f') {
             event.preventDefault()
             event.stopPropagation()
+            if (event.repeat) return
             openFind()
             return
         }
@@ -875,18 +882,20 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         if (targetIsTextarea || targetIsFindInput) return
 
         // Clipboard / select-all — must not fire inside a textarea
-        if (isMod && !event.altKey && !event.shiftKey && keyLower === 'a') {
+        if (isMod && keyLower === 'a') {
             event.preventDefault()
             event.stopPropagation()
+            if (event.repeat) return
             selectAllBlocks()
             return
         }
 
         if (selectedBlockIds.size === 0) return
 
-        if (isMod && !event.altKey && !event.shiftKey && (keyLower === 'c' || keyLower === 'x')) {
+        if (isMod && (keyLower === 'c' || keyLower === 'x')) {
             event.preventDefault()
             event.stopPropagation()
+            if (event.repeat) return
             const copied = blocksRef.current
                 .filter(b => selectedRef.current.has(b.id))
                 .map(({ id, content, startsVerse }) => ({ id, content, startsVerse }))
@@ -1179,7 +1188,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                         value={findText}
                         onValueChange={changeFindText}
                         onKeyDown={e => {
-                            if (e.key !== 'Enter') return
+                            if (e.key !== 'Enter' || isEditorComposition(e.nativeEvent) || e.metaKey || e.ctrlKey || e.altKey) return
                             e.preventDefault()
                             if (e.shiftKey) findPrev()
                             else findNext()
@@ -1221,8 +1230,9 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                         value={replaceText}
                         onValueChange={setReplaceText}
                         onKeyDown={e => {
-                            if (e.key !== 'Enter') return
+                            if (e.key !== 'Enter' || isEditorComposition(e.nativeEvent) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
                             e.preventDefault()
+                            if (e.repeat) return
                             replaceCurrent()
                         }}
                         placeholder="Replace with"

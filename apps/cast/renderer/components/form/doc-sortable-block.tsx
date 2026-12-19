@@ -5,6 +5,7 @@ import { Badge, Button, CaretDown, CaretUp, DotsThree, DropdownMenu, Plus, cn, t
 import type { Block } from './doc-editor'
 import { useSortableItem } from '../layout/sortable-list'
 import { castApi } from '@renderer/runtime/cast-gateway'
+import { isEditorComposition, isEditorMod } from './doc-keyboard'
 
 /** A find match inside a slide; `current` is the one the search is on. */
 export type BlockHighlight = { start: number; end: number; current: boolean }
@@ -50,10 +51,6 @@ export type SortableBlockProps = {
     onAction: (id: string, action: BlockAction) => void
 }
 
-function isComposing(event: KeyboardEvent) {
-    return (event.nativeEvent as unknown as { isComposing?: boolean }).isComposing === true
-}
-
 function duplicateShortcut() {
     return castApi?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'
 }
@@ -87,10 +84,11 @@ const BlockBody = memo(function BlockBody({
     )
 
     const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (disabled) return
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'v') {
+        if (disabled || isEditorComposition(e.nativeEvent)) return
+        if (isEditorMod(e) && e.key.toLowerCase() === 'v') {
             e.preventDefault()
             e.stopPropagation()
+            if (e.repeat) return
             const textarea = e.currentTarget
             const { selectionStart, selectionEnd, value } = textarea
             const version = pasteVersion.current
@@ -107,7 +105,8 @@ const BlockBody = memo(function BlockBody({
         // selected — or has nothing to select — the same press escalates to
         // selecting every block, handing control to the root-level block
         // operations.
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+        if (isEditorMod(e) && e.key.toLowerCase() === 'a') {
+            if (e.repeat) { e.preventDefault(); e.stopPropagation(); return }
             const { selectionStart, selectionEnd, value } = e.currentTarget
             const fullySelected = value.length === 0 || (selectionStart === 0 && selectionEnd === value.length)
             if (fullySelected) {
@@ -123,29 +122,27 @@ const BlockBody = memo(function BlockBody({
         // boundary line (no newline between the caret and the relevant end of
         // the value). Normal in-textarea line movement is untouched.
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-            if (!isComposing(e)) {
-                const { selectionStart, selectionEnd, value } = e.currentTarget
-                if (e.key === 'ArrowUp' && !value.slice(0, selectionStart).includes('\n')) {
-                    if (onCaretExit(id, 'up')) e.preventDefault()
-                    return
-                }
-                if (e.key === 'ArrowDown' && !value.slice(selectionEnd).includes('\n')) {
-                    if (onCaretExit(id, 'down')) e.preventDefault()
-                    return
-                }
+            const { selectionStart, selectionEnd, value } = e.currentTarget
+            if (e.key === 'ArrowUp' && !value.slice(0, selectionStart).includes('\n')) {
+                if (onCaretExit(id, 'up')) e.preventDefault()
+                return
+            }
+            if (e.key === 'ArrowDown' && !value.slice(selectionEnd).includes('\n')) {
+                if (onCaretExit(id, 'down')) e.preventDefault()
+                return
             }
         }
 
         // Cmd/Ctrl+Enter is the dialog's save shortcut: it must bubble untouched.
         if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-            if (isComposing(e)) return
+            if (e.repeat) { e.preventDefault(); return }
             if (onEnter(id, e.currentTarget.selectionStart, e.currentTarget.selectionEnd)) e.preventDefault()
             return
         }
 
         if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
             && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
-            if (isComposing(e)) return
+            if (e.repeat) { e.preventDefault(); return }
             e.preventDefault()
             onBackspaceAtStart(id)
         }

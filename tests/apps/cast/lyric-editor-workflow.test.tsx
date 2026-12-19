@@ -88,6 +88,34 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('lyric editor', () => {
+  it('saves only on an exact shortcut and leaves find and replace Enter local', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'New lyric' }));
+    const dialog = screen.getByRole('dialog', { name: 'New lyric' });
+    const lyrics = within(dialog).getByRole('textbox', { name: 'Slide 1 lyrics' });
+    fireEvent.change(lyrics, { target: { value: 'Morning light' } });
+    for (const modifiers of [
+      { ctrlKey: true, shiftKey: true },
+      { ctrlKey: true, altKey: true },
+      { ctrlKey: true, metaKey: true },
+      { metaKey: true },
+      { ctrlKey: true, isComposing: true },
+      { ctrlKey: true, repeat: true },
+    ]) fireEvent.keyDown(lyrics, { key: 'Enter', ...modifiers });
+    expect(fixture.saveLyric).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Find and replace' }));
+    const find = within(dialog).getByLabelText('Find');
+    const replace = within(dialog).getByLabelText('Replace with');
+    fireEvent.change(find, { target: { value: 'light' } });
+    fireEvent.change(replace, { target: { value: 'sun' } });
+    fireEvent.keyDown(find, { key: 'Enter' });
+    fireEvent.keyDown(replace, { key: 'Enter' });
+    expect((lyrics as HTMLTextAreaElement).value).toBe('Morning sun');
+    expect(fixture.saveLyric).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(lyrics, { key: 'Enter', ctrlKey: true }); });
+    expect(fixture.saveLyric).toHaveBeenCalledOnce();
+  });
+
   it('creates only on save, validates text and carries settings and playlist position', async () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Create lyric' }));

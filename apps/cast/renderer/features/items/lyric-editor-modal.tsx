@@ -4,6 +4,7 @@ import { Badge, Banner, Button, Label, Modal, ScrollArea, useConfirm } from '@lu
 import type { LyricBlankSlideMode } from '@lumacast/composition';
 import { LYRIC_SAVE_CONFLICT_MESSAGE } from '@lumacast/protocol';
 import DocEditor, { type DocEditorHandle, type LyricDocument } from '../../components/form/doc-editor';
+import { isEditorComposition, isEditorMod } from '../../components/form/doc-keyboard';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
@@ -131,8 +132,9 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   const canSaveRef = useLatest(canSave);
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !canSaveRef.current) return;
+      if (event.defaultPrevented || isEditorComposition(event) || event.key !== 'Enter' || !isEditorMod(event)) return;
       event.preventDefault();
+      if (event.repeat || !canSaveRef.current) return;
       saveRef.current();
     }
     const targets = [bodyElement, footerElement];
