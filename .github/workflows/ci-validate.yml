@@ -74,6 +74,10 @@ jobs:
       - name: Install Linux display server for Electron launch and end-to-end
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
+      - name: Install graphics headers for the Cast NDI tests
+        if: inputs.app == 'cast'
+        run: sudo apt-get install -y libegl-dev libgles-dev
+
       - name: Prepare app Electron
         id: runtime
         env:
