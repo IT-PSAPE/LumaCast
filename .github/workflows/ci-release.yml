@@ -208,6 +208,11 @@ jobs:
     if: >-
       !cancelled() && needs.validate.result == 'success' && needs.detect.result == 'success' &&
       (needs.detect.outputs.should_release == 'true' || inputs.preflight)
+    # GitHub denies read-only tokens access to unpublished release assets.
+    # Only main releases and manual installer checks can reach this job.
+    # Keep checkout credentials ephemeral and scope the download token to preparation.
+    permissions:
+      contents: write
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     outputs:
@@ -268,7 +273,7 @@ jobs:
           CAST_RELEASE_BUNDLE_TOKEN: >-
             ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], format('https://api.github.com/repos/{0}/releases/assets/', github.repository))
               && github.token || (startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '') }}
-        run: npm run prepare:cast-release --workspace apps/cast
+        run: node packages/stream-host/script/prepare-cast-release.mjs
 
       - name: Build application
         run: npm run build:${{ inputs.app }}

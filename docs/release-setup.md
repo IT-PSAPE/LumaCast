@@ -140,7 +140,10 @@ Configure these repository variables before releasing Cast.
 
 For GitHub assets, use the API URL
 `https://api.github.com/repos/OWNER/REPO/releases/assets/ID`. The workflow
-uses its own token for this repository. Set `CAST_RELEASE_BUNDLE_TOKEN` only
+uses its own token for this repository. Draft assets require the packaging
+job's `contents: write` permission. Checkout does not persist credentials,
+and the preparation script removes the token before running native builds.
+Set `CAST_RELEASE_BUNDLE_TOKEN` only
 for a separate private repository, with read access to its release assets.
 Keep SDK archives private. Never publish the build-input draft or attach
 these ZIPs to a public release. Keep OAuth client secrets out of the build.
