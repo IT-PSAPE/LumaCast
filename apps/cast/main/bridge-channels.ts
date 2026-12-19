@@ -15,11 +15,18 @@ export const PATH_GRANT_CHANNELS = {
 export const STREAM_CHANNELS = {
   /** Starts the stream runtime in main. Resolves once its IPC handlers exist. */
   start: 'cast:stream:start',
+  prepareShortcuts: 'cast:stream:prepare-shortcuts',
 } as const;
 
 export const OUTPUT_DISPLAY_CHANNELS = {
   list: 'cast:output-displays:list',
   changed: 'cast:output-displays:changed',
+} as const;
+
+export const OUTPUT_SHORTCUT_CHANNELS = {
+  set: 'cast:output-shortcuts:set',
+  activated: 'cast:output-shortcuts:activated',
+  capture: 'cast:output-shortcuts:capture',
 } as const;
 
 /** A connected display, as the output settings list it. */

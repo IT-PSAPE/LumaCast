@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type MainApi, type NdiFrameTelemetry, type NdiOutputName, type PersistenceProgress, type RpcSurface } from '@lumacast/protocol';
-import { createStreamApi } from '@lumacast/stream-model';
-import { OUTPUT_DISPLAY_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
+import { createStreamApi, type StreamShortcutProfile } from '@lumacast/stream-model';
+import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 
 // Every request/response operation is forwarded by name to its `IPC` channel; `IPC` stays the explicit allow-list,
@@ -107,6 +107,7 @@ const recoveryApi = {
 // `window.streamApi`, whose handlers it registers.
 const streamRuntimeApi = {
   startStreamRuntime: () => ipcRenderer.invoke(STREAM_CHANNELS.start) as Promise<void>,
+  prepareStreamShortcuts: (next?: StreamShortcutProfile) => ipcRenderer.invoke(STREAM_CHANNELS.prepareShortcuts, next) as Promise<StreamShortcutProfile>,
 };
 
 const outputDisplaysApi = {
@@ -118,7 +119,13 @@ const outputDisplaysApi = {
   },
 };
 
-contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi });
+const outputShortcutsApi = {
+  setOutputShortcuts: (bindings: Record<string, string>) => ipcRenderer.invoke(OUTPUT_SHORTCUT_CHANNELS.set, bindings) as Promise<void>,
+  onOutputShortcut: subscribe<string>(OUTPUT_SHORTCUT_CHANNELS.activated),
+  setShortcutCapture: (active: boolean) => ipcRenderer.invoke(OUTPUT_SHORTCUT_CHANNELS.capture, active) as Promise<void>,
+};
+
+contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi, ...outputShortcutsApi });
 // The studio's API, built from the same channels LumaStream's preload uses. Until the runtime starts, main answers
 // none of them.
 contextBridge.exposeInMainWorld('streamApi', createStreamApi({

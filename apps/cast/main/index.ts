@@ -11,6 +11,7 @@ import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
 import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
 import { createOutputDisplays } from './output-displays';
+import { OutputShortcutBridge } from './output-shortcuts';
 import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
 import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
@@ -86,6 +87,7 @@ const recoveryState = createRecoveryStateStore();
 // Costs nothing until the renderer first opens Stream (`cast:stream:start`), then runs until quit.
 const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
 const outputDisplays = createOutputDisplays(() => mainWindow);
+const outputShortcuts = new OutputShortcutBridge(() => mainWindow, streamHost);
 const streamSaveErrorMessage = (error: unknown): string => (
   error instanceof Error ? error.message : 'Stream work could not be saved. Try again.'
 );
@@ -371,6 +373,7 @@ function createMainWindow(): void {
   // Attaching also ends Stream's outputs when this page reloads or crashes: it was drawing them.
   streamHost.attachWindow(window);
   outputDisplays.attachWindow(window);
+  outputShortcuts.attachWindow(window);
   window.webContents.setWindowOpenHandler((details) => {
     const outputWindow = outputDisplays.windowOpenPolicy(details);
     if (outputWindow) return outputWindow;
@@ -453,6 +456,7 @@ app.whenReady().then(() => {
   streamHost.registerMediaProtocol();
   unregisterStreamStart = registerStreamStartHandler(streamHost, () => (isShuttingDown ? null : mainWindow));
   outputDisplays.start();
+  outputShortcuts.start();
 
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
@@ -605,6 +609,7 @@ app.on('will-quit', () => {
   streamHost.killAll();
   unregisterStreamStart?.();
   outputDisplays.stop();
+  outputShortcuts.stop();
   streamHost.unregister();
   teardownNdi('will-quit');
 });

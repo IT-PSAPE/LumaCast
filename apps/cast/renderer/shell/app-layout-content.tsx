@@ -8,6 +8,7 @@ import { AppToolbar } from '../features/workbench';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
+import { OutputShortcuts } from '../application/output-shortcuts';
 import { StreamHost } from '../application/stream';
 import { BundleTransferHost } from '../features/items';
 import { Button } from '@lumacast/ui';
@@ -33,6 +34,7 @@ export function AppLayoutContent() {
           <AskAssistantProvider value={askAssistant}>
             <WorkbenchScreenRouter />
             {/* A sibling, not a wrapper: mounting Stream never remounts LumaCast. */}
+            <OutputShortcuts />
             <StreamHost />
             <BundleTransferHost />
           </AskAssistantProvider>

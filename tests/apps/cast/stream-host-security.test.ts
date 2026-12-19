@@ -64,4 +64,24 @@ describe('embedded Stream host', () => {
     unregister();
     expect(fixture.removeHandler).toHaveBeenCalledWith(STREAM_CHANNELS.start);
   });
+
+  it('prepares shortcuts only for the trusted workbench without starting Studio', async () => {
+    const sender = {};
+    const window = { isDestroyed: () => false, webContents: sender };
+    const profile = { activeCollectionId: 'collection', activeProfileId: 'profile' };
+    const host = { start: vi.fn(), prepareStreamShortcuts: vi.fn().mockResolvedValue(profile) };
+    const unregister = registerStreamStartHandler(host as never, () => window as never);
+    const handler = fixture.handle.mock.calls.find(([channel]) => channel === STREAM_CHANNELS.prepareShortcuts)?.[1] as
+      (event: { sender: object }, next?: object) => Promise<object>;
+    fixture.trusted.mockImplementationOnce(() => { throw new Error('untrusted'); });
+    expect(() => handler({ sender })).toThrow('untrusted');
+    expect(() => handler({ sender: {} })).toThrow('workbench');
+    expect(await handler({ sender })).toBe(profile);
+    expect(await handler({ sender }, profile)).toBe(profile);
+    expect(host.prepareStreamShortcuts).toHaveBeenNthCalledWith(1, undefined);
+    expect(host.prepareStreamShortcuts).toHaveBeenNthCalledWith(2, profile);
+    expect(host.start).not.toHaveBeenCalled();
+    unregister();
+    expect(fixture.removeHandler).toHaveBeenCalledWith(STREAM_CHANNELS.prepareShortcuts);
+  });
 });

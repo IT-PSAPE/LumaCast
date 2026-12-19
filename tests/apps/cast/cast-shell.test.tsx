@@ -16,6 +16,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ snapshot: fixture.snapshot, isLoadingSnapshot: fixture.loading, snapshotLoadError: fixture.error, retrySnapshotLoad: fixture.retry }),
   useStatusBarState: () => fixture.status,
 }));
+vi.mock('../../../apps/cast/renderer/application/output-shortcuts', () => ({ OutputShortcuts: () => null }));
 vi.mock('../../../apps/cast/renderer/application/use-app-menu', () => ({ useAppMenu: () => fixture.menu() }));
 vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({ open: fixture.palette }) }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({

@@ -4,7 +4,7 @@ import {
   NDI_AUDIO_TRANSPORT_WINDOW_MESSAGE, NDI_FRAME_TRANSPORT_PORT_CHANNEL, NDI_FRAME_TRANSPORT_VERSION,
   NDI_FRAME_TRANSPORT_WINDOW_MESSAGE, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, type MainApi,
 } from '@lumacast/protocol';
-import { OUTPUT_DISPLAY_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS } from '../../../apps/cast/main/bridge-channels';
+import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS } from '../../../apps/cast/main/bridge-channels';
 import type { LiveRecoveryState, RecoveryInfo } from '../../../apps/cast/main/recovery-state';
 import type { OutputDisplay } from '../../../apps/cast/main/bridge-channels';
 
@@ -36,6 +36,9 @@ type Bridge = MainApi & {
   startStreamRuntime(): Promise<void>;
   listOutputDisplays(): Promise<OutputDisplay[]>;
   onOutputDisplaysChanged(callback: (displays: OutputDisplay[]) => void): () => void;
+  setOutputShortcuts(bindings: Record<string, string>): Promise<void>;
+  onOutputShortcut(listener: (id: string) => void): () => void;
+  setShortcutCapture(active: boolean): Promise<void>;
 };
 let api: Bridge;
 function emit(channel: string, ports: object[], ...args: unknown[]) {
@@ -57,9 +60,14 @@ describe('cast preload bridge', () => {
     await api.takeRecoveryInfo();
     await api.startStreamRuntime();
     await api.listOutputDisplays();
+    await api.setOutputShortcuts({ stage: 'Control+Shift+F11' });
+    await api.setShortcutCapture(true);
     expect(fake.invoke.mock.calls.map(([channel]) => channel)).toEqual([
       IPC.getSnapshot, RECOVERY_CHANNELS.takeRecoveryInfo, STREAM_CHANNELS.start, OUTPUT_DISPLAY_CHANNELS.list,
+      OUTPUT_SHORTCUT_CHANNELS.set, OUTPUT_SHORTCUT_CHANNELS.capture,
     ]);
+    expect(fake.invoke).toHaveBeenCalledWith(OUTPUT_SHORTCUT_CHANNELS.set, { stage: 'Control+Shift+F11' });
+    expect(fake.invoke).toHaveBeenCalledWith(OUTPUT_SHORTCUT_CHANNELS.capture, true);
     const live = { itemRef: { type: 'lyric', id: 'song' }, playlistEntryId: null, slideId: 'slide' } as const;
     api.reportLiveState(live);
     api.reloadRenderer();
@@ -113,24 +121,29 @@ describe('cast preload bridge', () => {
     const progress = vi.fn();
     const agent = vi.fn();
     const displays = vi.fn();
+    const outputShortcut = vi.fn();
     const stops = [
       api.onAppMenuCommand(menu), api.onPersistenceProgress(progress), api.onAgentActionRequest(agent),
-      api.onOutputDisplaysChanged(displays),
+      api.onOutputDisplaysChanged(displays), api.onOutputShortcut(outputShortcut),
     ];
     expect(fake.send).toHaveBeenCalledWith(PERSISTENCE_CHANNELS.subscribe);
-    emit(APP_MENU_EVENTS.command, [], 'file.newLyric');
+    emit(APP_MENU_EVENTS.command, [], { commandId: 'file.newLyric', source: 'menu' });
     emit(PERSISTENCE_EVENTS.progress, [], { completed: 1 });
     emit(AGENT_ACTION_EVENTS.request, [], { id: 'request' });
     emit(OUTPUT_DISPLAY_CHANNELS.changed, [], [{ id: '1' }]);
-    expect(menu).toHaveBeenCalledWith('file.newLyric');
+    emit(OUTPUT_SHORTCUT_CHANNELS.activated, [], 'stage');
+    expect(menu).toHaveBeenCalledWith({ commandId: 'file.newLyric', source: 'menu' });
     expect(progress).toHaveBeenCalledWith({ completed: 1 });
     expect(agent).toHaveBeenCalledWith({ id: 'request' });
     expect(displays).toHaveBeenCalledWith([{ id: '1' }]);
+    expect(outputShortcut).toHaveBeenCalledWith('stage');
     stops.forEach((stop) => stop());
-    emit(APP_MENU_EVENTS.command, [], 'file.newLyric');
+    emit(APP_MENU_EVENTS.command, [], { commandId: 'file.newLyric', source: 'menu' });
     emit(OUTPUT_DISPLAY_CHANNELS.changed, [], []);
+    emit(OUTPUT_SHORTCUT_CHANNELS.activated, [], 'stage');
     expect(menu).toHaveBeenCalledTimes(1);
     expect(displays).toHaveBeenCalledTimes(1);
+    expect(outputShortcut).toHaveBeenCalledTimes(1);
   });
 
   it.each([

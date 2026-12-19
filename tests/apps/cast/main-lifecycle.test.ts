@@ -25,6 +25,7 @@ class WindowStub extends EventEmitter {
   close = vi.fn();
   webContents = Object.assign(new EventEmitter(), {
     isDestroyed: this.isDestroyed, send: vi.fn(),
+    setIgnoreMenuShortcuts: vi.fn(),
     reload: vi.fn(), reloadIgnoringCache: vi.fn(), forcefullyCrashRenderer: vi.fn(),
     setWindowOpenHandler: vi.fn<(handler: (details: { url: string }) => { action: string }) => void>(),
   });
@@ -84,8 +85,10 @@ async function start(options: {
     setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(),
   };
   const shell = { openExternal: vi.fn(async (_url: string) => {}) };
+  const globalShortcut = { register: vi.fn(() => true), unregister: vi.fn() };
+  const ipcMain = { handle: vi.fn(), removeHandler: vi.fn() };
   vi.doMock('electron', () => ({
-    app, dialog, protocol, shell, nativeTheme, session: { defaultSession: session },
+    app, dialog, protocol, shell, globalShortcut, ipcMain, nativeTheme, session: { defaultSession: session },
     nativeImage: { createFromPath: (name: string) => name }, Menu: { setApplicationMenu: vi.fn() },
     BrowserWindow: class extends WindowStub {
       static getAllWindows() { return windows; }
@@ -103,6 +106,7 @@ async function start(options: {
     flush: vi.fn(async () => {}), resume: vi.fn(), confirmQuit: vi.fn(async () => true),
     confirmReload: vi.fn(async () => true), prepareForTermination: vi.fn(),
     teardown: vi.fn(async () => {}), killAll: vi.fn(), unregister: vi.fn(),
+    setShortcutCapture: vi.fn(),
   };
   const displays = {
     start: vi.fn(), stop: vi.fn(), attachWindow: vi.fn(),

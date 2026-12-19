@@ -15,6 +15,7 @@
  *    and rolls it back if the main-process call fails.
  */
 import type { MainApi } from '@lumacast/protocol';
+import type { StreamShortcutProfile } from '@lumacast/stream-model';
 
 /** Renderer-side view of the cast-local crash-recovery bridge exposed by the preload. */
 export interface LiveRecoveryState {
@@ -39,6 +40,7 @@ export interface CastRecoveryApi {
 export interface CastStreamRuntimeApi {
   /** Starts the stream runtime (idempotent, asks for nothing). Must resolve before the first `window.streamApi` call. */
   startStreamRuntime: () => Promise<void>;
+  prepareStreamShortcuts: (next?: StreamShortcutProfile) => Promise<StreamShortcutProfile>;
 }
 
 /** A connected display an output can fill. */
@@ -56,7 +58,13 @@ export interface CastOutputDisplaysApi {
   onOutputDisplaysChanged: (callback: (displays: OutputDisplay[]) => void) => () => void;
 }
 
-export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi> & Partial<CastOutputDisplaysApi>;
+export interface CastOutputShortcutsApi {
+  setOutputShortcuts: (bindings: Record<string, string>) => Promise<void>;
+  onOutputShortcut: (listener: (id: string) => void) => () => void;
+  setShortcutCapture: (active: boolean) => Promise<void>;
+}
+
+export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi> & Partial<CastOutputDisplaysApi> & Partial<CastOutputShortcutsApi>;
 
 /** The live bridge, or `undefined` outside Electron (browser preview, tests). */
 export function getCastApi(): CastApi | undefined {

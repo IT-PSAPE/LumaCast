@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { createStreamHost, resolveStreamHostResources, type StreamHost } from '@lumacast/stream-host';
-import { toStreamPlatform } from '@lumacast/stream-model';
+import { toStreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { STREAM_CHANNELS } from '../bridge-channels';
 import { assertTrustedIpcSender, isTrustedWebContentsUrl } from '../security';
 
@@ -13,9 +13,8 @@ export interface CastStreamHostOptions {
 }
 
 /**
- * LumaCast's stream runtime. It is created at launch but costs nothing: no store, handler, helper process or OS
- * shortcut exists until the renderer first calls `cast:stream:start`, and from then on it runs until quit so a live
- * stream or recording survives a switch back to Show.
+ * The workbench prepares profile shortcuts at launch. Capture, output services
+ * and the rest of Studio start separately and stay alive across page changes.
  */
 export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: CastStreamHostOptions): StreamHost {
   const rendererEntry = path.join(__dirname, '../renderer/index.html');
@@ -49,16 +48,26 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
 
 /** Handles the renderer's one-time `cast:stream:start`, from the workbench window only. Returns the unregister function. */
 export function registerStreamStartHandler(
-  host: Pick<StreamHost, 'start'>,
+  host: Pick<StreamHost, 'start' | 'prepareStreamShortcuts'>,
   getWindow: () => BrowserWindow | null,
 ): () => void {
-  ipcMain.handle(STREAM_CHANNELS.start, (event: IpcMainInvokeEvent) => {
+  const assertWorkbench = (event: IpcMainInvokeEvent) => {
     assertTrustedIpcSender(event);
     const window = getWindow();
     if (!window || window.isDestroyed() || event.sender !== window.webContents) {
       throw new Error('The stream runtime starts only from the workbench window.');
     }
+  };
+  ipcMain.handle(STREAM_CHANNELS.start, (event: IpcMainInvokeEvent) => {
+    assertWorkbench(event);
     host.start();
   });
-  return () => ipcMain.removeHandler(STREAM_CHANNELS.start);
+  ipcMain.handle(STREAM_CHANNELS.prepareShortcuts, (event: IpcMainInvokeEvent, next?: StreamShortcutProfile) => {
+    assertWorkbench(event);
+    return host.prepareStreamShortcuts(next);
+  });
+  return () => {
+    ipcMain.removeHandler(STREAM_CHANNELS.start);
+    ipcMain.removeHandler(STREAM_CHANNELS.prepareShortcuts);
+  };
 }
