@@ -3,6 +3,7 @@ import { DEFAULT_STREAM_APP_NAME, primaryShortcutLabel, type StreamPlatform } fr
 
 /** [action, key combination] rows shown in the Keyboard Shortcuts dialog. */
 export function shortcutRows(platform: StreamPlatform): Array<[string, string]> {
+  const shift = platform === 'darwin' ? '⇧' : 'Shift+';
   const modifier = platform === 'darwin' ? '⌘' : 'Ctrl';
   return [
     ['Settings', primaryShortcutLabel(platform, ',')],
@@ -11,11 +12,15 @@ export function shortcutRows(platform: StreamPlatform): Array<[string, string]> 
     ['Copy Source', primaryShortcutLabel(platform, 'C')],
     ['Paste Source', primaryShortcutLabel(platform, 'V')],
     ['Delete Source', 'Delete'],
-    ['Toggle Recording', 'Ctrl+Shift+R'],
-    ['Fit Source to Screen', primaryShortcutLabel(platform, 'F')],
-    ['Stretch Source to Screen', primaryShortcutLabel(platform, 'S')],
-    ['Center Source', primaryShortcutLabel(platform, 'D')],
-    ['Reset Transform', primaryShortcutLabel(platform, 'R')],
+    ['Cut Preview Source', primaryShortcutLabel(platform, 'X')],
+    ['Duplicate Source', primaryShortcutLabel(platform, 'D')],
+    ['Group Sources', primaryShortcutLabel(platform, 'G')],
+    ['Ungroup Sources', primaryShortcutLabel(platform, 'G', true)],
+    ['Open Add Source in Sources', 'A'],
+    ['Fit Source to Screen', `${shift}F`],
+    ['Stretch Source to Screen', `${shift}S`],
+    ['Center Source', `${shift}C`],
+    ['Reset Transform', `${shift}R`],
     ['Preserve Aspect Ratio', 'Shift + resize handle'],
     ['Crop Source', `${modifier} + resize handle`],
     ['Ignore Snapping', 'Alt + drag'],

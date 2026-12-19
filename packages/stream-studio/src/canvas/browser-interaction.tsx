@@ -294,8 +294,9 @@ function BrowserInteractionRegion({
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === 'Escape') {
-      onExitRef.current();
+    if (event.key === 'Escape' && !modifiersFromEvent(event)
+      && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+      if (!event.repeat) onExitRef.current();
       return;
     }
     const text = printableText(event.key, event);
@@ -314,7 +315,7 @@ function BrowserInteractionRegion({
   const handleKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === 'Escape') return;
+    if (event.key === 'Escape' && !pressedKeys.current.has(event.code || event.key)) return;
     pressedKeys.current.delete(event.code || event.key);
     send(keyboardSourceId.current, {
       type: 'key',

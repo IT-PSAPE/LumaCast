@@ -1,7 +1,7 @@
 import { useRef, type PointerEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop, CornersOut, Crosshair } from '@phosphor-icons/react';
 import { FieldPrefix, FieldSuffix, InspectorSection, Label, NumberField, Toolbar, ArrowCounterClockwise, ArrowUUpLeft } from '@lumacast/ui';
-import { primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
+import type { StreamPlatform } from '@lumacast/stream-model';
 import type { StreamSource } from '@lumacast/stream-model';
 
 interface TransformFieldSpec {
@@ -59,6 +59,7 @@ export function SourceTransformSection({
   onCenterSource,
   onResetTransform,
 }: SourceTransformSectionProps) {
+  const shift = platform === 'darwin' ? '⇧' : 'Shift+';
   const { transform } = source;
   const locked = source.locked === true;
   const drag = useRef<TransformDrag | null>(null);
@@ -106,6 +107,7 @@ export function SourceTransformSection({
   };
 
   const onPreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (locked || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     const step = event.shiftKey ? 10 : 1;
     let x = transform.x;
     let y = transform.y;
@@ -188,9 +190,9 @@ export function SourceTransformSection({
         <InspectorSection.Row columns={2}>
           {field(ROTATION)}
           <Toolbar variant="segmented" label="Placement">
-            <Toolbar.Button icon variant="ghost" disabled={locked} label="Fit to Canvas" title={`Fit to Canvas (${primaryShortcutLabel(platform, 'F')})`} onClick={() => onFitSource(source)}><CornersOut /></Toolbar.Button>
-            <Toolbar.Button icon variant="ghost" disabled={locked} label="Center" title={`Center (${primaryShortcutLabel(platform, 'D')})`} onClick={() => onCenterSource(source)}><Crosshair /></Toolbar.Button>
-            <Toolbar.Button icon variant="ghost" disabled={locked} label="Reset" title={`Reset (${primaryShortcutLabel(platform, 'R')})`} onClick={() => onResetTransform(source)}><ArrowUUpLeft /></Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" disabled={locked} label="Fit to Canvas" title={`Fit to Canvas (${shift}F)`} onClick={() => onFitSource(source)}><CornersOut /></Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" disabled={locked} label="Center" title={`Center (${shift}C)`} onClick={() => onCenterSource(source)}><Crosshair /></Toolbar.Button>
+            <Toolbar.Button icon variant="ghost" disabled={locked} label="Reset" title={`Reset (${shift}R)`} onClick={() => onResetTransform(source)}><ArrowUUpLeft /></Toolbar.Button>
           </Toolbar>
         </InspectorSection.Row>
       </InspectorSection.Body>

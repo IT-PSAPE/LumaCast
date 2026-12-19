@@ -65,7 +65,7 @@ function EditPanel() {
       <SplitPanel.Segment id="stream-properties" fill defaultSize={420} minSize={140}>
         <PanelErrorBoundary region="Property panel">
           {properties
-            ? <ScrollArea className="h-full">{properties}</ScrollArea>
+            ? <ScrollArea className="h-full" aria-label="Source properties" viewportProps={{ 'data-shortcut-panel': 'stream-properties', tabIndex: -1 }}>{properties}</ScrollArea>
             : <EmptyState.Root fill><EmptyState.Title>Select a source</EmptyState.Title></EmptyState.Root>}
         </PanelErrorBoundary>
       </SplitPanel.Segment>
@@ -80,7 +80,8 @@ export function RightPanel({ view, onOpenSettings, onViewChange }: {
   onViewChange: (view: StreamView) => void;
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-col border-s border-secondary bg-primary">
+    <div className="flex h-full min-h-0 flex-col border-s border-secondary bg-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+      {...(view === 'live' ? { 'data-shortcut-panel': 'stream-mixer', 'aria-label': 'Mixer and channels', role: 'region', tabIndex: -1 } : {})}>
       {view === 'live' ? <LivePanel onOpenSettings={onOpenSettings} onEdit={() => onViewChange('edit')} /> : <EditPanel />}
     </div>
   );

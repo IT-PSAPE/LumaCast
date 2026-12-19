@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Square } from '@phosphor-icons/react';
-import { Field, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise } from '@lumacast/ui';
+import { Field, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise, OverlayStackContext } from '@lumacast/ui';
 import { MONITOR_TONES } from '../shared/monitor-tones';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
@@ -109,6 +109,7 @@ export function MediaControls({
   onStartPreview, onTogglePreview, onRestartPreview, onStopPreview,
   resourceStatuses, onError, slides,
 }: MediaControlsProps) {
+  const overlays = useContext(OverlayStackContext);
   const choices = useMemo(() => {
     const choicesByKey = new Map<SourceChoiceKey, SourceChoice>();
     const previewCopiesByRuntime = new Map<string, StreamSource[]>();
@@ -261,7 +262,25 @@ export function MediaControls({
     </div>
     <Toolbar.Separator />
     <div data-testid="stage-source-transport" className="flex min-w-0 items-center gap-1">
-      {isMedia && <Toolbar.Group label={isPreview ? `Silent Preview ${getKindLabel(selectedChoice.source).toLowerCase()} playback` : 'Program media playback'}
+      {/* Changing source or monitor drops keyboard focus instead of transferring playback to a fallback source. */}
+      {isMedia && <Toolbar.Group key={selectedChoice.key} tabIndex={-1} data-shortcut-panel="stream-media"
+        data-shortcut-id={selectedChoice.key} aria-keyshortcuts="Space"
+        label={isPreview ? `Silent Preview ${getKindLabel(selectedChoice.source).toLowerCase()} playback` : 'Program media playback'}
+        className="focus-visible:ring-2 focus-visible:ring-focus-ring"
+        onKeyDown={(event) => {
+          if (event.key !== ' ' || event.defaultPrevented) return;
+          if (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+            || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.getModifierState('AltGraph')
+            || overlays?.stack.length) {
+            event.preventDefault();
+            return;
+          }
+          if (event.target !== event.currentTarget) return;
+          event.preventDefault();
+          if (event.currentTarget !== document.activeElement) return;
+          if (isProgramMedia) runProgramCommand('toggle');
+          else if (!selectedPreviewElement || previewReady) runPreviewCommand('toggle');
+        }}
         title={`${sourceName(selectedChoice)} · ${scopeLabel(selectedChoice.scope)}`} data-testid="stage-media-transport">
         {isProgramMedia && <>
           <Toolbar.Button icon variant="ghost" size="md" label={ended ? 'Replay media' : paused ? 'Play media' : 'Pause media'}

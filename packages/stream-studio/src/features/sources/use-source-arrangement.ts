@@ -1,4 +1,5 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { sceneHistoryBlockReason } from '../../shared/scene-history';
 import { duplicateSource } from './source-clipboard';
 import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
 import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, MAX_SOURCE_TEXT_LENGTH, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
@@ -14,11 +15,11 @@ function selectionSummary(verb: string, name: string, count: number, dx: number,
   return `${verb} ${name}: ${labelA} ${Math.round(a)}, ${labelB} ${Math.round(b)}`;
 }
 
-function getPasteValidationError(project: StreamProject | null, sceneId: string, source: StreamSource): string | null {
-  if (!project?.scenes.some((scene) => scene.id === sceneId)) return 'The target scene is no longer available.';
-  const invalidText = flattenSourceNodes([source]).find((node) => node.text !== undefined && node.text.length > MAX_SOURCE_TEXT_LENGTH);
+function getPasteValidationError(project: StreamProject | null, sceneId: string, copies: StreamSource[]): string | null {
+  if (project?.activeSceneId !== sceneId || !project.scenes.some((scene) => scene.id === sceneId)) return 'The target scene is no longer available.';
+  const invalidText = flattenSourceNodes(copies).find((node) => node.text !== undefined && node.text.length > MAX_SOURCE_TEXT_LENGTH);
   if (invalidText) return `Text in source “${invalidText.name}” exceeds the maximum length.`;
-  const scenes = project.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, source] } : scene);
+  const scenes = project.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, ...copies] } : scene);
   return getSceneReferenceValidationError(scenes);
 }
 
@@ -35,28 +36,49 @@ export function useSourceArrangement(
   } = params;
   const { selectedSourceIds, selectedSource, canGroupSelectedSources, selectSource, commitSelection } = selection;
   const [sourceClipboardAvailable, setSourceClipboardAvailable] = useState(false);
-  const sourceClipboardRef = useRef<StreamSource | null>(null);
+  const sourceClipboardRef = useRef<StreamSource[]>([]);
+  const selectionRef = useRef(selectedSourceIds);
+  selectionRef.current = selectedSourceIds;
   const workspaceKeyRef = useRef(params.workspaceKey);
   workspaceKeyRef.current = params.workspaceKey;
 
-  const removeSelectedSource = () => {
+  const removeSources = (cut: boolean) => {
     if (selectedSourceIds.length === 0 || !activeScene) return;
     const roots = selectedSourceRoots(activeScene.sources, selectedSourceIds);
     if (roots.length === 0) return;
     const removedIds = roots.flatMap((source) => flattenSourceNodes([source]).map((node) => node.id));
-    for (const source of roots.flatMap((root) => flattenSourceLeaves([root]))) stopRuntime(source.id);
-    setProjectValue((current) => ({
-      ...current,
-      scenes: current.scenes.map((scene) => scene.id === activeScene.id ? {
-        ...scene,
-        sources: roots.reduce((sources, source) => removeSourceTreeById(sources, source.id), scene.sources),
-      } : scene),
-      sourceVisibilityHotkeys: removeSourceVisibilityHotkeys(current.sourceVisibilityHotkeys, removedIds),
-    }));
+    let removed = false;
+    setProjectValue((current) => {
+      if (current.activeSceneId !== activeScene.id || !current.scenes.includes(activeScene)) return current;
+      const next = {
+        ...current,
+        scenes: current.scenes.map((scene) => scene.id === activeScene.id ? {
+          ...scene,
+          sources: roots.reduce((sources, source) => removeSourceTreeById(sources, source.id), scene.sources),
+        } : scene),
+        sourceVisibilityHotkeys: removeSourceVisibilityHotkeys(current.sourceVisibilityHotkeys, removedIds),
+      };
+      if (cut) {
+        // Check the reverse operation before dropping anything. Captures and
+        // hotkey assignments cannot be reconstructed by scene undo.
+        const reason = sceneHistoryBlockReason(next, current, params.programProject);
+        if (reason) {
+          setActionError(reason);
+          return current;
+        }
+        copySelectedSource();
+      }
+      removed = true;
+      return next;
+    }, { historyLabel: cut ? 'cut source' : 'delete source' });
+    if (!removed) return;
+    for (const source of flattenSourceLeaves(roots)) stopRuntime(source.id);
     selectSource(null);
   };
 
-  const nudgeSelectedSources = (dx: number, dy: number) => {
+  const removeSelectedSource = () => removeSources(false);
+
+  const nudgeSelectedSources = (dx: number, dy: number, historyGroup?: string) => {
     if (!activeScene || selectedSourceIds.length === 0 || (dx === 0 && dy === 0)) return;
     setProjectValue((current) => {
       let changed = false;
@@ -68,12 +90,12 @@ export function useSourceArrangement(
         return { ...scene, sources };
       });
       return changed ? { ...current, scenes } : current;
-    });
+    }, { historyGroup, historyLabel: 'move source' });
     if (selectedSource?.locked) announce(`${selectedSource.name} is locked`);
     else if (selectedSource) announce(selectionSummary('Moved', selectedSource.name, selectedSourceIds.length, dx, dy, selectedSource.transform.x + dx, selectedSource.transform.y + dy, 'X', 'Y'));
   };
 
-  const resizeSelectedSources = (dw: number, dh: number) => {
+  const resizeSelectedSources = (dw: number, dh: number, historyGroup?: string) => {
     if (!activeScene || selectedSourceIds.length === 0 || (dw === 0 && dh === 0)) return;
     setProjectValue((current) => {
       let changed = false;
@@ -85,36 +107,55 @@ export function useSourceArrangement(
         return { ...scene, sources };
       });
       return changed ? { ...current, scenes } : current;
-    });
+    }, { historyGroup, historyLabel: 'resize source' });
     if (selectedSource?.locked) announce(`${selectedSource.name} is locked`);
     else if (selectedSource) announce(selectionSummary('Resized', selectedSource.name, selectedSourceIds.length, dw, dh, selectedSource.transform.width + dw, selectedSource.transform.height + dh, 'width', 'height'));
   };
 
   const copySelectedSource = (sourceId?: string) => {
-    const source = sourceId
-      ? flattenSourceNodes(activeScene?.sources ?? []).find((item) => item.id === sourceId) ?? null
-      : selectedSource;
-    if (!source) return;
-    sourceClipboardRef.current = structuredClone(source);
+    if (!activeScene) return;
+    const roots = selectedSourceRoots(activeScene.sources, sourceId ? [sourceId] : selectedSourceIds);
+    if (!roots.length) return;
+    sourceClipboardRef.current = structuredClone(roots);
     setSourceClipboardAvailable(true);
     setSourceActionsMenuOpen(false);
   };
 
-  const pasteSource = async () => {
-    if (!activeScene || !project || !sourceClipboardRef.current) return;
+  // Undo cannot reattach captures, change Program or restore resource credentials.
+  // Cut the full selection or nothing. The history check on dispatch also guards
+  // changes to the committed Program mixer after the menu was opened.
+  const cutNodes = selectedSource && activeScene && project?.studioMode
+    ? flattenSourceNodes(selectedSourceRoots(activeScene.sources, selectedSourceIds)) : [];
+  const canCutSelectedSource = !!project && cutNodes.length > 0
+    && selectedSourceIds.every((id) => cutNodes.some((source) => source.id === id))
+    && cutNodes.every((source) =>
+      !source.locked && !project.sourceVisibilityHotkeys[source.id] && !runtimes.current.has(source.id)
+      && ['group', 'color', 'text'].includes(source.kind));
+
+  const cutSelectedSource = () => {
+    if (projectRef.current !== project) return;
+    if (!canCutSelectedSource) {
+      setActionError('Cut requires unlocked text or color sources in Preview without global shortcuts.');
+      return;
+    }
+    removeSources(true);
+  };
+
+  const insertCopies = async (originals: StreamSource[], historyLabel: string) => {
+    if (!activeScene || !project || !originals.length) return;
     const sceneId = activeScene.id;
     const workspaceKey = workspaceKeyRef.current;
-    const source = duplicateSource(sourceClipboardRef.current);
+    const copies = originals.map((original) => duplicateSource(original));
     setSourceActionsMenuOpen(false);
-    const validationError = getPasteValidationError(projectRef.current, sceneId, source);
+    const validationError = getPasteValidationError(projectRef.current, sceneId, copies);
     if (validationError) {
       setActionError(`Could not paste source: ${validationError}`);
       return;
     }
     const startedRuntimeIds: string[] = [];
     try {
-      const originalLeaves = flattenSourceLeaves([sourceClipboardRef.current]);
-      const duplicatedLeaves = flattenSourceLeaves([source]);
+      const originalLeaves = flattenSourceLeaves(originals);
+      const duplicatedLeaves = flattenSourceLeaves(copies);
       for (let index = 0; index < originalLeaves.length; index += 1) {
         const original = originalLeaves[index]!;
         const duplicate = duplicatedLeaves[index]!;
@@ -132,7 +173,8 @@ export function useSourceArrangement(
       }
       // Captures may take time. Check the graph again after scene edits or a workspace switch.
       if (workspaceKeyRef.current !== workspaceKey) throw new Error('The workspace changed.');
-      const error = getPasteValidationError(projectRef.current, sceneId, source);
+      if (selectionRef.current !== selectedSourceIds) throw new Error('The source selection changed.');
+      const error = getPasteValidationError(projectRef.current, sceneId, copies);
       if (error) throw new Error(error);
       let inserted = false;
       let insertionError: string | null = null;
@@ -141,14 +183,14 @@ export function useSourceArrangement(
           insertionError = 'The workspace changed.';
           return current;
         }
-        insertionError = getPasteValidationError(current, sceneId, source);
+        insertionError = getPasteValidationError(current, sceneId, copies);
         if (insertionError) return current;
         inserted = true;
         return {
           ...current,
-          scenes: current.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, source] } : scene),
+          scenes: current.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, ...copies] } : scene),
         };
-      });
+      }, { historyLabel });
       // The workspace may decline edits while it is changing or closing.
       if (!inserted) throw new Error(insertionError ?? 'The workspace is changing or closing.');
     } catch (error) {
@@ -156,9 +198,13 @@ export function useSourceArrangement(
       setActionError(`Could not paste source: ${friendlyError(error)}`);
       return;
     }
-    if (projectRef.current?.activeSceneId === sceneId) selectSource(source.id);
+    const ids = copies.map((source) => source.id);
+    commitSelection(ids, ids.at(-1) ?? null, ids[0] ?? null);
     setActionError('');
   };
+
+  const pasteSource = () => insertCopies(sourceClipboardRef.current, 'paste source');
+  const duplicateSelectedSource = () => insertCopies(selectedSourceRoots(activeScene?.sources ?? [], selectedSourceIds), 'duplicate source');
 
   const moveSource = (sourceId: string, direction: -1 | 1) => {
     if (!activeScene) return;
@@ -248,13 +294,13 @@ export function useSourceArrangement(
   };
 
   const resetClipboard = () => {
-    sourceClipboardRef.current = null;
+    sourceClipboardRef.current = [];
     setSourceClipboardAvailable(false);
   };
 
   return {
-    sourceClipboardAvailable, resetClipboard,
-    removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, pasteSource, moveSource, moveSourceTo,
+    sourceClipboardAvailable, canCutSelectedSource, resetClipboard,
+    removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, moveSource, moveSourceTo,
     onReorderSources, groupSelectedSources, ungroupSelectedSource,
   };
 }

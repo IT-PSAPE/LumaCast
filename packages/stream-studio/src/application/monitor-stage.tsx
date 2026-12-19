@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { Button, Label, ResizeHandle, StatusDot, Tooltip } from '@lumacast/ui';
 import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
@@ -10,7 +10,7 @@ import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
 import { outputRectFromCanvasRect } from '../canvas/output-scaling';
 import { getSourceRuntimeId, type RuntimeProject } from '../source/source-runtime';
 import { ProgramSlot } from './program-host';
-import { getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
+import { getVisibleSourceIdsForScenes, type StreamScene } from '@lumacast/stream-model';
 import { canResizeSourceTree, isSourceTransformableInTree, visibleSelectedSourceRoots } from '../source/source-selection';
 import { ProgramControls } from './program-controls';
 import { SelectionFrames } from './selection-frames';
@@ -146,6 +146,25 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   );
 }
 
+function stagePointerHandlers(sources: ReturnType<typeof useWorkbenchContext>['features']['sources'], scene: StreamScene) {
+  const release = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.dataset.sourceDragging === String(event.pointerId)) delete event.currentTarget.dataset.sourceDragging;
+    sources.handleStagePointerUp(event);
+  };
+  return {
+    onPointerDown(event: PointerEvent<HTMLDivElement>) {
+      if (event.button !== 0) return;
+      event.currentTarget.focus({ preventScroll: true });
+      sources.handleStagePointerDown(event, scene);
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.dataset.sourceDragging = String(event.pointerId);
+    },
+    onPointerMove: sources.handleStagePointerMove,
+    onPointerUp: release,
+    onPointerCancel: release,
+    onLostPointerCapture: release,
+  };
+}
+
 /** The Preview monitor: the scene being edited, with selection frames, snap guides and browser interaction. */
 export function PreviewMonitor() {
   const { features, runtime } = useWorkbenchContext();
@@ -162,8 +181,11 @@ export function PreviewMonitor() {
         {browserInteractionControl}
         <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="sm" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
       </div>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
-      <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
+      <div className="stage-surface focus-visible:ring-2 focus-visible:ring-focus-ring" role="application" tabIndex={0}
+        data-shortcut-panel="stream-canvas" data-stream-preview={activeScene.id}
+        aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize}
+        {...stagePointerHandlers(sources, activeScene)}>
         <CanvasComposition ref={monitor.previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} overlayVideoElements={previewVideoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
         {stageSnapGuides}
         {interactionOverlay(runtimePreviewScene)}
@@ -193,8 +215,11 @@ export function ProgramMonitor() {
         <Label.sm tone="secondary" className="ml-auto" data-stage-scene="">{liveScene.name}</Label.sm>
         {editable && browserInteractionControl}
       </div>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
-      <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Program', liveScene.name)} style={programSize} onPointerDown={editable ? (event) => sources.handleStagePointerDown(event, liveScene) : undefined} onPointerMove={editable ? sources.handleStagePointerMove : undefined} onPointerUp={editable ? sources.handleStagePointerUp : undefined} onPointerCancel={editable ? sources.handleStagePointerUp : undefined}>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
+      <div className="stage-surface focus-visible:ring-2 focus-visible:ring-focus-ring" role="application" tabIndex={0}
+        data-shortcut-panel={editable ? 'stream-canvas' : 'stream-program'}
+        aria-label={editable ? STAGE_LABEL('Program', liveScene.name) : `Program monitor, ${liveScene.name}`} style={programSize}
+        {...(editable ? stagePointerHandlers(sources, liveScene) : {})}>
         <ProgramSlot host={monitor.programHost} />
         {editable && stageSnapGuides}
         {editable && interactionOverlay(runtimeProgramScene)}

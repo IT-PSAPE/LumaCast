@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StreamProject, StreamScene } from '@lumacast/stream-model';
 import {
   createProgramSnapshot, programConfigurationMatches, programSnapshotToProject, withDraftEncoding, withDraftMixer, type ProgramSnapshot,
-} from './program-state';
+} from '../../shared/program-state';
 
 interface ProgramState {
   workspaceKey: string | null;

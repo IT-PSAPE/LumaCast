@@ -40,7 +40,8 @@ export function LibraryDrawer({ view }: { view: StreamView }) {
       grid={{ value: grid.gridSize, min: grid.min, max: grid.max, step: grid.step, onChange: grid.setGridSize }}
     >
       <Tabs value={tab} onValueChange={(next) => changeTab(next as LibraryTab)} className="contents">
-        <footer data-ui-region="stream-library" className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] overflow-hidden border-t border-t-primary bg-primary">
+        <footer data-ui-region="stream-library" data-shortcut-panel="stream-library" tabIndex={-1} aria-label="Stream library"
+          className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] overflow-hidden border-t border-t-primary bg-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring">
           <div className="flex h-toolbar-sm items-center gap-1.5 border-b border-primary px-1">
             <Tabs.List aria-label="Library" divided={false} className="w-auto shrink-0">
               <Tabs.Tab value="scene">Scene</Tabs.Tab>

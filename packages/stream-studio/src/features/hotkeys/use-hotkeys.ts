@@ -3,34 +3,19 @@ import { classifyHotkeyCapture } from './hotkey-capture';
 import type {
   StreamAPI, StreamGlobalHotkeys, StreamHotkeyAction, StreamProject, StreamSource,
 } from '@lumacast/stream-model';
-import { isSourceTransformableInTree } from '../../source/source-selection';
+import { useWindowShortcuts, type WindowShortcuts } from './use-window-shortcuts';
 import { friendlyError } from '../../shared/friendly-error';
-import { defaultTransform } from '../../shared/source-factory';
 
-export interface UseHotkeysParams {
+export interface UseHotkeysParams extends WindowShortcuts {
   api: StreamAPI;
   project: StreamProject | null;
   setProjectValue: (update: (current: StreamProject) => StreamProject) => void;
   setActionError: (message: string) => void;
-  selectedSource: StreamSource | null;
-  nudgeSelectedSources: (dx: number, dy: number) => void;
-  resizeSelectedSources: (dw: number, dh: number) => void;
   updateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;
-  fitSource: (source: StreamSource) => void;
-  stretchSource: (source: StreamSource) => void;
-  centerSource: (source: StreamSource) => void;
-  undoSceneEdit: () => void;
-  redoSceneEdit: () => void;
-  pasteSource: () => Promise<void>;
-  removeSelectedSource: () => void;
-  copySelectedSource: () => void;
-  sourceClipboardAvailable: boolean;
   chooseScene: (sceneId: string) => void;
   startRecording: () => Promise<void>;
   stopRecording: () => void;
   isRecording: () => boolean;
-  /** Whether a recording is actively writing right now (false while paused, unlike `isRecording`) — used only by the Ctrl+Shift+R shortcut. */
-  isActivelyRecording: () => boolean;
   stopStreaming: () => void;
   isStreaming: () => boolean;
   openStreamDialog: () => void;
@@ -38,12 +23,6 @@ export interface UseHotkeysParams {
   stopReplayBuffer: () => void;
   saveReplay: () => Promise<void>;
   isReplayBufferActive: () => boolean;
-  openSettings: () => void;
-  /**
-   * Gate for the in-window keyboard shortcuts, read on every key press. Global (operating system) hotkeys are not
-   * affected. Omitted: the shortcuts are always on.
-   */
-  windowShortcutsEnabled?: { readonly current: boolean };
 }
 
 export interface UseHotkeysResult {
@@ -51,6 +30,7 @@ export interface UseHotkeysResult {
   sceneSwitchHotkeyDraft: Record<string, string>;
   sourceVisibilityHotkeyDraft: Record<string, string>;
   hotkeyError: string;
+  registrationError: string;
   hotkeysWorking: boolean;
   applyHotkeys: () => Promise<void>;
   captureHotkey: (action: StreamHotkeyAction, event: ReactKeyboardEvent<HTMLInputElement>) => void;
@@ -58,32 +38,23 @@ export interface UseHotkeysResult {
   captureSourceVisibilityHotkey: (sourceId: string, event: ReactKeyboardEvent<HTMLInputElement>) => void;
 }
 
-/**
- * Global hotkey registration/dispatch (recording, streaming, replay buffer,
- * scene switches, source visibility), the hotkey-capture inputs in Settings,
- * and the in-window keyboard shortcuts (undo/redo, copy/paste/delete source,
- * transform shortcuts, arrow-key nudge). Mirrors the former inline App.tsx
- * implementation exactly, including the same bail rules (inputs, menus,
- * dialogs) and the same stable-via-refs effect dependency arrays.
- */
+/** System-wide Stream shortcuts, Settings capture and the separate focused window handler. */
 export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
   const {
-    api, project, setProjectValue, setActionError, selectedSource, nudgeSelectedSources, resizeSelectedSources, updateSource, fitSource, stretchSource, centerSource,
-    undoSceneEdit, redoSceneEdit, pasteSource, removeSelectedSource, copySelectedSource,
-    sourceClipboardAvailable, chooseScene, startRecording, stopRecording, isRecording, isActivelyRecording, stopStreaming,
-    isStreaming, openStreamDialog, startReplayBuffer, stopReplayBuffer, saveReplay, isReplayBufferActive, openSettings,
-    windowShortcutsEnabled,
+    api, project, setProjectValue, setActionError, updateSource, chooseScene, startRecording,
+    stopRecording, isRecording, stopStreaming, isStreaming, openStreamDialog, startReplayBuffer,
+    stopReplayBuffer, saveReplay, isReplayBufferActive,
   } = params;
+  useWindowShortcuts(params);
 
   const [hotkeyDraft, setHotkeyDraft] = useState<StreamGlobalHotkeys | null>(null);
   const [sceneSwitchHotkeyDraft, setSceneSwitchHotkeyDraft] = useState<Record<string, string>>({});
   const [sourceVisibilityHotkeyDraft, setSourceVisibilityHotkeyDraft] = useState<Record<string, string>>({});
   const [hotkeyError, setHotkeyError] = useState('');
+  const [registrationError, setRegistrationError] = useState('');
   const [hotkeysWorking, setHotkeysWorking] = useState(false);
 
   const hotkeyDispatch = useRef<((action: StreamHotkeyAction) => void) | null>(null);
-  const sourceClipboardAvailableRef = useRef(sourceClipboardAvailable);
-  sourceClipboardAvailableRef.current = sourceClipboardAvailable;
 
   const projectHotkeys = project?.hotkeys;
   const projectSceneSwitchHotkeys = project?.sceneSwitchHotkeys;
@@ -93,10 +64,20 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     setHotkeyDraft({ ...projectHotkeys });
     setSceneSwitchHotkeyDraft({ ...projectSceneSwitchHotkeys });
     setSourceVisibilityHotkeyDraft({ ...projectSourceVisibilityHotkeys });
-    void api.setGlobalHotkeys(projectHotkeys, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys).catch((error) => setActionError(`Global shortcuts could not be registered: ${friendlyError(error)}`));
+    let active = true;
+    void api.setGlobalHotkeys(projectHotkeys, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys).then(() => {
+      if (active) setRegistrationError('');
+    }, error => {
+      if (!active) return;
+      const message = friendlyError(error);
+      setRegistrationError(message);
+      setActionError(`Global shortcuts could not be registered: ${message}`);
+    });
+    return () => { active = false; };
   }, [api, projectHotkeys, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys, setActionError]);
 
-  useEffect(() => api.onGlobalHotkey((action) => hotkeyDispatch.current?.(action)), [api]);
+  const projectReady = project !== null;
+  useEffect(() => projectReady ? api.onGlobalHotkey((action) => hotkeyDispatch.current?.(action)) : undefined, [api, projectReady]);
 
   hotkeyDispatch.current = (action) => {
     if (action.startsWith('toggleSourceVisibility:')) {
@@ -135,7 +116,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat || !hotkeyDraft) return;
-    const result = classifyHotkeyCapture(event);
+    const result = classifyHotkeyCapture(event, api.platform);
     if (result.kind === 'ignore') return;
     if (result.kind === 'cancel') {
       setHotkeyError('');
@@ -148,7 +129,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       return;
     }
     if (result.kind === 'invalid') {
-      setHotkeyError('Use a modifier key and one shortcut key.');
+      setHotkeyError(result.error);
       return;
     }
     setHotkeyError('');
@@ -160,7 +141,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    const result = classifyHotkeyCapture(event);
+    const result = classifyHotkeyCapture(event, api.platform);
     if (result.kind === 'ignore') return;
     if (result.kind === 'cancel') {
       setHotkeyError('');
@@ -173,7 +154,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       return;
     }
     if (result.kind === 'invalid') {
-      setHotkeyError('Use a modifier key and one shortcut key.');
+      setHotkeyError(result.error);
       return;
     }
     setHotkeyError('');
@@ -185,7 +166,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return;
-    const result = classifyHotkeyCapture(event);
+    const result = classifyHotkeyCapture(event, api.platform);
     if (result.kind === 'ignore') return;
     if (result.kind === 'cancel') {
       setHotkeyError('');
@@ -198,117 +179,15 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       return;
     }
     if (result.kind === 'invalid') {
-      setHotkeyError('Use a modifier key and one shortcut key.');
+      setHotkeyError(result.error);
       return;
     }
     setHotkeyError('');
     setSourceVisibilityHotkeyDraft((current) => ({ ...current, [sourceId]: result.value }));
   };
 
-  // `onKeyDown` below reads all of these every keypress; bundling the ones
-  // that change across renders into one ref (reassigned every render) lets
-  // the effect register its window listener once with a stable `[]`
-  // dependency array instead of tearing it down and re-attaching it on every render.
-  const globalKeydownRef = useRef({
-    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources, resizeSelectedSources,
-    removeSelectedSource, stopRecording, startRecording, fitSource, stretchSource,
-    centerSource, updateSource, copySelectedSource, isActivelyRecording, openSettings,
-  });
-  globalKeydownRef.current = {
-    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources, resizeSelectedSources,
-    removeSelectedSource, stopRecording, startRecording, fitSource, stretchSource,
-    centerSource, updateSource, copySelectedSource, isActivelyRecording, openSettings,
-  };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (windowShortcutsEnabled && !windowShortcutsEnabled.current) return;
-      if (event.repeat || event.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
-      // A menu, menubar, or another dialog is open and should own keyboard
-      // input (e.g. arrow-key navigation, Delete inside a text field) instead
-      // of this global shortcut handler racing it.
-      // Widgets that own the arrow keys (window splitters, sliders, tabs) must not also nudge the selected source.
-      if (event.target instanceof Element && event.target.closest('[role="separator"], [role="slider"], [role="tab"], [role="spinbutton"]')) return;
-      // Horizontal toolbar arrows are local navigation when focus is on a
-      // control inside the toolbar. Keep them from falling through to source
-      // nudging, including when a toolbar has only one roving item.
-      if (
-        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-        event.target instanceof Element &&
-        event.target.closest('[role="toolbar"]') &&
-        event.target.closest('button, a[href], input, select, textarea, [role="button"], [role="combobox"]')
-      ) return;
-      const active = document.activeElement;
-      if (active instanceof Element && active.closest('[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="dialog"]')) return;
-      if (document.querySelector('[data-popup-open], [role="menu"]:not([hidden])')) return;
-      const context = globalKeydownRef.current;
-      if ((event.ctrlKey || event.metaKey) && event.code === 'Comma') {
-        event.preventDefault();
-        context.openSettings();
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ') {
-        event.preventDefault();
-        if (event.shiftKey) context.redoSceneEdit(); else context.undoSceneEdit();
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyY') {
-        event.preventDefault();
-        context.redoSceneEdit();
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyC' && context.selectedSource) {
-        event.preventDefault();
-        context.copySelectedSource();
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyV' && sourceClipboardAvailableRef.current) {
-        event.preventDefault();
-        void context.pasteSource();
-        return;
-      }
-      if (event.code === 'Delete' && context.selectedSource) {
-        event.preventDefault();
-        context.removeSelectedSource();
-        return;
-      }
-      if (event.ctrlKey && event.shiftKey && event.code === 'KeyR') {
-        event.preventDefault();
-        if (context.isActivelyRecording()) context.stopRecording(); else void context.startRecording();
-        return;
-      }
-      if (!context.selectedSource || !context.project) return;
-      const selected = context.selectedSource;
-      const activeProject = context.project;
-      const delta = event.shiftKey ? 10 : 1;
-      const modifier = event.ctrlKey || event.metaKey;
-      const activeScene = activeProject.scenes.find((scene) => scene.id === activeProject.activeSceneId);
-      const canTransformSelected = activeScene !== undefined
-        && isSourceTransformableInTree(activeScene.sources, selected.id);
-      if (modifier && canTransformSelected) {
-        if (event.code === 'KeyF') { event.preventDefault(); context.fitSource(selected); return; }
-        if (event.code === 'KeyS' && !event.shiftKey && !event.altKey) { event.preventDefault(); context.stretchSource(selected); return; }
-        if (event.code === 'KeyD') { event.preventDefault(); context.centerSource(selected); return; }
-        if (event.code === 'KeyR') { event.preventDefault(); context.updateSource(selected.id, (source) => ({ ...source, transform: defaultTransform(source.kind, activeProject.output, source.mediaKind) })); return; }
-      }
-      const shifts: Record<string, [number, number]> = { ArrowLeft: [-delta, 0], ArrowRight: [delta, 0], ArrowUp: [0, -delta], ArrowDown: [0, delta] };
-      const shift = shifts[event.code];
-      if (shift) {
-        event.preventDefault();
-        // Alt+Arrow resizes (Right/Down grow, Left/Up shrink); plain Arrow moves. Shift = 10 px.
-        if (event.altKey && !modifier) context.resizeSelectedSources(shift[0], shift[1]);
-        else context.nudgeSelectedSources(shift[0], shift[1]);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // The gate is a ref object with a stable identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return {
-    hotkeyDraft, sceneSwitchHotkeyDraft, sourceVisibilityHotkeyDraft, hotkeyError, hotkeysWorking,
+    hotkeyDraft, sceneSwitchHotkeyDraft, sourceVisibilityHotkeyDraft, hotkeyError, registrationError, hotkeysWorking,
     applyHotkeys, captureHotkey, captureSceneSwitchHotkey, captureSourceVisibilityHotkey,
   };
 }

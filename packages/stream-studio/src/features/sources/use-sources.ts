@@ -52,6 +52,7 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     selectSource: selection.selectSource,
     selectSourceRow: selection.selectSourceRow,
     selectAllSources: selection.selectAllSources,
+    selectCanvasSources: selection.selectCanvasSources,
     clearSourceSelection: selection.clearSourceSelection,
     collapsedGroupIds: selection.collapsedGroupIds,
     setCollapsedGroupIds: selection.setCollapsedGroupIds,

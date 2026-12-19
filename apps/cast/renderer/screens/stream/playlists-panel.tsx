@@ -6,13 +6,14 @@ import { PlaylistIconPicker } from '@renderer/components/overlays/playlist-icon-
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { useSceneStatuses } from './scene-status';
+import { moveStreamRowFocus, useStreamRowShortcuts } from './stream-shortcuts';
 
 interface PlaylistEntry { id: string; name: string; icon?: string; sceneIds: readonly string[] }
 
 const playlistId = (playlist: PlaylistEntry) => playlist.id;
 
 /** Inside the ContextMenu.Root, which the trigger hook needs to find. */
-function PlaylistRowSurface({ playlist, selected, monitors, renameRef, iconRef, dragProps, onChoose, onRename, onEditingDone }: {
+function PlaylistRowSurface({ playlist, selected, monitors, renameRef, iconRef, dragProps, onChoose, onRename, onEditingDone, onDuplicate }: {
   playlist: PlaylistEntry;
   selected: boolean;
   monitors: readonly MonitorKind[];
@@ -22,16 +23,18 @@ function PlaylistRowSurface({ playlist, selected, monitors, renameRef, iconRef, 
   onChoose: () => void;
   onRename: (name: string) => void;
   onEditingDone: () => void;
+  onDuplicate: () => void;
 }) {
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger();
+  const shortcuts = useStreamRowShortcuts('playlist', playlist.id, () => renameRef.current?.startEditing(), onDuplicate, dragProps.onKeyDown as ListRowSurfaceProps['onKeyDown']);
   return (
     <ListRow density="compact" selected={selected} onClick={onChoose} surfaceRef={triggerRef} surfaceProps={{
       ...(dragProps as ListRowSurfaceProps),
       ...triggerHandlers,
+      ...shortcuts,
       onKeyDown: (event) => {
-        // Space lifts the row; Enter stays the row's select, and typing a name never drags it.
-        if (event.key !== 'Enter' && event.target === event.currentTarget) (dragProps.onKeyDown as ListRowSurfaceProps['onKeyDown'])?.(event);
-        triggerHandlers.onKeyDown(event);
+        shortcuts.onKeyDown(event);
+        if (!event.defaultPrevented && event.target === event.currentTarget) triggerHandlers.onKeyDown(event);
       },
     }}>
       <ListRow.Leading><span ref={iconRef} className="inline-flex"><PlaylistIcon icon={playlist.icon} /></span></ListRow.Leading>
@@ -81,7 +84,7 @@ function PlaylistRowItem({ playlist, selected, monitors, editing, canDelete, onC
   return (
     <div ref={containerRef} style={containerStyle}>
       <ContextMenu.Root>
-        <PlaylistRowSurface playlist={playlist} selected={selected} monitors={monitors} renameRef={renameRef} iconRef={iconRef} dragProps={handleProps} onChoose={onChoose} onRename={onRename} onEditingDone={onEditingDone} />
+        <PlaylistRowSurface playlist={playlist} selected={selected} monitors={monitors} renameRef={renameRef} iconRef={iconRef} dragProps={handleProps} onChoose={onChoose} onRename={onRename} onEditingDone={onEditingDone} onDuplicate={onDuplicate} />
         <ContextMenu.Portal>
           <ContextMenu.Menu>
             <ContextMenu.Item onSelect={() => onMove(-1)}>Move up</ContextMenu.Item>
@@ -101,11 +104,12 @@ function PlaylistRowItem({ playlist, selected, monitors, editing, canDelete, onC
 }
 
 /** The project's playlists: pick one to list its scenes, drag to reorder. New playlists open for naming. */
-export function PlaylistsPanel() {
+export function PlaylistsPanel({ newPlaylistId }: { newPlaylistId?: string | null }) {
   const { features } = useWorkbenchContext();
   const { playlists } = features;
   const confirm = useConfirm();
   const [editingId, setEditingId] = useState<string | null>(null);
+  useEffect(() => { if (newPlaylistId) setEditingId(newPlaylistId); }, [newPlaylistId]);
   const canDelete = playlists.playlists.length > 1;
   const statusesOf = useSceneStatuses();
   const monitorsOf = (playlist: PlaylistEntry) => [...new Set(playlist.sceneIds.flatMap(statusesOf))].sort().reverse();
@@ -134,7 +138,9 @@ export function PlaylistsPanel() {
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body>
-        <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2" aria-label="Playlists" viewportRole="list">
+        <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2" aria-label="Playlists" viewportRole="list"
+          viewportProps={{ 'data-shortcut-panel': 'stream-playlists', 'data-shortcut-selection': playlists.activePlaylistId, tabIndex: -1 }}
+          onViewportKeyDown={moveStreamRowFocus}>
           <SortableList.Root {...dnd}>
             {items.map((playlist, index) => (
               <PlaylistRowItem

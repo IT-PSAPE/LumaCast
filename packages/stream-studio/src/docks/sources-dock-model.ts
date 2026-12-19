@@ -171,8 +171,6 @@ export function buildSourceMenuEntries({ source, siblings, index }: SourceLocati
     const transformDisabled = !supportsSourceTransform(source) || !!source.locked;
     const atTop = index === siblings.length - 1;
     const atBottom = index === 0;
-    // The source-row keyboard shortcuts remain active globally; omit their
-    // display hints here so the point menu does not reserve a trailing column.
     const moveToTop = () => {
       if (onMoveSourceTo) { onMoveSourceTo(source.id, 'top'); return; }
       for (let i = index; i < siblings.length - 1; i += 1) onMoveSource(source.id, 1);

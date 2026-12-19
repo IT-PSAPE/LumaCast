@@ -87,7 +87,7 @@ export function SlideshowImageList({ images, onMove, onRemove }: SlideshowImageL
     }
 
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') cancelDrag();
+      if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.isComposing && !event.repeat) cancelDrag();
     }
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -108,6 +108,7 @@ export function SlideshowImageList({ images, onMove, onRemove }: SlideshowImageL
   };
 
   const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const target = event.key === 'ArrowUp' ? index - 1 : event.key === 'ArrowDown' ? index + 1 : null;
     if (target === null) return;
     event.preventDefault();

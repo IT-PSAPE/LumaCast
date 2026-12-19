@@ -19,6 +19,8 @@ export interface UseAppCommandsParams {
   startSelectedDestinations: () => void;
   setAboutDialogOpen: Dispatch<SetStateAction<boolean>>;
   setShortcutsDialogOpen: Dispatch<SetStateAction<boolean>>;
+  hostOwnsSettings: boolean;
+  working: boolean;
   /** Gate for in-window keyboard shortcuts; see `useStreamShortcuts`. */
   windowShortcutsEnabled: { readonly current: boolean };
 }
@@ -30,25 +32,21 @@ export interface UseAppCommandsParams {
  */
 export function useAppCommands({
   api, appName, platform, features, workbench, multiviewWindowOpen, setActionError, openSettings, startSelectedDestinations,
-  setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled,
+  setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled, hostOwnsSettings, working,
 }: UseAppCommandsParams) {
   const { workspace, sources, scenes, multiview, recording, streaming, replayBuffer } = features;
   const { project, setProjectValue } = workspace;
 
   const hotkeys = useHotkeys({
     api, project, setProjectValue, setActionError,
-    selectedSource: sources.selectedSource, nudgeSelectedSources: sources.nudgeSelectedSources, resizeSelectedSources: sources.resizeSelectedSources,
-    updateSource: sources.updateSource, fitSource: sources.fitSource,
-    stretchSource: sources.stretchSource, centerSource: sources.centerSource,
+    sources, working, updateSource: sources.updateSource,
     undoSceneEdit: workspace.undoSceneEdit, redoSceneEdit: workspace.redoSceneEdit,
-    pasteSource: sources.pasteSource, removeSelectedSource: sources.removeSelectedSource, copySelectedSource: sources.copySelectedSource,
-    sourceClipboardAvailable: sources.sourceClipboardAvailable, chooseScene: scenes.chooseScene,
+    chooseScene: scenes.chooseScene,
     startRecording: recording.startRecording, stopRecording: recording.stopRecording, isRecording: recording.isActive,
-    isActivelyRecording: recording.isActivelyRecording,
     stopStreaming: streaming.stopStreaming, isStreaming: streaming.isActive, openStreamDialog: startSelectedDestinations,
     startReplayBuffer: replayBuffer.startReplayBuffer, stopReplayBuffer: replayBuffer.stopReplayBuffer, saveReplay: replayBuffer.saveReplay,
     isReplayBufferActive: replayBuffer.isActive,
-    openSettings, windowShortcutsEnabled,
+    openSettings: hostOwnsSettings ? undefined : openSettings, windowShortcutsEnabled,
   });
 
   // Hooks must run on every render, including the loading and error states.

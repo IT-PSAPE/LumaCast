@@ -7,6 +7,7 @@ import { hasSceneDragData, readSceneDragData } from './scene-drag';
 import { playlistSceneMenu } from './scene-menu';
 import { useSceneStatuses } from './scene-status';
 import { StreamSceneThumbnail } from './stream-thumbnails';
+import { moveStreamRowFocus, useStreamRowShortcuts } from './stream-shortcuts';
 
 const sceneId = (scene: StreamScene) => scene.id;
 
@@ -28,19 +29,22 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
     if (confirmed) scenes.deleteScenes([scene.id]);
   }
 
+  const rename = () => setRenaming(true);
+  const duplicate = () => void scenes.duplicateActiveScene(scene.id);
   const menuEntries = playlistSceneMenu({
     otherPlaylists: playlists.playlists.filter((playlist) => playlist.id !== playlists.activePlaylistId && !playlist.sceneIds.includes(scene.id)),
     canTransition: program.canTransition(scene.id),
     canDelete: runtime.project.scenes.length > 1,
     onTransition: () => scenes.transitionScene(scene.id),
-    onRename: () => setRenaming(true),
-    onDuplicate: () => void scenes.duplicateActiveScene(scene.id),
+    onRename: rename,
+    onDuplicate: duplicate,
     onAddToPlaylist: (playlistId) => playlists.addSceneToPlaylist(scene.id, playlistId),
     onRemoveFromPlaylist: () => playlists.removeSceneFromPlaylist(scene.id),
     onDelete: () => { void requestDelete(); },
   });
 
   const dragProps = handleProps as NonNullable<SceneTileProps['surfaceProps']>;
+  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, duplicate, dragProps.onKeyDown);
   return (
     <div ref={containerRef} style={containerStyle}>
       <SceneTile
@@ -49,11 +53,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
         statuses={statusesOf(scene.id)}
         selected={scene.id === runtime.project.activeSceneId}
         menuEntries={menuEntries}
-        surfaceProps={renaming ? undefined : {
-          ...dragProps,
-          // Space lifts the tile; Enter stays its click, which previews the scene.
-          onKeyDown: (event) => { if (event.key !== 'Enter') dragProps.onKeyDown?.(event); },
-        }}
+        surfaceProps={renaming ? undefined : { ...dragProps, ...shortcuts }}
         onSelect={() => scenes.chooseScene(scene.id)}
         onActivate={() => scenes.transitionScene(scene.id)}
         nameSlot={renaming
@@ -96,7 +96,7 @@ function ScenesElsewhere() {
 
 /** The active playlist's scenes in air order. Click previews a scene, double-click transitions to it, drag reorders. */
 export function ScenesPanel() {
-  const { features } = useWorkbenchContext();
+  const { features, runtime } = useWorkbenchContext();
   const { scenes, playlists } = features;
   const { items, dnd } = useSortableOrder({
     items: playlists.activeScenes,
@@ -136,7 +136,9 @@ export function ScenesPanel() {
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false); }}
         onDrop={handleDrop}
       >
-        <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2" aria-label="Scenes" viewportRole="list">
+        <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2" aria-label="Scenes" viewportRole="list"
+          viewportProps={{ 'data-shortcut-panel': 'stream-scenes', 'data-shortcut-selection': runtime.project.activeSceneId, tabIndex: -1 }}
+          onViewportKeyDown={moveStreamRowFocus}>
           {items.length === 0
             ? <EmptyState.Root fill><EmptyState.Title>No scenes in this playlist</EmptyState.Title></EmptyState.Root>
             : (

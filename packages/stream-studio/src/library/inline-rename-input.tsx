@@ -42,6 +42,8 @@ export function InlineRenameInput({ value, label, maxLength = 120, onCommit, onC
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         event.stopPropagation();
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
+          || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return;
         if (event.key === 'Enter') { event.preventDefault(); settle(true); }
         else if (event.key === 'Escape') { event.preventDefault(); settle(false); }
       }}

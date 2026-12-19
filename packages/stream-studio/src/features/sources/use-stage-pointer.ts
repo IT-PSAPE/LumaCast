@@ -95,6 +95,7 @@ export function useStagePointer(params: UseSourcesParams, selection: SourceSelec
       ? [source.transform]
       : selectedMovableTransforms(scene.sources, nextSelected, movableSourceIds);
     dragging.current = {
+      historyGroup: crypto.randomUUID(),
       pointerId: event.pointerId,
       sourceId: source.id,
       sourceIds: nextSelected,
@@ -164,7 +165,7 @@ export function useStagePointer(params: UseSourcesParams, selection: SourceSelec
           return { ...scene, sources };
         });
         return changed ? { ...current, scenes } : current;
-      });
+      }, { historyGroup: activeDrag.historyGroup, historyLabel: 'move source' });
       return;
     }
     const originTransform = {
@@ -205,7 +206,7 @@ export function useStagePointer(params: UseSourcesParams, selection: SourceSelec
           ...(cropResult ? { crop: cropResult.crop } : {}),
         })) }
         : scene),
-    }));
+    }), { historyGroup: activeDrag.historyGroup, historyLabel: activeDrag.cropMode ? 'crop source' : 'resize source' });
   };
 
   const handleStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {

@@ -1,5 +1,5 @@
 import {
-  useRef, useState,
+  useLayoutEffect, useRef, useState,
   type CSSProperties, type Dispatch, type JSX, type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction,
 } from 'react';
@@ -133,6 +133,7 @@ export function SourcesDock({
   const [propertiesOpenForId, setPropertiesOpenForId] = useState<string | null>(null);
   const [lastSelectedSourceId, setLastSelectedSourceId] = useState<string | null>(selectedSource?.id ?? null);
   const contextMenu = usePointContextMenu();
+  const treeRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const { dragId, dropIndicator, didDragRef, handleRowPointerDown, cancelDrag } = useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs, onMoveSource, onReorderSources });
   const skipRenameBlurRef = useRef(false);
@@ -146,13 +147,26 @@ export function SourcesDock({
   const currentFocusId = focusedId && orderedVisibleIds.includes(focusedId)
     ? focusedId
     : (selectedSource && orderedVisibleIds.includes(selectedSource.id) ? selectedSource.id : (orderedVisibleIds[0] ?? null));
+  const selectedSourceId = selectedSource?.id ?? null;
+  // Paste/duplicate can select a new row while the old row is still focused.
+  // Follow that selection only when focus was already in the source tree.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (!selectedSourceId || !treeRef.current?.contains(active)
+      || (active !== treeRef.current && !active?.matches('[role="treeitem"][aria-selected="false"]'))) return;
+    const selectedRow = rowRefs.current.get(selectedSourceId);
+    if (selectedRow) {
+      selectedRow.focus({ preventScroll: true });
+      selectedRow.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [selectedSourceId]);
+
   const contextLocation = contextSourceId ? locateSource(sources, contextSourceId) : null;
 
   // Properties only open via an explicit action (a row double-click or a
   // menu's Properties/Filters item — see `showSourceProperties`/`showSourceFilters`).
   // Selecting a different source than the one it was opened for closes it, so
   // re-selecting that original source later doesn't silently reopen it.
-  const selectedSourceId = selectedSource?.id ?? null;
   if (selectedSourceId !== lastSelectedSourceId) {
     if (propertiesOpenForId !== null && propertiesOpenForId === lastSelectedSourceId) setPropertiesOpenForId(null);
     setLastSelectedSourceId(selectedSourceId);
@@ -177,6 +191,7 @@ export function SourcesDock({
   };
 
   const beginRename = (source: StreamSource) => {
+    skipRenameBlurRef.current = false;
     setFocusedId(source.id);
     setRenamingId(source.id);
     setRenameValue(source.name);
@@ -201,22 +216,32 @@ export function SourcesDock({
   };
 
   const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLElement>, source: StreamSource) => {
-    if (renamingId) return;
-    if (event.key === 'Escape' && cancelDrag()) {
+    if (renamingId || event.target !== event.currentTarget || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.altKey || event.nativeEvent.getModifierState('AltGraph')) return;
+    const modifier = properties.platform === 'darwin' ? event.metaKey : event.ctrlKey;
+    const other = properties.platform === 'darwin' ? event.ctrlKey : event.metaKey;
+    if (other || (modifier && event.shiftKey)) return;
+    if (!modifier && !event.shiftKey && event.key === 'Escape' && cancelDrag()) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    if (event.key === 'F2') {
+    if (dragId || properties.working) return;
+    if (!modifier && !event.shiftKey && !event.repeat && event.key === 'Enter') {
+      event.preventDefault();
+      selectPlain(source.id);
+      return;
+    }
+    if (!modifier && !event.shiftKey && !event.repeat && event.key === 'F2') {
       event.preventDefault();
       event.stopPropagation();
       beginRename(source);
       return;
     }
-    const modifier = event.ctrlKey || event.metaKey;
     if (modifier && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) return;
       const location = locateSource(sources, source.id);
       const displayIds = location ? [...location.siblings].reverse().map((sibling) => sibling.id) : [];
       const at = displayIds.indexOf(source.id);
@@ -289,7 +314,21 @@ export function SourcesDock({
             density="compact"
             selected={isSelected}
             actions="always"
-            surfaceRef={(el) => { if (el) rowRefs.current.set(source.id, el as HTMLDivElement); else rowRefs.current.delete(source.id); }}
+            surfaceRef={(el) => {
+              if (el) {
+                rowRefs.current.set(source.id, el as HTMLDivElement);
+                return;
+              }
+              const row = rowRefs.current.get(source.id);
+              rowRefs.current.delete(source.id);
+              // Cutting or grouping removes the focused row. Keep the tree
+              // available for the next command unless focus has moved elsewhere.
+              if (row === document.activeElement) queueMicrotask(() => {
+                const tree = treeRef.current;
+                if (!tree || row.isConnected || document.activeElement !== document.body) return;
+                (tree.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? tree).focus();
+              });
+            }}
             surfaceProps={{
               role: 'treeitem',
               'aria-current': undefined,
@@ -299,6 +338,7 @@ export function SourcesDock({
               'aria-describedby': statusDescription ? `source-status-${source.id}` : undefined,
               tabIndex: source.id === currentFocusId ? 0 : -1,
               className: cn('cursor-grab select-none', dragId === source.id && 'cursor-grabbing opacity-50'),
+              onFocus: (event) => { if (event.target === event.currentTarget) setFocusedId(source.id); },
               onClick: (event) => {
                 if (didDragRef.current) { didDragRef.current = false; event.preventDefault(); return; }
                 onSelectSourceRow(event, source.id);
@@ -330,8 +370,14 @@ export function SourcesDock({
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => {
                         event.stopPropagation();
-                        if (event.key === 'Enter') { event.preventDefault(); commitRename(source); }
-                        else if (event.key === 'Escape') { event.preventDefault(); cancelRename(); }
+                        if (event.nativeEvent.isComposing || event.repeat || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+                        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+                        event.preventDefault();
+                        if (event.key === 'Enter') commitRename(source);
+                        else cancelRename();
+                        queueMicrotask(() => {
+                          if (document.activeElement === document.body) rowRefs.current.get(source.id)?.focus();
+                        });
                       }}
                       onBlur={() => {
                         if (skipRenameBlurRef.current) { skipRenameBlurRef.current = false; return; }
@@ -375,8 +421,20 @@ export function SourcesDock({
     onProperties={showSourceProperties} onFilters={showSourceFilters} />;
   const body = (
     <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
-      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex: the focusable treeitem rows own focus; this handler only handles Select All / Clear keys bubbling from them */}
-      <div className={cn('dock-list-root px-1.5 py-1', isEmpty && 'flex grow flex-col')} role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
+      <div ref={treeRef} data-shortcut-panel="stream-sources" data-source-dragging={dragId || undefined}
+        tabIndex={isEmpty ? 0 : -1} className={cn('dock-list-root px-1.5 py-1 focus-visible:ring-2 focus-visible:ring-focus-ring', isEmpty && 'flex grow flex-col')}
+        role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={(event) => {
+          if (dragId || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.altKey || event.shiftKey
+            || (properties.platform === 'darwin' ? event.ctrlKey : event.metaKey)
+            || (event.target !== event.currentTarget && (event.target as HTMLElement).getAttribute('role') !== 'treeitem')) return;
+          if (event.target === event.currentTarget && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault();
+            const id = event.key === 'ArrowDown' ? orderedVisibleIds[0] : orderedVisibleIds.at(-1);
+            if (id) { setFocusedId(id); selectPlain(id); rowRefs.current.get(id)?.focus(); }
+            return;
+          }
+          handleSelectionKeys(event);
+        }}>
         {isEmpty && (
           <EmptyState.Root fill className="min-h-fit">
             <EmptyState.Icon><StackSimple className="size-icon-lg" /></EmptyState.Icon>

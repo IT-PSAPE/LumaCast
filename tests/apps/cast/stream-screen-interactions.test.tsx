@@ -38,9 +38,11 @@ vi.mock('@lumacast/stream-studio', async () => {
   return {
     ...tiles, ...rename, ...library, sourceIcon, MONITOR_LABELS, MONITOR_TONES,
     useWorkbenchContext: () => fixture.workbench,
+    streamSourceTarget: () => null,
     useStreamStudio: () => ({ ...fixture.studio, fileDrop: fixture.drop }),
     SceneThumbnail: thumbnail, SourceThumbnail: thumbnail,
-    MonitorStage: ({ view }: { view: string }) => createElement('div', { 'data-testid': 'monitor', 'data-view': view }),
+    MonitorStage: ({ view }: { view: string }) => createElement('div', { 'data-testid': 'monitor', 'data-view': view,
+      'data-stream-preview': view === 'program' ? undefined : fixture.workbench.runtime.project.activeSceneId, tabIndex: 0 }),
     FileDropOverlay: ({ sceneName }: { sceneName: string }) => createElement('div', { role: 'status' }, 'Drop ' + sceneName),
     ChannelAddMenu: () => createElement('button', null, 'Add channel'),
     ChannelList: ({ onOpenSettings, recordingWrittenBytes, freeDiskBytes }: {
@@ -77,6 +79,7 @@ import { SceneBin } from '../../../apps/cast/renderer/screens/stream/scene-bin';
 import { SourceBin } from '../../../apps/cast/renderer/screens/stream/source-bin';
 import { hasSceneDragData, readSceneDragData, writeSceneDragData } from '../../../apps/cast/renderer/screens/stream/scene-drag';
 import { BinControlsProvider } from '../../../apps/cast/renderer/components/controls/bin-controls';
+import { installShortcutPreflight } from '../../../apps/cast/renderer/application/shortcut-preflight';
 
 function makeWorkbench() {
   const project = createDefaultProject('darwin');
@@ -92,9 +95,11 @@ function makeWorkbench() {
   const activePlaylist = { id: 'one', name: 'First playlist', sceneIds: ['preview'] };
   const playlists = [activePlaylist, { id: 'two', name: 'Second playlist', sceneIds: ['live', 'extra'] }];
   return {
+    platform: 'darwin', working: false,
     runtime: { project: updatedProject, runtimeDraftProject: updatedProject, activeScene: scenes[1]!, liveScene: scenes[0]!,
       videoElements: new Map(), imageElements: new Map(), onThumbnailVisibilityChange: vi.fn() },
     features: {
+      workspace: { undoAvailable: false, redoAvailable: false, undoLabel: 'Undo', redoLabel: 'Redo', undoSceneEdit: vi.fn(), redoSceneEdit: vi.fn() },
       scenes: { transition: null, chooseScene: actions.chooseScene, transitionScene: actions.transitionScene,
         addScene: actions.addScene, renameScene: actions.renameScene,
         duplicateActiveScene: actions.duplicateActiveScene, deleteScenes: actions.deleteScenes,
@@ -123,6 +128,140 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe('Stream screen and library', () => {
+  it('routes complete page shortcuts only to the visible Stream screen, away from text and overlays', async () => {
+    actions.addPlaylist.mockReturnValueOnce('two');
+    const screenView = render(<StreamScreen onOpenSettings={actions.openSettings} />);
+    const monitor = screen.getByTestId('monitor');
+    const press = (key: string, options: KeyboardEventInit) => fireEvent.keyDown(document.activeElement!, { key, ...options });
+    press('™', { altKey: true, code: 'Digit2' });
+    expect(monitor.dataset.view).toBe('preview');
+    press('1', { altKey: true, shiftKey: true });
+    expect(monitor.dataset.view).toBe('preview');
+    press('1', { altKey: true });
+    expect(monitor.dataset.view).toBe('studio');
+    press('n', { ctrlKey: true });
+    press('n', { metaKey: true, ctrlKey: true });
+    press('n', { metaKey: true, shiftKey: true });
+    press('n', { metaKey: true, repeat: true });
+    press('n', { metaKey: true, isComposing: true });
+    const panel = screen.getByLabelText('Stream library');
+    panel.focus();
+    press('f', { metaKey: true });
+    expect(document.activeElement).toBe(within(panel).getByRole('textbox', { name: 'Search' }));
+    press('n', { metaKey: true });
+    monitor.focus();
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    document.body.append(modal);
+    press('n', { metaKey: true });
+    modal.remove();
+    expect(actions.addScene).not.toHaveBeenCalled();
+    press('n', { metaKey: true });
+    expect(actions.addScene).toHaveBeenCalledOnce();
+    press('P', { metaKey: true, shiftKey: true });
+    expect(actions.addPlaylist).toHaveBeenCalledOnce();
+    expect(await screen.findByLabelText('Rename playlist Second playlist')).toBe(document.activeElement);
+    screenView.unmount();
+    press('n', { metaKey: true });
+    expect(actions.addScene).toHaveBeenCalledOnce();
+  });
+
+  it('uses Control on Windows and drops overlapping shortcuts before they can preview a scene', () => {
+    fixture.workbench.platform = 'win32';
+    render(<StreamScreen onOpenSettings={actions.openSettings} />);
+    const tile = within(screen.getByLabelText('Stream library')).getByRole('button', { name: 'Extra scene' });
+    tile.focus();
+    fireEvent.keyDown(tile, { key: 'n', metaKey: true });
+    expect(actions.addScene).not.toHaveBeenCalled();
+    fireEvent.keyDown(tile, { key: 'n', ctrlKey: true });
+    expect(actions.addScene).toHaveBeenCalledOnce();
+    const uninstall = installShortcutPreflight();
+    try {
+      const space = { key: ' ', code: 'Space' };
+      const create = { key: 'n', code: 'KeyN', ctrlKey: true };
+      fireEvent.keyDown(tile, space);
+      fireEvent.keyDown(tile, create);
+      fireEvent.keyUp(tile, create);
+      fireEvent.keyUp(tile, space);
+      expect(actions.addScene).toHaveBeenCalledOnce();
+      fireEvent.keyDown(tile, space);
+      expect(actions.chooseScene).not.toHaveBeenCalled();
+      fireEvent.keyUp(tile, space);
+      expect(actions.chooseScene).toHaveBeenCalledWith('extra');
+    } finally {
+      uninstall();
+    }
+  });
+
+  it('transitions only the focused, current, eligible Preview with Studio mode on', () => {
+    render(<StreamScreen onOpenSettings={actions.openSettings} />);
+    const monitor = screen.getByTestId('monitor');
+    const { runtime, features } = fixture.workbench;
+    const transition = (options: KeyboardEventInit = {}) => fireEvent.keyDown(monitor, { key: 'Enter', metaKey: true, ...options });
+    transition();
+    monitor.focus();
+    transition({ shiftKey: true });
+    transition({ repeat: true });
+    transition({ isComposing: true });
+    transition({ ctrlKey: true });
+    transition({ metaKey: false });
+    features.scenes.transition = {} as never;
+    transition();
+    features.scenes.transition = null;
+    runtime.project.studioMode = false;
+    transition();
+    runtime.project.studioMode = true;
+    runtime.project.activeSceneId = 'live';
+    transition();
+    monitor.dataset.streamPreview = 'live';
+    transition();
+    expect(actions.transitionScene).not.toHaveBeenCalled();
+    monitor.dataset.streamPreview = runtime.project.activeSceneId = 'preview';
+    transition();
+    expect(actions.transitionScene).toHaveBeenCalledOnce();
+  });
+
+  it('navigates and edits the focused playlist or scene without taking it live', () => {
+    const { runtime, features } = fixture.workbench;
+    features.playlists.activeScenes.push(runtime.project.scenes[2]!);
+    features.playlists.activePlaylist.sceneIds.push('extra');
+    render(<><PlaylistsPanel /><ScenesPanel /></>);
+    const playlists = screen.getByRole('list', { name: 'Playlists' });
+    const second = within(playlists).getByText('Second playlist').closest<HTMLElement>('[role=button]')!;
+    playlists.focus();
+    fireEvent.keyDown(playlists, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: 'd', metaKey: true });
+    expect(actions.duplicatePlaylist).toHaveBeenCalledWith('two');
+    fireEvent.keyDown(second, { key: 'F2' });
+    const rename = screen.getByLabelText('Rename playlist Second playlist');
+    fireEvent.keyDown(rename, { key: 'd', metaKey: true });
+    expect(actions.duplicatePlaylist).toHaveBeenCalledOnce();
+    fireEvent.keyDown(rename, { key: 'Escape' });
+    const first = screen.getByRole('button', { name: /Preview scene, in Preview/ });
+    const extra = screen.getByRole('button', { name: 'Extra scene' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(extra);
+    fireEvent.keyDown(extra, { key: 'd', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(extra, { key: 'd', metaKey: true, repeat: true });
+    expect(actions.duplicateActiveScene).not.toHaveBeenCalled();
+    fireEvent.keyDown(extra, { key: 'd', metaKey: true });
+    expect(actions.duplicateActiveScene).toHaveBeenCalledWith('extra');
+    expect(fireEvent.keyDown(extra, { key: ' ', code: 'Space', metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(extra, { key: 'Enter', metaKey: true })).toBe(false);
+    fireEvent.keyDown(extra, { key: 'F2' });
+    const field = screen.getByLabelText('Rename scene Extra scene');
+    fireEvent.change(field, { target: { value: 'After' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(actions.renameScene).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(actions.renameScene).toHaveBeenCalledWith('extra', 'After');
+    expect(actions.chooseScene).not.toHaveBeenCalled();
+    expect(actions.choosePlaylist).not.toHaveBeenCalled();
+    expect(actions.transitionScene).not.toHaveBeenCalled();
+  });
+
   it('shows startup and failure states with retry before rendering the screen', () => {
     fixture.studio.ready = false;
     const view = render(<StreamScreen onOpenSettings={actions.openSettings} />);

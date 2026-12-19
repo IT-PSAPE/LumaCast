@@ -70,6 +70,7 @@ export interface UseStreamingResult {
   openStreamDialog: () => void;
   streamServiceSettings: StreamServiceSettings;
   streamServiceSettingsLoaded: boolean;
+  retryStreamServiceSettings: (() => void) | null;
   setStreamServiceSettings: Dispatch<SetStateAction<StreamServiceSettings>>;
   /** Registers the visible settings draft to be committed before a shutdown save. */
   registerSettingsCommit: (commit: () => void | Promise<void>) => () => void;
@@ -111,6 +112,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     setStreamServiceSettingsState(next);
   }, []);
   const [streamServiceSettingsLoaded, setStreamServiceSettingsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retryLoad = useCallback(() => {
+    setLoadFailed(false);
+    setAttempt(value => value + 1);
+  }, []);
 
   const streaming = useRef(new Map<string, ActiveStreaming>());
   const zoomStreaming = useRef<ActiveZoomStreaming | null>(null);
@@ -152,10 +159,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       setStreamServiceSettings(settings);
       setStreamServiceSettingsLoaded(true);
     }).catch((error) => {
-      if (active) setActionError(`Stream service settings could not be loaded: ${friendlyError(error)}`);
+      if (!active) return;
+      setLoadFailed(true);
+      setActionError(`Stream service settings could not be loaded: ${friendlyError(error)}`);
     });
     return () => { active = false; };
-  }, [api, setActionError, setStreamServiceSettings]);
+  }, [api, attempt, setActionError, setStreamServiceSettings]);
 
   const saveSettings = useCallback((): Promise<void> => {
     if (!streamServiceSettingsLoadedRef.current) return Promise.resolve();
@@ -527,7 +536,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       ...(zoomStreaming.current?.started ? [['zoom', zoomStreaming.current.startedAt]] : []),
     ]), reconnectCount, streamHealth,
     streamDialogOpen, setStreamDialogOpen, openStreamDialog,
-    streamServiceSettings, streamServiceSettingsLoaded, setStreamServiceSettings, streamServiceLabel, registerSettingsCommit, flushSettings,
+    streamServiceSettings, streamServiceSettingsLoaded, retryStreamServiceSettings: loadFailed ? retryLoad : null,
+    setStreamServiceSettings, streamServiceLabel, registerSettingsCommit, flushSettings,
     cancelPendingStarts: () => { for (const id of startingOutputs.current) stopStreaming(id); },
     startStreaming, startPreparedStreaming, stopStreaming, goLive, goLiveForService, startSelectedDestinations,
     isActive: () => streaming.current.size > 0 || zoomStreaming.current !== null || startingOutputs.current.size > 0,

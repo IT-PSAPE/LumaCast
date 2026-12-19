@@ -6,6 +6,7 @@ import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source/so
 export const SNAP_TOLERANCE_CSS_PX = 6;
 
 export interface SourceCanvasDrag {
+  historyGroup: string;
   pointerId: number;
   sourceId: string;
   sourceIds: string[];

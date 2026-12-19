@@ -113,7 +113,8 @@ export function useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs,
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && dragStateRef.current) {
+      if (event.key === 'Escape' && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.isComposing && !event.repeat && dragStateRef.current) {
+        event.preventDefault();
         dragStateRef.current = null;
         setDragId(null);
         setDropIndicator(null);

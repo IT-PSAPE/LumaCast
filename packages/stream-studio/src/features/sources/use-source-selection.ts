@@ -2,7 +2,7 @@ import { useRef, useState, type Dispatch, type SetStateAction, type MutableRefOb
 import { resolveSelection } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
 import { canGroupSourceSiblings, flattenSourceNodes, type StreamScene, type StreamSource } from '@lumacast/stream-model';
-import { sourceRowOrder } from '../../source/source-selection';
+import { isSourceTransformableInTree, sourceRowOrder } from '../../source/source-selection';
 import { sameSnapGuides } from './source-stage-geometry';
 import type { SourceSelectionEvent } from './types';
 
@@ -20,6 +20,7 @@ export interface SourceSelection {
   selectSource: (sourceId: string | null) => void;
   selectSourceRow: (event: SourceSelectionEvent, sourceId: string) => void;
   selectAllSources: () => void;
+  selectCanvasSources: () => void;
   clearSourceSelection: () => void;
 }
 
@@ -65,6 +66,12 @@ export function useSourceSelection(activeScene: StreamScene | null): SourceSelec
     commitSelection(next, visibleIds.at(-1) ?? hiddenSelected.at(-1) ?? null, visibleIds[0] ?? null);
   };
 
+  const selectCanvasSources = () => {
+    if (!activeScene) return;
+    const ids = sourceRowOrder(activeScene.sources).filter((id) => isSourceTransformableInTree(activeScene.sources, id));
+    commitSelection(ids, ids.at(-1) ?? null, ids[0] ?? null);
+  };
+
   const clearSourceSelection = () => selectSource(null);
 
   const selectedSource = activeScene ? flattenSourceNodes(activeScene.sources).find((source) => source.id === selectedSourceId) ?? null : null;
@@ -72,6 +79,6 @@ export function useSourceSelection(activeScene: StreamScene | null): SourceSelec
 
   return {
     selectedSourceId, selectedSourceIds, selectedSource, snapGuides, selectionAnchorId, collapsedGroupIds, setCollapsedGroupIds,
-    canGroupSelectedSources, publishSnapGuides, commitSelection, selectSource, selectSourceRow, selectAllSources, clearSourceSelection,
+    canGroupSelectedSources, publishSnapGuides, commitSelection, selectSource, selectSourceRow, selectAllSources, selectCanvasSources, clearSourceSelection,
   };
 }

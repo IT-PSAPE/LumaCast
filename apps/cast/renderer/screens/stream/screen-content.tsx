@@ -7,6 +7,7 @@ import { PlaylistsPanel } from './playlists-panel';
 import { RightPanel } from './right-panel';
 import { ScenesPanel } from './scenes-panel';
 import { StreamSourcesProvider } from './stream-sources-context';
+import { useStreamPageShortcuts } from './stream-shortcuts';
 import { useStoredChoice } from './use-stored-choice';
 
 const VIEWS = ['live', 'edit'] as const satisfies readonly StreamView[];
@@ -14,6 +15,7 @@ const VIEWS = ['live', 'edit'] as const satisfies readonly StreamView[];
 /** Playlists and scenes on the left, Preview and Program in the centre with the library under them, Mixer, Channel or Sources on the right. */
 export function StreamScreenContent({ onOpenSettings }: { onOpenSettings: (page: StreamSettingsPageId) => void }) {
   const [view, setView] = useStoredChoice<StreamView>('lumacast.stream.view', VIEWS);
+  const newPlaylistId = useStreamPageShortcuts(setView);
 
   return (
     <ConnectedSourcesDock includeReferencedSourceProperties chrome={(sources) => (
@@ -22,7 +24,7 @@ export function StreamScreenContent({ onOpenSettings }: { onOpenSettings: (page:
           <SplitPanel.Segment id="stream-left" defaultSize={270} minSize={220} maxSize={420} collapsible>
             <SplitPanel.Panel splitId="stream-left" orientation="vertical" className="h-full">
               <SplitPanel.Segment id="stream-playlists" defaultSize={180} minSize={96}>
-                <PanelErrorBoundary region="Playlists"><PlaylistsPanel /></PanelErrorBoundary>
+                <PanelErrorBoundary region="Playlists"><PlaylistsPanel newPlaylistId={newPlaylistId} /></PanelErrorBoundary>
               </SplitPanel.Segment>
               <SplitPanel.Segment id="stream-scenes" fill defaultSize={420} minSize={120}>
                 <PanelErrorBoundary region="Scenes"><ScenesPanel /></PanelErrorBoundary>

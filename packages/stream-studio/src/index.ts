@@ -8,6 +8,7 @@ export { StreamStudioProvider } from './application/stream-studio-provider';
 export { useStreamFigures, useStreamStudio } from './application/stream-studio-context';
 export { useStreamApplicationMenu } from './application/use-stream-application-menu';
 export { useStreamShortcuts } from './application/use-stream-shortcuts';
+export { streamSourceTarget } from './features/hotkeys';
 export { useWorkbenchContext } from './application/workbench-context';
 export type { WorkbenchContextValue } from './application/workbench-context';
 export { SettingsDialogContainer } from './application/settings-dialog-container';

@@ -59,8 +59,6 @@ export interface UseRecordingResult {
   handleRecordingFilenameBlur: (filenameFormat: string) => Promise<void>;
   /** Whether a recording is currently in progress — feeds `useWorkspace`'s collection/profile-switch gate. */
   isActive: () => boolean;
-  /** Whether a recording is actively writing right now (false while paused, unlike `isActive`) — feeds the Ctrl+Shift+R hotkey. */
-  isActivelyRecording: () => boolean;
 }
 
 /** Program-output recording: start/pause/resume/stop, the recordings folder/remux actions, and recording preferences. Mirrors the former inline App.tsx implementation exactly. */
@@ -384,6 +382,5 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     showRecordingsFolder, recoveryFiles, recoverRecordingFile, discardRecoveryFile, dismissRecoveryFiles: () => setRecoveryFiles([]), remuxRecording, chooseRecordingDirectory, useDefaultRecordingDirectory,
     handleRecordingFilenameBlur,
     isActive: () => recording.current !== null,
-    isActivelyRecording: () => recording.current?.channels.some(({ recorder }) => recorder.state === 'recording') ?? false,
   };
 }

@@ -2,6 +2,8 @@ import { type Dispatch, type RefObject, type SetStateAction, type PointerEvent a
 import { type SelectionModifiers } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
 import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
+import type { SceneHistoryOptions } from '../../shared/scene-history';
+import type { SourceShortcutActions } from '../../source/source-shortcuts';
 import type { FileDropTarget } from './file-drop-target';
 
 export type SourceSelectionEvent = Pick<SelectionModifiers, 'shiftKey' | 'metaKey' | 'ctrlKey'> & { type?: string };
@@ -15,9 +17,10 @@ export interface UseSourcesParams {
   allSources: StreamSource[];
   activeScene: StreamScene | null;
   liveScene: StreamScene | null;
+  programProject: StreamProject | null;
   /** Runtime IDs visible in the committed Program snapshot. */
   programSourceIds?: ReadonlySet<string>;
-  setProjectValue: (update: (current: StreamProject) => StreamProject) => void;
+  setProjectValue: (update: (current: StreamProject) => StreamProject, options?: SceneHistoryOptions) => void;
   setActionError: (message: string) => void;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
@@ -40,26 +43,18 @@ export interface UseSourcesParams {
   clearNoiseSuppressionPreference: (sourceId: string) => void;
 }
 
-export interface UseSourcesResult {
+export interface UseSourcesResult extends SourceShortcutActions {
   selectedSourceId: string | null;
-  selectedSourceIds: string[];
-  selectedSource: StreamSource | null;
   snapGuides: SourceSnapGuide[];
   selectSource: (sourceId: string | null) => void;
   selectSourceRow: (event: SourceSelectionEvent, sourceId: string) => void;
-  selectAllSources: () => void;
-  clearSourceSelection: () => void;
-  collapsedGroupIds: string[];
   setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
-  canGroupSelectedSources: boolean;
 
   sourceMenuOpen: boolean;
-  setSourceMenuOpen: Dispatch<SetStateAction<boolean>>;
   sourceActionsMenuOpen: boolean;
   setSourceActionsMenuOpen: Dispatch<SetStateAction<boolean>>;
   sourceMenuTriggerRef: RefObject<HTMLButtonElement | null>;
   sourceActionsTriggerRef: RefObject<HTMLButtonElement | null>;
-  sourceClipboardAvailable: boolean;
 
   browserDialogOpen: boolean;
   setBrowserDialogOpen: Dispatch<SetStateAction<boolean>>;
@@ -84,10 +79,6 @@ export interface UseSourcesResult {
   updateTextStyle: (sourceId: string, update: (style: StreamTextStyle) => StreamTextStyle) => void;
   toggleSourceLock: (sourceId: string) => void;
   updateSourceTransform: (sourceId: string, key: keyof StreamSource['transform'], rawValue: string) => void;
-  fitSource: (source: StreamSource) => void;
-  centerSource: (source: StreamSource) => void;
-  resetSourceTransform: (source: StreamSource) => void;
-  stretchSource: (source: StreamSource) => void;
   updateCaptureCursorMode: (sourceId: string, cursorMode: StreamSource['cursorMode']) => Promise<void>;
   updateSourceSettings: (sourceId: string, settings: Pick<StreamSource, 'volume' | 'muted'>) => void;
   updateSourceMonitoring: (sourceId: string, audioMonitoring: AudioMonitoring) => void;
@@ -103,16 +94,9 @@ export interface UseSourcesResult {
   restartMediaPlayback: (sourceId: string) => void;
   stopMediaPlayback: (sourceId: string) => void;
 
-  removeSelectedSource: () => void;
-  nudgeSelectedSources: (dx: number, dy: number) => void;
-  resizeSelectedSources: (dw: number, dh: number) => void;
-  copySelectedSource: (sourceId?: string) => void;
-  pasteSource: () => Promise<void>;
   moveSource: (sourceId: string, direction: -1 | 1) => void;
   moveSourceTo: (sourceId: string, position: 'top' | 'bottom') => void;
   onReorderSources: (parentId: string | null, orderedIds: string[]) => void;
-  groupSelectedSources: () => void;
-  ungroupSelectedSource: (sourceId?: string) => void;
 
   handleStagePointerDown: (event: ReactPointerEvent<HTMLDivElement>, scene: StreamScene) => void;
   handleStagePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;

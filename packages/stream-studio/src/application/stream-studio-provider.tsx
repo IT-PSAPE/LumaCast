@@ -128,6 +128,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     setActionError,
     working,
     setWorking,
+    getProgramProject: () => program.programProject,
     isOutputActive: () => recording.isActive() || streaming.isActive() || replayBuffer.isActive() || ndi.starting || ndi.sending || ndi.stopping,
     flushSettings: () => streaming.flushSettings(),
     drainRecordings: async () => {
@@ -218,7 +219,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   });
 
   const sources = useSources({
-    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, setProjectValue, setActionError, working, setWorking,
+    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, programProject: program.programProject, setProjectValue, setActionError, working, setWorking,
     videoElements: editor.videoElements, imageElements: editor.imageElements, mediaElements: editor.mediaElements, programSourceIds,
     runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
     applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
@@ -297,7 +298,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const { hotkeys, appMenus } = useAppCommands({
     api, appName, platform, workbench, multiviewWindowOpen, setActionError, openSettings: () => openSettings(), startSelectedDestinations,
-    setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled,
+    setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled, working, hostOwnsSettings: Boolean(onOpenSettings),
     features: { workspace, sources, scenes, multiview, recording, streaming, replayBuffer },
   });
 

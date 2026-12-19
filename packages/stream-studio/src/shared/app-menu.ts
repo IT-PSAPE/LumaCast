@@ -91,6 +91,7 @@ function buildFileMenu(context: AppMenuContext): MenubarMenu {
 
 function buildEditMenu(context: AppMenuContext): MenubarMenu {
   const { actions, platform, sourceSelected } = context;
+  const shift = platform === 'darwin' ? '⇧' : 'Shift+';
   const entries: MenuEntry[] = [
     {
       id: 'edit.undo',
@@ -134,10 +135,10 @@ function buildEditMenu(context: AppMenuContext): MenubarMenu {
       label: 'Transform',
       disabled: !sourceSelected,
       children: [
-        { id: 'edit.transform.fit', label: 'Fit to Screen', shortcut: primaryShortcutLabel(platform, 'F'), onSelect: actions.fitSource },
-        { id: 'edit.transform.stretch', label: 'Stretch to Screen', shortcut: primaryShortcutLabel(platform, 'S'), onSelect: actions.stretchSource },
-        { id: 'edit.transform.center', label: 'Center', shortcut: primaryShortcutLabel(platform, 'D'), onSelect: actions.centerSource },
-        { id: 'edit.transform.reset', label: 'Reset Transform', shortcut: primaryShortcutLabel(platform, 'R'), onSelect: actions.resetTransform },
+        { id: 'edit.transform.fit', label: 'Fit to Screen', shortcut: `${shift}F`, onSelect: actions.fitSource },
+        { id: 'edit.transform.stretch', label: 'Stretch to Screen', shortcut: `${shift}S`, onSelect: actions.stretchSource },
+        { id: 'edit.transform.center', label: 'Center', shortcut: `${shift}C`, onSelect: actions.centerSource },
+        { id: 'edit.transform.reset', label: 'Reset Transform', shortcut: `${shift}R`, onSelect: actions.resetTransform },
       ],
     },
   ];
@@ -297,12 +298,8 @@ export function shortcutToAccelerator(shortcut: string | undefined): string | un
   return [...modifiers, key.toUpperCase()].join('+');
 }
 
-// Shortcuts the in-window keydown handler (`features/hotkeys/use-hotkeys.ts`)
-// already owns end-to-end: registering them as native accelerators too would
-// steal the key before it reaches an input (Delete/Backspace while renaming
-// or typing) or double-fire against the handler's own Transform (Cmd+F/S/D/R)
-// and arrow-nudge logic. They still show a hint in the menu; they just don't
-// register, via `registerAccelerator: false`.
+// These keys require focus checks in the renderer. A native accelerator
+// would also intercept shifted letters and Delete while typing.
 function isDisplayOnlyAccelerator(id: string, shortcut: string): boolean {
   if (id.startsWith('edit.transform.')) return true;
   if (shortcut === 'Delete' || shortcut === 'Backspace') return true;
@@ -333,8 +330,14 @@ function serializeEntries(entries: MenuEntry[], menuId: AppMenuId, platform: Str
 
     const accelerator = shortcutToAccelerator(entry.shortcut);
     if (accelerator) {
-      item.accelerator = accelerator;
-      if (isDisplayOnlyAccelerator(entry.id, entry.shortcut!)) item.registerAccelerator = false;
+      const displayOnly = isDisplayOnlyAccelerator(entry.id, entry.shortcut!);
+      if (displayOnly && platform === 'darwin') {
+        // Electron's registerAccelerator flag only applies to Windows/Linux.
+        if (entry.shortcut !== item.label) item.label = `${item.label}    ${entry.shortcut}`;
+      } else {
+        item.accelerator = accelerator;
+        if (displayOnly) item.registerAccelerator = false;
+      }
     }
     // The native macOS App menu (built in `main/application-menu.ts`) owns a
     // real Cmd+Q via its own `role: 'quit'` item; File's own Quit stays for
