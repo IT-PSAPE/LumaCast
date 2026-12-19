@@ -165,9 +165,9 @@ function checkSnapshotRowStructure(field: string, row: Record<string, unknown>, 
     case 'playlistEntries':
       if (row.kind === 'item') {
         if (!isRecord(row.reference)) fail(child(context, 'reference'), 'must be an object');
-        rejectUnknownKeys(row.reference, child(context, 'reference'), ['type', 'id']);
+        rejectUnknownKeys(row.reference, child(context, 'reference'), ['type', 'itemId']);
         expectEnum(row.reference.type, child(context, 'reference'), 'type', ITEM_TYPES);
-        expectString(row.reference.id, child(context, 'reference'), 'id');
+        expectString(row.reference.itemId, child(context, 'reference'), 'itemId');
       }
       return;
     case 'presentationThemes':
