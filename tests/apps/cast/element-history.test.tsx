@@ -19,6 +19,8 @@ const text = {
   createdAt: '2026-01-01', updatedAt: '2026-01-01',
 } satisfies SlideElement;
 const status = vi.fn();
+const globalUndo = vi.fn(async () => {});
+const globalRedo = vi.fn(async () => {});
 const mutatePatch = async () => { throw new Error('Unexpected persistence call'); };
 
 function useEditor() {
@@ -40,7 +42,7 @@ function useEditor() {
     baseElements: elements, effectiveElements, activeEditorEntityId: 'slide', hasActiveEditorSource: true,
     historyKey: 'slide', selectedElementIds: selected ? [selected] : [], mutatePatch,
     setStatusText: status, selectElements, setDraftElements: setDrafts, setCanvasInteracting: () => {},
-    saveElementUpdates, replaceElements,
+    saveElementUpdates, replaceElements, globalUndo, globalRedo,
   });
   const inspector = useElementInspectorSync({
     selectedElementId: selected, sourceKey: 'slide', isMultiSelection: false, baseElements: elements,
@@ -88,7 +90,7 @@ function useSlideEditor(sameId = false) {
     baseElements: elements, effectiveElements: elements, activeEditorEntityId: slide, hasActiveEditorSource: true,
     historyKey: slide, selectedElementIds: selected ? [selected] : [], mutatePatch,
     setStatusText: status, selectElements, setDraftElements: setDrafts, setCanvasInteracting: () => {},
-    saveElementUpdates, replaceElements,
+    saveElementUpdates, replaceElements, globalUndo, globalRedo,
   });
   const inspector = useElementInspectorSync({
     selectedElementId: selected, sourceKey: slide, isMultiSelection: false, baseElements: elements,
@@ -103,6 +105,30 @@ beforeEach(() => { vi.useFakeTimers(); status.mockClear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('canvas element history', () => {
+  it('passes a held nudge batch to the owning draft history', async () => {
+    const batches: (string | undefined)[] = [];
+    function withHistoryBatch<T>(batchId: string | undefined, action: () => T): T {
+      batches.push(batchId);
+      return action();
+    }
+    const { result } = renderHook(() => {
+      const [elements, setElements] = useState<SlideElement[]>([text]);
+      const history = useElementHistory({
+        baseElements: elements, effectiveElements: elements, activeEditorEntityId: 'slide',
+        hasActiveEditorSource: true, historyKey: 'slide', selectedElementIds: ['text'],
+        mutatePatch, setStatusText: status, selectElements: () => {}, setDraftElements: () => {},
+        setCanvasInteracting: () => {},
+        saveElementUpdates: async (updates) => setElements((current) => applyElementUpdates(current, updates)),
+        replaceElements: async (next) => setElements(next), globalUndo, globalRedo,
+        draftHistory: { canUndo: false, canRedo: false, undoDraft: () => {}, redoDraft: () => {}, withHistoryBatch },
+      });
+      return { elements, history };
+    });
+    await act(async () => { await result.current.history.nudgeSelection(1, 0, 'held-arrow'); });
+    expect(batches).toEqual(['held-arrow']);
+    expect(result.current.elements[0].x).toBe(11);
+  });
+
   it('undoes a debounced inspector edit before undoing creation, and redoes it', async () => {
     const { result } = renderHook(useEditor);
     act(() => result.current.create());

@@ -227,7 +227,15 @@ function runtimeBlankSlide(lyric: Lyric, position: 'start' | 'end', theme: Lyric
   };
 }
 
-function withoutTextElements(elements: SlideElement[]): SlideElement[] {
+export function lyricBlanks(lyric: Lyric, theme: LyricTheme | undefined) {
+  const mode = lyric.blankSlideMode;
+  return {
+    start: mode === 'start' || mode === 'both' ? runtimeBlankSlide(lyric, 'start', theme) : null,
+    end: mode === 'end' || mode === 'both' ? runtimeBlankSlide(lyric, 'end', theme) : null,
+  };
+}
+
+export function withoutTextElements(elements: SlideElement[]): SlideElement[] {
   return elements.flatMap((element) => {
     if (element.type === 'text') return [];
     if (element.type !== 'group' || !('children' in element.payload)) {
@@ -310,15 +318,14 @@ export function useProjectContent({ includeThemeDrafts = true }: { includeThemeD
       const key = itemRefKey({ type: 'lyric', id: lyric.id });
       const contentSlides = slidesByItem.get(key) ?? [];
       const theme = lyric.themeId ? lyricThemes.find((candidate) => candidate.id === lyric.themeId) : undefined;
-      if (mode === 'start' || mode === 'both') {
-        const blank = runtimeBlankSlide(lyric, 'start', theme);
-        contentSlides.unshift(blank);
-        projectedSlides.push(blank);
+      const { start, end } = lyricBlanks(lyric, theme);
+      if (start) {
+        contentSlides.unshift(start);
+        projectedSlides.push(start);
       }
-      if (mode === 'end' || mode === 'both') {
-        const blank = runtimeBlankSlide(lyric, 'end', theme);
-        contentSlides.push(blank);
-        projectedSlides.push(blank);
+      if (end) {
+        contentSlides.push(end);
+        projectedSlides.push(end);
       }
       slidesByItem.set(key, contentSlides);
     }

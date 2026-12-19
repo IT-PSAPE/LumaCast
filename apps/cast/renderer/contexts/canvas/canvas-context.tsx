@@ -3,6 +3,8 @@ import type { ElementUpdateInput } from '@lumacast/protocol';
 import { useElementSelection } from '@lumacast/canvas';
 import type { MediaAsset } from '@lumacast/composition';
 import { useCast } from '../app-context';
+import { useAssetEditor } from '../asset-editor/asset-editor-context';
+import { HistoryLiveGuard } from '../history-live-guard';
 import { useNavigation } from '../navigation-context';
 import { useElementCommands } from '../element/use-element-commands';
 import { useElementHistory } from '../element/use-element-history';
@@ -29,9 +31,14 @@ export {
 } from './scene-contexts';
 
 export function CanvasProvider({ children }: { children: ReactNode }) {
-  const { mutatePatch, setStatusText } = useCast();
+  const assetEditor = useAssetEditor();
+  const { mutatePatch, setStatusText, undo: globalUndo, redo: globalRedo } = useCast();
   const { currentItemRef } = useNavigation();
   const activeEditorSource = useActiveEditorSource();
+  const draftHistory = activeEditorSource.mode === 'item-editor' ? assetEditor.deck
+    : activeEditorSource.mode === 'overlay-editor' ? assetEditor.overlay
+    : activeEditorSource.mode === 'theme-editor' ? assetEditor.theme
+    : activeEditorSource.mode === 'stage-editor' ? assetEditor.stage : undefined;
   const isOverlayEdit = activeEditorSource.mode === 'overlay-editor';
   const isLyricsPresentation = activeEditorSource.mode === 'theme-editor'
     ? activeEditorSource.meta.themeType === 'lyric'
@@ -82,6 +89,9 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     setDraftElements,
     setCanvasInteracting,
     saveElementUpdates,
+    globalUndo,
+    globalRedo,
+    draftHistory,
     replaceElements: hasEditableSource
       ? async (elements) => { activeEditorSource.replaceElements(elements); }
       : undefined,
@@ -121,9 +131,14 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     elementPayloadDraft: inspector.elementPayloadDraft,
     lockAspectRatio: inspector.lockAspectRatio,
     isCanvasInteracting,
+    canUndo: history.canUndo,
+    canRedo: history.canRedo,
+    undoLabel: history.undoLabel,
+    redoLabel: history.redoLabel,
   }), [
     baseElements, draftElements, effectiveElements, inspector.elementDraft, inspector.elementPayloadDraft,
     inspector.lockAspectRatio, isCanvasInteracting, selection.selectedElement,
+    history.canUndo, history.canRedo, history.undoLabel, history.redoLabel,
   ]);
 
   const selectionIds = useMemo<ElementSelectionIdsValue>(() => ({
@@ -165,6 +180,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 
   return (
     <ElementContextsProvider data={data} selectionIds={selectionIds} actions={actions}>
+      <HistoryLiveGuard />
       <SceneContextsProvider value={scenes}>
         {children}
       </SceneContextsProvider>

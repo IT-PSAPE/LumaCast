@@ -90,6 +90,11 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
     currentStage: current,
     hasPendingChanges: hasPendingChanges,
     isPushingChanges: isPushingChanges,
+    canUndo: list.canUndo,
+    canRedo: list.canRedo,
+    undoDraft: list.undoDraft,
+    redoDraft: list.redoDraft,
+    withHistoryBatch: list.withHistoryBatch,
     nameFocusRequest: nameFocusRequest,
     setCurrentStageId: setCurrentId,
     updateStageDraft: actions.updateStageDraft,
@@ -101,7 +106,8 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
     reorderStage: listActions.reorder,
     requestNameFocus: listActions.requestNameFocus,
     pushChanges: listActions.push,
-  }), [actions, listActions, current, currentId, hasPendingChanges, isPushingChanges, nameFocusRequest, setCurrentId, stages]);
+  }), [actions, listActions, current, currentId, hasPendingChanges, isPushingChanges, nameFocusRequest, setCurrentId, stages,
+    list.canUndo, list.canRedo, list.undoDraft, list.redoDraft, list.withHistoryBatch]);
 }
 
 function toStageCreateInput(stage: Stage): StageCreateInput {

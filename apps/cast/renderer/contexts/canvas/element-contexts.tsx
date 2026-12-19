@@ -10,7 +10,8 @@ import type { ElementContextValue } from '../../types/element-context.types';
 
 export type ElementDataValue = Pick<ElementContextValue,
   | 'selectedElement' | 'effectiveElements' | 'baseElements' | 'draftElements'
-  | 'elementDraft' | 'elementPayloadDraft' | 'lockAspectRatio' | 'isCanvasInteracting'>;
+  | 'elementDraft' | 'elementPayloadDraft' | 'lockAspectRatio' | 'isCanvasInteracting'
+  | 'canUndo' | 'canRedo' | 'undoLabel' | 'redoLabel'>;
 
 export type ElementSelectionIdsValue = Pick<ElementContextValue,
   'selectedElementId' | 'selectedElementIds' | 'primarySelectedElementId'>;

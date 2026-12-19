@@ -14,7 +14,7 @@ import {
 // ─── Types ──────────────────────────────────────────────────────────
 
 type CastSlice = Pick<AppStoreState,
-  | 'snapshot' | 'isLoadingSnapshot' | 'snapshotLoadError' | 'canUndo' | 'canRedo'
+  | 'snapshot' | 'isLoadingSnapshot' | 'snapshotLoadError' | 'canUndo' | 'canRedo' | 'undoLabel' | 'redoLabel'
   | 'mutate' | 'mutatePatch' | 'mutateWithResult' | 'applyPatchLocally'
   | 'undo' | 'redo' | 'runOperation' | 'setStatusText' | 'retrySnapshotLoad'>;
 
@@ -153,6 +153,8 @@ export function useCast(): CastSlice {
       snapshotLoadError: s.snapshotLoadError,
       canUndo: s.canUndo,
       canRedo: s.canRedo,
+      undoLabel: s.undoLabel,
+      redoLabel: s.redoLabel,
       mutate: s.mutate,
       mutatePatch: s.mutatePatch,
       mutateWithResult: s.mutateWithResult,

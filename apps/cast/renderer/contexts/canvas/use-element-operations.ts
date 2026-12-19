@@ -7,6 +7,7 @@ import type { ActiveEditorSource } from '@lumacast/canvas';
 import { createId } from '../../utils/create-id';
 import type { useCast } from '../app-context';
 import type { useElementHistory } from '../element/use-element-history';
+import { createHistoryBatchId } from '../history-batch';
 import type { DraftElementMap } from './use-element-drafts';
 import { getProtectedLyricTextSelectionIds, getUnlockedSelectedElementIds } from './canvas-helpers';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -159,8 +160,9 @@ export function useElementOperations({
     if (hasEditableSource) {
       activeEditorSource.replaceElements(nextElements);
     } else {
-      await mutatePatch(() => castApi.deleteElementsBatch([...groupableIds]));
-      await mutatePatch(() => castApi.createElementsBatch([toCreateInput(groupElement)]));
+      const history = { batchId: createHistoryBatchId(), label: 'group objects' };
+      await mutatePatch(() => castApi.deleteElementsBatch([...groupableIds]), history);
+      await mutatePatch(() => castApi.createElementsBatch([toCreateInput(groupElement)]), history);
     }
     selection.selectElements([groupElement.id]);
     setStatusText(`Grouped ${groupable.length} object(s)`);
@@ -197,9 +199,10 @@ export function useElementOperations({
     if (hasEditableSource) {
       activeEditorSource.replaceElements(nextElements);
     } else {
-      await mutatePatch(() => castApi.deleteElementsBatch([group.id, ...restoredIds]));
+      const history = { batchId: createHistoryBatchId(), label: 'ungroup objects' };
+      await mutatePatch(() => castApi.deleteElementsBatch([group.id, ...restoredIds]), history);
       const creates = children.map(toCreateInput);
-      await mutatePatch(() => castApi.createElementsBatch(creates));
+      await mutatePatch(() => castApi.createElementsBatch(creates), history);
     }
     const ids = children.map((child) => child.id);
     selection.selectElements(ids);
@@ -235,9 +238,12 @@ export function useElementOperations({
   }, [getEditableTargets, history]);
 
   const cutSelection = useCallback(async () => {
-    history.copySelection();
+    const protectedLyricTextIds = new Set(getProtectedLyricTextSelectionIds(effectiveElements, selection.selectedElementIds, isLyricsPresentation));
+    const targetIds = getUnlockedSelectedElementIds(effectiveElements, selection.selectedElementIds)
+      .filter((id) => !protectedLyricTextIds.has(id));
+    if (targetIds.length === 0 || !history.copySelection(targetIds)) return;
     await deleteSelected();
-  }, [deleteSelected, history]);
+  }, [deleteSelected, effectiveElements, history, isLyricsPresentation, selection.selectedElementIds]);
 
   return {
     deleteSelected, toggleElementVisibility, toggleElementLock, renameElement, setElementRichText,

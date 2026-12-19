@@ -9,6 +9,8 @@ import { cloneElements, moveStagedItem } from '../../utils/staged-editor-utils';
 import { createId } from '../../utils/create-id';
 import { useStagedCollection } from '../../hooks/use-staged-collection';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import type { HistoryOptions } from '../app-store';
+import { createHistoryBatchId } from '../history-batch';
 
 function generateDeterministicCopyName(baseName: string, existingNames: Set<string>): string {
   const candidate = `${baseName} Copy`;
@@ -42,6 +44,11 @@ export interface ThemeFamilyState {
   currentTheme: EditorThemeSource | null;
   hasPendingChanges: boolean;
   isPushingChanges: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoDraft: () => void;
+  redoDraft: () => void;
+  withHistoryBatch: <R>(batchId: string | undefined, action: () => R) => R;
   setCurrentThemeId: (themeId: Id | null) => void;
   updateThemeDraft: (input: ThemeDraftInput) => void;
   replaceThemeElements: (elements: SlideElement[]) => void;
@@ -69,7 +76,7 @@ export function useThemeFamily(
   themeType: ThemeOwnerType,
   persistedThemes: EditorThemeSource[],
   workbenchMode: WorkbenchMode,
-  mutatePatch: (action: () => Promise<import('@lumacast/protocol').SnapshotPatch>) => Promise<AppSnapshot>,
+  mutatePatch: (action: () => Promise<import('@lumacast/protocol').SnapshotPatch>, history?: HistoryOptions) => Promise<AppSnapshot>,
   setStatusText: (text: string) => void,
   tempToPersistedIdMapRef: React.MutableRefObject<Map<Id, Id>>,
 ): ThemeFamilyState {
@@ -207,6 +214,7 @@ export function useThemeFamily(
 
       staged.setIsPushingChanges(true);
       try {
+        const history = { batchId: createHistoryBatchId(), label: 'save theme changes' };
         let resolvedCurrentThemeId = staged.currentItemId;
         let knownThemes = persistedThemes;
         const persistedById = new Map(persistedThemes.map((t) => [t.id, t]));
@@ -214,7 +222,7 @@ export function useThemeFamily(
 
         for (const theme of persistedThemes) {
           if (stagedById.has(theme.id)) continue;
-          const next = await mutatePatch(() => castApi.deleteTheme(theme.id, themeType));
+          const next = await mutatePatch(() => castApi.deleteTheme(theme.id, themeType), history);
           knownThemes = pickThemeArray(next, themeType);
         }
         for (const theme of stagedThemes) {
@@ -224,7 +232,7 @@ export function useThemeFamily(
             name: theme.name, themeType, width: theme.width, height: theme.height,
             background: theme.background,
             elements: cloneElements(theme.elements),
-          }));
+          }), history);
           knownThemes = pickThemeArray(next, themeType);
           const createdTheme = knownThemes.find((item) => !previousIds.has(item.id)) ?? null;
           if (createdTheme) {
@@ -240,7 +248,7 @@ export function useThemeFamily(
             id: theme.id, themeType, name: theme.name, width: theme.width, height: theme.height,
             background: theme.background,
             elements: cloneElements(theme.elements),
-          }));
+          }), history);
           knownThemes = pickThemeArray(next, themeType);
         }
 
@@ -279,6 +287,11 @@ export function useThemeFamily(
     currentTheme: staged.currentItem,
     hasPendingChanges: staged.hasPendingChanges,
     isPushingChanges: staged.isPushingChanges,
+    canUndo: staged.canUndo,
+    canRedo: staged.canRedo,
+    undoDraft: staged.undoDraft,
+    redoDraft: staged.redoDraft,
+    withHistoryBatch: staged.withHistoryBatch,
     setCurrentThemeId: staged.setCurrentItemId,
     updateThemeDraft,
     replaceThemeElements,

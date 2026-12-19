@@ -35,6 +35,7 @@ function useEditor() {
     historyKey: 'slide', selectedElementIds: selected, mutatePatch: async () => { throw Error('Unexpected persistence'); },
     setStatusText: status, selectElements, setDraftElements: setDrafts, setCanvasInteracting: () => {},
     saveElementUpdates, replaceElements: async (next) => setElements(next),
+    globalUndo: async () => {}, globalRedo: async () => {},
   });
   const source = { mode: 'item-editor', editable: true, hasSource: true, elements, replaceElements: setElements,
     frame: { width: 200, height: 100 } } as unknown as ActiveEditorSource;
@@ -131,6 +132,19 @@ describe('element editing commands', () => {
     await act(async () => { await result.current.history.pasteSelection(); });
     expect(result.current.elements.at(-1)).toMatchObject({ x: 58, y: 58 });
     expect(result.current.elements.at(-1)!.id).not.toBe(first.id);
+  });
+  it('cuts only deletable selected objects and leaves a locked selection intact', async () => {
+    const { result } = renderHook(useEditor);
+    act(() => result.current.selectElements(['a', 'b']));
+    await act(async () => { await result.current.operations.toggleElementLock('b', true); });
+    await act(async () => { await result.current.operations.cutSelection(); });
+    expect(result.current.elements.map((element) => element.id)).toEqual(['b', 'c']);
+    await act(async () => { await result.current.history.pasteSelection(); });
+    expect(result.current.elements.at(-1)?.payload).toMatchObject({ text: 'One' });
+    act(() => result.current.selectElements(['b']));
+    const before = result.current.elements;
+    await act(async () => { await result.current.operations.cutSelection(); });
+    expect(result.current.elements).toEqual(before);
   });
   it('persists grouped and ungrouped rows and deletes single and multiple objects', async () => {
     const { result } = renderHook(usePersistedEditor);

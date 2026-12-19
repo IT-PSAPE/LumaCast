@@ -87,6 +87,11 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
     currentOverlay: current,
     hasPendingChanges: hasPendingChanges,
     isPushingChanges: isPushingChanges,
+    canUndo: list.canUndo,
+    canRedo: list.canRedo,
+    undoDraft: list.undoDraft,
+    redoDraft: list.redoDraft,
+    withHistoryBatch: list.withHistoryBatch,
     nameFocusRequest: nameFocusRequest,
     setCurrentOverlayId: setCurrentId,
     updateOverlayDraft: actions.updateOverlayDraft,
@@ -97,7 +102,8 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
     reorderOverlay: listActions.reorder,
     requestNameFocus: listActions.requestNameFocus,
     pushChanges: listActions.push,
-  }), [actions, listActions, current, currentId, hasPendingChanges, isPushingChanges, nameFocusRequest, setCurrentId, overlays]);
+  }), [actions, listActions, current, currentId, hasPendingChanges, isPushingChanges, nameFocusRequest, setCurrentId, overlays,
+    list.canUndo, list.canRedo, list.undoDraft, list.redoDraft, list.withHistoryBatch]);
 }
 
 function toOverlayCreateInput(overlay: Overlay): OverlayCreateInput {

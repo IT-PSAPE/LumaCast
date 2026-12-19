@@ -39,12 +39,13 @@ function useEditor() {
     baseElements: elements, effectiveElements: elements, activeEditorEntityId: 'slide', hasActiveEditorSource: true,
     historyKey: 'slide', selectedElementIds: selected, mutatePatch, setStatusText: () => {},
     selectElements, setDraftElements, setCanvasInteracting: () => {}, saveElementUpdates: async () => {},
+    globalUndo: async () => {}, globalRedo: async () => {},
   });
   return { elements, setElements, history, selectElements };
 }
 
 describe('persisted element history', () => {
-  it('reconciles creates, updates and deletes when undoing and redoing a mixed edit', async () => {
+  it('keeps committed edits out of the editor draft history', async () => {
     const { result } = renderHook(useEditor);
     const [a, b] = result.current.elements;
     const c = { ...createTextElement('slide', { text: 'C' }), id: 'c' };
@@ -52,14 +53,11 @@ describe('persisted element history', () => {
       result.current.history.pushHistorySnapshot();
       result.current.setElements([{ ...a, x: 99 }, c]);
     });
+    expect(result.current.history.canUndo).toBe(false);
     await act(async () => { await result.current.history.undo(); });
-    expect(result.current.elements.map((e) => [e.id, e.x])).toEqual([['a', 10], ['b', 20]]);
-    expect(api.deleteElementsBatch).toHaveBeenCalledWith(['c']);
-    expect(api.updateElementsBatch).toHaveBeenCalledWith([expect.objectContaining({ id: 'a', x: 10 })]);
-    expect(api.createElementsBatch).toHaveBeenCalledWith([expect.objectContaining({ id: 'b' })]);
-    await act(async () => { await result.current.history.redo(); });
     expect(result.current.elements.map((e) => [e.id, e.x])).toEqual([['a', 99], ['c', c.x]]);
     expect(b.id).toBe('b');
+    expect(api.deleteElementsBatch).not.toHaveBeenCalled();
   });
 
   it('copies and pastes detached elements through persistence', async () => {

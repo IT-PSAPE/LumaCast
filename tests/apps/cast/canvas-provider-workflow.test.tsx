@@ -35,7 +35,9 @@ vi.mock('../../../apps/cast/renderer/contexts/canvas/use-active-editor-source', 
 }));
 vi.mock('../../../apps/cast/renderer/contexts/asset-editor/asset-editor-context', () => ({
   useDeckEditor: () => ({ replaceSlideElements: fixture.replaceSlide }),
+  useAssetEditor: () => ({ deck: undefined, overlay: undefined, theme: undefined, stage: undefined }),
 }));
+vi.mock('../../../apps/cast/renderer/contexts/history-live-guard', () => ({ HistoryLiveGuard: () => null }));
 vi.mock('../../../apps/cast/renderer/contexts/canvas/use-canvas-scenes', () => ({
   useCanvasScenes: () => ({
     editScene: {}, showScene: {}, liveScene: {}, programScene: {}, programSlideBinding: {},

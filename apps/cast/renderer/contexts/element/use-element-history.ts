@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { cloneElementsWithNewIds, type SlideElement } from '@lumacast/composition';
 import type { AppSnapshot, ElementCreateInput, ElementUpdateInput } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
+import type { HistoryOptions } from '../app-store';
+import type { DraftHistory } from '../asset-editor/asset-editor-types';
 import { buildSnapshotDiff } from './element-history-utils';
 import { cloneElements, payloadSignature } from '../../utils/element-context-utils';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -103,13 +105,16 @@ interface UseElementHistoryInput {
   hasActiveEditorSource: boolean;
   historyKey: string | null;
   selectedElementIds: Id[];
-  mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<AppSnapshot>;
+  mutatePatch: (action: () => Promise<SnapshotPatch>, history?: HistoryOptions) => Promise<AppSnapshot>;
   setStatusText: (text: string) => void;
   selectElements: (ids: Id[]) => void;
   setDraftElements: React.Dispatch<React.SetStateAction<Record<Id, Partial<SlideElement>>>>;
   setCanvasInteracting: React.Dispatch<React.SetStateAction<boolean>>;
   saveElementUpdates: (updates: ElementUpdateInput[]) => Promise<void>;
   replaceElements?: (elements: SlideElement[]) => Promise<void>;
+  globalUndo: () => Promise<void>;
+  globalRedo: () => Promise<void>;
+  draftHistory?: DraftHistory;
 }
 
 // Clipboard is module-scoped so a copy in one context survives navigating to
@@ -131,28 +136,40 @@ export function useElementHistory({
   setCanvasInteracting,
   saveElementUpdates,
   replaceElements,
+  globalUndo,
+  globalRedo,
+  draftHistory,
 }: UseElementHistoryInput) {
   const historyPastRef = useRef<SlideElement[][]>([]);
   const historyFutureRef = useRef<SlideElement[][]>([]);
   const historyKeyRef = useRef(historyKey);
   historyKeyRef.current = historyKey;
   const pasteCountRef = useRef(0);
+  const lastNudgeBatchRef = useRef<string | null>(null);
+  const [localHistoryFlags, setLocalHistoryFlags] = useState({ canUndo: false, canRedo: false });
+  const syncLocalHistoryFlags = useCallback(() => {
+    setLocalHistoryFlags({ canUndo: historyPastRef.current.length > 0, canRedo: historyFutureRef.current.length > 0 });
+  }, []);
 
   useEffect(() => {
     historyPastRef.current = [];
     historyFutureRef.current = [];
     pasteCountRef.current = 0;
-  }, [historyKey]);
+    lastNudgeBatchRef.current = null;
+    syncLocalHistoryFlags();
+  }, [historyKey, syncLocalHistoryFlags]);
 
   useEffect(() => {
     setDraftElements((current) => clearDraftElementsSyncedWithBase(current, baseElements));
   }, [baseElements, setDraftElements]);
 
   const recordHistorySnapshot = useCallback((snapshot: SlideElement[]) => {
+    if (!replaceElements || draftHistory) return;
     historyPastRef.current.push(snapshot);
     if (historyPastRef.current.length > HISTORY_LIMIT) historyPastRef.current.shift();
     historyFutureRef.current = [];
-  }, []);
+    syncLocalHistoryFlags();
+  }, [draftHistory, replaceElements, syncLocalHistoryFlags]);
 
   const pushHistorySnapshot = useCallback(() => {
     recordHistorySnapshot(cloneElements(baseElements));
@@ -176,7 +193,7 @@ export function useElementHistory({
     setCanvasInteracting(false);
   }, [baseElements, mutatePatch, replaceElements, setCanvasInteracting, setDraftElements]);
 
-  const commitElementUpdates = useCallback(async (updates: ElementUpdateInput[], withHistory = true) => {
+  const commitElementUpdates = useCallback(async (updates: ElementUpdateInput[], withHistory = true, historyBatchId?: string) => {
     const changed = updates.filter((update) => {
       const element = baseElements.find((candidate) => candidate.id === update.id);
       return element && changesElement(update, element);
@@ -184,18 +201,27 @@ export function useElementHistory({
     if (changed.length === 0) return;
     // Capture the state before the write, and publish it only after the write
     // succeeds. Failed writes must not consume an undo step or discard redo.
-    const snapshot = withHistory ? cloneElements(baseElements) : null;
+    const snapshot = withHistory && replaceElements && !draftHistory && historyBatchId !== lastNudgeBatchRef.current
+      ? cloneElements(baseElements) : null;
     const key = historyKey;
-    await saveElementUpdates(changed);
+    if (replaceElements) {
+      if (draftHistory) await draftHistory.withHistoryBatch(historyBatchId, () => saveElementUpdates(changed));
+      else await saveElementUpdates(changed);
+    }
+    else await mutatePatch(() => changed.length === 1
+      ? castApi.updateElement(changed[0]) : castApi.updateElementsBatch(changed),
+    historyBatchId ? { batchId: historyBatchId, label: 'move object' } : undefined);
     if (snapshot && historyKeyRef.current === key) recordHistorySnapshot(snapshot);
-  }, [baseElements, historyKey, recordHistorySnapshot, saveElementUpdates]);
+    lastNudgeBatchRef.current = historyBatchId ?? null;
+  }, [baseElements, draftHistory, historyKey, mutatePatch, recordHistorySnapshot, replaceElements, saveElementUpdates]);
 
-  const copySelection = useCallback(() => {
-    const targets = baseElements.filter((element) => selectedElementIds.includes(element.id));
-    if (targets.length === 0) return;
+  const copySelection = useCallback((elementIds: readonly Id[] = selectedElementIds): boolean => {
+    const targets = baseElements.filter((element) => elementIds.includes(element.id));
+    if (targets.length === 0 || targets.length !== elementIds.length) return false;
     clipboardRef.current = cloneElements(targets);
     pasteCountRef.current = 0;
     setStatusText(`Copied ${targets.length} object(s)`);
+    return true;
   }, [baseElements, selectedElementIds, setStatusText]);
 
   const insertClonedElements = useCallback(async (sources: SlideElement[], offset: number) => {
@@ -258,28 +284,49 @@ export function useElementHistory({
     setStatusText(`Duplicated ${newIds.length} object(s)`);
   }, [baseElements, insertClonedElements, selectElements, selectedElementIds, setStatusText]);
 
-  const nudgeSelection = useCallback(async (dx: number, dy: number) => {
-    const targets = effectiveElements.filter((element) => selectedElementIds.includes(element.id) && !element.payload.locked);
+  const nudgeSelection = useCallback(async (dx: number, dy: number, historyBatchId?: string) => {
+    const targets = effectiveElements.filter((element) => selectedElementIds.includes(element.id)
+      && !element.payload.locked && element.payload.visible !== false);
     if (targets.length === 0) return;
     const updates = targets.map((element) => ({ id: element.id, x: element.x + dx, y: element.y + dy }));
-    await commitElementUpdates(updates);
+    await commitElementUpdates(updates, true, historyBatchId);
   }, [commitElementUpdates, effectiveElements, selectedElementIds]);
 
   const undo = useCallback(async () => {
+    if (draftHistory) {
+      draftHistory.undoDraft();
+      setDraftElements({});
+      setCanvasInteracting(false);
+      return;
+    }
+    if (!replaceElements) return globalUndo();
     const target = historyPastRef.current.pop();
     if (!target) return;
-    historyFutureRef.current.push(cloneElements(baseElements));
-    await applySnapshot(target);
-    setStatusText('Undo');
-  }, [applySnapshot, baseElements, setStatusText]);
+    try {
+      await applySnapshot(target);
+      historyFutureRef.current.push(cloneElements(baseElements));
+      syncLocalHistoryFlags();
+      setStatusText('Undo edit object');
+    } catch (error) { historyPastRef.current.push(target); throw error; }
+  }, [applySnapshot, baseElements, draftHistory, globalUndo, replaceElements, setCanvasInteracting, setDraftElements, setStatusText, syncLocalHistoryFlags]);
 
   const redo = useCallback(async () => {
+    if (draftHistory) {
+      draftHistory.redoDraft();
+      setDraftElements({});
+      setCanvasInteracting(false);
+      return;
+    }
+    if (!replaceElements) return globalRedo();
     const target = historyFutureRef.current.pop();
     if (!target) return;
-    historyPastRef.current.push(cloneElements(baseElements));
-    await applySnapshot(target);
-    setStatusText('Redo');
-  }, [applySnapshot, baseElements, setStatusText]);
+    try {
+      await applySnapshot(target);
+      historyPastRef.current.push(cloneElements(baseElements));
+      syncLocalHistoryFlags();
+      setStatusText('Redo edit object');
+    } catch (error) { historyFutureRef.current.push(target); throw error; }
+  }, [applySnapshot, baseElements, draftHistory, globalRedo, replaceElements, setCanvasInteracting, setDraftElements, setStatusText, syncLocalHistoryFlags]);
 
   return useMemo(() => ({
     pushHistorySnapshot,
@@ -290,6 +337,10 @@ export function useElementHistory({
     nudgeSelection,
     undo,
     redo,
+    canUndo: draftHistory?.canUndo ?? (replaceElements ? localHistoryFlags.canUndo : false),
+    canRedo: draftHistory?.canRedo ?? (replaceElements ? localHistoryFlags.canRedo : false),
+    undoLabel: draftHistory?.canUndo || (replaceElements && localHistoryFlags.canUndo) ? 'Undo edit draft' : 'Undo',
+    redoLabel: draftHistory?.canRedo || (replaceElements && localHistoryFlags.canRedo) ? 'Redo edit draft' : 'Redo',
   }), [
     commitElementUpdates,
     copySelection,
@@ -299,6 +350,9 @@ export function useElementHistory({
     pushHistorySnapshot,
     redo,
     undo,
+    localHistoryFlags,
+    draftHistory,
+    replaceElements,
   ]);
 }
 

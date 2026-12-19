@@ -6,6 +6,7 @@ import type { WorkbenchMode } from '../../types/ui';
 import { moveStagedItem } from '../../utils/staged-editor-utils';
 import { useStableActions } from '../use-stable-actions';
 import type { MutatePatch, SetStatusText } from './asset-editor-types';
+import { createHistoryBatchId } from '../history-batch';
 
 export interface StagedAssetListSpec<T extends { id: Id }> {
   /** Lower-case singular, spelled into status messages ("Created overlay"). */
@@ -95,6 +96,7 @@ export function useStagedAssetList<T extends { id: Id }>({
 
       staged.setIsPushingChanges(true);
       try {
+        const history = { batchId: createHistoryBatchId(), label: `save ${noun} changes` };
         let resolvedCurrentId = staged.currentItemId;
         let knownItems = persistedItems;
         const persistedById = new Map(persistedItems.map((item) => [item.id, item]));
@@ -102,19 +104,19 @@ export function useStagedAssetList<T extends { id: Id }>({
 
         for (const item of persistedItems) {
           if (stagedById.has(item.id)) continue;
-          knownItems = api.itemsOf(await mutatePatch(() => api.remove(item.id)));
+          knownItems = api.itemsOf(await mutatePatch(() => api.remove(item.id), history));
         }
         for (const item of stagedItems) {
           if (persistedById.has(item.id)) continue;
           const previousIds = new Set(knownItems.map((known) => known.id));
-          knownItems = api.itemsOf(await mutatePatch(() => api.create(item)));
+          knownItems = api.itemsOf(await mutatePatch(() => api.create(item), history));
           const created = knownItems.find((known) => !previousIds.has(known.id)) ?? null;
           if (created && resolvedCurrentId === item.id) resolvedCurrentId = created.id;
         }
         for (const item of stagedItems) {
           const persisted = persistedById.get(item.id);
           if (!persisted || signatureOf(item) === signatureOf(persisted)) continue;
-          knownItems = api.itemsOf(await mutatePatch(() => api.update(item)));
+          knownItems = api.itemsOf(await mutatePatch(() => api.update(item), history));
         }
 
         staged.setStagedItems(null);
@@ -141,6 +143,11 @@ export function useStagedAssetList<T extends { id: Id }>({
     current: staged.currentItem,
     hasPendingChanges: staged.hasPendingChanges,
     isPushingChanges: staged.isPushingChanges,
+    canUndo: staged.canUndo,
+    canRedo: staged.canRedo,
+    undoDraft: staged.undoDraft,
+    redoDraft: staged.redoDraft,
+    withHistoryBatch: staged.withHistoryBatch,
     nameFocusRequest,
     setCurrentId: staged.setCurrentItemId,
     actions,

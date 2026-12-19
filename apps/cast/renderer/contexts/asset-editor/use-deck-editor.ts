@@ -10,6 +10,7 @@ import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, DeckEditorValue } from './asset-editor-types';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { createHistoryBatchId } from '../history-batch';
 
 export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, projectSlides, presentationsById, lyricsById, themeForItem, pushDeckChangesRef, mutatePatch, setStatusText }: {
   workbenchMode: ReturnType<typeof useWorkbench>['state']['workbenchMode'];
@@ -24,6 +25,33 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   setStatusText: SetStatusText;
 }): DeckEditorValue {
   const [stagedSlides, setStagedSlides] = useState<Record<Id, SlideElement[]>>({});
+  const stagedSlidesRef = useRef(stagedSlides);
+  stagedSlidesRef.current = stagedSlides;
+  const pastRef = useRef<Array<Record<Id, SlideElement[]>>>([]);
+  const futureRef = useRef<Array<Record<Id, SlideElement[]>>>([]);
+  const activeBatchRef = useRef<string | null>(null);
+  const lastBatchRef = useRef<string | null>(null);
+  const withHistoryBatch = useCallback(<R,>(batchId: string | undefined, action: () => R): R => {
+    const previous = activeBatchRef.current;
+    activeBatchRef.current = batchId ?? null;
+    try { return action(); } finally { activeBatchRef.current = previous; }
+  }, []);
+  const undoDraft = useCallback(() => {
+    const previous = pastRef.current.pop();
+    if (!previous) return;
+    lastBatchRef.current = null;
+    futureRef.current.push(stagedSlidesRef.current);
+    stagedSlidesRef.current = previous;
+    setStagedSlides(previous);
+  }, []);
+  const redoDraft = useCallback(() => {
+    const next = futureRef.current.pop();
+    if (!next) return;
+    lastBatchRef.current = null;
+    pastRef.current.push(stagedSlidesRef.current);
+    stagedSlidesRef.current = next;
+    setStagedSlides(next);
+  }, []);
   const [isDeckPushingChanges, setIsDeckPushingChanges] = useState(false);
   const previousDeckModeRef = useRef(workbenchMode);
   const pushAfterExitRef = useRef(false);
@@ -72,8 +100,19 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
     const previous = getSlideElements(slideId);
     const staged = theme ? stampExplicitOverrides(theme,
       preserveThemeLocalRemovals(theme.elements, previous, cloned), previous) : cloned;
-    setStagedSlides((current) => ({ ...current, [slideId]: staged }));
-  }, [getSlideElements, slideTheme]);
+    const stored = stagedSlidesRef.current[slideId] ?? persistedElementsBySlideId.get(slideId) ?? [];
+    if (slideElementsSignature(stored) === slideElementsSignature(staged)) return;
+    const batchId = activeBatchRef.current;
+    if (!batchId || batchId !== lastBatchRef.current) {
+      pastRef.current.push(stagedSlidesRef.current);
+      if (pastRef.current.length > 100) pastRef.current.shift();
+      futureRef.current = [];
+    }
+    lastBatchRef.current = batchId;
+    const next = { ...stagedSlidesRef.current, [slideId]: staged };
+    stagedSlidesRef.current = next;
+    setStagedSlides(next);
+  }, [getSlideElements, persistedElementsBySlideId, slideTheme]);
 
   useEffect(() => {
     setStagedSlides((current) => {
@@ -94,11 +133,12 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
       const staged = stagedSlides[slideId] ?? [];
       return slideElementsSignature(persisted) !== slideElementsSignature(staged);
     });
-    if (pendingSlideIds.length === 0) { setStagedSlides({}); return; }
+    if (pendingSlideIds.length === 0) { setStagedSlides({}); pastRef.current = []; futureRef.current = []; lastBatchRef.current = null; return; }
 
     const run = (async () => {
       setIsDeckPushingChanges(true);
       try {
+        const history = { batchId: createHistoryBatchId(), label: 'save slide changes' };
         // Each mutatePatch call applies its patch before the next runs,
         // keeping the renderer snapshot in sync across the sequence.
         for (const slideId of pendingSlideIds) {
@@ -106,21 +146,19 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
           const staged = stagedSlides[slideId] ?? [];
           const diff = buildSnapshotDiff(persisted, staged);
           if (diff.deletes.length > 0) {
-            await mutatePatch(() => castApi.deleteElementsBatch(diff.deletes));
+            await mutatePatch(() => castApi.deleteElementsBatch(diff.deletes), history);
           }
           if (diff.updates.length > 0) {
             await mutatePatch(() =>
               diff.updates.length === 1
                 ? castApi.updateElement(diff.updates[0])
-                : castApi.updateElementsBatch(diff.updates),
-            );
+                : castApi.updateElementsBatch(diff.updates), history);
           }
           if (diff.creates.length > 0) {
             await mutatePatch(() =>
               diff.creates.length === 1
                 ? castApi.createElement(diff.creates[0])
-                : castApi.createElementsBatch(diff.creates),
-            );
+                : castApi.createElementsBatch(diff.creates), history);
           }
         }
         setStagedSlides((current) => {
@@ -128,6 +166,9 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
           for (const id of pendingSlideIds) if (next[id] === stagedSlides[id]) delete next[id];
           return next;
         });
+        pastRef.current = [];
+        futureRef.current = [];
+        lastBatchRef.current = null;
         setStatusText('Slide changes pushed');
       } finally {
         setIsDeckPushingChanges(false);
@@ -160,10 +201,16 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   const deckValue = useMemo<DeckEditorValue>(() => ({
     hasPendingChanges: deckHasPendingChanges,
     isPushingChanges: isDeckPushingChanges,
+    canUndo: pastRef.current.length > 0,
+    canRedo: futureRef.current.length > 0,
+    undoDraft,
+    redoDraft,
+    withHistoryBatch,
     getSlideElements,
     replaceSlideElements,
     pushChanges: pushDeckChanges,
-  }), [getSlideElements, deckHasPendingChanges, isDeckPushingChanges, pushDeckChanges, replaceSlideElements]);
+  }), [getSlideElements, deckHasPendingChanges, isDeckPushingChanges, pushDeckChanges, replaceSlideElements,
+    undoDraft, redoDraft, withHistoryBatch]);
 
   return deckValue;
 }

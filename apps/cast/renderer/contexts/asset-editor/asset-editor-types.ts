@@ -8,11 +8,19 @@ import type { useCast } from '../app-context';
 export type MutatePatch = ReturnType<typeof useCast>['mutatePatch'];
 export type SetStatusText = ReturnType<typeof useCast>['setStatusText'];
 
+export interface DraftHistory {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoDraft: () => void;
+  redoDraft: () => void;
+  withHistoryBatch: <T>(batchId: string | undefined, action: () => T) => T;
+}
+
 export type ThemeApplyTarget =
   | { type: 'item'; itemRef: ItemRef }
   | { type: 'overlay'; overlayId: Id };
 
-export interface ThemeEditorValue {
+export interface ThemeEditorValue extends DraftHistory {
   themeType: ThemeOwnerType;
   setThemeType: (themeType: ThemeOwnerType) => void;
   themes: EditorThemeSource[];
@@ -50,7 +58,7 @@ export interface ThemeEditorValue {
   pushChanges: () => Promise<Id | null>;
 }
 
-export interface OverlayEditorValue {
+export interface OverlayEditorValue extends DraftHistory {
   overlays: Overlay[];
   currentOverlayId: Id | null;
   currentOverlay: Overlay | null;
@@ -69,7 +77,7 @@ export interface OverlayEditorValue {
   pushChanges: () => Promise<void>;
 }
 
-export interface DeckEditorValue {
+export interface DeckEditorValue extends DraftHistory {
   hasPendingChanges: boolean;
   isPushingChanges: boolean;
   getSlideElements: (slideId: Id) => SlideElement[];
@@ -79,7 +87,7 @@ export interface DeckEditorValue {
 
 export type StageDraftInput = Pick<StageUpdateInput, 'id' | 'name' | 'background' | 'elements'>;
 
-export interface StageEditorValue {
+export interface StageEditorValue extends DraftHistory {
   stages: Stage[];
   currentStageId: Id | null;
   currentStage: Stage | null;

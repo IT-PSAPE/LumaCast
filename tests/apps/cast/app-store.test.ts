@@ -39,6 +39,31 @@ async function setup(initial: AppSnapshot | null = project('Original')) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('agent mutations in Cast history', () => {
+  it('names edits, groups a draft save, and clears redo after a new edit', async () => {
+    const { cast, state, name } = await setup();
+    await cast.mutatePatch(async () => rename('First'), { batchId: 'save-1', label: 'save automation' });
+    await cast.mutatePatch(async () => rename('Second'), { batchId: 'save-1', label: 'save automation' });
+    expect(state()).toMatchObject({ canUndo: true, undoLabel: 'Undo save automation' });
+    await cast.undo();
+    expect(name()).toBe('Original');
+    expect(state().redoLabel).toBe('Redo save automation');
+    await cast.mutatePatch(async () => rename('Third'));
+    expect(state()).toMatchObject({ canRedo: false, redoLabel: 'Redo', undoLabel: 'Undo rename playlist' });
+  });
+
+  it('disables an unsafe history step without consuming it', async () => {
+    const { cast, state, api, name } = await setup();
+    await cast.mutatePatch(async () => rename('First'));
+    cast.setHistoryGuard((current, target) => current.playlists[0].name === target.playlists[0].name);
+    expect(state().canUndo).toBe(false);
+    await cast.undo();
+    expect(name()).toBe('First');
+    expect(api.applySnapshotPatch).not.toHaveBeenCalled();
+    cast.setHistoryGuard(null);
+    expect(state().canUndo).toBe(true);
+    await cast.undo();
+    expect(name()).toBe('Original');
+  });
   it('runs the RPC after earlier writes and publishes its changes before the next write', async () => {
     const { cast, name } = await setup();
     const events: string[] = [];

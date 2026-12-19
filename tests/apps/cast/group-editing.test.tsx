@@ -34,6 +34,7 @@ function useEditor(mode: 'item-editor' | 'theme-editor') {
     historyKey: 'slide', selectedElementIds: selected, mutatePatch, setStatusText: () => {}, selectElements,
     setDraftElements, setCanvasInteracting: () => {}, saveElementUpdates: async () => {},
     replaceElements: async (next) => { setElements(next); },
+    globalUndo: async () => {}, globalRedo: async () => {},
   });
   const operations = useElementOperations({
     activeEditorSource, isLyricsPresentation: false, baseElements: elements, effectiveElements: elements,
