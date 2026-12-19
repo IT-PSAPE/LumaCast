@@ -39,7 +39,7 @@
             "GCC_ENABLE_CPP_EXCEPTIONS": "YES",
             "MACOSX_DEPLOYMENT_TARGET": "10.15",
             "CLANG_ENABLE_OBJC_ARC": "YES",
-            "LD_RUNPATH_SEARCH_PATHS": ["@loader_path/../../Frameworks", "@loader_path"]
+            "LD_RUNPATH_SEARCH_PATHS": ["@loader_path/../../Frameworks", "@loader_path/../../stage/Frameworks", "@loader_path"]
           }
         }],
         ["OS!='win' and OS!='mac'", {

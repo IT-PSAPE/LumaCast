@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { developmentElectron } from '../../../tool/zoom-development.mjs';
 import { withoutZoomResources } from '../../../packages/stream-host/script/builder-config.mjs';
 import { verifyCastPackage } from '../../../packages/stream-host/script/verify-cast-package.mjs';
 
@@ -85,4 +86,24 @@ it('omits Zoom frameworks, plug-ins and resources from a local no-Zoom package',
     extraFiles: [{ from: 'other' }], extraResources: [{ from: 'fonts' }],
   });
   expect(config.mac.extraFiles).toHaveLength(3);
+});
+
+it('leaves development Electron untouched until Zoom has been prepared', () => {
+  const executable = path.join(contents, 'Electron.app', 'Contents', 'MacOS', 'Electron');
+  expect(developmentElectron(executable, path.join(contents, 'stage'))).toBe(executable);
+});
+
+it.runIf(process.platform === 'darwin')('gives development Electron its own SDK helpers without changing the installation', async () => {
+  const executable = path.join(resources, 'Electron.app', 'Contents', 'MacOS', 'Electron');
+  await put('Electron.app/Contents/MacOS/Electron');
+  await put('Electron.app/Contents/Frameworks/Existing');
+  await put('stage/macos/lumastream-zoom-sdk.node');
+  await put('stage/Frameworks/ZoomSDK.framework/ZoomSDK');
+  await put('stage/PlugIns/ZoomAudioDevice.driver/Contents/MacOS/ZoomAudioDevice');
+  const copy = developmentElectron(executable, path.join(resources, 'stage'));
+  expect(copy).not.toBe(executable);
+  for (const item of ['Frameworks/ZoomSDK.framework/ZoomSDK', 'PlugIns/ZoomAudioDevice.driver/Contents/MacOS/ZoomAudioDevice']) {
+    await expect(readFile(path.resolve(copy, '../..', item), 'utf8')).resolves.toBe('fixture');
+    await expect(readFile(path.resolve(executable, '../..', item))).rejects.toMatchObject({ code: 'ENOENT' });
+  }
 });
