@@ -30,6 +30,7 @@ deb:
     - libgles2
 
 electronUpdaterCompatibility: ">=2.16"
+artifactBuildStarted: ../../tool/release/archive-mac.mjs
 
 afterPack: ../../packages/stream-host/script/verify-cast-package.mjs
 
