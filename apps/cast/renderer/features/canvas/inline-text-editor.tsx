@@ -38,6 +38,8 @@ import { useInlineFontSize } from './inline-text-font-size';
 import { useInlineTextMetrics } from './inline-text-metrics';
 import { useRangeHighlight, useTextOverflowTop } from './inline-text-selection';
 import { InlineTextToolbar } from './inline-text-toolbar';
+import { hasPrimaryModifier } from '@lumacast/commands';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Re-exported: the model helpers live in inline-text-model.ts but tests (and
 // any future caller) address them through this module.
@@ -69,6 +71,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
   // the blur-guard/commit logic in handleBlur (which decides whether the
   // editor stays open).
   const [editorHasFocus, setEditorHasFocus] = useState(false);
+  const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
 
   const element = effectiveElements.find((el) => el.id === editingTextId);
   const payload = element?.type === 'text' ? (element.payload as unknown as TextElementPayload) : null;
@@ -208,19 +211,45 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
     syncRange();
   }, [syncRange]);
 
+  const applyToggle = useCallback((patch: Parameters<typeof applyRunStyle>[2]) => {
+    const root = editorRef.current;
+    if (!root || isBound) return;
+    const current = readRange(root) ?? range;
+    if (!current) return;
+    const next = applyRunStyle(bodyRef.current, current, patch, box);
+    renderBody(next, current);
+    syncRange();
+  }, [box, isBound, range, renderBody, syncRange]);
+
   const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     // Let the IME consume its confirmation and cancellation keys. Some
     // browsers send keyCode 229 even after compositionend.
-    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Escape') {
+    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229 || event.key === 'Dead'
+      || event.nativeEvent.getModifierState?.('AltGraph')) return;
+    if (hasPrimaryModifier(event, platform) && !event.altKey && !event.shiftKey && !event.repeat) {
+      const key = event.key.toLowerCase();
+      if (key === 'b' || key === 'i' || key === 'u') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isBound) return;
+        const current = readRange(editorRef.current!) ?? range;
+        const style = current ? resolveRangeStyle(bodyRef.current, current, box) : null;
+        if (key === 'b') applyToggle({ weight: style?.bold.value ? 400 : 700 });
+        if (key === 'i') applyToggle({ italic: !style?.italic.value });
+        if (key === 'u') applyToggle({ underline: !style?.underline.value });
+        return;
+      }
+    }
+    if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.repeat) {
       event.preventDefault();
       committedRef.current = true;
       onCancel();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.repeat
+      && (hasPrimaryModifier(event, platform) || (!event.metaKey && !event.ctrlKey))) {
       // Commit-and-close on Cmd/Ctrl+Enter; plain Enter inserts a new block.
-      if (event.metaKey || event.ctrlKey) {
+      if (hasPrimaryModifier(event, platform)) {
         event.preventDefault();
         commit();
         return;
@@ -235,7 +264,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
       renderBody(next, { start: { block: caret.block + 1, offset: 0 }, end: { block: caret.block + 1, offset: 0 } });
       syncRange();
     }
-  }, [commit, onCancel, range, renderBody, syncRange]);
+  }, [applyToggle, box, commit, isBound, onCancel, platform, range, renderBody, syncRange]);
 
   const handlePaste = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -247,16 +276,6 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
     document.execCommand('insertText', false, lines.join('\n'));
     handleInput();
   }, [handleInput]);
-
-  const applyToggle = useCallback((patch: Parameters<typeof applyRunStyle>[2]) => {
-    const root = editorRef.current;
-    if (!root || isBound) return;
-    const current = readRange(root) ?? range;
-    if (!current) return;
-    const next = applyRunStyle(bodyRef.current, current, patch, box);
-    renderBody(next, current);
-    syncRange();
-  }, [box, isBound, range, renderBody, syncRange]);
 
   const applyListSet = useCallback((kind: 'bullet' | 'number' | null) => {
     const root = editorRef.current;

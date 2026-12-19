@@ -6,6 +6,7 @@ import { ContextMenu, ConfirmProvider } from '@lumacast/ui';
 import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
 import type { RenderScene, SlideElement } from '@lumacast/composition';
 import { ItemEditorSlideList } from '../../../apps/cast/renderer/screens/item-editor/item-editor-slide-list';
+import { runFocusedMenuCommand } from '@renderer/utils/focused-menu-actions';
 import { SlideTile } from '../../../apps/cast/renderer/screens/item-editor/slide-tile';
 import { SlideTileBody } from '../../../apps/cast/renderer/screens/item-editor/slide-tile-body';
 import { SlideActionsMenu } from '../../../apps/cast/renderer/screens/shared/slide-actions-menu';
@@ -110,6 +111,20 @@ beforeEach(() => { vi.clearAllMocks(); menuKind = 'lyric'; missingScene = false;
 afterEach(cleanup);
 
 describe('slide list and tiles', () => {
+  it('routes native Edit commands to the visible editor slide selection', async () => {
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const grid = screen.getByRole('grid', { name: 'Current lyrics' });
+    await act(async () => { expect(await runFocusedMenuCommand(grid, 'edit.selectAll')).toBe(true); });
+    await act(async () => { expect(await runFocusedMenuCommand(grid, 'edit.duplicate')).toBe(true); });
+    expect(calls.duplicate.mock.calls).toEqual([['a'], ['b'], ['c']]);
+    let deletion!: Promise<boolean>;
+    act(() => { deletion = runFocusedMenuCommand(grid, 'edit.delete'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await act(async () => { expect(await deletion).toBe(true); });
+    expect(calls.remove.mock.calls).toEqual([['c'], ['b'], ['a']]);
+    await act(async () => { expect(await runFocusedMenuCommand(grid, 'edit.clearSelection')).toBe(true); });
+  });
+
   it('browses and range-selects slides, displays previews and skips missing scenes', () => {
     missingScene = true;
     render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
@@ -289,8 +304,11 @@ it('supports keyboard selection, drag activation and layer-name cancellation', (
   render(<SortableLayerRow element={element} isSelected={false} onSelect={calls.select} onRename={calls.rename}
     onToggleVisibility={calls.visibility} onToggleLock={calls.lock} />);
   const row = screen.getByRole('button', { name: 'A custom layer' });
-  fireEvent.keyDown(row, { key: 'Enter', shiftKey: true });
+  fireEvent.keyDown(row, { key: ' ', shiftKey: true });
   expect(calls.select).toHaveBeenCalled();
+  fireEvent.keyDown(row, { key: 'Enter', shiftKey: true });
+  fireEvent.keyDown(row, { key: 'Enter', metaKey: true, ctrlKey: true });
+  expect(calls.select).toHaveBeenCalledOnce();
   fireEvent.keyDown(row, { key: ' ' });
   expect(calls.dragKey).toHaveBeenCalled();
   fireEvent.keyDown(row, { key: 'Enter' });

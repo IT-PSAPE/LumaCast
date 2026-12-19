@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement } from '@lumacast/composition';
 import { ElementKeyboardLayer } from '../../../apps/cast/renderer/features/canvas/element-keyboard-layer';
 import { describeElement, describeGeometry, describeSelection } from '../../../apps/cast/renderer/features/canvas/element-accessibility';
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { platform: 'darwin' } }));
 
 function item(id: string, locked = false): SlideElement {
   return {
@@ -18,6 +19,7 @@ function setup(initial = [item('A'), item('B'), item('C')], selected = ['A']) {
   const nudge = vi.fn(async (_x: number, _y: number) => undefined);
   const commitUpdates = vi.fn(async () => undefined);
   const deletion = vi.fn<() => Promise<number>>(async () => 0);
+  const beginTextEdit = vi.fn();
   let updateElements: (elements: SlideElement[]) => void = () => undefined;
   function Harness() {
     const [elements, setElements] = useState(initial);
@@ -28,17 +30,36 @@ function setup(initial = [item('A'), item('B'), item('C')], selected = ['A']) {
       <ElementKeyboardLayer elements={elements} selectedIds={selection}
         sceneOffsetX={5} sceneOffsetY={10} sceneScale={2}
         selectElements={setSelection} clearSelection={() => setSelection([])}
-        nudge={nudge} commitUpdates={commitUpdates} deleteSelected={deletion} />
+        nudge={nudge} commitUpdates={commitUpdates} deleteSelected={deletion} beginTextEdit={beginTextEdit} />
     </>;
   }
   render(<Harness />);
-  return { nudge, commitUpdates, deletion, updateElements: (elements: SlideElement[]) => updateElements(elements) };
+  return { nudge, commitUpdates, deletion, beginTextEdit, updateElements: (elements: SlideElement[]) => updateElements(elements) };
 }
 
 const option = (name: string) => screen.getByRole('option', { name: new RegExp(name) });
 afterEach(cleanup);
 
 describe('canvas keyboard interactions', () => {
+  it('opens selected editable text only on exact Mod+Enter', () => {
+    const { beginTextEdit } = setup();
+    fireEvent.keyDown(option('A'), { key: 'Enter', metaKey: true, ctrlKey: true });
+    fireEvent.keyDown(option('A'), { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(option('A'), { key: 'Enter', metaKey: true, shiftKey: true });
+    fireEvent.keyDown(option('A'), { key: 'Enter', metaKey: true, repeat: true });
+    expect(beginTextEdit).not.toHaveBeenCalled();
+    fireEvent.keyDown(option('A'), { key: 'Enter', metaKey: true });
+    expect(beginTextEdit).toHaveBeenCalledWith('A');
+  });
+
+  it('does not move a hidden or locked selection', () => {
+    const hidden = { ...item('A'), payload: { ...item('A').payload, visible: false } };
+    const { nudge, commitUpdates } = setup([hidden, item('B', true)], ['A', 'B']);
+    fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+    fireEvent.keyDown(option('A'), { key: 'ArrowRight', altKey: true });
+    expect(nudge).not.toHaveBeenCalled();
+    expect(commitUpdates).not.toHaveBeenCalled();
+  });
   it('describes layer names, visibility, locking and rounded geometry', () => {
     const named = { ...item('A'), payload: { ...item('A').payload, name: '  Title  ', locked: true, visible: false } };
     expect(describeElement(named)).toBe('Text element: Title (locked, hidden)');
@@ -74,15 +95,18 @@ describe('canvas keyboard interactions', () => {
   it('selects before moving, scales keyboard steps and clamps resizing', async () => {
     const { nudge, commitUpdates } = setup([item('A'), item('B', true)], ['A', 'B']);
     fireEvent.keyDown(option('A'), { key: 'ArrowLeft', altKey: true, shiftKey: true });
-    expect(commitUpdates).toHaveBeenCalledWith([{ id: 'A', width: 16, height: 30 }]);
+    fireEvent.keyUp(option('A'), { key: 'ArrowLeft', altKey: true, shiftKey: true });
+    expect(commitUpdates).toHaveBeenCalledWith([{ id: 'A', width: 16, height: 30 }], true, expect.any(String));
     fireEvent.keyDown(option('B'), { key: 'ArrowDown', shiftKey: true });
-    await waitFor(() => expect(nudge).toHaveBeenCalledWith(0, 10));
+    fireEvent.keyUp(option('B'), { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => expect(nudge).toHaveBeenCalledWith(0, 10, expect.any(String)));
     fireEvent.keyDown(option('A'), { key: 'Escape' });
     fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+    fireEvent.keyUp(option('A'), { key: 'ArrowRight' });
     expect(nudge).toHaveBeenCalledTimes(1);
     expect(option('A').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
-    await waitFor(() => expect(nudge).toHaveBeenLastCalledWith(1, 0));
+    await waitFor(() => expect(nudge).toHaveBeenLastCalledWith(1, 0, expect.any(String)));
   });
 
   it('reports locked deletion and recovers from a failed deletion', async () => {
@@ -101,7 +125,9 @@ describe('canvas keyboard interactions', () => {
     commitUpdates.mockRejectedValueOnce(new Error('resize failed'));
     await act(async () => {
       fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+      fireEvent.keyUp(option('A'), { key: 'ArrowRight' });
       fireEvent.keyDown(option('A'), { key: 'ArrowRight', altKey: true });
+      fireEvent.keyUp(option('A'), { key: 'ArrowRight', altKey: true });
     });
     expect(screen.getByRole('status').textContent).not.toMatch(/position/);
     fireEvent.keyDown(option('A'), { key: 'ArrowDown' });

@@ -2,6 +2,9 @@ import { Fragment, useCallback, type MouseEvent as ReactMouseEvent, type ReactNo
 import type { Id } from '@lumacast/kernel';
 import { commitSelectedReorder, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
+import { allowCollectionSelectionShortcut } from '@renderer/utils/collection-shortcuts';
+import { useCollectionPanelShortcuts } from '@renderer/utils/use-collection-panel-shortcuts';
+import { menuCommandClaimRegistry } from '@lumacast/commands';
 
 const resourceId = (item: { id: Id }) => item.id;
 
@@ -32,6 +35,13 @@ export function ResourceList<T extends { id: Id }>({ items: sourceItems, current
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
+  });
+  const { panelRef, onFocus, onBlur } = useCollectionPanelShortcuts({
+    visibleIds: sourceItems.map((item) => item.id),
+    selectedIds: selection.selectedIds,
+    currentId,
+    onSelectAll: selection.selectAll,
+    onClearSelection: selection.clearSelection,
   });
 
   const commitReorder = useCallback(
@@ -65,7 +75,24 @@ export function ResourceList<T extends { id: Id }>({ items: sourceItems, current
 
   return (
     <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label={ariaLabel} data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <div
+        ref={panelRef}
+        className="grid min-w-0 grid-cols-1 content-start gap-1"
+        role="grid"
+        tabIndex={-1}
+        aria-label={ariaLabel}
+        data-shortcut-panel="resources"
+        data-shortcuts-scope="ignore"
+        onFocusCapture={onFocus}
+        onBlurCapture={onBlur}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || !allowCollectionSelectionShortcut(event)) return;
+          const target = event.target;
+          if (target instanceof HTMLElement && target.closest('button, input, textarea, select, [contenteditable], [role="menuitem"]')) return;
+          handleSelectionKeys(event);
+          if (event.defaultPrevented) menuCommandClaimRegistry.claim(event.key === 'Escape' ? 'edit.clearSelection' : 'edit.selectAll');
+        }}
+      >
         {items.map((item) => (
           <Fragment key={item.id}>
             {renderRow(item, {

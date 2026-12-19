@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RichBody, SlideElement, TextElementPayload } from '@lumacast/composition';
 import { InlineTextEditor } from '../../../apps/cast/renderer/features/canvas/inline-text-editor';
 import { placeRange, readRange } from '../../../apps/cast/renderer/features/canvas/inline-text-model';
+const gateway = vi.hoisted(() => ({ platform: 'darwin' }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: gateway }));
 
 const payload: TextElementPayload = {
   text: 'First\nSecond', fontFamily: 'Arial', fontSize: 20, color: '#ffffff', alignment: 'left',
@@ -44,6 +46,20 @@ afterEach(() => {
 });
 
 describe('inline text editing', () => {
+  it('uses platform Mod for formatting and commit, and plain Escape for cancel', async () => {
+    const { editor, onCommit, onCancel, onLiveChange } = await setup();
+    fireEvent.keyDown(editor, { key: 'b', ctrlKey: true });
+    fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(editor, { key: 'Escape', metaKey: true });
+    expect(onLiveChange).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: 'b', metaKey: true });
+    expect(onLiveChange).toHaveBeenCalledOnce();
+    fireEvent.keyDown(editor, { key: 'Enter', metaKey: true });
+    expect(onCommit).toHaveBeenCalledOnce();
+  });
+
   it('formats the complete initial selection across blocks and commits once', async () => {
     const { editor, onCommit, onLiveChange } = await setup();
     expect(readRange(editor)).toEqual({ start: { block: 0, offset: 0 }, end: { block: 1, offset: 6 } });
@@ -52,7 +68,7 @@ describe('inline text editing', () => {
       { indent: 0, runs: [{ text: 'First', weight: 700 }] },
       { indent: 0, runs: [{ text: 'Second', weight: 700 }] },
     ]);
-    fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(editor, { key: 'Enter', metaKey: true });
     fireEvent.pointerDown(document.body);
     expect(onCommit).toHaveBeenCalledOnce();
     expect(onCommit).toHaveBeenCalledWith(onLiveChange.mock.lastCall?.[0]);

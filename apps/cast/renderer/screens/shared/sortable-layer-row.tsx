@@ -61,10 +61,22 @@ export function SortableLayerRow({
   // the selection with the real event; plain Space lifts the row via dnd-kit
   // instead of selecting it; plain Enter falls through to the surface click.
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
-    if (isEditing || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
-    const selectionModifier = event.shiftKey || event.metaKey || event.ctrlKey;
-    if (selectionModifier) {
+    if (isEditing || event.target !== event.currentTarget) return;
+    if (event.nativeEvent.isComposing || event.key === 'Dead' || event.nativeEvent.getModifierState?.('AltGraph')) return;
+    if (event.key === 'F2' && !event.repeat && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
+      event.stopPropagation();
+      startEditing();
+      return;
+    }
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.repeat || event.altKey || event.metaKey || event.ctrlKey || (event.key === 'Enter' && event.shiftKey)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === ' ' && event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
       onSelect(element, event);
       return;
     }
@@ -75,7 +87,7 @@ export function SortableLayerRow({
   }
 
   return (
-    <div ref={containerRef} style={containerStyle} className="group">
+    <div ref={containerRef} style={containerStyle} className="group" data-layer-id={element.id}>
       <ListRow
         density="compact"
         selected={isSelected}

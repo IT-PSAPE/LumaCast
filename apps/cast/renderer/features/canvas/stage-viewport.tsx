@@ -4,27 +4,28 @@ import { useElements, useRenderScenes } from '../../contexts/canvas/canvas-conte
 import { useActiveEditorSource } from '../../contexts/canvas/use-active-editor-source';
 import { SceneRenderStage } from '../../rendering/scene-render-stage';
 import { SceneStage } from './scene-stage';
+import type { RefObject } from 'react';
 
-export function StageViewport() {
+export function StageViewport({ beginTextEditRef }: { beginTextEditRef?: RefObject<((id: string) => void) | null> } = {}) {
   const activeEditorSource = useActiveEditorSource();
   const { editScene, showScene } = useRenderScenes();
   const { createFromMedia } = useElements();
   const { actions, state } = useStageViewportController({
     activeEditorSource, editScene, showScene, createFromMedia,
   });
-  const StageComponent = state.editable ? SceneStage : SceneRenderStage;
+  const stageProps = {
+    scene: state.scene,
+    surface: 'deck-editor' as const,
+    className: 'h-full w-full',
+    onDragOver: actions.handleDragOver,
+    onDrop: actions.handleDrop,
+    onViewportChange: actions.handleViewportChange,
+  };
 
   return (
     <div className="grid h-full min-h-0 place-items-center overflow-hidden bg-primary">
       <SceneFrame width={state.scene.width} height={state.scene.height} fit="contain" className="border border-primary shadow-2xl" stageClassName="z-10" checkerboard>
-        <StageComponent
-          scene={state.scene}
-          surface="deck-editor"
-          className="h-full w-full"
-          onDragOver={actions.handleDragOver}
-          onDrop={actions.handleDrop}
-          onViewportChange={actions.handleViewportChange}
-        />
+        {state.editable ? <SceneStage {...stageProps} beginTextEditRef={beginTextEditRef} /> : <SceneRenderStage {...stageProps} />}
       </SceneFrame>
     </div>
   );

@@ -4,6 +4,7 @@ import { useRenderScenes } from '../../contexts/canvas/canvas-context';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useEditorLeftPanelNav } from '../../features/workbench';
 import { createScreenContext } from '../../contexts/create-screen-context';
+import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
 interface ThemeEditorScreenContextValue {
   state: {
@@ -40,6 +41,7 @@ export function ThemeEditorScreenProvider({ children }: { children: ReactNode })
     requestNameFocus,
     createTheme,
     pushChanges,
+    canUndo, canRedo, undoDraft, redoDraft,
   } = useThemeEditor();
   const { commitProgramScene } = useRenderScenes();
 
@@ -59,6 +61,7 @@ export function ThemeEditorScreenProvider({ children }: { children: ReactNode })
     await pushChanges();
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
+  useEditorSaveShortcut('theme-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
 
   const value = useMemo<ThemeEditorScreenContextValue>(() => ({
     state: {

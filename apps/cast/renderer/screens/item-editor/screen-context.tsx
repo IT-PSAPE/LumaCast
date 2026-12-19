@@ -9,6 +9,7 @@ import { useSlides } from '../../contexts/slide-context';
 import { useEditorLeftPanelNav } from '../../features/workbench';
 import { useSlideNotesPanel } from '../../features/items';
 import { createScreenContext } from '../../contexts/create-screen-context';
+import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
 // #219 item-model refactor decision D9: there is no merged deckItems array
 // on useProjectContent any more (per-type arrays only), so this screen
@@ -56,7 +57,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
   const { currentItem, currentItemRef, browseItem } = useNavigation();
   const { open: openCreateItem } = useCreateItem();
   const { effectiveElements } = useElements();
-  const { getSlideElements, hasPendingChanges, isPushingChanges, pushChanges } = useDeckEditor();
+  const { getSlideElements, hasPendingChanges, isPushingChanges, pushChanges, canUndo, canRedo, undoDraft, redoDraft } = useDeckEditor();
   const {
     slides,
     currentSlide,
@@ -89,6 +90,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     await pushChanges();
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
+  useEditorSaveShortcut('item-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
 
   const value = useMemo<ItemEditorScreenContextValue>(() => ({
     state: {

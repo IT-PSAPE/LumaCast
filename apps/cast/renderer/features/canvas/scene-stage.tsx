@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
 import { Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva';
 import type { Id } from '@lumacast/kernel';
 import type { AlignTarget } from '@lumacast/composition';
@@ -25,7 +25,7 @@ import { SceneNode } from '../../rendering/scene-node';
 import type { SceneNodeInteractions } from '../../rendering/scene-node';
 import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_GUIDE } from '@lumacast/canvas';
 
-type SceneStageProps = SceneRenderStageProps;
+type SceneStageProps = SceneRenderStageProps & { beginTextEditRef?: RefObject<((id: Id) => void) | null> };
 export { pinFixedViewportStagePixelRatio, publishCaptureSurface };
 
 function rotationSnaps(): number[] {
@@ -49,6 +49,7 @@ function sceneStagePropsEqual(previous: SceneStageProps, next: SceneStageProps):
     && previous.onDragOver === next.onDragOver
     && previous.onViewportChange === next.onViewportChange
     && previous.ndiCaptureSource === next.ndiCaptureSource
+    && previous.beginTextEditRef === next.beginTextEditRef
     && fixedViewportEquals(previous.fixedViewport, next.fixedViewport);
 }
 
@@ -61,6 +62,7 @@ function EditableSceneStage({
   fixedViewport,
   onViewportChange,
   ndiCaptureSource,
+  beginTextEditRef,
 }: SceneStageProps) {
   const {
     selectedElementIds,
@@ -101,6 +103,11 @@ function EditableSceneStage({
       setCanvasInteracting,
     },
   });
+  useEffect(() => {
+    if (!beginTextEditRef) return;
+    beginTextEditRef.current = editor.handleNodeDoubleClick;
+    return () => { if (beginTextEditRef.current === editor.handleNodeDoubleClick) beginTextEditRef.current = null; };
+  }, [beginTextEditRef, editor.handleNodeDoubleClick]);
   const resolvedFixedViewport = fixedViewport ?? null;
   const viewport = useSceneStageViewport(scene.width, scene.height, resolvedFixedViewport);
   const snaps = useMemo(rotationSnaps, []);
@@ -272,6 +279,7 @@ function EditableSceneStage({
           nudge={nudgeSelection}
           commitUpdates={commitElementUpdates}
           deleteSelected={deleteSelected}
+          beginTextEdit={editor.handleNodeDoubleClick}
         />
       ) : null}
       {editor.editingTextId ? (

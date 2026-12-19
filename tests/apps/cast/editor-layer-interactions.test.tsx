@@ -7,6 +7,7 @@ import { ConfirmProvider } from '@lumacast/ui';
 import { ElementLayersPanel } from '../../../apps/cast/renderer/screens/shared/element-layers-panel';
 import { ResourceList } from '../../../apps/cast/renderer/screens/shared/resource-list';
 import { ResourceListItem } from '../../../apps/cast/renderer/screens/shared/resource-list-item';
+import { runFocusedMenuCommand } from '../../../apps/cast/renderer/utils/focused-menu-actions';
 
 let canvas: Record<string, unknown>;
 const calls = {
@@ -15,6 +16,7 @@ const calls = {
   open: vi.fn(), duplicate: vi.fn(), remove: vi.fn(async () => {}),
 };
 vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => canvas }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { platform: 'darwin' } }));
 vi.mock('@renderer/components/display/lazy-scene-stage', () => ({
   LazySceneStage: () => <span>Scene preview</span>,
 }));
@@ -69,6 +71,24 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('editor layers', () => {
+  it('renames, locks, hides, and reorders the focused layer with exact keys', () => {
+    render(<LayersHarness />);
+    const row = screen.getByText('Second').closest('[data-layer-id]') as HTMLElement;
+    const surface = within(row).getByRole('button', { name: /Second/ });
+    fireEvent.keyDown(surface, { key: '[', repeat: true });
+    expect(calls.reorder).not.toHaveBeenCalled();
+    fireEvent.keyDown(surface, { key: '[' });
+    expect(calls.reorder).toHaveBeenCalledWith(['b', 'a', 'c']);
+    fireEvent.keyDown(surface, { key: 'l', ctrlKey: true });
+    expect(calls.lock).not.toHaveBeenCalled();
+    fireEvent.keyDown(surface, { key: 'l' });
+    expect(calls.lock).toHaveBeenCalledWith('b', true);
+    fireEvent.keyDown(surface, { key: 'h' });
+    expect(calls.visibility).toHaveBeenCalledWith('b', false);
+    fireEvent.keyDown(surface, { key: 'F2' });
+    expect(screen.getByRole('textbox', { name: 'Layer name' })).toBeTruthy();
+  });
+
   it('selects ranges, toggles visibility and lock, and commits or cancels names', () => {
     render(<LayersHarness />);
     const third = screen.getByText('Third');
@@ -96,12 +116,31 @@ describe('editor layers', () => {
     fireEvent.change(renamed, { target: { value: 'Renamed' } });
     fireEvent.keyDown(renamed, { key: 'Enter' });
     expect(calls.rename).toHaveBeenCalledWith('a', 'Renamed');
-    const panel = screen.getByText('Renamed').closest('[role="presentation"]')!;
+    const panel = screen.getByText('Renamed').closest('[data-shortcut-panel="layers"]')!;
     fireEvent.keyDown(panel, { key: 'a', metaKey: true });
     expect(calls.selectMany).toHaveBeenLastCalledWith(['c', 'b', 'a']);
     fireEvent.keyDown(panel, { key: 'Escape' });
     expect(calls.clear).toHaveBeenCalled();
   }, 30000);
+
+  it('limits select all and clear to exact keys on the panel, leaving child controls alone', () => {
+    render(<LayersHarness />);
+    const panel = screen.getByLabelText('Layers');
+    const lockButton = screen.getAllByRole('button', { name: 'Lock layer' })[0];
+    for (const modifiers of [
+      { ctrlKey: true }, { metaKey: true, ctrlKey: true }, { metaKey: true, shiftKey: true }, { metaKey: true, altKey: true },
+    ]) fireEvent.keyDown(panel, { key: 'a', ...modifiers });
+    expect(calls.selectMany).not.toHaveBeenCalled();
+    fireEvent.keyDown(lockButton, { key: 'a', metaKey: true });
+    expect(calls.selectMany).not.toHaveBeenCalled();
+    fireEvent.keyDown(panel, { key: 'a', metaKey: true });
+    expect(calls.selectMany).toHaveBeenCalledOnce();
+    fireEvent.keyDown(panel, { key: 'Escape', shiftKey: true });
+    fireEvent.keyDown(lockButton, { key: 'Escape' });
+    expect(calls.clear).not.toHaveBeenCalled();
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(calls.clear).toHaveBeenCalledOnce();
+  });
 
   it('shows the empty layer state', () => {
     canvas = { effectiveElements: [], selectedElementIds: [] };
@@ -111,6 +150,52 @@ describe('editor layers', () => {
 });
 
 describe('resource rows', () => {
+  it('uses the row actions for F2, Mod+D, Delete, and the focused menu', async () => {
+    render(<ResourcesHarness />);
+    const row = screen.getByRole('button', { name: /One/ });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: 'F2' });
+    expect(calls.rename).toHaveBeenCalledWith('one');
+    fireEvent.keyDown(row, { key: 'd', metaKey: true, ctrlKey: true });
+    expect(calls.duplicate).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: 'd', metaKey: true });
+    expect(calls.duplicate).toHaveBeenCalledWith('one');
+    await act(async () => { expect(await runFocusedMenuCommand(row, 'edit.duplicate')).toBe(true); });
+    expect(calls.duplicate).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(row, { key: 'Delete' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(calls.remove).not.toHaveBeenCalled();
+  });
+
+  it('registers select all and clear selection only for the focused resource panel', async () => {
+    render(<ResourcesHarness />);
+    const panel = screen.getByRole('grid', { name: 'Resources' });
+    const row = screen.getByRole('button', { name: /One/ });
+    act(() => row.focus());
+    await act(async () => { expect(await runFocusedMenuCommand(row, 'edit.selectAll')).toBe(true); });
+    await act(async () => { expect(await runFocusedMenuCommand(row, 'edit.clearSelection')).toBe(true); });
+    expect(await runFocusedMenuCommand(document.body, 'edit.selectAll')).toBe(false);
+    const child = document.createElement('button');
+    panel.append(child);
+    act(() => child.focus());
+    expect(await runFocusedMenuCommand(child, 'edit.selectAll')).toBe(false);
+    child.remove();
+  });
+
+  it('keeps resource selection keys exact and away from child buttons', () => {
+    render(<ResourcesHarness />);
+    const panel = screen.getByRole('grid', { name: 'Resources' });
+    for (const modifiers of [
+      { ctrlKey: true }, { metaKey: true, ctrlKey: true }, { metaKey: true, shiftKey: true },
+    ]) fireEvent.keyDown(panel, { key: 'a', ...modifiers });
+    expect(fireEvent.keyDown(panel, { key: 'a', metaKey: true })).toBe(false);
+    const child = document.createElement('button');
+    panel.append(child);
+    fireEvent.keyDown(child, { key: 'Escape' });
+    expect(fireEvent.keyDown(panel, { key: 'Escape', shiftKey: true })).toBe(true);
+    child.remove();
+  });
+
   it('opens only unmodified selections and confirms bulk removal', async () => {
     render(<ResourcesHarness />);
     fireEvent.click(screen.getByText('One'));

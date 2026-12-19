@@ -10,6 +10,7 @@ import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-
 import { useProjectContent } from '../../contexts/use-project-content';
 import { getLabelColors } from '../../utils/label-colors';
 import { SlideActionsMenu } from '../shared/slide-actions-menu';
+import { useSlideRowKeyboard } from '@renderer/hooks/use-slide-row-keyboard';
 
 export interface SlideTileProps {
   slideId: Id;
@@ -35,12 +36,18 @@ export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isL
   const tagColors = getLabelColors(slide?.tagId ? slideTagsById.get(slide.tagId)?.colorKey ?? null : null);
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(isActive && !overlay);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ disabled: overlay });
+  const handleKeyDown = useSlideRowKeyboard({
+    onKeyDown: triggerHandlers.onKeyDown,
+    dragKeyDown: dragHandleProps?.onKeyDown,
+    onSelect: (toggle) => onSelect(false, toggle),
+  });
 
   return (
     <>
       <Thumbnail.Tile
         {...triggerHandlers}
         {...dragHandleProps}
+        onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;
           triggerRef(node);

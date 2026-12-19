@@ -6,6 +6,7 @@ import type { MediaAsset, RenderScene, SlideElement } from '@lumacast/compositio
 import type { ActiveEditorSource } from '@lumacast/canvas';
 import { StagePanel } from '../../../apps/cast/renderer/features/canvas/stage-panel';
 import { StageViewport } from '../../../apps/cast/renderer/features/canvas/stage-viewport';
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { platform: 'darwin' } }));
 
 const state = vi.hoisted(() => ({
   source: {} as ActiveEditorSource,
@@ -16,6 +17,7 @@ const state = vi.hoisted(() => ({
   showScene: {} as RenderScene,
   createText: vi.fn(),
   createShape: vi.fn(),
+  beginTextEdit: vi.fn(),
   createFromMedia: vi.fn(async () => undefined),
   importMedia: vi.fn(async () => undefined),
 }));
@@ -38,12 +40,13 @@ vi.mock('../../../apps/cast/renderer/components/display/scene-frame', () => ({
   SceneFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock('../../../apps/cast/renderer/features/canvas/scene-stage', () => ({
-  SceneStage: ({ scene, onDrop, onDragOver, onViewportChange }: {
+  SceneStage: ({ scene, onDrop, onDragOver, onViewportChange, beginTextEditRef }: {
     scene: RenderScene; onDrop: (event: DragEvent<HTMLDivElement>) => void;
     onDragOver: (event: DragEvent<HTMLDivElement>) => void;
     onViewportChange: (value: object) => void;
+    beginTextEditRef?: { current: ((id: string) => void) | null };
   }) => (
-    <div data-testid="editable-stage" onDrop={onDrop} onDragOver={onDragOver}>
+    <div data-testid="editable-stage" onDrop={onDrop} onDragOver={onDragOver} ref={() => { if (beginTextEditRef) beginTextEditRef.current = state.beginTextEdit; }}>
       <button onClick={() => onViewportChange({
         viewportWidth: scene.width, viewportHeight: scene.height, sceneWidth: scene.width,
         sceneHeight: scene.height, sceneScale: 0.5, sceneOffsetX: 10, sceneOffsetY: 20,
@@ -101,6 +104,36 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('stage panel and viewport', () => {
+  it('opens selected text from the F6 canvas target on exact Mod+Enter', () => {
+    state.selectedElement = {
+      id: 'text', slideId: 'slide', type: 'text', x: 0, y: 0, width: 100, height: 50,
+      rotation: 0, opacity: 1, zIndex: 0, layer: 'content', createdAt: '', updatedAt: '',
+      payload: { text: 'Text', fontFamily: 'Arial', fontSize: 20, color: '#fff', alignment: 'left' },
+    };
+    render(<StagePanel />);
+    const canvas = screen.getByLabelText('Canvas');
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(canvas, { key: 'Enter', metaKey: true, shiftKey: true });
+    expect(state.beginTextEdit).not.toHaveBeenCalled();
+    fireEvent.keyDown(canvas, { key: 'Enter', metaKey: true });
+    expect(state.beginTextEdit).toHaveBeenCalledWith('text');
+  });
+
+  it('inserts from the focused canvas with plain non-repeating keys', () => {
+    render(<StagePanel />);
+    const canvas = screen.getByLabelText('Canvas');
+    fireEvent.keyDown(canvas, { key: 't', metaKey: true });
+    fireEvent.keyDown(canvas, { key: 't', repeat: true });
+    expect(state.createText).not.toHaveBeenCalled();
+    fireEvent.keyDown(canvas, { key: 't' });
+    fireEvent.keyDown(canvas, { key: 'r' });
+    expect(state.createText).toHaveBeenCalledOnce();
+    expect(state.createShape).toHaveBeenCalledOnce();
+    fireEvent.keyDown(canvas, { key: 'i' });
+    expect(screen.getByRole('dialog', { name: 'image' })).toBeTruthy();
+  });
+
   it('creates elements and manages media picker import, confirmation and dismissal', () => {
     render(<StagePanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Add text' }));

@@ -3,6 +3,7 @@ import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context
 import { useRenderScenes } from '../../contexts/canvas/canvas-context';
 import { useEditorLeftPanelNav } from '../../features/workbench';
 import { createScreenContext } from '../../contexts/create-screen-context';
+import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
 interface StageEditorScreenContextValue {
   state: {
@@ -21,7 +22,7 @@ interface StageEditorScreenContextValue {
 const [StageEditorScreenContextProvider, useStageEditorScreen] = createScreenContext<StageEditorScreenContextValue>('StageEditorScreenContext');
 
 export function StageEditorScreenProvider({ children }: { children: ReactNode }) {
-  const { stages, currentStageId, setCurrentStageId, createStage, hasPendingChanges, isPushingChanges, pushChanges } = useStageEditor();
+  const { stages, currentStageId, setCurrentStageId, createStage, hasPendingChanges, isPushingChanges, pushChanges, canUndo, canRedo, undoDraft, redoDraft } = useStageEditor();
   const { commitProgramScene } = useRenderScenes();
 
   const handleSaveChanges = useCallback(async () => {
@@ -29,6 +30,7 @@ export function StageEditorScreenProvider({ children }: { children: ReactNode })
     await pushChanges();
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
+  useEditorSaveShortcut('stage-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
 
   useEditorLeftPanelNav({
     items: stages,

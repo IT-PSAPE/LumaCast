@@ -3,9 +3,11 @@ import type { KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
-import { menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
+import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
+import { castApi } from '@renderer/runtime/cast-gateway';
 import { cn } from '@lumacast/ui';
 import { describeElement, describeGeometry, describeSelection } from './element-accessibility';
+import { createHistoryBatchId } from '../../contexts/history-batch';
 
 const MIN_SIZE = 16;
 
@@ -17,9 +19,10 @@ interface ElementKeyboardLayerProps {
   sceneScale: number;
   selectElements: (ids: Id[]) => void;
   clearSelection: () => void;
-  nudge: (dx: number, dy: number) => Promise<void>;
-  commitUpdates: (updates: ElementUpdateInput[]) => Promise<void>;
+  nudge: (dx: number, dy: number, historyBatchId?: string) => Promise<void>;
+  commitUpdates: (updates: ElementUpdateInput[], withHistory?: boolean, historyBatchId?: string) => Promise<void>;
   deleteSelected: () => Promise<number>;
+  beginTextEdit: (id: Id) => void;
 }
 
 const ARROWS: Record<string, readonly [number, number]> = {
@@ -36,8 +39,7 @@ const ARROWS: Record<string, readonly [number, number]> = {
  *
  * - One tab stop (roving tabindex); Page Up/Down, Home and End move focus, and
  *   selection follows focus so the Konva transformer shows what is focused.
- * - Enter/Space select the focused element; Shift or Ctrl/Cmd+Space toggles it in
- *   a multi-selection.
+ * - Enter/Space select the focused element; Shift+Space toggles it in a multi-selection.
  * - Arrows nudge the selection by 1px (Shift: 10px); Alt+Arrows resize it by 1px
  *   (Shift: 10px); Delete/Backspace deletes (undoable with Cmd/Ctrl+Z); Escape clears.
  * - A polite live region announces every selection change and move/resize.
@@ -46,7 +48,7 @@ const ARROWS: Record<string, readonly [number, number]> = {
  */
 export function ElementKeyboardLayer({
   elements, selectedIds, sceneOffsetX, sceneOffsetY, sceneScale,
-  selectElements, clearSelection, nudge, commitUpdates, deleteSelected,
+  selectElements, clearSelection, nudge, commitUpdates, deleteSelected, beginTextEdit,
 }: ElementKeyboardLayerProps) {
   const helpId = useId();
   const optionRefs = useRef(new Map<Id, HTMLDivElement>());
@@ -59,8 +61,22 @@ export function ElementKeyboardLayer({
   const [focusedId, setFocusedId] = useState<Id | null>(null);
   const [message, setMessage] = useState('');
   const previousSelection = useRef<string>(selectedIds.join(','));
+  const gestureRef = useRef<{ key: string; modifiers: string; selection: string; targetId: Id; id: string; cancelled: boolean } | null>(null);
+  const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
 
   const selectionKey = selectedIds.join(',');
+  useEffect(() => {
+    if (gestureRef.current && gestureRef.current.selection !== selectionKey) gestureRef.current.cancelled = true;
+  }, [selectionKey]);
+  useEffect(() => {
+    const onKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (gestureRef.current?.key === event.key) gestureRef.current = null;
+    };
+    const onBlur = () => { gestureRef.current = null; };
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => { window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
+  }, []);
   useEffect(() => {
     if (previousSelection.current === selectionKey) return;
     previousSelection.current = selectionKey;
@@ -94,21 +110,26 @@ export function ElementKeyboardLayer({
     selectElements([id]);
   }, [selectElements]);
 
-  const resize = useCallback(async (dw: number, dh: number) => {
-    const targets = elements.filter((element) => selectedIds.includes(element.id) && !element.payload.locked);
+  const resize = useCallback(async (dw: number, dh: number, historyBatchId?: string) => {
+    const targets = elements.filter((element) => selectedIds.includes(element.id) && !element.payload.locked && element.payload.visible !== false);
     if (targets.length === 0) return;
     const updates = targets.map((element) => ({
       id: element.id,
       width: Math.max(MIN_SIZE, element.width + dw),
       height: Math.max(MIN_SIZE, element.height + dh),
     }));
-    await commitUpdates(updates);
+    await commitUpdates(updates, true, historyBatchId);
     const first = targets[0];
     const update = updates[0];
     setMessage(describeGeometry({ ...first, width: update.width, height: update.height }));
   }, [commitUpdates, elements, selectedIds]);
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>, element: SlideElement, index: number) => {
+    const modifiers = `${event.altKey}:${event.shiftKey}:${event.metaKey}:${event.ctrlKey}`;
+    if (gestureRef.current && (gestureRef.current.key !== event.key || gestureRef.current.modifiers !== modifiers)) {
+      gestureRef.current.cancelled = true;
+    }
+    if (event.nativeEvent.isComposing || event.key === 'Dead' || event.nativeEvent.getModifierState?.('AltGraph')) return;
     const step = event.shiftKey ? 10 : 1;
     const arrow = ARROWS[event.key];
     const handled = (): void => {
@@ -120,22 +141,44 @@ export function ElementKeyboardLayer({
 
     if (arrow && !event.metaKey && !event.ctrlKey) {
       handled();
+      const currentGesture = gestureRef.current;
+      if (currentGesture && (currentGesture.key !== event.key || currentGesture.modifiers !== modifiers
+        || currentGesture.selection !== selectionKey || currentGesture.targetId !== element.id)) currentGesture.cancelled = true;
+      if (currentGesture?.cancelled) return;
       // Act on the selection, never on a stale one: if focus is on an element
       // that is not selected (it was deselected or the selection came from a
       // pointer click elsewhere), the first press selects it.
-      if (!selectedIds.includes(element.id)) { selectElements([element.id]); return; }
-      const target = elements.find((item) => selectedIds.includes(item.id) && !item.payload.locked);
+      if (!selectedIds.includes(element.id)) {
+        gestureRef.current = { key: event.key, modifiers, selection: selectionKey, targetId: element.id,
+          id: createHistoryBatchId(), cancelled: true };
+        selectElements([element.id]);
+        return;
+      }
+      const target = elements.find((item) => selectedIds.includes(item.id) && !item.payload.locked && item.payload.visible !== false);
       if (!target) { setMessage(`${describeElement(element)} is locked.`); return; }
-      if (event.altKey) void resize(arrow[0] * step, arrow[1] * step).catch(() => undefined);
-      else void nudge(arrow[0] * step, arrow[1] * step).then(() => {
+      const batchId = currentGesture?.id ?? createHistoryBatchId();
+      if (!currentGesture) gestureRef.current = { key: event.key, modifiers, selection: selectionKey,
+        targetId: element.id, id: batchId, cancelled: false };
+      if (event.altKey) void resize(arrow[0] * step, arrow[1] * step, batchId).catch(() => undefined);
+      else void nudge(arrow[0] * step, arrow[1] * step, batchId).then(() => {
         setMessage(describeGeometry({ ...target, x: target.x + arrow[0] * step, y: target.y + arrow[1] * step }));
       }).catch(() => undefined);
       return;
     }
+    if (event.key === 'Enter' && !event.repeat && !event.shiftKey && !event.altKey
+      && hasPrimaryModifier(event, platform)) {
+      handled();
+      if (!selectedIds.includes(element.id)) { selectElements([element.id]); return; }
+      if (element.type === 'text' && !element.payload.locked && element.payload.visible !== false
+        && !(element.payload as { binding?: unknown }).binding) beginTextEdit(element.id);
+      return;
+    }
     // Leave modified application shortcuts to the window handler. Space keeps
-    // its local multi-selection modifiers, and arrows were handled above.
+    // its local Shift selection modifier, and arrows were handled above.
     if (event.altKey) return;
+    if (event.key === ' ' && (event.metaKey || event.ctrlKey)) return;
     if (event.key !== ' ' && (event.metaKey || event.ctrlKey || event.shiftKey)) return;
+    if (event.repeat) return;
 
     switch (event.key) {
       case 'PageDown': handled(); if (index < elements.length - 1) focusElement(elements[index + 1].id); return;
@@ -145,9 +188,9 @@ export function ElementKeyboardLayer({
       case 'Enter': handled(); selectElements([element.id]); return;
       case ' ':
         handled();
-        if (event.shiftKey || event.ctrlKey || event.metaKey) {
+        if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
           selectElements(selectedIds.includes(element.id) ? selectedIds.filter((id) => id !== element.id) : [...selectedIds, element.id]);
-        } else {
+        } else if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
           selectElements([element.id]);
         }
         return;
@@ -188,7 +231,7 @@ export function ElementKeyboardLayer({
       }
       default:
     }
-  }, [clearSelection, deleteSelected, elements, focusElement, nudge, resize, selectElements, selectedIds]);
+  }, [beginTextEdit, clearSelection, deleteSelected, elements, focusElement, nudge, resize, selectElements, selectedIds, selectionKey, platform]);
 
   return (
     <>

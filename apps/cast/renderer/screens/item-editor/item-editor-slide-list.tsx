@@ -6,22 +6,26 @@ import { getSlideVisualState } from '../../utils/slides';
 import { ItemEditorSlideListItem } from './item-editor-slide-list-item';
 import { SlideTile } from './slide-tile';
 import { persistSlideReorder, SlideTagManagerProvider, useSlideListSelection, useSlideReorderTargets } from '../../features/items';
+import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
 const slideId = (slide: ReturnType<typeof useItemEditorScreen>['state']['slides'][number]) => slide.id;
 
 export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: () => HTMLDivElement | null }) {
   const { state, actions } = useItemEditorScreen();
+  const menuRootRef = useRef<HTMLDivElement>(null);
   const virtualScrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
-  const { slideIds, selection, handleSelectionKeys, selectedIds } = useSlideListSelection({
+  const { slideIds, selection, handleSelectionKeys, selectedIds, menuActions } = useSlideListSelection({
     slides: state.slides,
     currentSlideIndex: state.currentSlideIndex,
     scopeKey: state.currentItemRef ? `${state.currentItemRef.type}:${state.currentItemRef.id}` : null,
     duplicateSlide: actions.duplicateSlide,
     deleteSlide: actions.deleteSlide,
   });
+  useFocusedMenuActions(menuRootRef, menuActions,
+    (target) => !target.closest('button, a[href], input, textarea, select, [contenteditable]'));
   const currentSlideId = state.slides[state.currentSlideIndex]?.id ?? null;
   const commitReorder = useCallback((change: Parameters<typeof persistSlideReorder>[0]) => (
     // Unguarded: a rejection (slide deleted mid-drag, #214) is what reverts the
@@ -86,6 +90,7 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
           />
         ) : null}
       >
+        <div ref={menuRootRef} className="contents">
         <VirtualizedList
           getScrollElement={getScrollElement}
           estimateSize={160}
@@ -96,6 +101,8 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
           className="min-w-0 isolate"
           role="grid"
           aria-label={`Current ${state.currentItemRef?.type === 'lyric' ? 'lyrics' : 'slides'}`}
+          data-shortcut-panel="slides"
+          tabIndex={-1}
           onKeyDown={handleSelectionKeys}
         >
           {slides.map((slide, index) => (
@@ -109,6 +116,7 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
             />
           ))}
         </VirtualizedList>
+        </div>
       </SortableList.Root>
     </SlideTagManagerProvider>
   );

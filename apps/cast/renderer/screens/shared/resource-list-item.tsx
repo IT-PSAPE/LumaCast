@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { useMemo, useRef, useState, type HTMLAttributes, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideBackground, SlideElement } from '@lumacast/composition';
 import type { useMultiSelection } from '@lumacast/selection';
@@ -11,6 +11,9 @@ import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-
 import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
 import { buildRenderScene } from '../../rendering/build-render-scene';
+import { consumeCollectionShortcut, getCollectionShortcut } from '@renderer/utils/collection-shortcuts';
+import { useFocusedMenuActions } from '@renderer/utils/focused-menu-actions';
+import { menuCommandClaimRegistry } from '@lumacast/commands';
 
 interface ResourceListItemProps {
   id: Id;
@@ -41,6 +44,10 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(isActive);
   const { ref: triggerRef, onContextMenu: triggerContextMenu, ...triggerHandlers } = useContextMenuTrigger();
   const { containerRef, containerStyle, handleProps } = useSortableItem(id);
+  const { onKeyDown: triggerKeyDown, ...otherTriggerHandlers } = triggerHandlers;
+  const { onKeyDown: dragKeyDown, ...otherHandleProps } = handleProps as HTMLAttributes<HTMLDivElement>;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [rowFocused, setRowFocused] = useState(false);
 
   function handleContextMenuTrigger(event: ReactMouseEvent<HTMLElement>) {
     onContextMenu(event);
@@ -61,6 +68,33 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
     }
   }
 
+  function duplicateSelection() {
+    for (const selectedId of selection.actionIds(id)) onDuplicate(selectedId);
+  }
+
+  useFocusedMenuActions(rowRef, {
+    'edit.selectAll': rowFocused ? selection.selectAll : undefined,
+    'edit.clearSelection': rowFocused && selection.selectedIds.size ? selection.clearSelection : undefined,
+    'edit.duplicate': rowFocused ? duplicateSelection : undefined,
+    'edit.delete': rowFocused ? handleDelete : undefined,
+  });
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    triggerKeyDown?.(event);
+    if (event.defaultPrevented || event.target !== event.currentTarget) return;
+    const shortcut = getCollectionShortcut(event);
+    if (shortcut === 'rename' || shortcut === 'duplicate' || shortcut === 'delete') {
+      consumeCollectionShortcut(event, shortcut);
+      if (shortcut === 'delete') menuCommandClaimRegistry.claim('edit.delete');
+      if (event.repeat) return;
+      if (shortcut === 'rename' && selection.actionIds(id).length === 1) onRename(id);
+      if (shortcut === 'duplicate') duplicateSelection();
+      if (shortcut === 'delete') void handleDelete();
+      return;
+    }
+    dragKeyDown?.(event);
+  }
+
   const selectedCount = selection.actionIds(id).length;
   const isSelected = selection.selectedIds.has(id);
   const label = <span className="min-w-0 truncate text-body-sm text-tertiary">{name}</span>;
@@ -68,9 +102,14 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
   return (
     <>
       <Thumbnail.Tile
-        {...triggerHandlers}
-        {...handleProps}
+        data-shortcut-id={id}
+        {...otherTriggerHandlers}
+        {...otherHandleProps}
+        onKeyDown={handleKeyDown}
+        onFocusCapture={(event) => setRowFocused(event.target === event.currentTarget)}
+        onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setRowFocused(false); }}
         ref={(node) => {
+          rowRef.current = node;
           activeRef.current = node;
           triggerRef(node);
           containerRef(node);
@@ -94,7 +133,7 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
       <ContextMenu.Portal>
         <ContextMenu.Menu>
           {selectedCount === 1 ? <ContextMenu.Item onSelect={() => onRename(id)}>Rename</ContextMenu.Item> : null}
-          <ContextMenu.Item onSelect={() => { for (const selectedId of selection.actionIds(id)) onDuplicate(selectedId); }}>{selectedCount > 1 ? `Duplicate ${selectedCount} ${noun}s` : 'Duplicate'}</ContextMenu.Item>
+          <ContextMenu.Item onSelect={duplicateSelection}>{selectedCount > 1 ? `Duplicate ${selectedCount} ${noun}s` : 'Duplicate'}</ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete(); }}>{selectedCount > 1 ? `Delete ${selectedCount} ${noun}s` : 'Delete'}</ContextMenu.Item>
         </ContextMenu.Menu>

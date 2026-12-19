@@ -1,5 +1,5 @@
 import { FilmStrip, Image, Square } from '@phosphor-icons/react';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useStagePanelController } from '@lumacast/canvas';
 import { Label, Toolbar, EmptyState, TextT } from '@lumacast/ui';
 import { MediaPickerDialog } from '../../components/overlays/media-picker-dialog';
@@ -7,6 +7,8 @@ import { useElements } from '../../contexts/canvas/canvas-context';
 import { useActiveEditorSource } from '../../contexts/canvas/use-active-editor-source';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { StageViewport } from './stage-viewport';
+import { hasPrimaryModifier } from '@lumacast/commands';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 function formatMetric(value: number | null): string {
   if (value === null) return '--';
@@ -24,16 +26,56 @@ export function StagePanel() {
     activeEditorSource, selectedElement, elementDraft, createFromMedia, importMedia: importPickerMedia, mediaAssets,
   });
   const { x, y, width, height } = state.selectionMetrics;
+  const beginTextEditRef = useRef<((id: string) => void) | null>(null);
+  const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
 
+  // The canvas panel is a focus target for single-key creation commands.
+  /* eslint-disable jsx-a11y/no-noninteractive-element-interactions */
   return (
     <section
       data-ui-region="stage-panel"
+      data-shortcut-panel="canvas"
+      tabIndex={-1}
+      aria-label="Canvas"
       className="grid h-full min-h-0 grid-rows-[1fr_auto] overflow-hidden bg-primary"
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.key === 'Dead'
+          || event.nativeEvent.getModifierState?.('AltGraph')) return;
+        if (event.target !== event.currentTarget && event.target instanceof HTMLElement
+          && event.target.closest('button, input, textarea, select, [contenteditable], [role="dialog"], [role="menu"], [data-shortcuts-scope="ignore"]')) return;
+        if (event.key === 'Enter' && !event.shiftKey && !event.altKey && hasPrimaryModifier(event, platform)) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (selectedElement?.type === 'text' && selectedElement.payload.locked !== true
+            && selectedElement.payload.visible !== false && !(selectedElement.payload as { binding?: unknown }).binding) {
+            beginTextEditRef.current?.(selectedElement.id);
+          }
+          return;
+        }
+        if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        const key = event.key.toLowerCase();
+        const command = key === 't' && activeEditorSource.createCapabilities.text ? createText
+          : key === 'r' && activeEditorSource.createCapabilities.shape ? createShape
+          : null;
+        if (command) {
+          event.preventDefault();
+          event.stopPropagation();
+          void Promise.resolve(command()).catch(() => undefined);
+        } else if (key === 'i' && activeEditorSource.createCapabilities.image) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions.openAssetPicker('image');
+        } else if (key === 'v' && activeEditorSource.createCapabilities.video) {
+          event.preventDefault();
+          event.stopPropagation();
+          actions.openAssetPicker('video');
+        }
+      }}
     >
       <div className="relative min-h-0 overflow-hidden p-2">
         {state.hasCanvasSource ? (
           <>
-            <StageViewport />
+            <StageViewport beginTextEditRef={beginTextEditRef} />
             <div className="pointer-events-none absolute inset-x-0 top-4 flex justify-center">
               <Toolbar label="Canvas creation" variant="floating" className="pointer-events-auto">
                 {activeEditorSource.createCapabilities.text ? (
@@ -85,3 +127,4 @@ export function StagePanel() {
     </section>
   );
 }
+/* eslint-enable jsx-a11y/no-noninteractive-element-interactions */
