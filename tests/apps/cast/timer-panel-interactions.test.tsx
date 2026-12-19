@@ -115,7 +115,7 @@ describe('duration inputs', () => {
 });
 
 describe('timer panel', () => {
-  it('uses focused row shortcuts without affecting child controls or clock timers', () => {
+  it('uses focused row shortcuts without affecting child controls or clock timers', async () => {
     render(<Panel />);
     const row = group('Countdown');
     expect(row.getAttribute('data-shortcut-id')).toBe('count');
@@ -140,6 +140,12 @@ describe('timer panel', () => {
     fireEvent.change(name, { target: { value: 'Renamed' } });
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(fixture.updateTimer).toHaveBeenCalledWith('count', { name: 'Renamed' });
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    fireEvent.keyDown(row, { key: 'F2' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Timer name' }), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    fireEvent.keyDown(document.activeElement!, { key: ' ' });
+    expect(fixture.toggle).toHaveBeenCalledTimes(2);
   });
 
   it('handles empty and filtered lists, creation, toggles and resets', () => {

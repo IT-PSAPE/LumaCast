@@ -93,16 +93,19 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
         // Space and Enter are dnd-kit's keyboard drag activators, and they
         // reach the row by bubbling out of this input. While editing they are
         // text input (and Enter is a commit), never a lift.
-        if (event.key === " " || event.key === "Enter") event.stopPropagation()
-        if (event.key === "Enter") {
-            event.preventDefault()
-            commit()
-        } else if (event.key === "Escape") {
-            // Only the rename is cancelled, never the panel or dialog it sits in.
-            event.preventDefault()
-            event.stopPropagation()
-            cancel()
-        }
+        if (event.key === " ") event.stopPropagation()
+        if (event.key !== "Enter" && event.key !== "Escape") return
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
+            || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return
+        event.preventDefault()
+        const row = event.currentTarget.closest<HTMLElement>('button, [role="button"], [data-shortcut-id][tabindex]')
+        if (event.key === "Enter") commit()
+        else cancel()
+        // Restore the row only if unmounting the input left focus nowhere.
+        queueMicrotask(() => {
+            if (row?.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true })
+        })
     }
 
     // Resting state is plain text, not a read-only input: a row that is itself the

@@ -44,11 +44,24 @@ export function InlineRenameInput({ value, label, maxLength = 120, onCommit, onC
         event.stopPropagation();
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
           || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return;
-        if (event.key === 'Enter') { event.preventDefault(); settle(true); }
-        else if (event.key === 'Escape') { event.preventDefault(); settle(false); }
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        const row = event.currentTarget.closest<HTMLElement>('button, [role="button"]');
+        settle(event.key === 'Enter');
+        queueMicrotask(() => {
+          if (row?.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true });
+        });
       }}
       onBlur={(event) => {
-        if (Date.now() - mountedAtRef.current < FOCUS_HANDOFF_MS) { event.currentTarget.focus(); return; }
+        if (settledRef.current) return;
+        const next = event.relatedTarget;
+        const row = event.currentTarget.closest('button, [role="button"]');
+        // A context menu restores the row itself, while the actions menu restores its trigger.
+        if (row && next instanceof HTMLElement && Date.now() - mountedAtRef.current < FOCUS_HANDOFF_MS
+          && (next === row || (next.matches('[aria-haspopup="menu"]') && row.parentElement?.contains(next)))) {
+          event.currentTarget.focus();
+          return;
+        }
         settle(true);
       }}
     />

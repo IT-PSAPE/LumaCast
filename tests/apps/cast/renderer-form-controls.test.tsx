@@ -132,6 +132,10 @@ it('keeps editing keys and pointer events within the field, and cancels without 
   act(() => ref.current!.startEditing());
   const input = screen.getByRole('textbox', { name: 'Name' });
   fireEvent.change(input, { target: { value: 'Discard me' } });
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+  fireEvent.keyDown(input, { key: 'Escape', shiftKey: true });
+  expect(document.activeElement).toBe(input);
   fireEvent.click(input);
   fireEvent.pointerDown(input);
   fireEvent.keyDown(input, { key: ' ' });
@@ -149,4 +153,24 @@ it('keeps editing keys and pointer events within the field, and cancels without 
   fireEvent.doubleClick(screen.getByText('External'));
   act(() => ref.current!.startEditing());
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('leaves focus with the control that receives it during a row rename', async () => {
+  const changed = vi.fn();
+  render(<>
+    <div role="button" tabIndex={0}><RenameField value="Original" onValueChange={changed} /></div>
+    <button type="button">Outside</button>
+  </>);
+  const outside = screen.getByRole('button', { name: 'Outside' });
+  fireEvent.doubleClick(screen.getByText('Original'));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Saved' } });
+  await act(async () => outside.focus());
+  expect(changed).toHaveBeenCalledExactlyOnceWith('Saved');
+  expect(document.activeElement).toBe(outside);
+  fireEvent.doubleClick(screen.getByText('Original'));
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  outside.focus();
+  await Promise.resolve();
+  expect(document.activeElement).toBe(outside);
+  expect(changed).toHaveBeenCalledOnce();
 });

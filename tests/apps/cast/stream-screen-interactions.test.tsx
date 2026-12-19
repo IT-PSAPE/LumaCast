@@ -221,7 +221,7 @@ describe('Stream screen and library', () => {
     expect(actions.transitionScene).toHaveBeenCalledOnce();
   });
 
-  it('navigates and edits the focused playlist or scene without taking it live', () => {
+  it('navigates and edits the focused playlist or scene without taking it live', async () => {
     const { runtime, features } = fixture.workbench;
     features.playlists.activeScenes.push(runtime.project.scenes[2]!);
     features.playlists.activePlaylist.sceneIds.push('extra');
@@ -238,6 +238,9 @@ describe('Stream screen and library', () => {
     fireEvent.keyDown(rename, { key: 'd', metaKey: true });
     expect(actions.duplicatePlaylist).toHaveBeenCalledOnce();
     fireEvent.keyDown(rename, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(within(playlists).getAllByRole('button')[0]);
     const first = screen.getByRole('button', { name: /Preview scene, in Preview/ });
     const extra = screen.getByRole('button', { name: 'Extra scene' });
     first.focus();
@@ -257,9 +260,32 @@ describe('Stream screen and library', () => {
     expect(actions.renameScene).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(actions.renameScene).toHaveBeenCalledWith('extra', 'After');
+    await waitFor(() => expect(document.activeElement).toBe(extra));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(first);
     expect(actions.chooseScene).not.toHaveBeenCalled();
     expect(actions.choosePlaylist).not.toHaveBeenCalled();
     expect(actions.transitionScene).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus on another control when leaving a scene rename', async () => {
+    render(<><ScenesPanel /><button type="button">Outside</button></>);
+    const scene = screen.getByRole('button', { name: /Preview scene, in Preview/ });
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    scene.focus();
+    fireEvent.keyDown(scene, { key: 'F2' });
+    const field = screen.getByLabelText('Rename scene Preview scene');
+    fireEvent.change(field, { target: { value: 'Changed' } });
+    await act(async () => outside.focus());
+    expect(actions.renameScene).toHaveBeenCalledExactlyOnceWith('preview', 'Changed');
+    expect(document.activeElement).toBe(outside);
+    scene.focus();
+    fireEvent.keyDown(scene, { key: 'F2' });
+    fireEvent.keyDown(screen.getByLabelText('Rename scene Preview scene'), { key: 'Escape' });
+    outside.focus();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(outside);
+    expect(actions.renameScene).toHaveBeenCalledOnce();
   });
 
   it('shows startup and failure states with retry before rendering the screen', () => {
@@ -394,6 +420,7 @@ describe('Stream screen and library', () => {
     fireEvent.change(name, { target: { value: '  Evening  ' } });
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(actions.renamePlaylist).toHaveBeenCalledWith('two', 'Evening');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText('Second playlist').closest('[role=button]')));
     const options = () => fireEvent.contextMenu(screen.getByText('Second playlist'), { clientX: 10, clientY: 20 });
     options();
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
