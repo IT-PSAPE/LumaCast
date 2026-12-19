@@ -42,7 +42,8 @@ Fields and drafts have their own history. Committed Cast edits share project his
 
 | Focus | Keys and actions |
 | --- | --- |
-| Slide browser background | ← / → browse or advance live when armed · 1–9 activate · Enter / Space take |
+| Slide browser after clicking a slide or using F6 | ← / → browse, or advance live when the selected slide is live · 1–9 activate · Enter / Space take |
+| Slide row reached with Tab | Enter selects for preview, then Enter / Space takes it live · Space on the row starts reordering |
 | Slide browser | Alt+1 grid · Alt+2 list |
 | Show outside controls and bins | Mod+Shift+Backspace stops audio and clears all layers |
 | Playlist | Page Up / Page Down browse adjacent items without going live |

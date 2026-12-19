@@ -12,6 +12,7 @@ import type { RenderScene } from '@lumacast/composition';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { getLabelColors } from '@renderer/utils/label-colors';
 import { useSlideRowKeyboard } from '@renderer/hooks/use-slide-row-keyboard';
+import { focusShowSlideBrowser } from '@renderer/utils/keyboard-shortcut-target';
 
 export interface SlideGridTileProps extends SlideBrowserIntegrations {
   slideId: Id;
@@ -73,6 +74,7 @@ export function SlideGridTileBody({
     onRangeSelect(index, event.shiftKey, toggleSelection);
     if (event.shiftKey || toggleSelection) return;
     onActivate(index);
+    focusShowSlideBrowser(event.currentTarget);
   }
 
   function handleDoubleClick(event: React.MouseEvent<HTMLElement>) {
@@ -93,6 +95,7 @@ export function SlideGridTileBody({
       <Thumbnail.Tile
         {...triggerHandlers}
         {...dragHandleProps}
+        data-show-slide={overlay ? undefined : slideId}
         onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;

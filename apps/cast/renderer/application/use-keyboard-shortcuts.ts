@@ -8,7 +8,7 @@ import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useWorkbench } from '../contexts/workbench-context';
 import { castApi } from '../runtime/cast-gateway';
-import { controlOwnsShortcutKey, focusShortcutPanel, isContextMenuDeleteTrigger, isControlTarget, shortcutPanelForTarget } from '../utils/keyboard-shortcut-target';
+import { controlOwnsShortcutKey, focusShortcutPanel, focusShowSlideBrowser, isContextMenuDeleteTrigger, isControlTarget, shortcutPanelForTarget } from '../utils/keyboard-shortcut-target';
 
 function isEditableTarget(target: HTMLElement | null): boolean {
   if (!target) return false;
@@ -58,7 +58,11 @@ export function useKeyboardShortcuts(): void {
     const panelFor = (event: KeyboardEvent) => shortcutPanelForTarget(targetFor(event));
     const canvasFocused = (event: KeyboardEvent) => isEditSlideBrowser && panelFor(event) === 'canvas';
     const validSelection = Boolean(selectedElementId && effectiveElements.some((element) => element.id === selectedElementId));
-    const browserFocused = (event: KeyboardEvent) => isShowMode && panelFor(event) === 'slide-browser' && !isControlTarget(targetFor(event));
+    const browserFocused = (event: KeyboardEvent) => {
+      const target = targetFor(event);
+      return isShowMode && panelFor(event) === 'slide-browser'
+        && (!isControlTarget(target) || target?.hasAttribute('data-show-slide'));
+    };
 
     function isOwnedKey(event: KeyboardEvent): boolean {
       const target = event.target instanceof HTMLElement ? event.target : null;
@@ -224,6 +228,10 @@ export function useKeyboardShortcuts(): void {
         if (!match) continue;
         const acted = handlers[def.id](event, typeof match === 'string' ? match : undefined);
         if (acted) {
+          if (isShowMode && event.target instanceof HTMLElement
+            && ['nudgeOrGoNext', 'nudgeOrGoPrev', 'activateSlide', 'setSlideBrowserMode'].includes(def.id)) {
+            focusShowSlideBrowser(event.target);
+          }
           menuCommandClaimRegistry.claimForShortcut(def.id);
           claimMenuCommand(event);
           event.preventDefault();

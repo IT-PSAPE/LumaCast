@@ -13,6 +13,7 @@ import {
 } from '../../../apps/cast/renderer/utils/menu-editable';
 
 const fixture = vi.hoisted(() => ({
+  activate: vi.fn(),
   take: vi.fn(),
   next: vi.fn(),
   previous: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
 vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({
   useSlides: () => ({
     slides: [{ id: 'slide' }], currentSlide: { id: 'slide' },
-    activateSlide: vi.fn(), takeSlide: fixture.take, goNext: fixture.next,
+    activateSlide: fixture.activate, takeSlide: fixture.take, goNext: fixture.next,
     goPrev: fixture.previous, deleteSlide: fixture.deleteSlide,
   }),
 }));
@@ -160,7 +161,7 @@ it.each<[string, Record<string, string>]>([
   expect(fixture.palette).not.toHaveBeenCalled();
 });
 
-it('routes Show keys from the slide browser background without acting on tiles', () => {
+it('routes Show keys from the browser without acting on unrelated buttons', () => {
   const surface = addTarget('div', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
   const tile = document.createElement('div');
   tile.setAttribute('role', 'button');
@@ -180,6 +181,34 @@ it('routes Show keys from the slide browser background without acting on tiles',
   expect(fixture.deleteSlide).not.toHaveBeenCalled();
   expect(press(tile, 'k', { ctrlKey: true }).defaultPrevented).toBe(true);
   expect(fixture.palette).toHaveBeenCalledOnce();
+});
+
+it('routes arrows and digits from Show slides but protects nested actions and drag gestures', () => {
+  const browser = addTarget('section', { 'data-shortcut-panel': 'slide-browser', tabindex: '-1' });
+  const slide = addTarget('div', { role: 'button', tabindex: '0', 'data-show-slide': 'slide' });
+  const nested = document.createElement('button');
+  browser.append(slide);
+  slide.append(nested);
+  slide.focus();
+  expect(press(slide, 'ArrowRight', { shiftKey: true }).defaultPrevented).toBe(false);
+  expect(press(slide, 'ArrowLeft', { repeat: true }).defaultPrevented).toBe(false);
+  expect(press(nested, 'ArrowRight').defaultPrevented).toBe(false);
+  expect(press(nested, '1').defaultPrevented).toBe(false);
+  browser.setAttribute('data-sortable-dragging', '');
+  expect(press(slide, 'ArrowRight').defaultPrevented).toBe(false);
+  expect(press(slide, '1').defaultPrevented).toBe(false);
+  browser.removeAttribute('data-sortable-dragging');
+  expect(fixture.activate).not.toHaveBeenCalled();
+  expect(fixture.next).not.toHaveBeenCalled();
+  expect(fixture.previous).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(slide);
+  expect(press(slide, '1').defaultPrevented).toBe(true);
+  expect(fixture.activate).toHaveBeenCalledWith(0);
+  expect(document.activeElement).toBe(browser);
+  slide.focus();
+  expect(press(slide, 'ArrowRight').defaultPrevented).toBe(true);
+  expect(fixture.next).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(browser);
 });
 
 it('keeps Space on a checkbox inside the slide browser', () => {

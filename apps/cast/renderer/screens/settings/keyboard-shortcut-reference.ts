@@ -47,7 +47,7 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Select all', 'Mod+A'), command('clearSelection', 'Clear selection'),
       command('deleteSelected', 'Delete selection'),
     ] },
-    { title: 'Show playback', scope: 'Slide browser and Show output · Armed navigation can go live', rows: [
+    { title: 'Show playback', scope: 'Click a slide or focus the slide browser. Arrows change live output when the selected slide is live.', rows: [
       row('Previous / next slide', 'Left Arrow / Right Arrow', true),
       command('activateSlide', 'Activate slide by number', true),
       command('takeSlide', 'Take selected slide', true),

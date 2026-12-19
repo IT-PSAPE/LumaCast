@@ -60,6 +60,12 @@ export function isControlTarget(target: HTMLElement | null): boolean {
   return Boolean(target?.closest(CONTROL));
 }
 
+/** Keep playback on the stable Show panel when a virtualized slide moves or disappears. */
+export function focusShowSlideBrowser(target: HTMLElement) {
+  if (!target.hasAttribute('data-show-slide')) return;
+  target.closest<HTMLElement>('[data-shortcut-panel="slide-browser"]')?.focus({ preventScroll: true });
+}
+
 /** Return true only for keys belonging to the focused control. */
 export function controlOwnsShortcutKey(event: KeyboardEvent, target: HTMLElement | null): boolean {
   if (!target || event.metaKey || event.ctrlKey || event.altKey) return false;

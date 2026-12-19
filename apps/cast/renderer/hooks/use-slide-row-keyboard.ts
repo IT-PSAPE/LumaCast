@@ -1,4 +1,5 @@
 import { useCallback, type KeyboardEventHandler } from 'react';
+import { focusShowSlideBrowser } from '../utils/keyboard-shortcut-target';
 
 /** Select a focused slide without taking it live. Space remains the drag key. */
 export function useSlideRowKeyboard({ onSelect, dragKeyDown, onKeyDown }: {
@@ -19,6 +20,7 @@ export function useSlideRowKeyboard({ onSelect, dragKeyDown, onKeyDown }: {
       event.preventDefault();
       event.stopPropagation();
       onSelect(event.shiftKey);
+      if (!event.shiftKey) focusShowSlideBrowser(event.currentTarget);
       return;
     }
     dragKeyDown?.(event);

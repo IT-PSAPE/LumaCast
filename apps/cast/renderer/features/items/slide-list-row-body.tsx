@@ -13,6 +13,7 @@ import { useProjectContent } from '../../contexts/use-project-content';
 import { getLabelColors } from '../../utils/label-colors';
 import type { OutlineSlideRow } from './use-slide-list-view';
 import { useSlideRowKeyboard } from '@renderer/hooks/use-slide-row-keyboard';
+import { focusShowSlideBrowser } from '@renderer/utils/keyboard-shortcut-target';
 
 export interface SlideOutlineRowProps extends SlideBrowserIntegrations {
   row: OutlineSlideRow;
@@ -48,7 +49,9 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
   function handleSelect(event: React.MouseEvent<HTMLElement>) {
     const toggleSelection = event.metaKey || event.ctrlKey;
     onRangeSelect(row.index, event.shiftKey, toggleSelection);
-    if (!event.shiftKey && !toggleSelection) onSelect(row.index);
+    if (event.shiftKey || toggleSelection) return;
+    onSelect(row.index);
+    focusShowSlideBrowser(event.currentTarget);
   }
 
   return (
@@ -56,6 +59,7 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
       <Thumbnail.Row
         {...triggerHandlers}
         {...dragHandleProps}
+        data-show-slide={overlay ? undefined : row.slide.id}
         onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;
