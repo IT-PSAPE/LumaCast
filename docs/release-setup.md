@@ -145,12 +145,12 @@ for a separate private repository, with read access to its release assets.
 Keep SDK archives private. Never publish the build-input draft or attach
 these ZIPs to a public release. Keep OAuth client secrets out of the build.
 
-For a manual CI run, select `cast` in Apps and leave publishing unchecked.
+For a manual preparation run, leave publishing unchecked.
 
-- `cast_resources=build-engines` compiles Windows and Linux FFmpeg from
+- Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from
   [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
   the media engine and its source and build materials for bundle assembly.
-- `cast_resources=package` builds installers using the configured resources
+- Select `cast,cloud` and `cast_resources=package` to check both sets of installers
   on all three platforms without signing, uploading or publishing them.
 
 For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,

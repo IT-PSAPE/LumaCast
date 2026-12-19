@@ -86,7 +86,7 @@ jobs:
       (inputs.app != 'cast' || needs.native-gpu.result == 'success') &&
       ((github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))) ||
-        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && inputs.app == 'cast'))
+        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && (inputs.app == 'cast' || inputs.app == 'cloud')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -214,6 +214,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -308,20 +310,10 @@ jobs:
             echo "::warning title=Unsigned Windows release::Windows signing secrets (WIN_CSC_LINK) are absent, so this Windows build is unsigned and SmartScreen will warn users. The release still publishes by owner decision."
           fi
 
-      - name: Package Cast
-        if: inputs.app == 'cast'
-        working-directory: apps/cast
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: npx electron-builder --publish never ${{ matrix.builder_flag }}
-
       - name: Package application
-        if: inputs.app != 'cast'
+        working-directory: apps/${{ inputs.app }}
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: npx electron-builder --projectDir "apps/$APP" --publish never ${{ matrix.builder_flag }}
+        run: npx electron-builder --publish never ${{ matrix.builder_flag }}
 
       - name: Verify macOS updater framework links
         if: matrix.platform == 'macos' && (inputs.app == 'cast' || inputs.app == 'cloud')
