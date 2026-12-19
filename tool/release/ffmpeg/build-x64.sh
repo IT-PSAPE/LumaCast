@@ -123,7 +123,7 @@ EOF
   cmake_args+=("-DCMAKE_TOOLCHAIN_FILE=$work/windows.cmake")
   # The native pkg-config reads the isolated target prefix. MinGW has no prefixed wrapper.
   ff_args+=(--pkg-config=pkg-config --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-
-    "--cc=$cc" "--cxx=$cxx" --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl --enable-mediafoundation
+    "--cc=$cc" "--cxx=$cxx" --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl --enable-d3d11va --enable-dxva2 --enable-mediafoundation
     '--enable-encoder=h264_mf,h264_nvenc,h264_qsv,h264_amf,libopenh264,aac'
     "--extra-ldflags=-L$prefix/lib -static"
     "--extra-libs=-lstdc++ -lwinpthread -lws2_32 -lcrypt32 -lbcrypt")
