@@ -84,6 +84,10 @@ library title or press F2 to rename it. Double-click its thumbnail to add it.
 YouTube and Zoom sign-in pages confirm the connection once the app has
 verified and securely saved the account.
 
+On Windows and macOS, Zoom output automatically requests a spotlight for
+the program feed. If Zoom needs more participants with video on, Cast
+keeps sending and retries. The Zoom channel shows any spotlight warning.
+
 For Stream, choose **Settings → Video → Frame rate**. Match the source
 and output displays when possible. A 120 fps setting cannot add motion
 to a 60 Hz capture. YouTube uses up to 60 fps at 720p and above and up

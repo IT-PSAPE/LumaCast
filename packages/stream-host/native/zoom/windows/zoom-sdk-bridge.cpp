@@ -10,6 +10,7 @@
 #include <auth_service_interface.h>
 #include <meeting_service_interface.h>
 #include <meeting_service_components/meeting_production_studio_ctrl_interface.h>
+#include <meeting_service_components/meeting_video_interface.h>
 
 #include <algorithm>
 #include <atomic>
@@ -205,6 +206,32 @@ class WindowsSdkBridge final : public SdkBridge,
       sender_ = nullptr;
     }
     return result;
+  }
+
+  SpotlightStatus spotlightProductionFeed() override {
+    if (!inMeeting_.load() || !meetingService_ || !studioController_ || !studioController_->IsPSModeStarted()) {
+      return SpotlightStatus::WaitingForVideo;
+    }
+    const unsigned int id = studioController_->GetPSUserID();
+    auto* video = meetingService_->GetMeetingVideoController();
+    if (!id || !video) return SpotlightStatus::WaitingForVideo;
+    if (auto* list = video->GetSpotlightedUserList()) {
+      for (int i = 0; i < list->GetCount(); ++i) {
+        if (list->GetItem(i) == id) return SpotlightStatus::Applied;
+      }
+    }
+    ZOOMSDK::SpotlightResult reason = ZOOMSDK::SpotResult_Unknown;
+    if (video->CanSpotlight(id, reason) != ZOOMSDK::SDKERR_SUCCESS) return SpotlightStatus::WaitingForVideo;
+    switch (reason) {
+      case ZOOMSDK::SpotResult_Fail_NotEnoughUsers: return SpotlightStatus::WaitingForParticipants;
+      case ZOOMSDK::SpotResult_Fail_NoPrivilegeToSpotlight: return SpotlightStatus::NoPrivilege;
+      case ZOOMSDK::SpotResult_Fail_ToMuchSpotlightedUsers: return SpotlightStatus::LimitReached;
+      case ZOOMSDK::SpotResult_Fail_UserWithoutVideo:
+      case ZOOMSDK::SpotResult_Fail_UserCannotBeSpotlighted: return SpotlightStatus::WaitingForVideo;
+      case ZOOMSDK::SpotResult_Success: break;
+      default: return SpotlightStatus::Failed;
+    }
+    return video->SpotlightVideo(id) == ZOOMSDK::SDKERR_SUCCESS ? SpotlightStatus::Applied : SpotlightStatus::Failed;
   }
 
   Result sendVideoFrame(const std::uint8_t* data, std::size_t length,

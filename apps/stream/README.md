@@ -49,6 +49,10 @@ keep `LUMASTREAM_ZOOM_CLIENT_ID` and `LUMASTREAM_ZOOM_CLIENT_SECRET` in
 ignored `.env.local`. Ship only the public client ID. Use the
 [Zoom addon guide](../../packages/stream-host/native/zoom/README.md) for SDK setup.
 
+Zoom output requests a spotlight for the Production Studio feed when it
+goes live. The Zoom dock shows a warning if the spotlight is unavailable.
+The output continues sending while waiting for more participants.
+
 ## Package
 
 Windows preparation downloads the pinned FFmpeg build. macOS packaging requires

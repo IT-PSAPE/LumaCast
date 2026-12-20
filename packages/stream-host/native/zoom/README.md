@@ -49,7 +49,17 @@ zoom.sendAudioFrame(pcm16Buffer, sampleRate, channels);
 zoom.stop();
 ```
 
-Each operation except `stop` returns `{ ok, message }` from the platform bridge.
+After the `production-studio` event, `zoom.spotlightProductionFeed()` checks
+the SDK's current Production Studio user ID and spotlight permission. It
+returns `applied`, `waiting-for-video`, `waiting-for-participants`,
+`no-privilege`, `limit-reached` or `failed`. The host retries video readiness
+for ten seconds and checks participant eligibility every five seconds while
+waiting. It stops requesting the spotlight once Zoom accepts it, so the
+operator can change the meeting layout. Stopping ends Production Studio and
+leaves the meeting, letting Zoom remove the departing feed's spotlight
+without clearing anyone else's.
+
+The other operations except `stop` return `{ ok, message }` from the platform bridge.
 SDK events are delivered through a bounded Node-API thread-safe queue, so SDK
 callback threads never invoke JavaScript directly; a full queue drops the new
 status event. Video is packed I420 with even dimensions. Audio is interleaved

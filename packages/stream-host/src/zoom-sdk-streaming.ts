@@ -8,10 +8,12 @@ import { ZoomLiveService } from './zoom-live';
 
 interface ZoomSdkResult { ok: boolean; message: string }
 interface ZoomSdkEvent { state: string; message: string }
+type SpotlightStatus = 'applied' | 'waiting-for-video' | 'waiting-for-participants' | 'no-privilege' | 'limit-reached' | 'failed';
 interface ZoomSdkAddon {
   initialize(publicAppKey: string, onEvent: (event: ZoomSdkEvent) => void): ZoomSdkResult;
   startMeeting(meetingNumber: string, zak: string, zoomUserId: string, displayName: string): ZoomSdkResult;
   startProductionStudio(width: number, height: number): ZoomSdkResult;
+  spotlightProductionFeed(): SpotlightStatus;
   sendVideoFrame(data: Buffer, width: number, height: number): ZoomSdkResult;
   sendAudioFrame(data: Buffer, sampleRate: number, channels: number): ZoomSdkResult;
   stop(): void;
@@ -35,6 +37,8 @@ interface ZoomSession {
   stopping: boolean;
   meetingStarted: boolean;
   studioRequested: boolean;
+  liveStatus?: StreamRuntimeStatus;
+  spotlightRetry?: ReturnType<typeof setTimeout>;
 }
 
 const MAX_VIDEO_PIXELS = 3840 * 2160;
@@ -208,7 +212,10 @@ export class ZoomSdkStreaming {
       return;
     }
     if (event.state === 'production-studio') {
-      this.emit({ outputId: 'zoom', state: 'live', message: event.message || 'Zoom is receiving the production output.' });
+      if (session.liveStatus) return;
+      session.liveStatus = { outputId: 'zoom', state: 'live', message: event.message || 'Zoom is receiving the production output.' };
+      this.emit(session.liveStatus);
+      this.spotlightProductionFeed(session);
       return;
     }
     if (event.state === 'production-studio-stopped') {
@@ -224,12 +231,46 @@ export class ZoomSdkStreaming {
       this.emit({ outputId: 'zoom', state: 'stopped', message: event.message || 'Zoom meeting ended.' });
       return;
     }
-    if (event.state === 'meeting-connecting') {
+    if (event.state === 'meeting-connecting' && !session.liveStatus) {
       this.emit({ outputId: 'zoom', state: 'connecting', connectionPhase: 'joining', message: event.message || 'Joining Zoom meeting.' });
       return;
     }
-    if (event.state === 'production-studio-starting') {
+    if (event.state === 'production-studio-starting' && !session.liveStatus) {
       this.emit({ outputId: 'zoom', state: 'connecting', connectionPhase: 'starting-output', message: event.message || 'Starting Zoom output.' });
+    }
+  }
+
+  private spotlightProductionFeed(session: ZoomSession, videoRetries = 0): void {
+    if (this.active !== session || session.stopping || !session.liveStatus) return;
+    let result: SpotlightStatus;
+    try {
+      result = session.addon.spotlightProductionFeed();
+    } catch {
+      // Older installed addons may not expose spotlighting. Never interrupt media for it.
+      result = 'failed';
+    }
+
+    let warning: string | undefined;
+    if (result === 'waiting-for-video' && videoRetries < 10) {
+      // The SDK can create the Production Studio user after the first video frame.
+      session.spotlightRetry = setTimeout(() => this.spotlightProductionFeed(session, videoRetries + 1), 1000);
+      return;
+    }
+    if (result === 'waiting-for-participants') {
+      // Let Zoom decide the threshold. A host may start well before attendees arrive.
+      warning = 'Waiting for more participants with video on to spotlight the program feed.';
+      session.spotlightRetry = setTimeout(() => this.spotlightProductionFeed(session), 5000);
+    } else if (result === 'no-privilege') {
+      warning = 'Zoom requires host or co-host permission to spotlight the program feed.';
+    } else if (result === 'limit-reached') {
+      warning = 'Zoom’s spotlight limit is full. The program feed is live without a spotlight.';
+    } else if (result !== 'applied') {
+      warning = 'Zoom couldn’t spotlight the program feed. The output is still live.';
+    }
+
+    if (session.liveStatus.zoomSpotlightWarning !== warning) {
+      session.liveStatus = { ...session.liveStatus, zoomSpotlightWarning: warning };
+      this.emit(session.liveStatus);
     }
   }
 
@@ -276,6 +317,7 @@ export class ZoomSdkStreaming {
   private stopSession(session: ZoomSession): void {
     if (session.stopping) return;
     session.stopping = true;
+    clearTimeout(session.spotlightRetry);
     if (this.active === session) this.active = null;
     session.port.removeAllListeners();
     session.port.close();
