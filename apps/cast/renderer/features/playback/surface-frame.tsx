@@ -12,7 +12,7 @@ export function SurfaceFrame({ label, checkerboard = false, preview = false, chi
   return (
     <div
       {...(preview ? { 'data-shortcut-panel': 'preview', role: 'region', 'aria-label': 'Preview', tabIndex: -1 } : {})}
-      className="relative max-h-full max-w-full w-full focus-visible:ring-2 focus-visible:ring-brand"
+      className="relative max-h-full max-w-full w-full"
     >
       <SceneFrame
         width={NDI_OUTPUT_WIDTH}

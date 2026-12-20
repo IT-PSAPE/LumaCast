@@ -220,7 +220,7 @@ function FlowCanvas({ automation }: { automation: Automation }) {
 
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable flow panel owns shortcuts for its cards.
-    <div className="@container relative size-full min-h-0 overflow-hidden focus-visible:outline focus-visible:outline-focus-ring"
+    <div className="@container relative size-full min-h-0 overflow-hidden"
       data-ui-region="automation-flow" data-shortcut-panel="flow" tabIndex={-1} role="group" aria-label="Automation flow"
       onKeyDown={handleFlowKeyDown}>
       <ScrollArea orientation="both" aria-label={`${automation.name} steps`} className="size-full" viewportRef={viewportRef} viewportClassName="*:min-h-full *:min-w-full *:flex">

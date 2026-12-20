@@ -322,6 +322,20 @@ describe('editor controls', () => {
 });
 
 describe('automation canvas', () => {
+  it('keeps shortcut panels focusable and puts the visible focus on the trigger card', () => {
+    render(<><AutomationEditorStepsPanel /><AutomationEditorFlowCanvas /></>);
+    const flow = screen.getByRole('group', { name: 'Automation flow' });
+    for (const panel of [screen.getByRole('group', { name: 'Automation steps' }), flow]) {
+      panel.focus();
+      expect(document.activeElement).toBe(panel);
+      expect(panel.className).not.toMatch(/focus-visible:(?:outline|ring)/);
+    }
+    fireEvent.keyDown(flow, { key: 't' });
+    const trigger = flow.querySelector('[data-flow-key="trigger"]');
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger?.className).toContain('focus-visible:ring');
+  });
+
   it('selects nested nodes, opens editable labels and prevents edits during a run', () => {
     const view = render(<AutomationEditorFlowCanvas />);
     const node = (key: string) => {

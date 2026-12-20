@@ -15,6 +15,21 @@
  * variables only they use. */
 @source "../../../packages/stream-studio/src/**/*.{ts,tsx,css}";
 
+/* These containers receive focus for F6, scrolling and shortcut routing.
+   Keep the indicator on individual controls and tiles within them. */
+@media (forced-colors: none) {
+  :is([data-shortcut-panel], [role="tabpanel"], [role="grid"][tabindex], [role="region"][tabindex], [role="listbox"][tabindex]):focus,
+  /* Chromium also focuses overflowing containers that have no explicit tab stop. */
+  :is(main, section, div, pre):is(.overflow-auto, .overflow-y-auto, .overflow-x-auto):not([tabindex], [role], [contenteditable]):focus {
+    outline: none;
+  }
+
+  [data-scroll-viewport]:focus {
+    outline: none;
+    box-shadow: none;
+  }
+}
+
 /* Inline rich-text editor (features/canvas/inline-text-editor.tsx). Static so the
  * CSP can forbid inline <style> elements; `--rt-selection-color` is set by
  * ensureEditorStyle() from the shared canvas constant. */

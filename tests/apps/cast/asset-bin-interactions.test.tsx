@@ -276,6 +276,8 @@ describe('overlay collection', { timeout: 30000 }, () => {
     const overlayPanel = screen.getByRole('region', { name: 'Overlays' });
     fireEvent.keyDown(tile, { key: ' ', shiftKey: true });
     act(() => overlayPanel.focus());
+    expect(document.activeElement).toBe(overlayPanel);
+    expect(overlayPanel.className).not.toMatch(/focus-visible:(?:outline|ring)/);
     fireEvent.keyDown(overlayPanel, { key: 'F2' });
     const input = await screen.findByRole('textbox', { name: 'Name' });
     fireEvent.keyDown(input, { key: 'Escape' });

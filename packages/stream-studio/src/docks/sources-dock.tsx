@@ -422,7 +422,7 @@ export function SourcesDock({
   const body = (
     <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
       <div ref={treeRef} data-shortcut-panel="stream-sources" data-source-dragging={dragId || undefined}
-        tabIndex={isEmpty ? 0 : -1} className={cn('dock-list-root px-1.5 py-1 focus-visible:ring-2 focus-visible:ring-focus-ring', isEmpty && 'flex grow flex-col')}
+        tabIndex={isEmpty ? 0 : -1} className={cn('dock-list-root px-1.5 py-1 outline-none', isEmpty && 'flex grow flex-col')}
         role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={(event) => {
           if (dragId || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.altKey || event.shiftKey
             || (properties.platform === 'darwin' ? event.ctrlKey : event.metaKey)

@@ -49,6 +49,7 @@ export function ScrollArea({
     <BaseScrollArea.Root className={cn('relative min-h-0 min-w-0 overflow-hidden', className)}>
       <BaseScrollArea.Viewport
         {...viewportProps}
+        data-scroll-viewport=""
         ref={viewportRef}
         role={viewportRole ?? (ariaLabel ? 'region' : undefined)}
         aria-label={ariaLabel}

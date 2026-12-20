@@ -114,7 +114,7 @@ export function MediaTransport({
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       data-ui-region={`${noun}-transport`}
-      className="mt-2 flex flex-col gap-1.5 rounded-container bg-secondary p-2 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      className="mt-2 flex flex-col gap-1.5 rounded-container bg-secondary p-2"
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex shrink-0 items-center gap-1">

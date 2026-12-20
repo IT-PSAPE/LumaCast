@@ -267,7 +267,7 @@ export function PlaylistRowList({
         data-shortcut-selection={JSON.stringify([currentPlaylistEntryId, ...selection.selectedIds])}
         data-testid="playlist-row-drop-surface"
         data-file-shortcuts="allow"
-        className="h-full min-h-0 w-full p-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        className="h-full min-h-0 w-full p-2"
         onKeyDown={handlePlaylistKeys}
         onDragOver={handleContainerDragOver}
         onDrop={handleDrop}

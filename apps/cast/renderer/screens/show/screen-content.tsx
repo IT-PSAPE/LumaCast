@@ -43,7 +43,7 @@ export function ShowScreenContent() {
                 tabIndex={-1}
                 aria-label="Slide browser"
                 onKeyDown={event => { if (event.currentTarget === event.target) onSelectionKey(event); }}
-                className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+                className="flex min-h-0 flex-1 flex-col"
               >
                 <DeckBrowserToolbar items={browser.items} showPlaylistTabs={browser.showPlaylistTabs} />
                 <div className="min-h-0 flex-1">

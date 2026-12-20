@@ -252,10 +252,15 @@ describe('show program panel', () => {
     expect(screen.getByRole('tablist', { name: 'Resource tabs' })).toBeTruthy();
     fixture.variant = 'single-grid';
     view.rerender(<WorkbenchProvider><ShowScreen /></WorkbenchProvider>);
+    const browser = screen.getByRole('region', { name: 'Slide browser' });
+    browser.focus();
+    expect(document.activeElement).toBe(browser);
+    expect(browser.className).not.toMatch(/focus-visible:(?:outline|ring)/);
     expect(screen.getByText('Bindings slide')).toBeTruthy();
     expect(screen.getByText('Actions slide')).toBeTruthy();
     fixture.variant = 'single-list';
     view.rerender(<WorkbenchProvider><ShowScreen /></WorkbenchProvider>);
     expect(screen.getByText('single-list')).toBeTruthy();
+    expect(document.activeElement).toBe(browser);
   });
 });

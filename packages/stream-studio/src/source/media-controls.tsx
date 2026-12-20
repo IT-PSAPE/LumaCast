@@ -266,7 +266,7 @@ export function MediaControls({
       {isMedia && <Toolbar.Group key={selectedChoice.key} tabIndex={-1} data-shortcut-panel="stream-media"
         data-shortcut-id={selectedChoice.key} aria-keyshortcuts="Space"
         label={isPreview ? `Silent Preview ${getKindLabel(selectedChoice.source).toLowerCase()} playback` : 'Program media playback'}
-        className="focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="outline-none"
         onKeyDown={(event) => {
           if (event.key !== ' ' || event.defaultPrevented) return;
           if (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229

@@ -67,7 +67,7 @@ const rowStyles = cv({
 });
 
 const surfaceStyles = cv({
-  base: 'flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-control text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+  base: 'flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-control text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
   variants: {
     density: { compact: 'pl-1.5', comfortable: 'pl-2' },
     interactive: { true: 'cursor-pointer', false: '' },

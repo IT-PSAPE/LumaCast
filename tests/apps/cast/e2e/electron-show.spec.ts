@@ -596,6 +596,82 @@ test('system shortcuts register before Studio, suspend while recording and work 
   }
 });
 
+test('focus stays on tiles and controls without outlining the surrounding workspace', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-panel-focus-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const panel = (id: string) => page.locator(`[data-shortcut-panel="${id}"]`).first();
+      const checkPanel = async (id: string) => {
+        const region = panel(id);
+        await expect(region).toBeVisible();
+        await region.focus();
+        await expect(region).toBeFocused();
+        await expect(region).toHaveCSS('outline-style', 'none');
+        await expect(region).toHaveCSS('box-shadow', 'none');
+      };
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
+      const slide = page.getByRole('grid', { name: 'Slides' }).getByRole('button', { name: '1', exact: true });
+      await slide.click();
+      await page.keyboard.press('ArrowRight');
+      await expect(panel('slide-browser')).toBeFocused();
+      await checkPanel('slide-browser');
+      await slide.focus();
+      await expect(slide).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('F6');
+      await page.keyboard.press('Shift+F6');
+      await expect(panel('slide-browser')).toBeFocused();
+      await checkPanel('slide-browser');
+      await checkPanel('playlist');
+      const row = panel('playlist').getByRole('button').first();
+      await row.focus();
+      await expect(row).toBeFocused();
+      await expect(row).not.toHaveCSS('box-shadow', 'none');
+      await expect(panel('playlist')).toHaveCSS('box-shadow', 'none');
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(row).toHaveCSS('outline-style', 'solid');
+      await page.emulateMedia({ forcedColors: 'none' });
+      await page.keyboard.press('ControlOrMeta+3');
+      await checkPanel('slides');
+      await checkPanel('canvas');
+      for (const [key, title] of [['4', 'Themes'], ['5', 'Overlays'], ['6', 'Stages']]) {
+        await page.keyboard.press(`ControlOrMeta+${key}`);
+        await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
+        await checkPanel('layers');
+        await checkPanel('canvas');
+        if (key === '5') await checkPanel('resources');
+      }
+      await page.keyboard.press('ControlOrMeta+7');
+      await checkPanel('flow');
+      await checkPanel('steps');
+      await page.keyboard.press('ControlOrMeta+2');
+      await checkPanel('stream-library');
+      await page.locator('[data-stream-preview]').press('Alt+2');
+      await checkPanel('stream-sources');
+      await page.getByRole('button', { name: 'Add source', exact: true }).click();
+      await page.getByRole('button', { name: 'Color Source', exact: true }).click();
+      const library = panel('stream-library');
+      await library.getByRole('tab', { name: 'Source', exact: true }).click();
+      const tile = library.getByRole('button', { name: 'Color Source', exact: true });
+      await tile.press('F2');
+      await expect(library.getByRole('textbox', { name: 'Rename source Color Source' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await tile.getByText('Color Source', { exact: true }).dblclick();
+      const field = library.getByRole('textbox', { name: 'Rename source Color Source' });
+      await field.fill('Backdrop');
+      await field.press('Enter');
+      const renamed = library.getByRole('button', { name: 'Backdrop', exact: true });
+      await expect(renamed).toBeFocused();
+      await renamed.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(library.getByText('No sources')).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('page keys, focused Stream commands and Space cancellation stay local in Electron', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-page-keys-'));
   try {

@@ -84,7 +84,7 @@ export function StageBinPanel() {
           <XCircle />
         </Toolbar.Button>
       </Toolbar>
-      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentStageId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Stage layouts" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentStageId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Stage layouts" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {stages.map((stage) => (
             <StageCard
