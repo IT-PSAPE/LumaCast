@@ -5,6 +5,7 @@
 import { formatBytes } from "@lumacast/kernel";
 import {
   compareVersions,
+  isValidVersion,
   type AppRelease,
   type AppState,
   type HostPlatform,
@@ -15,16 +16,24 @@ import type {
   OperationSnapshot,
   OperationStatus,
   SelfUpdateState,
-  SuiteOverview,
 } from "../shared/desktop-api";
 
-const LISTED_SELF_UPDATE_STATUSES = new Set<SelfUpdateState["status"]>(["available", "downloading", "ready"]);
-
-export function listedUpdates({ apps, selfUpdate }: Pick<SuiteOverview, "apps" | "selfUpdate">) {
-  return {
-    companionUpdates: apps.filter((state) => state.app !== "cloud" && state.status === "update-available"),
-    selfUpdateListed: LISTED_SELF_UPDATE_STATUSES.has(selfUpdate.status),
-  };
+/**
+ * Companion apps with a newer release that nothing is working on yet: what
+ * "Update N Apps" in the header runs, one after another. LumaCloud updates
+ * itself from its own card, so it is never in this list.
+ */
+export function updatableApps(
+  apps: readonly AppState[],
+  operations: readonly OperationSnapshot[],
+): AppState[] {
+  return apps.filter(
+    (state) =>
+      state.app !== "cloud" &&
+      state.status === "update-available" &&
+      state.latest !== null &&
+      !activeOperationFor(state.app, operations),
+  );
 }
 
 const ACTIVE_OPERATION_STATUSES: ReadonlySet<OperationStatus> = new Set([
@@ -49,7 +58,7 @@ const OPERATION_STATUS_WORDS: Record<OperationStatus, string> = {
 export type PrimaryActionKind =
   | "install"
   | "update"
-  | "open"
+  | "check"
   | "self-check"
   | "self-install"
   | "self-restart"
@@ -58,34 +67,6 @@ export type PrimaryActionKind =
 export interface PrimaryAction {
   label: string;
   action: PrimaryActionKind;
-}
-
-const PLATFORM_NAMES: Record<HostPlatform, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
-
-/** The OS name as a person says it. */
-export function platformName(platform: HostPlatform): string {
-  return PLATFORM_NAMES[platform] ?? platform;
-}
-
-/**
- * Why an inert primary button is inert, or null when it is not. Says what is
- * true (nothing published for this OS yet; the app is a development build)
- * instead of leaving a dead "Not available" button unexplained.
- */
-export function unavailableReason(
-  state: AppState,
-  platform: HostPlatform,
-  selfUpdate?: SelfUpdateState,
-): string | null {
-  if (state.app === "cloud") {
-    return selfUpdate?.status === "unavailable"
-      ? "Development build: LumaCloud updates itself only when installed."
-      : null;
-  }
-  if (state.status === "not-installed" && !state.latest) {
-    return `Not released for ${platformName(platform)} yet.`;
-  }
-  return null;
 }
 
 /** The newest, still-active (non-terminal) operation queued for `app`, if any. */
@@ -123,15 +104,20 @@ function selfPrimaryAction(
 ): PrimaryAction {
   switch (selfUpdate?.status) {
     case "available":
-      return { label: "Update & Restart", action: "self-install" };
+      return {
+        label: selfUpdate.availableVersion
+          ? `Update to ${selfUpdate.availableVersion} & Restart`
+          : "Update & Restart",
+        action: "self-install",
+      };
     case "ready":
       return { label: "Restart to Update", action: "self-restart" };
     case "checking":
-      return { label: "Checking…", action: "none" };
+      return { label: "Checking for Updates…", action: "none" };
     case "downloading":
-      return { label: "Downloading…", action: "none" };
+      return { label: "Downloading Update…", action: "none" };
     case "unavailable":
-      return { label: "Unavailable", action: "none" };
+      return { label: "Development Build", action: "none" };
     case "idle":
     case "up-to-date":
     case "error":
@@ -142,16 +128,19 @@ function selfPrimaryAction(
 }
 
 /**
- * The card's primary button for one app: for LumaCloud's own entry this reads
- * `selfUpdate` instead of `state.status` (Cloud manages itself through its
- * updater, never through install/uninstall operations). For every other app,
- * an active operation takes over the button (disabled, operation-labelled)
- * until it finishes.
+ * The card's one button, whose label carries the app's state: Install,
+ * Update to 0.1.27, Check for Updates, or Coming Soon for an app with
+ * nothing published yet. LumaCloud's own entry reads `selfUpdate` instead of
+ * `state.status` (Cloud manages itself through its updater, never through
+ * install/uninstall operations). For every other app, an active operation
+ * takes over the button until it finishes. `checking` is true while this
+ * card's Check for Updates is running.
  */
 export function primaryAction(
   state: AppState,
   operations: readonly OperationSnapshot[],
   selfUpdate?: SelfUpdateState,
+  checking = false,
 ): PrimaryAction {
   if (state.app === "cloud") {
     return selfPrimaryAction(selfUpdate);
@@ -164,19 +153,28 @@ export function primaryAction(
 
   switch (state.status) {
     case "not-installed":
-      // Nothing published yet (Flux before its first per-app release): the
-      // catalog has no artifact to install, so the button is inert.
+      // Nothing published yet: the catalog has no artifact to install.
       return state.latest
         ? { label: "Install", action: "install" }
-        : { label: "Not available", action: "none" };
+        : { label: "Coming Soon", action: "none" };
     case "update-available":
-      return { label: "Update", action: "update" };
+      return {
+        label: state.latest ? `Update to ${state.latest.version}` : "Update",
+        action: "update",
+      };
     case "up-to-date":
     case "ahead":
     case "unknown":
     default:
-      return { label: "Open", action: "open" };
+      return checking
+        ? { label: "Checking for Updates…", action: "none" }
+        : { label: "Check for Updates", action: "check" };
   }
+}
+
+/** Whether a card can be ticked in select mode: a released or installed companion app. */
+export function isSelectable(state: AppState): boolean {
+  return state.app !== "cloud" && (state.latest !== null || state.installed !== null);
 }
 
 /** `"12.3 MB/s"`, or `""` for an unknown/zero rate (callers omit the segment). */
@@ -222,17 +220,34 @@ export function formatRelativeTime(
   return plural(Math.round(diffSeconds / YEAR), "year");
 }
 
-/** The row action in the "other versions" sheet, derived from version order alone. */
-export function versionActionLabel(
+/**
+ * A version's button in the Versions dialog, or null for the installed one
+ * (marked "Installed" instead). The newest release is the dialog's call to
+ * action (Install, or Update when an older version is installed); every
+ * other version reads "Install This Version".
+ */
+export function versionAction(
   release: AppRelease,
   installedVersion: string | null,
+  isLatest: boolean,
   scheme: VersionScheme = "semver",
-): "Install" | "Update" | "Downgrade" | "Reinstall" {
-  if (!installedVersion) return "Install";
-
+): { label: string; emphasis: boolean } | null {
+  // As in the install queue, an unknown file version cannot establish an upgrade.
+  if (!installedVersion || !isValidVersion(installedVersion, scheme)) {
+    return isLatest ? { label: "Install", emphasis: true } : { label: "Install This Version", emphasis: false };
+  }
   const comparison = compareVersions(release.version, installedVersion, scheme);
-  if (comparison === 0) return "Reinstall";
-  return comparison > 0 ? "Update" : "Downgrade";
+  if (comparison === 0) return null;
+  if (isLatest && comparison > 0) return { label: "Update", emphasis: true };
+  return { label: "Install This Version", emphasis: false };
+}
+
+/** "18 Dec 2026": a release's publish date. */
+export function formatReleaseDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return null;
+  return new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** The platform-appropriate wording for revealing an installed app's location. */
@@ -330,4 +345,70 @@ export function operationAnnouncement(operation: OperationSnapshot, productName:
     case "failed":
       return `${productName} ${verb} failed. ${operation.error ?? ""}`.trim();
   }
+}
+
+const ACTIVE_TITLE: Record<OperationSnapshot["kind"], (product: string, version: string) => string> = {
+  install: (product, version) => `Installing ${product} ${version}`,
+  update: (product, version) => `Updating ${product} to ${version}`,
+  downgrade: (product, version) => `Moving ${product} to ${version}`,
+  uninstall: (product) => `Removing ${product}`,
+};
+
+const DONE_TITLE: Record<OperationSnapshot["kind"], (product: string, version: string) => string> = {
+  install: (product, version) => `Installed ${product} ${version}`,
+  update: (product, version) => `Updated ${product} to ${version}`,
+  downgrade: (product, version) => `Moved ${product} to ${version}`,
+  uninstall: (product) => `Removed ${product}`,
+};
+
+const STOPPED_TITLE: Record<OperationSnapshot["kind"], (product: string, version: string) => string> = {
+  install: (product, version) => `Stopped installing ${product} ${version}`,
+  update: (product, version) => `Stopped updating ${product} to ${version}`,
+  downgrade: (product, version) => `Stopped moving ${product} to ${version}`,
+  uninstall: (product) => `Stopped removing ${product}`,
+};
+
+/** One Activity row's title: what is running, what ran, or what failed. */
+export function activityTitle(operation: OperationSnapshot, productName: string): string {
+  if (ACTIVE_OPERATION_STATUSES.has(operation.status)) return ACTIVE_TITLE[operation.kind](productName, operation.version);
+  if (operation.status === "failed") return failureHeadline(operation, productName);
+  if (operation.status === "cancelled") return STOPPED_TITLE[operation.kind](productName, operation.version);
+  return DONE_TITLE[operation.kind](productName, operation.version);
+}
+
+function startOfDay(time: number): number {
+  const date = new Date(time);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/** The Activity group an event falls in: "Today", "Yesterday", or its date ("10 Dec 2026"). */
+export function activityDay(iso: string, now: Date | number = Date.now()): string {
+  const then = new Date(iso).getTime();
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  const days = Math.round((startOfDay(nowMs) - startOfDay(then)) / (DAY * 1000));
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return new Date(then).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "10:02": the time an Activity row happened, in the person's own clock. */
+export function activityTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "LumaCast", "LumaCast and Lumaflux", "LumaCast, Lumaflux and LumaChord". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** "1 app", "2 apps": a count as part of a sentence. */
+export function appCount(count: number): string {
+  return `${count} app${count === 1 ? "" : "s"}`;
+}
+
+/** The header's line in select mode: "No apps selected", "2 apps selected". */
+export function selectionSentence(count: number): string {
+  return count === 0 ? "No apps selected" : `${appCount(count)} selected`;
 }
