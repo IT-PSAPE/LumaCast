@@ -23,12 +23,14 @@ const environment = {
   ...process.env,
   LUMASTREAM_STREAM_DEVELOPMENT_ENGINE: '1',
   ...(appEnvironment.ZOOM_MEETING_SDK_ROOT ? { ZOOM_MEETING_SDK_ROOT: appEnvironment.ZOOM_MEETING_SDK_ROOT } : {}),
+  ...(appEnvironment.LUMASTREAM_GOOGLE_CLIENT_SECRET ? { LUMASTREAM_GOOGLE_CLIENT_SECRET: appEnvironment.LUMASTREAM_GOOGLE_CLIENT_SECRET } : {}),
   ...(appEnvironment.LUMASTREAM_ZOOM_CLIENT_ID ? { LUMASTREAM_ZOOM_CLIENT_ID: appEnvironment.LUMASTREAM_ZOOM_CLIENT_ID } : {}),
   ...(appEnvironment.LUMASTREAM_ZOOM_CLIENT_SECRET ? { LUMASTREAM_ZOOM_CLIENT_SECRET: appEnvironment.LUMASTREAM_ZOOM_CLIENT_SECRET } : {}),
 };
 delete environment.ELECTRON_RUN_AS_NODE;
 if (environment.ZOOM_MEETING_SDK_ROOT && !existsSync(path.join(hostDir, 'native', 'zoom', 'build', 'Release', 'lumastream-zoom-sdk.node'))) {
   const buildEnvironment = { ...environment };
+  delete buildEnvironment.LUMASTREAM_GOOGLE_CLIENT_SECRET;
   delete buildEnvironment.LUMASTREAM_ZOOM_CLIENT_ID;
   delete buildEnvironment.LUMASTREAM_ZOOM_CLIENT_SECRET;
   const zoomNative = spawnSync(process.execPath, [path.join(hostDir, 'script', 'prepare-zoom-native.mjs')], { cwd: appDir, stdio: 'inherit', windowsHide: true, env: buildEnvironment });

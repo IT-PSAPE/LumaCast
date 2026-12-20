@@ -176,6 +176,7 @@ export function ZoomDock({
 
     <Panel.Body><ScrollArea className="h-full" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
       {status.state === 'error' && <Banner className="shrink-0" tone="error" size="sm">{safeStatusMessage}</Banner>}
+      {status.state === 'live' && status.zoomSpotlightWarning && <Banner className="shrink-0" tone="warning" size="sm">{status.zoomSpotlightWarning}</Banner>}
       {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="sm" disabled={meetingChangesLocked || interactionBusy} onClick={() => void channel.retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
       {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
       {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy} onClick={() => void channel.refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}

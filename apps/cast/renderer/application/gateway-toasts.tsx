@@ -15,5 +15,5 @@ export function CastGatewayToasts() {
     }),
     [toast],
   );
-  return <Toaster position="bottom-right" max={3} />;
+  return <Toaster position="bottom-right" className="mb-chrome-status" max={3} />;
 }

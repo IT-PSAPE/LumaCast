@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Toaster } from '@lumacast/ui';
 import { CrashRecoveryBridge } from '@renderer/application/crash-recovery';
 import { ErrorBoundary } from '@renderer/components/feedback/error-boundary';
 import { PanelErrorBoundary, SIMULATE_PANEL_ERROR_EVENT } from '@renderer/components/feedback/panel-error-boundary';
@@ -42,10 +43,12 @@ it('holds back live reporting until recovery can select the playlist and restore
   let resolve!: (info: RecoveryInfo) => void;
   fixture.request.mockReturnValue(new Promise((done) => { resolve = done; }));
   const pending = { itemRef: { type: 'presentation' as const, id: 'deck' }, playlistEntryId: 'entry', slideId: 'slide' };
+  render(<Toaster />);
   const view = render(<CrashRecoveryBridge />);
   expect(fixture.report).not.toHaveBeenCalled();
   await act(async () => { resolve({ recovered: true, liveState: pending }); });
-  expect(screen.getByRole('status').textContent).toContain('recovered');
+  expect(screen.getByRole('region', { name: 'Notifications' }).contains(screen.getByRole('status'))).toBe(true);
+  expect(screen.getByRole('status').textContent).toContain('Cast recovered from a display crash');
   expect(fixture.report).not.toHaveBeenCalled();
   fixture.snapshot = { playlistEntries: [{ id: 'entry', playlistId: 'playlist' }] };
   view.rerender(<CrashRecoveryBridge />);
@@ -63,7 +66,7 @@ it('holds back live reporting until recovery can select the playlist and restore
   view.rerender(<CrashRecoveryBridge />);
   expect(fixture.report).toHaveBeenLastCalledWith(pending);
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByRole('status')).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
   fixture.liveSlide = null;
   view.rerender(<CrashRecoveryBridge />);
   expect(fixture.report).toHaveBeenLastCalledWith(null);
@@ -74,13 +77,16 @@ it('restores a slide without a missing playlist entry', async () => {
   fixture.request.mockResolvedValue({ recovered: true, liveState: {
     itemRef: { type: 'lyric', id: 'song' }, playlistEntryId: 'removed', slideId: 's1',
   } });
-  render(<CrashRecoveryBridge />);
+  render(<><Toaster /><CrashRecoveryBridge /></>);
   await waitFor(() => expect(fixture.restore).toHaveBeenCalledWith({ type: 'lyric', id: 'song' }, 's1', null));
   expect(fixture.selectPlaylist).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
 });
 
 it('resumes reporting on a failed recovery check and ignores a response after unmount', async () => {
   fixture.request.mockRejectedValueOnce(new Error('bridge unavailable'));
+  render(<Toaster />);
   const view = render(<CrashRecoveryBridge />);
   await waitFor(() => expect(fixture.report).toHaveBeenCalledWith(null));
   expect(screen.queryByRole('status')).toBeNull();
@@ -92,6 +98,7 @@ it('resumes reporting on a failed recovery check and ignores a response after un
   next.unmount();
   await act(async () => { resolve({ recovered: true, liveState: null }); });
   expect(fixture.report).not.toHaveBeenCalled();
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
 function BrokenPanel(): never { throw new Error('Render failure'); }

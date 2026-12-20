@@ -275,6 +275,21 @@ Napi::Value startProductionStudio(const Napi::CallbackInfo& info) {
   return resultValue(env, sdkCall(env, [&] { return bridge->startProductionStudio(width, height); }));
 }
 
+Napi::Value spotlightProductionFeed(const Napi::CallbackInfo& info) {
+  using lumastream::zoom::SpotlightStatus;
+  Napi::Env env = info.Env();
+  auto* bridge = ownedBridge(env);
+  const auto status = sdkCall(env, [&] { return bridge->spotlightProductionFeed(); });
+  switch (status) {
+    case SpotlightStatus::Applied: return Napi::String::New(env, "applied");
+    case SpotlightStatus::WaitingForVideo: return Napi::String::New(env, "waiting-for-video");
+    case SpotlightStatus::WaitingForParticipants: return Napi::String::New(env, "waiting-for-participants");
+    case SpotlightStatus::NoPrivilege: return Napi::String::New(env, "no-privilege");
+    case SpotlightStatus::LimitReached: return Napi::String::New(env, "limit-reached");
+    default: return Napi::String::New(env, "failed");
+  }
+}
+
 Napi::Value sendVideoFrame(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
   unsigned int width, height;
@@ -339,6 +354,7 @@ Napi::Object initializeAddon(Napi::Env env, Napi::Object exports) {
   exports.Set("startMeeting", Napi::Function::New(env, startMeeting));
   exports.Set("startProductionStudio",
               Napi::Function::New(env, startProductionStudio));
+  exports.Set("spotlightProductionFeed", Napi::Function::New(env, spotlightProductionFeed));
   exports.Set("sendVideoFrame", Napi::Function::New(env, sendVideoFrame));
   exports.Set("sendAudioFrame", Napi::Function::New(env, sendAudioFrame));
   exports.Set("stop", Napi::Function::New(env, stop));

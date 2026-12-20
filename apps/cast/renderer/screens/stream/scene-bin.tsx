@@ -22,14 +22,22 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
   const [renaming, setRenaming] = useState(false);
   const rename = () => setRenaming(true);
   const duplicate = () => void scenes.duplicateActiveScene(scene.id);
-  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, duplicate);
-  const nameField = renaming && (
-    <InlineRenameInput value={scene.name} label={`Rename scene ${scene.name}`}
-      onCommit={(name) => {
-        setRenaming(false);
-        if (name && name !== scene.name) scenes.renameScene(scene.id, name);
-      }}
-      onCancel={() => setRenaming(false)} />
+  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, { duplicate });
+  const title = (
+    <Body.sm
+      className={renaming ? 'w-full truncate' : 'w-fit max-w-full truncate'}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); rename(); }}
+    >
+      {renaming ? (
+        <InlineRenameInput value={scene.name} label={`Rename scene ${scene.name}`}
+          onCommit={(name) => {
+            setRenaming(false);
+            if (name && name !== scene.name) scenes.renameScene(scene.id, name);
+          }}
+          onCancel={() => setRenaming(false)} />
+      ) : scene.name}
+    </Body.sm>
   );
   const entries: MenuEntry[] = [
     { id: 'scene-bin.preview', label: 'Preview', onSelect: () => scenes.chooseScene(scene.id) },
@@ -52,7 +60,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
             <Thumbnail.Caption>
               <div className="flex min-w-0 items-center gap-1.5 text-secondary">
                 <Browsers className="size-icon-md shrink-0 text-tertiary" />
-                {nameField || <Body.sm className="truncate">{scene.name}</Body.sm>}
+                {title}
               </div>
             </Thumbnail.Caption>
           </Thumbnail.Tile>
@@ -61,7 +69,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
           <div {...dragProps} onContextMenu={(event) => menu.show(event)}>
             <ListRow density="compact" selected={selected} onClick={() => scenes.chooseScene(scene.id)} surfaceProps={shortcuts}>
               <ListRow.Leading><Browsers className="size-icon-md" /></ListRow.Leading>
-              <ListRow.Content>{nameField || <Body.sm className="truncate">{scene.name}</Body.sm>}</ListRow.Content>
+              <ListRow.Content>{title}</ListRow.Content>
               {statuses.length > 0 && <ListRow.Trailing><SceneStatusBadges statuses={statuses} /></ListRow.Trailing>}
             </ListRow>
           </div>

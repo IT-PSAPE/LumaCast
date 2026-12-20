@@ -7,13 +7,24 @@ import { decodeAppMenuState } from './validation';
 import { type AppMenuState } from '@lumacast/commands';
 import { sampleSystemMetrics } from '@lumacast/engine';
 import { type InlineWindowMenuBounds, type InlineWindowMenuItem, decodeInlineWindowMenuBounds, expectRpcPrimitiveArgs } from '@lumacast/protocol';
-import { applyTitleBarOverlay, createSystemFiguresReader } from '@lumacast/desktop';
+import { createRequire } from 'node:module';
+import { applyTitleBarOverlay, createSystemFiguresReader, type SystemFiguresDeps } from '@lumacast/desktop';
 import { app, clipboard, shell } from 'electron';
+
+function windowsProcessReader(): SystemFiguresDeps['readWindowsProcesses'] {
+  if (process.platform !== 'win32') return undefined;
+  try {
+    return createRequire(__filename)('./windows_figures.node').read;
+  } catch {
+    console.warn('[status] Windows private working sets unavailable. Using Electron process estimates.');
+    return undefined;
+  }
+}
 
 export function createShellHandlers(ctx: IpcContext) {
   const { getDialogWindow } = ctx;
   // Free disk space is reported for the recording folder once the stream runtime has one.
-  const readSystemFigures = createSystemFiguresReader({ app, diskPath: () => ctx.options.getRecordingDirectory?.() ?? null });
+  const readSystemFigures = createSystemFiguresReader({ app, readWindowsProcesses: windowsProcessReader(), diskPath: () => ctx.options.getRecordingDirectory?.() ?? null });
   return defineHandlers({
     readClipboardText: () => clipboard.readText(),
     writeClipboardText: async (_event, text: string) => {

@@ -5,11 +5,11 @@ import {
   type ReactNode, type SetStateAction,
 } from 'react';
 import { FilmSlate, StackSimple, Trash } from '@phosphor-icons/react';
-import { Input, Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger, DotsThree, Plus } from '@lumacast/ui';
+import { Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger, DotsThree, Plus } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { reorderSelectionOnDrop } from '../scene/scene-order';
 import { dockMenuEntries } from './dock-header';
-import { focusAndSelectOnMount } from '../shared/focus';
+import { InlineRenameInput } from '../library/inline-rename-input';
 import { Tally } from '../chrome/tally';
 import type { StreamPlatform, StreamScene } from '@lumacast/stream-model';
 
@@ -92,7 +92,6 @@ export function ScenesDock({
   const contextMenu = usePointContextMenu();
   const [menuSceneId, setMenuSceneId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(null);
@@ -112,7 +111,6 @@ export function ScenesDock({
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const dragStateRef = useRef<DragState | null>(null);
   const didDragRef = useRef(false);
-  const skipRenameBlurRef = useRef(false);
   // Read by the window `pointerup` listener below, which is attached once per
   // `scenes`/`onReorderScenes` change (not per drag frame) and so can't close
   // over a fresh `dropIndex` from render — mirrored here instead of reading it
@@ -194,30 +192,13 @@ export function ScenesDock({
   }
 
   function startRename(scene: StreamScene) {
-    if (scene.id !== activeSceneId) onChooseScene(scene.id);
     if (onRenameScene) {
       setRenamingId(scene.id);
-      setRenameDraft(scene.name);
     } else {
+      if (scene.id !== activeSceneId) onChooseScene(scene.id);
       setSceneNameDraft(scene.name);
       setSceneDialog('rename');
     }
-  }
-
-  function cancelRename() {
-    skipRenameBlurRef.current = true;
-    setRenamingId(null);
-  }
-
-  function commitRename(scene: StreamScene) {
-    if (skipRenameBlurRef.current) {
-      skipRenameBlurRef.current = false;
-      return;
-    }
-    const trimmed = renameDraft.trim().slice(0, 120);
-    setRenamingId(null);
-    if (!trimmed || trimmed === scene.name) return;
-    onRenameScene?.(scene.id, trimmed);
   }
 
   function requestRemove(scene: StreamScene) {
@@ -479,29 +460,25 @@ export function ScenesDock({
                 {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><StackSimple className="size-icon-md" /></span>}
               </Tile.Media>
               <Tile.Caption className="flex-col items-start justify-center gap-1">
-                <Label.sm tone="primary" weight={isSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.sm>
+                <Label.sm tone="primary" weight={isSelected ? 'strong' : 'regular'} className={isRenaming ? 'w-full' : undefined}
+                  title={isRenaming ? undefined : scene.name} onClick={(event) => event.stopPropagation()}>
+                  {isRenaming ? (
+                    <InlineRenameInput
+                      value={scene.name}
+                      label={`Rename scene ${scene.name}`}
+                      onCommit={(name) => {
+                        setRenamingId(null);
+                        if (name && name !== scene.name) onRenameScene?.(scene.id, name);
+                      }}
+                      onCancel={() => setRenamingId(null)}
+                    />
+                  ) : scene.name}
+                </Label.sm>
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
                   {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" /></span>}
                   {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" /></span>}
                 </span>
               </Tile.Caption>
-              {isRenaming && <Tile.Overlay className="left-24 right-1 top-1 bottom-1 z-10 flex items-center">
-                <Input
-                  size="sm"
-                  className="w-full ring-1 ring-brand"
-                  aria-label={`Rename scene ${scene.name}`}
-                  value={renameDraft}
-                  ref={focusAndSelectOnMount}
-                  onChange={(event) => setRenameDraft(event.target.value)}
-                  onClick={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === 'Enter') { event.preventDefault(); commitRename(scene); }
-                    else if (event.key === 'Escape') { event.preventDefault(); cancelRename(); }
-                  }}
-                  onBlur={() => commitRename(scene)}
-                />
-              </Tile.Overlay>}
             </Tile>
           );
         })}

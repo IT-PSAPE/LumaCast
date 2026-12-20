@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { build as viteBuild, loadEnv, type Plugin } from 'vite';
+import { windowsFiguresPlugin } from './script/windows-figures';
 import { devCspPlugin } from './script/dev-csp';
 
 // Every path in this config is app-local: sources live in apps/cast/main and
@@ -140,6 +141,7 @@ export default defineConfig(({ mode }) => {
   main: {
     plugins: [
       externalizeDepsPlugin({ exclude: [...BUNDLED_WORKSPACE_PACKAGES] }),
+      windowsFiguresPlugin(__dirname),
       buildUtilityHostBundlesPlugin()
     ],
     define: {

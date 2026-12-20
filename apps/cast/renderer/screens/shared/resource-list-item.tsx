@@ -5,6 +5,7 @@ import type { useMultiSelection } from '@lumacast/selection';
 import { ContextMenu, useConfirm, useContextMenuTrigger } from '@lumacast/ui';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
 import { SceneFrame } from '@renderer/components/display/scene-frame';
+import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-active-item';
@@ -29,12 +30,10 @@ interface ResourceListItemProps {
   onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onDuplicate: (id: Id) => void;
   onDelete: (id: Id) => void | Promise<void>;
-  onRename: (id: Id) => void;
-  /** A double click on the caption starts the rename. */
-  renameOnDoubleClick?: boolean;
+  onRename: (id: Id, name: string) => void;
 }
 
-function ResourceListItemBody({ id, name, preview, noun, isActive, selection, onSelect, onContextMenu, onDuplicate, onDelete, onRename, renameOnDoubleClick = false }: ResourceListItemProps) {
+function ResourceListItemBody({ id, name, preview, noun, isActive, selection, onSelect, onContextMenu, onDuplicate, onDelete, onRename }: ResourceListItemProps) {
   const confirm = useConfirm();
   const mediaProxyBySource = useMediaProxyMap();
   const { width, height, background, elements } = preview;
@@ -47,6 +46,7 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
   const { containerRef, containerStyle, handleProps } = useSortableItem(id);
   const { onKeyDown: triggerKeyDown, ...otherTriggerHandlers } = triggerHandlers;
   const { onKeyDown: dragKeyDown, ...otherHandleProps } = handleProps as HTMLAttributes<HTMLDivElement>;
+  const renameRef = useRef<RenameFieldHandle>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const [rowFocused, setRowFocused] = useState(false);
 
@@ -89,7 +89,7 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
       if (shortcut === 'delete') menuCommandClaimRegistry.claim('edit.delete');
       if (event.repeat || isEditorListDragging()) return;
       if (shortcut === 'toggle') selection.select(id, { ctrlKey: true });
-      if (shortcut === 'rename' && selection.actionIds(id).length === 1) onRename(id);
+      if (shortcut === 'rename' && selection.actionIds(id).length === 1) renameRef.current?.startEditing();
       if (shortcut === 'duplicate') duplicateSelection();
       if (shortcut === 'delete') void handleDelete();
       return;
@@ -99,7 +99,6 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
 
   const selectedCount = selection.actionIds(id).length;
   const isSelected = selection.selectedIds.has(id);
-  const label = <span className="min-w-0 truncate text-body-sm text-tertiary">{name}</span>;
 
   return (
     <>
@@ -129,12 +128,13 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
           </SceneFrame>
         </Thumbnail.Body>
         <Thumbnail.Caption>
-          {renameOnDoubleClick ? <div onDoubleClick={(event) => { event.stopPropagation(); onRename(id); }}>{label}</div> : label}
+          <RenameField ref={renameRef} value={name} label={`Rename ${noun} ${name}`}
+            className="text-body-sm text-tertiary" onValueChange={(next) => onRename(id, next)} />
         </Thumbnail.Caption>
       </Thumbnail.Tile>
       <ContextMenu.Portal>
         <ContextMenu.Menu>
-          {selectedCount === 1 ? <ContextMenu.Item onSelect={() => onRename(id)}>Rename</ContextMenu.Item> : null}
+          {selectedCount === 1 ? <ContextMenu.Item onSelect={() => renameRef.current?.startEditing()}>Rename</ContextMenu.Item> : null}
           <ContextMenu.Item onSelect={duplicateSelection}>{selectedCount > 1 ? `Duplicate ${selectedCount} ${noun}s` : 'Duplicate'}</ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete(); }}>{selectedCount > 1 ? `Delete ${selectedCount} ${noun}s` : 'Delete'}</ContextMenu.Item>

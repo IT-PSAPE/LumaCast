@@ -90,10 +90,13 @@ export function moveStreamRowFocus(event: ReactKeyboardEvent<HTMLElement>) {
 
 /** Leave Enter to the row, and plain Space to its keyboard drag sensor when present. */
 export function useStreamRowShortcuts<T extends HTMLElement>(
-  row: 'scene' | 'playlist', id: string,
+  row: 'scene' | 'playlist' | 'source', id: string,
   rename: () => void,
-  duplicate: () => void,
-  lift?: (event: ReactKeyboardEvent<T>) => void,
+  { duplicate, lift, remove }: {
+    duplicate?: () => void;
+    lift?: (event: ReactKeyboardEvent<T>) => void;
+    remove?: () => void;
+  },
 ) {
   const { platform, working, features: { scenes } } = useWorkbenchContext();
   const overlays = useContext(OverlayStackContext);
@@ -119,7 +122,10 @@ export function useStreamRowShortcuts<T extends HTMLElement>(
       } else if (plain && event.key === 'F2') {
         event.preventDefault();
         rename();
-      } else if (!event.shiftKey && !event.altKey && hasPrimaryModifier(event, platform === 'darwin' ? 'darwin' : 'other') && event.key.toLowerCase() === 'd') {
+      } else if (plain && event.key === 'Delete' && remove) {
+        event.preventDefault();
+        if (!working && !scenes.transition) remove();
+      } else if (duplicate && !event.shiftKey && !event.altKey && hasPrimaryModifier(event, platform === 'darwin' ? 'darwin' : 'other') && event.key.toLowerCase() === 'd') {
         event.preventDefault();
         if (!working && !scenes.transition) duplicate();
       }

@@ -65,9 +65,10 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | --- | --- |
 | Workspace | Alt+1 Live · Alt+2 Edit · Mod+N new scene · Mod+Shift+P new Stream playlist |
 | Library | Mod+F search |
-| Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 rename |
+| Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 or double-click the title to rename |
 | Preview | Mod+Enter transition to Program when Studio mode and the scene allow it |
 | Sources | A add · ↑ / ↓ select · Shift extends · Mod+↑ / ↓ reorder siblings · F2 rename |
+| Source library | F2 or double-click title to rename · Delete asks before removing from all scenes · double-click thumbnail to add |
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
 | Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
 | Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |
@@ -91,7 +92,7 @@ Source copy and paste stay within Stream. Cut is limited to reversible Preview s
 
 ## Other controls
 
-- **Rows** — Enter chooses, Shift+Space toggles selection where supported. F2 renames. Shift+F10 or Menu opens a context menu where available. Space on a non-sortable media tile can start playback.
+- **Rows** — Enter chooses, Shift+Space toggles selection where supported. Press F2 or double-click a title to rename it in place. Enter or clicking away saves, Esc cancels. Shift+F10 or Menu opens a context menu where available. Space on a non-sortable media tile can start playback.
 - **Reordering** — Space picks up a sortable row, arrows move it, Space drops it and Esc cancels.
 - **Dividers** — Axis arrows resize. Shift moves faster. Home / End jump to limits. Enter toggles collapsible panes.
 - **Automations** — When idle, A adds a step, T focuses the trigger, F fits the flow, Mod+D duplicates and Delete / Backspace removes eligible steps or paths. Run is explicit.

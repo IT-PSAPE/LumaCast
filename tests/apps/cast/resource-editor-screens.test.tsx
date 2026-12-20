@@ -71,6 +71,11 @@ describe('resource editor screens', () => {
     expect(screen.getByText('Canvas')).toBeTruthy();
     fireEvent.click(screen.getByText(name));
     expect(kind === 'stage' ? calls.selectStage : calls.selectOverlay).toHaveBeenCalledWith(kind);
+    fireEvent.doubleClick(screen.getByText(name));
+    const title = screen.getByRole('textbox', { name: `Rename ${kind} ${name}` });
+    fireEvent.change(title, { target: { value: 'Inline' } });
+    fireEvent.blur(title);
+    expect(kind === 'stage' ? calls.updateStageDraft : calls.updateOverlayDraft).toHaveBeenCalledWith({ id: kind, name: 'Inline' });
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: '  Renamed  ' } });
     fireEvent.blur(screen.getByRole('textbox', { name: 'Name' }));
     expect(kind === 'stage' ? calls.updateStageDraft : calls.updateOverlayDraft).toHaveBeenCalledWith({ id: kind, name: 'Renamed' });
@@ -91,6 +96,11 @@ describe('resource editor screens', () => {
     expect(screen.getByText('Lyrics')).toBeTruthy();
     fireEvent.click(screen.getByText('Sunday'));
     expect(calls.openThemeEditor).toHaveBeenCalledWith('presentation', 'theme');
+    fireEvent.doubleClick(screen.getByText('Sunday'));
+    const title = screen.getByRole('textbox', { name: 'Rename theme Sunday' });
+    fireEvent.change(title, { target: { value: 'Morning' } });
+    fireEvent.keyDown(title, { key: 'Enter' });
+    expect(calls.renameTheme).toHaveBeenCalledExactlyOnceWith('theme', 'Morning');
     fireEvent.click(screen.getByRole('button', { name: 'Create lyric theme' }));
     expect(calls.createTheme).toHaveBeenCalledWith('lyric');
     await menuItem('New presentation theme');

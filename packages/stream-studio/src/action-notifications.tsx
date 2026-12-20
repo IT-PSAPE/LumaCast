@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Toaster, useToast, type ToastTone } from '@lumacast/ui';
+import { useToast, type ToastTone } from '@lumacast/ui';
 
 export function actionNotificationTone(message: string): ToastTone {
   if (message.startsWith('Saved ')) return 'success';
@@ -7,12 +7,12 @@ export function actionNotificationTone(message: string): ToastTone {
   return 'error';
 }
 
-/** Keep action feedback near its own dismiss control, out of the production status strip. */
+/** Publish into the host window's single notification stack, including when embedded in Cast. */
 export function ActionNotifications({ message, sequence }: { message: string; sequence?: number }) {
   const { toast } = useToast();
   useEffect(() => {
     if (!message.trim()) return;
     toast({ description: message, tone: actionNotificationTone(message), duration: 6000 });
   }, [message, sequence, toast]);
-  return <Toaster position="bottom-right" max={1} />;
+  return null;
 }

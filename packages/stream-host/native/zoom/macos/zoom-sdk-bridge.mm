@@ -9,6 +9,7 @@
 
 using lumastream::zoom::EventHandler;
 using lumastream::zoom::Result;
+using lumastream::zoom::SpotlightStatus;
 
 Result failure(const std::string& message) { return {false, message}; }
 Result success(const std::string& message) { return {true, message}; }
@@ -164,6 +165,29 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
       expectedHeight_ = height;
       emit("production-studio-starting", "Starting Zoom Production Studio.");
       return success("Zoom Production Studio start requested.");
+    });
+  }
+
+  SpotlightStatus spotlightProductionFeed() override {
+    return onMainThread([&]() -> SpotlightStatus {
+      // The Production Studio participant can appear after the sender is ready.
+      // Never fall back to the host's camera or another user's video.
+      const unsigned int id = [studioController_ getPSUserID];
+      ZoomSDKMeetingActionController* actions = [meetingService_ getMeetingActionController];
+      if (!id || !actions || !studioController_.isPSModeStarted) return SpotlightStatus::WaitingForVideo;
+      if ([[actions getSpotlightedUserList] containsObject:@(id)]) return SpotlightStatus::Applied;
+      ZoomSDKSpotlightResult reason = ZoomSDKSpotlightResult_Unknown;
+      if ([actions canSpotlight:id result:&reason] != ZoomSDKError_Success) return SpotlightStatus::WaitingForVideo;
+      switch (reason) {
+        case ZoomSDKSpotlightResult_Fail_NotEnoughUsers: return SpotlightStatus::WaitingForParticipants;
+        case ZoomSDKSpotlightResult_Fail_NoPrivilegeToSpotlight: return SpotlightStatus::NoPrivilege;
+        case ZoomSDKSpotlightResult_Fail_ToMuchSpotlightedUsers: return SpotlightStatus::LimitReached;
+        case ZoomSDKSpotlightResult_Fail_UserWithoutVideo:
+        case ZoomSDKSpotlightResult_Fail_UserCannotBeSpotlighted: return SpotlightStatus::WaitingForVideo;
+        case ZoomSDKSpotlightResult_Success: break;
+        default: return SpotlightStatus::Failed;
+      }
+      return [actions spotlightVideo:id] == ZoomSDKError_Success ? SpotlightStatus::Applied : SpotlightStatus::Failed;
     });
   }
 

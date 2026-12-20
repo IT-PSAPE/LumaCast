@@ -92,16 +92,15 @@ function Actions({ children }: { children: ReactNode }) {
 }
 
 export interface ChannelCardDetailProps {
-  /** `error` draws the text in the error tone and announces it. */
-  tone?: 'default' | 'error';
+  tone?: 'default' | 'warning' | 'error';
   children: ReactNode;
 }
 
 function Detail({ tone = 'default', children }: ChannelCardDetailProps) {
   return (
     <p
-      role={tone === 'error' ? 'alert' : undefined}
-      className={cn('col-span-2 min-w-0 text-label-sm', tone === 'error' ? 'text-error' : 'text-tertiary')}
+      role={tone === 'error' ? 'alert' : tone === 'warning' ? 'status' : undefined}
+      className={cn('col-span-2 min-w-0 text-label-sm', tone === 'error' ? 'text-error' : tone === 'warning' ? 'text-warning' : 'text-tertiary')}
     >
       {children}
     </p>

@@ -20,6 +20,7 @@ export interface LibrarySource {
   source: StreamSource;
   sceneId: string;
   sceneName: string;
+  sourceIdsByScene: Map<string, string[]>;
 }
 
 export interface LibrarySourceGroup {
@@ -49,18 +50,22 @@ export function librarySourceKey(source: StreamSource): string {
 
 /** Every source used by any scene, once each (groups opened, scene references left out), in scene order. */
 export function collectLibrarySources(scenes: readonly StreamScene[]): LibrarySource[] {
-  const seen = new Set<string>();
-  const entries: LibrarySource[] = [];
+  const entries = new Map<string, LibrarySource>();
   for (const scene of scenes) {
     for (const source of flattenSourceLeaves(scene.sources)) {
       if (source.kind === 'scene' || source.kind === 'group') continue;
       const key = librarySourceKey(source);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      entries.push({ key, source, sceneId: scene.id, sceneName: scene.name });
+      let entry = entries.get(key);
+      if (!entry) {
+        entry = { key, source, sceneId: scene.id, sceneName: scene.name, sourceIdsByScene: new Map() };
+        entries.set(key, entry);
+      }
+      const ids = entry.sourceIdsByScene.get(scene.id) ?? [];
+      ids.push(source.id);
+      entry.sourceIdsByScene.set(scene.id, ids);
     }
   }
-  return entries;
+  return [...entries.values()];
 }
 
 /** The entries whose name contains `query` (ignoring case), grouped by kind. Empty groups are left out. */

@@ -42,10 +42,16 @@ changes to canvas size or frame rate take effect on Transition.
 ## Provider setup
 
 Set `LUMASTREAM_GOOGLE_CLIENT_ID` for YouTube and
-`LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` for Zoom. For local Zoom token exchange,
+`LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` for Zoom. If Google requires a client secret, put
+`LUMASTREAM_GOOGLE_CLIENT_SECRET` in the ignored root `.env.local` for local sign-in and refresh.
+For local Zoom token exchange,
 keep `LUMASTREAM_ZOOM_CLIENT_ID` and `LUMASTREAM_ZOOM_CLIENT_SECRET` in
 ignored `.env.local`. Ship only the public client ID. Use the
 [Zoom addon guide](../../packages/stream-host/native/zoom/README.md) for SDK setup.
+
+Zoom output requests a spotlight for the Production Studio feed when it
+goes live. The Zoom dock shows a warning if the spotlight is unavailable.
+The output continues sending while waiting for more participants.
 
 ## Package
 

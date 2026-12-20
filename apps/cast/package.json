@@ -1,6 +1,6 @@
 {
   "name": "@lumacast/cast",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "productName": "LumaCast",
   "private": true,
   "description": "LumaCast: the cross-platform presentation desktop app with NDI output.",
@@ -93,6 +93,7 @@
     "electron": "44.10.2",
     "electron-builder": "^26.15.0",
     "electron-vite": "^3.1.0",
+    "node-addon-api": "^8.9.2",
     "node-gyp": "^12.4.0",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.8.2",

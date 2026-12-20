@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { collectLibrarySources } from '../../../packages/stream-studio/src/library/source-library-model';
 import { useSourceArrangement } from '../../../packages/stream-studio/src/features/sources/use-source-arrangement';
 import { useSourceSelection } from '../../../packages/stream-studio/src/features/sources/use-source-selection';
 import type { UseSourcesParams } from '../../../packages/stream-studio/src/features/sources/types';
@@ -38,7 +39,7 @@ function setup(options: { second?: Partial<StreamSource>; bound?: boolean; studi
   });
   act(() => hook.result.current.commitSelection(['a', 'b'], 'b', 'a'));
   return {
-    ...hook, rows: () => projectRef.current.scenes[0]!.sources,
+    ...hook, projectRef, rows: () => projectRef.current.scenes[0]!.sources,
     setActionError, setProjectValue, stopRuntime, runtimes, attachRuntime,
   };
 }
@@ -93,4 +94,39 @@ it('releases cloned captures when the selection changes before duplication compl
   expect(stopRuntime).toHaveBeenCalledExactlyOnceWith(attachRuntime.mock.calls[0]![0].id);
   expect(rows()).toHaveLength(2);
   expect(result.current.selectedSourceIds).toEqual(['a']);
+});
+
+it('edits a shared library source in groups and other scenes without touching unrelated selections', () => {
+  const { projectRef, rows, result, rerender, stopRuntime, setProjectValue } = setup({ bound: true });
+  const other = { ...rows()[1]!, id: 'other' };
+  const group = createSource('group', projectRef.current.output, 'Group', { id: 'parent', children: [other] });
+  const outer = createSource('group', projectRef.current.output, 'Outer', { id: 'outer', children: [group] });
+  projectRef.current.scenes.push({ id: 'second', name: 'Second', sources: [outer] });
+  projectRef.current.sourceVisibilityHotkeys.other = 'Control+F10';
+  rerender();
+  const entry = () => collectLibrarySources(projectRef.current.scenes)[1]!;
+  act(() => result.current.renameLibrarySource(entry(), '  New background '));
+  expect(rows()[1]?.name).toBe('New background');
+  expect(projectRef.current.scenes[1]?.sources[0]?.children?.[0]?.children?.[0]?.name).toBe('New background');
+  expect(setProjectValue).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { historyLabel: 'rename source' });
+  rerender();
+  act(() => result.current.deleteLibrarySource(entry()));
+  expect(rows().map((row) => row.id)).toEqual(['a']);
+  expect(projectRef.current.scenes[1]?.sources[0]?.children?.[0]?.children).toEqual([]);
+  expect(projectRef.current.sourceVisibilityHotkeys).toEqual({});
+  expect(result.current.selectedSourceIds).toEqual(['a']);
+  expect(stopRuntime.mock.calls).toEqual([['b'], ['other']]);
+  expect(setProjectValue).toHaveBeenCalledTimes(2);
+});
+
+it('prevents accidental library merges and stale delete confirmations', () => {
+  const { projectRef, result, setActionError, setProjectValue, stopRuntime } = setup({ second: { kind: 'text' } });
+  const entry = collectLibrarySources(projectRef.current.scenes)[1]!;
+  result.current.renameLibrarySource(entry, '  ');
+  result.current.renameLibrarySource(entry, 'Title');
+  expect(setActionError).toHaveBeenCalledWith(expect.stringContaining('already uses'));
+  projectRef.current = { ...projectRef.current, scenes: [] };
+  result.current.deleteLibrarySource(entry);
+  expect(setProjectValue).not.toHaveBeenCalled();
+  expect(stopRuntime).not.toHaveBeenCalled();
 });

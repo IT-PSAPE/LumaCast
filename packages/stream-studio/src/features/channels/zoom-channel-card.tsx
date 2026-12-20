@@ -92,6 +92,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
           </ChannelCard.Actions>
         </>}
       {detail && detail.text ? <ChannelCard.Detail tone={detail.tone}>{detail.text}</ChannelCard.Detail> : null}
+      {status.state === 'live' && status.zoomSpotlightWarning && <ChannelCard.Detail tone="warning">{status.zoomSpotlightWarning}</ChannelCard.Detail>}
       <CreateZoomMeetingDialog open={channel.createOpen} initialDraft={settings.zoom} busy={channel.createBusy} error={channel.createError} onClose={channel.closeCreate} onSubmit={(draft) => void channel.createMeeting(draft)} />
     </ChannelCard.Root>
   );

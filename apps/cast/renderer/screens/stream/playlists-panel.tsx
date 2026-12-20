@@ -26,7 +26,7 @@ function PlaylistRowSurface({ playlist, selected, monitors, renameRef, iconRef, 
   onDuplicate: () => void;
 }) {
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger();
-  const shortcuts = useStreamRowShortcuts('playlist', playlist.id, () => renameRef.current?.startEditing(), onDuplicate, dragProps.onKeyDown as ListRowSurfaceProps['onKeyDown']);
+  const shortcuts = useStreamRowShortcuts('playlist', playlist.id, () => renameRef.current?.startEditing(), { duplicate: onDuplicate, lift: dragProps.onKeyDown as ListRowSurfaceProps['onKeyDown'] });
   return (
     <ListRow density="compact" selected={selected} onClick={onChoose} surfaceRef={triggerRef} surfaceProps={{
       ...(dragProps as ListRowSurfaceProps),

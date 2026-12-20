@@ -80,7 +80,7 @@ export function RightPanel({ view, onOpenSettings, onViewChange }: {
   onViewChange: (view: StreamView) => void;
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-col border-s border-secondary bg-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
+    <div className="flex h-full min-h-0 flex-col border-s border-secondary bg-primary"
       {...(view === 'live' ? { 'data-shortcut-panel': 'stream-mixer', 'aria-label': 'Mixer and channels', role: 'region', tabIndex: -1 } : {})}>
       {view === 'live' ? <LivePanel onOpenSettings={onOpenSettings} onEdit={() => onViewChange('edit')} /> : <EditPanel />}
     </div>

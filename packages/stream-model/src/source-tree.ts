@@ -48,7 +48,8 @@ export function removeSourceTreeById(sources: readonly StreamSource[], sourceId:
   const next = sources.filter((source) => source.id !== sourceId).map((source) => {
     if (source.kind !== 'group') return source;
     const children = removeSourceTreeById(source.children ?? [], sourceId);
-    if (children.length === (source.children ?? []).length) return source;
+    // An edited subgroup keeps the same sibling count but has new bounds and children.
+    if (children.length === (source.children ?? []).length && children.every((child, index) => child === source.children?.[index])) return source;
     return { ...source, children, transform: recomputeGroupTransform(source.transform, children) };
   });
   return next;

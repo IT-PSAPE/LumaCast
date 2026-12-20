@@ -69,7 +69,7 @@ export function OverlayBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([activeOverlayIds, [...selection.selectedIds]])} role="region" tabIndex={-1} aria-label="Overlays" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([activeOverlayIds, [...selection.selectedIds]])} role="region" tabIndex={-1} aria-label="Overlays" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {overlays.map((overlay) => (
             <OverlayCard

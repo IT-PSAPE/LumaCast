@@ -66,7 +66,7 @@ it('migrates legacy preferences, removes orphaned keys, and mounts the workbench
 
   await act(async () => { await import('../../../apps/cast/renderer/main'); });
   expect(await screen.findByText('Workbench mounted', {}, { timeout: 15000 })).toBeTruthy();
-  expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('show');
+  expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBeNull();
   expect(localStorage.getItem('lumacast.drawer-view-modes.v1')).toBe('new');
   expect(localStorage.getItem('recast.workbench-mode.v1')).toBeNull();
   expect(localStorage.getItem('recast.drawer-view-modes.v1')).toBeNull();

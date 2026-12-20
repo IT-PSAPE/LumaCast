@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { _electron as electron, type ElectronApplication } from 'playwright';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
 
 const appDir = path.resolve('apps/cast');
 const executablePath: string = createRequire(path.join(appDir, 'package.json'))('electron');
@@ -177,9 +178,13 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
       await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
       await button('Show').click();
       await expect(button('Clear content layer')).toBeDisabled();
+      // Close from Settings to exercise the next launch with the same profile.
+      await button('Settings').click();
+      await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
     });
 
     await withCast(directory, async (page) => {
+      await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
       await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
       await page.getByLabel('Application views', { exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
       const slides = page.getByRole('grid', { name: 'Current slides' }).getByRole('button');
@@ -590,6 +595,183 @@ test('system shortcuts register before Studio, suspend while recording and work 
       await expect(page.getByLabel('Toggle Audience shortcut')).toHaveValue('Ctrl+Shift+F8');
       await expect(page.getByLabel('Start / stop recording shortcut')).toHaveValue('Ctrl+Shift+F7');
       await expect.poll(() => instance.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), chord)).toBe(true);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('the recovery notice shares one bottom-right stack above the status bar in Show and Stream', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-notifications-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      // Stream may finish flushing and close the window before Playwright acknowledges beforeunload.
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().waitFor();
+      await instance.evaluate(({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => ({ recovered: true, liveState: null }));
+      }, RECOVERY_CHANNELS.takeRecoveryInfo);
+      await page.reload();
+      const stack = page.getByRole('region', { name: 'Notifications' });
+      const notice = stack.getByText('Cast recovered from a display crash', { exact: true });
+      await expect(notice).toBeVisible();
+      const checkPlacement = async () => {
+        await expect(stack).toHaveCount(1);
+        await expect(notice).toBeVisible();
+        const gaps = await stack.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          const status = document.querySelector('[data-ui-region="status-bar"]')!.getBoundingClientRect();
+          return { right: window.innerWidth - rect.right, bottom: status.top - rect.bottom };
+        });
+        expect(gaps.right).toBeGreaterThan(0);
+        expect(gaps.right).toBeLessThan(32);
+        expect(gaps.bottom).toBeCloseTo(gaps.right, 0);
+      };
+      await checkPlacement();
+      await page.keyboard.press('ControlOrMeta+2');
+      await expect(page.locator('[data-stream-preview]')).toBeVisible();
+      await checkPlacement();
+      await stack.getByRole('status').filter({ hasText: 'Cast recovered' }).getByRole('button', { name: 'Dismiss' }).click();
+      await expect(notice).toHaveCount(0);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('focus stays on tiles and controls without outlining the surrounding workspace', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-panel-focus-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const panel = (id: string) => page.locator(`[data-shortcut-panel="${id}"]`).first();
+      const checkPanel = async (id: string) => {
+        const region = panel(id);
+        await expect(region).toBeVisible();
+        await region.focus();
+        await expect(region).toBeFocused();
+        await expect(region).toHaveCSS('outline-style', 'none');
+        await expect(region).toHaveCSS('box-shadow', 'none');
+      };
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
+      const slide = page.getByRole('grid', { name: 'Slides' }).getByRole('button', { name: '1', exact: true });
+      await slide.click();
+      await page.keyboard.press('ArrowRight');
+      await expect(panel('slide-browser')).toBeFocused();
+      await checkPanel('slide-browser');
+      await slide.focus();
+      await expect(slide).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('F6');
+      await page.keyboard.press('Shift+F6');
+      await expect(panel('slide-browser')).toBeFocused();
+      await checkPanel('slide-browser');
+      await checkPanel('playlist');
+      const row = panel('playlist').getByRole('button').first();
+      await row.focus();
+      await expect(row).toBeFocused();
+      await expect(row).not.toHaveCSS('box-shadow', 'none');
+      await expect(panel('playlist')).toHaveCSS('box-shadow', 'none');
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(row).toHaveCSS('outline-style', 'solid');
+      await page.emulateMedia({ forcedColors: 'none' });
+      await page.keyboard.press('ControlOrMeta+3');
+      await checkPanel('slides');
+      await checkPanel('canvas');
+      for (const [key, title] of [['4', 'Themes'], ['5', 'Overlays'], ['6', 'Stages']]) {
+        await page.keyboard.press(`ControlOrMeta+${key}`);
+        await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
+        await checkPanel('layers');
+        await checkPanel('canvas');
+        if (key === '5') await checkPanel('resources');
+      }
+      await page.keyboard.press('ControlOrMeta+7');
+      await checkPanel('flow');
+      await checkPanel('steps');
+      await page.keyboard.press('ControlOrMeta+2');
+      await checkPanel('stream-library');
+      await page.locator('[data-stream-preview]').press('Alt+2');
+      await checkPanel('stream-sources');
+      await page.getByRole('button', { name: 'Add source', exact: true }).click();
+      await page.getByRole('button', { name: 'Color Source', exact: true }).click();
+      const library = panel('stream-library');
+      await library.getByRole('tab', { name: 'Source', exact: true }).click();
+      const tile = library.getByRole('button', { name: 'Color Source', exact: true });
+      await tile.press('F2');
+      await expect(library.getByRole('textbox', { name: 'Rename source Color Source' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await tile.getByText('Color Source', { exact: true }).dblclick();
+      const field = library.getByRole('textbox', { name: 'Rename source Color Source' });
+      await field.fill('Backdrop');
+      await field.press('Enter');
+      const renamed = library.getByRole('button', { name: 'Backdrop', exact: true });
+      await expect(renamed).toBeFocused();
+      await renamed.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+      await page.getByRole('button', { name: 'Delete', exact: true }).click();
+      await expect(library.getByText('No sources')).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('renaming keeps the title, tile and surrounding rows in place', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-inline-rename-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const panel = (id: string) => page.locator(`[data-shortcut-panel="${id}"]`).first();
+      const geometry = (locator: Locator) => locator.evaluate((element) => {
+        const { x, y, height } = element.getBoundingClientRect();
+        const row = element.closest('button, [role="button"], [role="treeitem"]')!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return { x, y, height, row: [row.x, row.y, row.width, row.height], font: style.font, spacing: style.letterSpacing };
+      });
+      const checkRename = async (region: Locator, title: string, label: string) => {
+        const text = region.getByText(title, { exact: true }).first();
+        await text.hover();
+        const original = await geometry(text);
+        await text.dblclick();
+        const input = region.getByRole('textbox', { name: label, exact: true });
+        await expect(input).toBeFocused();
+        expect(await geometry(input)).toEqual(original);
+        expect(await input.evaluate((field: HTMLInputElement) => [field.selectionStart, field.selectionEnd])).toEqual([0, title.length]);
+        await expect(input).toHaveCSS('padding', '0px');
+        await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(input).toHaveCSS('outline-style', 'none');
+        await expect(input).toHaveCSS('box-shadow', 'none');
+        await page.keyboard.type('A much longer name to replace the original text');
+        await expect(input).toHaveValue('A much longer name to replace the original text');
+        expect(await geometry(input)).toEqual(original);
+        await input.press('Escape');
+        await expect(text).toBeVisible();
+        expect(await geometry(text)).toEqual(original);
+      };
+
+      await checkRename(panel('playlist'), 'Sunday Service', 'Name');
+      await page.keyboard.press('ControlOrMeta+2');
+      await page.locator('[data-stream-preview]').press('Alt+2');
+      const scenes = panel('stream-scenes');
+      await checkRename(scenes, 'Scene 1', 'Rename scene Scene 1');
+      const library = panel('stream-library');
+      await library.getByRole('tab', { name: 'Scene', exact: true }).click();
+      await checkRename(library, 'Scene 1', 'Rename scene Scene 1');
+
+      const longName = 'Opening sequence with a long title that wraps across several lines in the scene list';
+      await scenes.getByRole('button', { name: 'Scene 1 options' }).click();
+      await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      const name = scenes.getByRole('textbox', { name: 'Rename scene Scene 1' });
+      await expect(name).toBeFocused();
+      await page.keyboard.type(longName);
+      await library.getByRole('tab', { name: 'Scene', exact: true }).click();
+      await expect(library.getByText(longName, { exact: true })).toBeVisible();
+      await checkRename(scenes, longName, `Rename scene ${longName}`);
+      await page.getByRole('button', { name: 'Add source', exact: true }).click();
+      await page.getByRole('button', { name: 'Color Source', exact: true }).click();
+      await checkRename(panel('stream-sources'), 'Color Source', 'Rename source Color Source');
+      await library.getByRole('tab', { name: 'Source', exact: true }).click();
+      await checkRename(library, 'Color Source', 'Rename source Color Source');
     });
   } finally {
     await rm(directory, { force: true, recursive: true });

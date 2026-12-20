@@ -461,6 +461,8 @@ export interface StreamRuntimeStatus {
   state: 'connecting' | 'live' | 'stopped' | 'error';
   /** Zoom SDK connection subphase while the output is still connecting. */
   connectionPhase?: 'joining' | 'starting-output';
+  /** A live Zoom feed can continue sending while its spotlight is unavailable. */
+  zoomSpotlightWarning?: string;
   bitrateKbps?: number;
   /** Effective video rate of this output's encoder. */
   frameRate?: number;

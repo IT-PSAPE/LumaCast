@@ -69,7 +69,7 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
 
   return (
     <BinShell>
-      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([mediaLayerAssetId, videoLayerAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label={binKind === 'image' ? 'Images' : 'Videos'} className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([mediaLayerAssetId, videoLayerAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label={binKind === 'image' ? 'Images' : 'Videos'} onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {mediaAssets.map((asset) => (
             <MediaBinItem

@@ -5,7 +5,7 @@ import { useStageEditorScreen } from './screen-context';
 
 export function StageList() {
   const { state, actions } = useStageEditorScreen();
-  const { reorderStage, duplicateStage, deleteStage, requestNameFocus } = useStageEditor();
+  const { reorderStage, duplicateStage, deleteStage, updateStageDraft } = useStageEditor();
   return (
     <ResourceList
       items={state.stages}
@@ -23,7 +23,7 @@ export function StageList() {
           preview={{ width: stage.width, height: stage.height, background: stage.background ?? null, elements: stage.elements }}
           onDuplicate={duplicateStage}
           onDelete={deleteStage}
-          onRename={requestNameFocus}
+          onRename={(id, name) => updateStageDraft({ id, name })}
         />
       )}
     />

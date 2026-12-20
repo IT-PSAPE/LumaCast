@@ -119,7 +119,7 @@ export function AutomationEditorStepsPanel() {
 
   const first = getBindingsForAutomation(currentAutomation.id)[0];
   return (
-    <div data-ui-region="steps-panel" data-shortcut-panel="steps" tabIndex={-1} role="group" aria-label="Automation steps" className="flex w-full flex-col gap-0.5 focus-visible:outline focus-visible:outline-focus-ring">
+    <div data-ui-region="steps-panel" data-shortcut-panel="steps" tabIndex={-1} role="group" aria-label="Automation steps" className="flex w-full flex-col gap-0.5">
       <PlainRow
         icon={<TriggerIcon />}
         label={first ? TRIGGER_WHEN[first.triggerType] : 'Choose a trigger'}

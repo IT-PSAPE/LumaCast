@@ -182,7 +182,7 @@ export function PreviewMonitor() {
         <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="sm" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
       </div>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
-      <div className="stage-surface focus-visible:ring-2 focus-visible:ring-focus-ring" role="application" tabIndex={0}
+      <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel="stream-canvas" data-stream-preview={activeScene.id}
         aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize}
         {...stagePointerHandlers(sources, activeScene)}>
@@ -216,7 +216,7 @@ export function ProgramMonitor() {
         {editable && browserInteractionControl}
       </div>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
-      <div className="stage-surface focus-visible:ring-2 focus-visible:ring-focus-ring" role="application" tabIndex={0}
+      <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel={editable ? 'stream-canvas' : 'stream-program'}
         aria-label={editable ? STAGE_LABEL('Program', liveScene.name) : `Program monitor, ${liveScene.name}`} style={programSize}
         {...(editable ? stagePointerHandlers(sources, liveScene) : {})}>

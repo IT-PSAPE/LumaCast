@@ -257,8 +257,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     if (status.captureGeneration !== undefined) {
       streaming.current.get(outputId)?.restartCapture(status.captureGeneration);
     }
-    const visibleStatus = visibleOutputStatus(status, outputId);
-    const previousState = outputStatusRef.current[outputId]?.state ?? 'stopped';
+    const previousStatus = outputStatusRef.current[outputId];
+    const previousState = previousStatus?.state ?? 'stopped';
+    // Spotlight updates arrive from main while the renderer owns the Zoom frame counters.
+    const visibleStatus = outputId === 'zoom' && status.state === 'live' && previousStatus?.state === 'live'
+      ? { ...status, droppedFrames: status.droppedFrames ?? previousStatus.droppedFrames }
+      : visibleOutputStatus(status, outputId);
     outputStatusRef.current[outputId] = visibleStatus;
     setOutputStatuses((previous) => ({ ...previous, [outputId]: visibleStatus }));
     if (visibleStatus.state === 'live') {
@@ -283,7 +287,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         const active = streaming.current.get(outputId);
         if (active?.recorder.state === 'recording') active.recorder.stop();
       }
-    } else if (visibleStatus.state === 'live' && outputId === 'zoom') {
+    } else if (visibleStatus.state === 'live' && outputId === 'zoom' && previousState !== 'live') {
       zoomActions.current.startActiveMedia();
     } else if (visibleStatus.state === 'stopped' && outputId === 'zoom') {
       zoomActions.current.disposeActive(false);

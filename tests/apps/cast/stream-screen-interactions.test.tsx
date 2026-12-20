@@ -9,7 +9,7 @@ const actions = vi.hoisted(() => ({
     choosePlaylist: vi.fn(), addPlaylist: vi.fn(), reorderPlaylist: vi.fn(), renamePlaylist: vi.fn(),
     setPlaylistIcon: vi.fn(), duplicatePlaylist: vi.fn(), deletePlaylist: vi.fn(),
     reorderPlaylistScene: vi.fn(), addSceneToPlaylist: vi.fn(), removeSceneFromPlaylist: vi.fn(),
-    selectSource: vi.fn(), reuseSource: vi.fn(), openSettings: vi.fn(), changeView: vi.fn(),
+    selectSource: vi.fn(), reuseSource: vi.fn(), renameLibrarySource: vi.fn(), deleteLibrarySource: vi.fn(), openSettings: vi.fn(), changeView: vi.fn(),
 }));
 
 const fixture = vi.hoisted(() => ({
@@ -111,7 +111,8 @@ function makeWorkbench() {
         deletePlaylist: actions.deletePlaylist, reorderPlaylistScene: actions.reorderPlaylistScene,
         addSceneToPlaylist: actions.addSceneToPlaylist, removeSceneFromPlaylist: actions.removeSceneFromPlaylist },
       program: { canTransition: (id: string) => id !== 'live' },
-      sources: { selectedSourceId: 'source-preview', selectSource: actions.selectSource, reuseSource: actions.reuseSource },
+      sources: { selectedSourceId: 'source-preview', selectSource: actions.selectSource, reuseSource: actions.reuseSource,
+        renameLibrarySource: actions.renameLibrarySource, deleteLibrarySource: actions.deleteLibrarySource },
     },
   };
 }
@@ -265,6 +266,28 @@ describe('Stream screen and library', () => {
     expect(document.activeElement).toBe(first);
     expect(actions.chooseScene).not.toHaveBeenCalled();
     expect(actions.choosePlaylist).not.toHaveBeenCalled();
+    expect(actions.transitionScene).not.toHaveBeenCalled();
+  });
+
+  it.each(['playlist', 'grid', 'list'] as const)('edits the %s scene title without switching live output', (view) => {
+    fixture.workbench.runtime.project.studioMode = false;
+    render(view === 'playlist' ? <ScenesPanel /> : (
+      <BinControlsProvider searchValue="" onSearchChange={vi.fn()} viewMode={view} onViewModeChange={vi.fn()} grid={null}>
+        <SceneBin columns={4} />
+      </BinControlsProvider>
+    ));
+    const title = screen.getByText('Preview scene');
+    fireEvent.click(title, { detail: 1 });
+    fireEvent.click(title, { detail: 2 });
+    fireEvent.doubleClick(title);
+    const input = screen.getByRole('textbox', { name: 'Rename scene Preview scene' }) as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+    fireEvent.doubleClick(input);
+    fireEvent.change(input, { target: { value: '  Opening  ' } });
+    fireEvent.blur(input);
+    expect(actions.renameScene).toHaveBeenCalledExactlyOnceWith('preview', 'Opening');
+    expect(actions.chooseScene).not.toHaveBeenCalled();
     expect(actions.transitionScene).not.toHaveBeenCalled();
   });
 
@@ -584,7 +607,8 @@ describe('Stream screen and library', () => {
     expect(actions.chooseScene).toHaveBeenCalledTimes(2);
     view.rerender(controls('list'));
     const row = screen.getByText('Extra scene').closest('[draggable="true"]')!;
-    fireEvent.click(screen.getByText('Extra scene'));
+    fireEvent.click(screen.getByRole('button', { name: 'Extra scene' }));
+    expect(actions.chooseScene).toHaveBeenCalledTimes(3);
     expect(actions.chooseScene).toHaveBeenLastCalledWith('extra');
     fireEvent.dragStart(row, { dataTransfer: transfer });
     expect(readSceneDragData(transfer)).toBe('extra');
@@ -628,7 +652,7 @@ describe('Stream screen and library', () => {
       <SourceBin columns={6} />
     </BinControlsProvider>);
     fireEvent.click(screen.getByText('Red'));
-    fireEvent.doubleClick(screen.getByText('Blue'));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Blue' }));
     expect(actions.selectSource).toHaveBeenCalledWith('source-preview');
     expect(actions.reuseSource).toHaveBeenCalledWith('source-live');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -637,6 +661,43 @@ describe('Stream screen and library', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it.each(['grid', 'list'] as const)('renames the focused %s source and confirms library deletion', async (viewMode) => {
+    const scenes = fixture.workbench.runtime.project.scenes;
+    scenes[2]!.sources.push({ ...scenes[0]!.sources[0]!, id: 'blue-copy' });
+    render(<BinControlsProvider searchValue="" onSearchChange={vi.fn()} viewMode={viewMode} onViewModeChange={vi.fn()} grid={null}>
+      <SourceBin columns={6} />
+    </BinControlsProvider>);
+    const row = screen.getByRole('button', { name: 'Blue' });
+    const entry = expect.objectContaining({ source: expect.objectContaining({ id: 'source-live' }) });
+    fireEvent.doubleClick(screen.getByText('Blue'));
+    const input = screen.getByRole('textbox', { name: 'Rename source Blue' });
+    expect(actions.reuseSource).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '  Sky  ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(actions.renameLibrarySource).toHaveBeenCalledWith(entry, 'Sky');
+    fireEvent.keyDown(row, { key: 'F2', altKey: true });
+    fireEvent.keyDown(row, { key: 'F2', repeat: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.keyDown(row, { key: 'F2' });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(actions.renameLibrarySource).toHaveBeenCalledOnce();
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    fireEvent.blur(screen.getByRole('textbox'));
+    expect(actions.renameLibrarySource).toHaveBeenCalledOnce();
+    fixture.confirm.mockResolvedValueOnce(false);
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(fixture.confirm).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('2 scenes') }));
+    expect(actions.deleteLibrarySource).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: 'Delete', ctrlKey: true });
+    expect(fixture.confirm).toHaveBeenCalledOnce();
+    fixture.confirm.mockResolvedValueOnce(true);
+    fireEvent.keyDown(row, { key: 'Delete' });
+    await waitFor(() => expect(actions.deleteLibrarySource).toHaveBeenCalledWith(entry));
+    expect(actions.deleteLibrarySource).toHaveBeenCalledOnce();
   });
 
   it('uses audio icons for audio sources and opens source grid menus', async () => {

@@ -26,7 +26,16 @@ npm run dev --workspace apps/cast -- --user-data-dir=/tmp/cast-profile
 The assistant's saved key uses Electron safeStorage. On macOS, decrypting it
 can prompt for Keychain access. A scratch profile avoids loading that key.
 
+On Windows, the Cast build uses node-gyp and the Visual C++ build tools for
+the status bar sampler. CPU shows the application's share of all logical
+processors. On supported Windows builds, memory shows the private working
+set of Electron and its media helpers. An ≈ marks an estimated reading when
+Windows cannot provide every private working set.
+Compare readings over several seconds because Task Manager samples separately.
+
 ## Editing and playback
+
+LumaCast opens in Show on each launch. Your workspace layout and view preferences are kept.
 
 In Show, taking a slide from a playlist or directly from the Deck bin arms
 Program. Left and Right advance Program while you are on the live slide.
@@ -63,6 +72,21 @@ For a Show NDI output, open its More menu and choose **Frame rate**.
 The default is 29.97 fps (30000/1001). The 30, 60 and 120 fps choices
 use integer rates. Actual moving-image cadence depends on the source,
 graphics hardware and NDI receiver.
+
+In Stream, double-click a scene title or press F2 to rename it in place.
+Click its thumbnail to choose the scene. Double-click a playlist thumbnail
+to transition to it.
+
+In the Stream **Source** library, right-click to rename or delete across all
+scenes. Use the Sources panel to edit just one placement. Double-click a
+library title or press F2 to rename it. Double-click its thumbnail to add it.
+
+YouTube and Zoom sign-in pages confirm the connection once the app has
+verified and securely saved the account.
+
+On Windows and macOS, Zoom output automatically requests a spotlight for
+the program feed. If Zoom needs more participants with video on, Cast
+keeps sending and retries. The Zoom channel shows any spotlight warning.
 
 For Stream, choose **Settings → Video → Frame rate**. Match the source
 and output displays when possible. A 120 fps setting cannot add motion

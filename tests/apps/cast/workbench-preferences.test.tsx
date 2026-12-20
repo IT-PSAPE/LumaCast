@@ -9,6 +9,17 @@ function Wrapper({ children }: { children: ReactNode }) { return <WorkbenchProvi
 beforeEach(() => window.localStorage.clear());
 afterEach(() => { cleanup(); window.localStorage.clear(); });
 
+it('opens Show on first launch and on relaunch after visiting Settings', () => {
+  const first = renderHook(useWorkbench, { wrapper: Wrapper });
+  expect(first.result.current.state.workbenchMode).toBe('show');
+  act(() => first.result.current.actions.setWorkbenchMode('settings'));
+  expect(first.result.current.state.workbenchMode).toBe('settings');
+  expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBeNull();
+  first.unmount();
+  const reopened = renderHook(useWorkbench, { wrapper: Wrapper });
+  expect(reopened.result.current.state.workbenchMode).toBe('show');
+});
+
 it('migrates legacy preferences and never restores Stream on launch', () => {
   localStorage.setItem('lumacast.workbench-mode.v1', 'stream');
   localStorage.setItem('lumacast.deck-browser-preferences.v1', JSON.stringify({ slideBrowserMode: 'list' }));
@@ -52,7 +63,7 @@ it('recovers invalid preferences and sanitizes updated overlay defaults', () => 
   localStorage.setItem('lumacast.deck-browser-preferences.v1', 'null');
   localStorage.setItem('lumacast.slide-browser-mode.v1', 'bad');
   const { result } = renderHook(useWorkbench, { wrapper: Wrapper });
-  expect(result.current.state.workbenchMode).toBe('automation-editor');
+  expect(result.current.state.workbenchMode).toBe('show');
   expect(result.current.state.slideBrowserMode).toBe('grid');
   expect(result.current.state.programMode).toBe('single');
   expect(result.current.state.programGridDensity).toBe(1);
@@ -77,7 +88,7 @@ it('loads valid stored values and rejects incomplete drawer modes', () => {
   localStorage.setItem('lumacast.program-grid-density.v1', '2');
   const { result } = renderHook(useWorkbench, { wrapper: Wrapper });
   expect(result.current.state).toMatchObject({
-    workbenchMode: 'settings', slideBrowserMode: 'list', programMode: 'all', programGridDensity: 2,
+    workbenchMode: 'show', slideBrowserMode: 'list', programMode: 'all', programGridDensity: 2,
     overlayDefaults: { animationKind: 'dissolve', durationMs: 25, autoClearDurationMs: 0 },
     drawerViewModes: { deck: 'grid', image: 'grid', video: 'grid', audio: 'list', themes: 'grid' },
   });

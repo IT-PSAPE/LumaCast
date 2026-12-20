@@ -1,8 +1,8 @@
 import { Eye, EyeSlash, Lock, LockOpen } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { SlideElement, TextElementPayload } from '@lumacast/composition';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
-import { Button, Input, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
+import { Button, InlineRenameInput, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
 import { compactText } from '@renderer/utils/slides';
 import { ElementTypeIcon } from './element-type-icon';
 import { isEditorListDragging } from './editor-list-navigation';
@@ -24,50 +24,13 @@ export function SortableLayerRow({
   onToggleLock: (id: SlideElement['id'], locked: boolean) => void | Promise<void>;
 }) {
   const [isEditing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
-  const settledRef = useRef(false);
+  const name = element.payload.name?.trim() || defaultTitle(element);
 
   const isHidden = element.payload.visible === false;
   const isLocked = element.payload.locked === true;
   // Editing suspends dragging outright: the name field lives inside the drag
   // activator, so a text selection would otherwise lift the row.
   const { containerRef, containerStyle, handleProps, isDragging } = useSortableItem(element.id, isEditing);
-
-  useEffect(() => {
-    if (!isEditing) return;
-    const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    input.select();
-  }, [isEditing]);
-
-  function startEditing() {
-    settledRef.current = false;
-    setDraftName(element.payload.name ?? '');
-    setEditing(true);
-  }
-
-  function finishEditing(commit: boolean) {
-    // Removing the input can fire blur after a keyboard commit or cancel.
-    if (settledRef.current) return;
-    settledRef.current = true;
-    setEditing(false);
-    if (commit && draftName !== (element.payload.name ?? '')) void onRename(element.id, draftName);
-  }
-
-  function handleRenameKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter' && event.key !== 'Escape') return;
-    event.stopPropagation();
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
-      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return;
-    event.preventDefault();
-    const row = event.currentTarget.closest<HTMLElement>('[role="button"]');
-    finishEditing(event.key === 'Enter');
-    queueMicrotask(() => {
-      if (row?.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true });
-    });
-  }
 
   // The ListRow surface is the single tab stop and carries the dnd-kit
   // attributes and pointer/touch listeners. The lock/hide controls are
@@ -88,7 +51,7 @@ export function SortableLayerRow({
     if (event.key === 'F2' && !event.repeat && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       event.stopPropagation();
-      startEditing();
+      setEditing(true);
       return;
     }
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -122,22 +85,20 @@ export function SortableLayerRow({
           <ElementTypeIcon type={element.type} />
         </ListRow.Leading>
         <ListRow.Content>
-          {isEditing ? (
-            <Input
-              size="sm"
-              aria-label="Layer name"
-              ref={inputRef}
-              value={draftName}
-              placeholder={defaultTitle(element)}
-              onChange={(event) => setDraftName(event.target.value)}
-              onClick={(event) => event.stopPropagation()}
-              onBlur={() => finishEditing(true)}
-              onKeyDown={handleRenameKeyDown}
-              className="flex-1"
-            />
-          ) : (
-            <Label.md onDoubleClick={startEditing}>{elementTitle(element)}</Label.md>
-          )}
+          <Label.md onDoubleClick={() => setEditing(true)}>
+            {isEditing ? (
+              <InlineRenameInput
+                label="Layer name"
+                value={name}
+                placeholder={defaultTitle(element)}
+                onCommit={(next) => {
+                  setEditing(false);
+                  if (next !== name && (next || element.payload.name)) void onRename(element.id, next);
+                }}
+                onCancel={() => setEditing(false)}
+              />
+            ) : elementTitle(element)}
+          </Label.md>
         </ListRow.Content>
         <ListRow.Actions>
           <Button.Icon

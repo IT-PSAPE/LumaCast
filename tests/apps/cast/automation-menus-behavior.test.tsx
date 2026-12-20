@@ -21,9 +21,9 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('@lumacast/ui', async () => {
-  const { createElement } = await import('react');
   const cn = (await import('../../../packages/ui/src/cn')).cn;
   const cv = (await import('../../../packages/ui/src/cv')).cv;
+  const { InlineRenameInput } = await import('../../../packages/ui/src/inline-rename-input');
   const Pass = ({ children }: { children: ReactNode }) => <>{children}</>;
   const ContextMenu = {
     Root: Pass, Portal: Pass, Menu: Pass, Separator: () => <hr />,
@@ -33,8 +33,7 @@ vi.mock('@lumacast/ui', async () => {
       <button type="button" disabled={disabled} onClick={onSelect}>{children}</button>,
   };
   return {
-    cn, cv, ContextMenu, List: () => <svg />,
-    Input: (props: React.InputHTMLAttributes<HTMLInputElement> & { ref?: React.Ref<HTMLInputElement> }) => createElement('input', props),
+    cn, cv, ContextMenu, InlineRenameInput, List: () => <svg />,
     useConfirm: () => fixture.confirm,
     useContextMenuTrigger: ({ onDelete }: { onDelete: () => void }) => ({
       ref: () => undefined,
@@ -329,7 +328,9 @@ describe('automation bin', () => {
     render(<AutomationBinPanel />);
     expect(screen.queryByText('Opening')).toBeNull();
     fireEvent.doubleClick(screen.getByText('Closing'));
-    const field = screen.getByRole('textbox', { name: 'Name' });
+    const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+    expect(document.activeElement).toBe(field);
+    expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe('Closing');
     fireEvent.change(field, { target: { value: 'New name' } });
     await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
     expect(fixture.actions.updateAutomationFields).toHaveBeenCalledWith('close', { name: 'New name' });

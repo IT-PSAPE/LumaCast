@@ -9,7 +9,7 @@ const fixture = vi.hoisted(() => ({
   snapshot: null as object | null, loading: true, error: null as string | null, retry: vi.fn(),
   menu: vi.fn(), palette: vi.fn(), mounted: vi.fn(), unmounted: vi.fn(),
   status: { isRunningOperation: false, operationText: null as string | null, statusText: 'Ready', statusSeq: 1 },
-  figures: {} as { repeatedFrames?: number; ndiMissedFrames?: number; captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; cpuPercent?: number },
+  figures: {} as { repeatedFrames?: number; ndiMissedFrames?: number; captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
   summary: null as { text: string; tone: string } | null,
   outputs: [{ channel: { name: 'Audience' }, status: { kind: 'off' } }] as object[],
 }));
@@ -95,7 +95,7 @@ describe('cast application shell', () => {
   });
 
   it('exposes frame warnings and system figures in the status disclosure', () => {
-    fixture.figures = { bitrateKbps: 6000, droppedFrames: 12, cpuPercent: 90, ndiMissedFrames: 3, captureMissedFrames: 6, repeatedFrames: 4 };
+    fixture.figures = { bitrateKbps: 6000, droppedFrames: 12, cpuPercent: 64.2, memoryBytes: 741.1 * 1024 ** 2, ndiMissedFrames: 3, captureMissedFrames: 6, repeatedFrames: 4 };
     fixture.outputs = [{ channel: { id: 'audience', name: 'Audience' }, status: { kind: 'live', missedFrames: 2 } }];
     render(<StatusBar />);
     fireEvent.click(screen.getByRole('button', { name: 'Frame warnings' }));
@@ -105,7 +105,14 @@ describe('cast application shell', () => {
     expect(within(details).getByText('Capture missed 6')).toBeTruthy();
     expect(within(details).getByText('Repeated 4')).toBeTruthy();
     expect(within(details).getByText('Dropped 12')).toBeTruthy();
-    expect(within(details).getByText('CPU 90%')).toBeTruthy();
+    expect(within(details).getByText('CPU 64.2%')).toBeTruthy();
+    expect(within(details).getByText('Memory 741.1 MB')).toBeTruthy();
+  });
+
+  it('marks fallback memory estimates in the status bar', () => {
+    fixture.figures = { memoryBytes: 512 * 1024 ** 2, memoryEstimated: true };
+    render(<StatusBar />);
+    expect(screen.getByText('Memory ≈512 MB').title).toContain('Estimated memory');
   });
 
   it('shortens large inline counters while keeping exact values in the disclosure', () => {

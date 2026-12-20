@@ -12,7 +12,7 @@ export function ThemeFamilyList({
   themes: ReturnType<typeof useThemeEditorScreen>['state']['themes'];
 }) {
   const { state, actions } = useThemeEditorScreen();
-  const { reorderTheme, duplicateTheme, deleteTheme, requestNameFocus } = useThemeEditor();
+  const { reorderTheme, duplicateTheme, deleteTheme, renameTheme } = useThemeEditor();
   return (
     <ResourceList
       items={themes}
@@ -30,8 +30,7 @@ export function ThemeFamilyList({
           preview={{ width: theme.width, height: theme.height, background: theme.background ?? null, elements: theme.elements }}
           onDuplicate={duplicateTheme}
           onDelete={deleteTheme}
-          onRename={requestNameFocus}
-          renameOnDoubleClick
+          onRename={renameTheme}
         />
       )}
     />

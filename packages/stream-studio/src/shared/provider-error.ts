@@ -56,6 +56,11 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
     );
   } else {
     canonicalMessages.push(
+      'YouTube sign-in needs a valid Google client configuration. Contact your administrator.',
+      'Google rejected the sign-in code. Start a new YouTube connection and try again.',
+      'Your YouTube session expired. Reconnect your account.',
+      'Google did not grant offline access. Reconnect YouTube and allow access.',
+      'Google could not complete sign-in. Try connecting YouTube again.',
       'YouTube denied access. Reconnect your account or check that the channel is eligible for live streaming.',
       'This YouTube channel is not enabled for live streaming. Check channel eligibility in YouTube Studio.',
       'This Google account has no YouTube channel. Connect an account with a channel.',
@@ -128,6 +133,17 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
       return 'Zoom output could not start. Check the selected meeting and output settings, then try again.';
     }
   } else {
+    if (/^Google token (exchange|refresh) failed/i.test(message)) {
+      if (/missing client secret|invalid_client|unauthorized_client|redirect_uri_mismatch/i.test(message)) {
+        return 'YouTube sign-in needs a valid Google client configuration. Contact your administrator.';
+      }
+      if (/missing refresh token/i.test(message)) return 'Google did not grant offline access. Reconnect YouTube and allow access.';
+      if (/invalid_grant/i.test(message)) {
+        return /token refresh/i.test(message) ? 'Your YouTube session expired. Reconnect your account.'
+          : 'Google rejected the sign-in code. Start a new YouTube connection and try again.';
+      }
+      return 'Google could not complete sign-in. Try connecting YouTube again.';
+    }
     if (/denied access|live streaming eligibility|lives?treamingnotenabled/i.test(message)) {
       return 'YouTube denied access. Reconnect your account or check that the channel is eligible for live streaming.';
     }

@@ -99,7 +99,7 @@ export function ThemeBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([...selectedIds])} role="region" tabIndex={-1} aria-label="Themes" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([...selectedIds])} role="region" tabIndex={-1} aria-label="Themes" onKeyDown={handleBinKeys}>
         <GroupedVirtualizedCollection
           sections={virtualSections}
           mode={viewMode}

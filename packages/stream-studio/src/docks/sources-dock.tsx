@@ -4,7 +4,7 @@ import {
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction,
 } from 'react';
 import { Eye, EyeSlash, Lock, LockOpen, Stack, StackSimple, Warning, WarningCircle } from '@phosphor-icons/react';
-import { AudioMeter, EmptyState, Input, Label, ListRow, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, cn, usePointContextMenu, type MenuEntry, type MeterZone, CaretDown, CaretRight } from '@lumacast/ui';
+import { AudioMeter, EmptyState, Label, ListRow, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, cn, usePointContextMenu, type MenuEntry, type MeterZone, CaretDown, CaretRight } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
@@ -13,7 +13,7 @@ import { DOCK_BODY_VIEWPORT } from './dock-header';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
 import { loudestSide, type StereoLevel } from '../audio/audio-meter-model';
-import { focusAndSelectOnMount } from '../shared/focus';
+import { InlineRenameInput } from '../library/inline-rename-input';
 import type { StreamSource } from '@lumacast/stream-model';
 import { sourceAvailabilityDescription, type SourceStatus } from '../source/source-availability';
 import './sources-dock.css';
@@ -127,7 +127,6 @@ export function SourcesDock({
   chrome,
 }: SourcesDockProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [contextSourceId, setContextSourceId] = useState<string | null>(null);
   const [propertiesOpenForId, setPropertiesOpenForId] = useState<string | null>(null);
@@ -136,7 +135,6 @@ export function SourcesDock({
   const treeRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
   const { dragId, dropIndicator, didDragRef, handleRowPointerDown, cancelDrag } = useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs, onMoveSource, onReorderSources });
-  const skipRenameBlurRef = useRef(false);
 
   const orderedVisibleIds = visibleSourceIds(sources, collapsedGroupIds);
   const handleSelectionKeys = useMultiSelectionKeyHandler({
@@ -191,21 +189,8 @@ export function SourcesDock({
   };
 
   const beginRename = (source: StreamSource) => {
-    skipRenameBlurRef.current = false;
     setFocusedId(source.id);
     setRenamingId(source.id);
-    setRenameValue(source.name);
-  };
-
-  const commitRename = (source: StreamSource) => {
-    const next = clampSourceName(renameValue);
-    if (next && next !== source.name) onUpdateSource(source.id, (current) => ({ ...current, name: next }));
-    setRenamingId(null);
-  };
-
-  const cancelRename = () => {
-    skipRenameBlurRef.current = true;
-    setRenamingId(null);
   };
 
   const handleRowContextMenu = (event: ReactMouseEvent<HTMLElement>, source: StreamSource) => {
@@ -359,32 +344,21 @@ export function SourcesDock({
                 <span className="inline-flex size-icon-lg items-center justify-center">{sourceIcon(source.kind, source.mediaKind)}</span>
               </ListRow.Leading>
               <ListRow.Content>
-                {renamingId === source.id
-                  ? <Input
-                      size="sm"
-                      className="flex-1 ring-1 ring-focus-ring"
-                      aria-label={`Rename source ${source.name}`}
-                      ref={focusAndSelectOnMount}
-                      value={renameValue}
-                      onChange={(event) => setRenameValue(event.target.value)}
-                      onClick={(event) => event.stopPropagation()}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                        if (event.nativeEvent.isComposing || event.repeat || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-                        if (event.key !== 'Enter' && event.key !== 'Escape') return;
-                        event.preventDefault();
-                        if (event.key === 'Enter') commitRename(source);
-                        else cancelRename();
-                        queueMicrotask(() => {
-                          if (document.activeElement === document.body) rowRefs.current.get(source.id)?.focus();
-                        });
+                <Label.sm title={renamingId === source.id ? undefined : source.name}
+                  onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); beginRename(source); }}>
+                  {renamingId === source.id ? (
+                    <InlineRenameInput
+                      label={`Rename source ${source.name}`}
+                      value={source.name}
+                      onCommit={(name) => {
+                        const next = clampSourceName(name);
+                        if (next && next !== source.name) onUpdateSource(source.id, (current) => ({ ...current, name: next }));
+                        setRenamingId(null);
                       }}
-                      onBlur={() => {
-                        if (skipRenameBlurRef.current) { skipRenameBlurRef.current = false; return; }
-                        commitRename(source);
-                      }}
+                      onCancel={() => setRenamingId(null)}
                     />
-                  : <Label.sm title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</Label.sm>}
+                  ) : source.name}
+                </Label.sm>
               </ListRow.Content>
               <ListRow.Trailing>
                 {meterLevels[source.id] !== undefined && <AudioMeter className="w-8" size="sm" fill="banded" min={0} max={1} zones={SOURCE_LEVEL_ZONES} value={loudestSide(meterLevels[source.id])} label={`${source.name} level`} />}
@@ -422,7 +396,7 @@ export function SourcesDock({
   const body = (
     <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
       <div ref={treeRef} data-shortcut-panel="stream-sources" data-source-dragging={dragId || undefined}
-        tabIndex={isEmpty ? 0 : -1} className={cn('dock-list-root px-1.5 py-1 focus-visible:ring-2 focus-visible:ring-focus-ring', isEmpty && 'flex grow flex-col')}
+        tabIndex={isEmpty ? 0 : -1} className={cn('dock-list-root px-1.5 py-1 outline-none', isEmpty && 'flex grow flex-col')}
         role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={(event) => {
           if (dragId || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.altKey || event.shiftKey
             || (properties.platform === 'darwin' ? event.ctrlKey : event.metaKey)

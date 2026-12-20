@@ -66,7 +66,7 @@ export function AudioBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content {...panelProps} data-shortcuts-scope="audio-focus" data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentAudioAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Audio" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
+      <BinShell.Content {...panelProps} data-shortcuts-scope="audio-focus" data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentAudioAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Audio" onKeyDown={handleBinKeys}>
         {audioAssets.length === 0 ? (
           <EmptyState.Root fill>
             <EmptyState.Title>No audio files</EmptyState.Title>

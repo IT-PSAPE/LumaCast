@@ -24,6 +24,7 @@ export interface StatusFiguresProps {
   droppedPercent?: number | null;
   cpuPercent?: number | null;
   memoryBytes?: number | null;
+  memoryEstimated?: boolean;
   /** Free space on the volume that matters (for example the recording folder). Left out when not given. */
   diskFreeBytes?: number | null;
   fps?: number | null;
@@ -53,7 +54,8 @@ function formatBytes(bytes: number, base: 1000 | 1024): string {
     value /= base;
     unit += 1;
   }
-  const text = unit === 0 || value >= 10 ? String(Math.round(value)) : value.toFixed(1);
+  const text = base === 1024 && unit === 2 ? String(Math.round(value * 10) / 10)
+    : unit === 0 || value >= 10 ? String(Math.round(value)) : value.toFixed(1);
   return `${text} ${units[unit]}`;
 }
 
@@ -67,6 +69,7 @@ export function StatusFigures({
   droppedPercent,
   cpuPercent,
   memoryBytes,
+  memoryEstimated,
   diskFreeBytes,
   fps,
 }: StatusFiguresProps) {
@@ -95,10 +98,14 @@ export function StatusFigures({
     });
   }
   if (known(cpuPercent)) {
-    figures.push({ key: 'cpu', node: <StatusBar.Item className="shrink-0 tabular-nums">{`CPU ${Math.round(cpuPercent)}%`}</StatusBar.Item> });
+    figures.push({ key: 'cpu', node: <StatusBar.Item className="shrink-0 tabular-nums">{`CPU ${Math.round(cpuPercent * 10) / 10}%`}</StatusBar.Item> });
   }
   if (known(memoryBytes)) {
-    figures.push({ key: 'memory', node: <StatusBar.Item className="shrink-0 tabular-nums">{`Memory ${formatBytes(memoryBytes, 1024)}`}</StatusBar.Item> });
+    const title = memoryEstimated ? 'Estimated memory. Private memory readings were unavailable for some processes.' : undefined;
+    figures.push({
+      key: 'memory',
+      node: <StatusBar.Item className="shrink-0 tabular-nums" title={title}>{`Memory ${memoryEstimated ? '≈' : ''}${formatBytes(memoryBytes, 1024)}`}</StatusBar.Item>,
+    });
   }
   if (known(diskFreeBytes)) {
     figures.push({ key: 'disk', node: <StatusBar.Item className="shrink-0 tabular-nums">{`${formatBytes(diskFreeBytes, 1000)} free`}</StatusBar.Item> });

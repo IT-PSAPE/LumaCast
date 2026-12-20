@@ -82,6 +82,10 @@ vi.mock('@renderer/components/feedback/panel-error-boundary', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/screens/shared/slide-actions-menu', () => ({ SlideActionsMenu: ({ slideIds }: { slideIds: string[] }) => <span>Actions {slideIds.join(',')}</span> }));
 
+function CurrentMode() {
+  return <output data-testid="mode">{useWorkbench().state.workbenchMode}</output>;
+}
+
 function Drawer() {
   const { state } = useWorkbench();
   return <><output data-testid="tab">{state.drawerTab}</output><ResourceDrawer.Root><ResourceDrawer.Header /><ResourceDrawer.Body /></ResourceDrawer.Root></>;
@@ -204,7 +208,7 @@ describe('show program panel', () => {
   });
 
   it('creates assets, changes overlay settings and keeps search scoped to each tab', async () => {
-    render(<WorkbenchProvider><ProgramPanel /></WorkbenchProvider>);
+    render(<WorkbenchProvider><CurrentMode /><ProgramPanel /></WorkbenchProvider>);
     fireEvent.change(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'lower third' } });
     expect(screen.getByTestId('bin').getAttribute('data-search')).toBe('lower third');
     fireEvent.click(await selectMenu('Allow multiple overlays'));
@@ -215,19 +219,19 @@ describe('show program panel', () => {
     fireEvent.click(selectMenu('Allow multiple overlays'));
     expect(fixture.setOverlayMode).toHaveBeenLastCalledWith('single');
     fireEvent.click(selectMenu('Edit overlays'));
-    expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('overlay-editor');
+    expect(screen.getByTestId('mode').textContent).toBe('overlay-editor');
     fireEvent.click(screen.getByRole('button', { name: 'Add overlay' }));
-    await waitFor(() => expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('overlay-editor'));
+    await waitFor(() => expect(screen.getByTestId('mode').textContent).toBe('overlay-editor'));
     fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
     expect((screen.getByRole('textbox', { name: 'Search' }) as HTMLInputElement).value).toBe('');
     fireEvent.click(screen.getByRole('button', { name: 'Add stage' }));
     await waitFor(() => expect(fixture.setStage).toHaveBeenCalledWith('stage'));
     fixture.createStage.mockResolvedValueOnce(null);
     fireEvent.click(screen.getByRole('button', { name: 'Add stage' }));
-    await waitFor(() => expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('stage-editor'));
+    await waitFor(() => expect(screen.getByTestId('mode').textContent).toBe('stage-editor'));
     expect(fixture.setStage).toHaveBeenCalledTimes(1);
     fireEvent.click(selectMenu('Edit stages'));
-    expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('stage-editor');
+    expect(screen.getByTestId('mode').textContent).toBe('stage-editor');
     fireEvent.click(await selectMenu('List'));
     expect(screen.getByTestId('bin').getAttribute('data-view')).toBe('list');
     fireEvent.click(screen.getByRole('tab', { name: 'Automations' }));
@@ -235,7 +239,7 @@ describe('show program panel', () => {
     fireEvent.click(await selectMenu('Cancel active automations'));
     expect(fixture.cancelAutomations).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Add automation' }));
-    await waitFor(() => expect(localStorage.getItem('lumacast.workbench-mode.v1')).toBe('automation-editor'));
+    await waitFor(() => expect(screen.getByTestId('mode').textContent).toBe('automation-editor'));
     fireEvent.click(screen.getByRole('tab', { name: 'Timers' }));
     expect(screen.getByText('Timer list')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Search' })).toBeNull();
@@ -252,10 +256,15 @@ describe('show program panel', () => {
     expect(screen.getByRole('tablist', { name: 'Resource tabs' })).toBeTruthy();
     fixture.variant = 'single-grid';
     view.rerender(<WorkbenchProvider><ShowScreen /></WorkbenchProvider>);
+    const browser = screen.getByRole('region', { name: 'Slide browser' });
+    browser.focus();
+    expect(document.activeElement).toBe(browser);
+    expect(browser.className).not.toMatch(/focus-visible:(?:outline|ring)/);
     expect(screen.getByText('Bindings slide')).toBeTruthy();
     expect(screen.getByText('Actions slide')).toBeTruthy();
     fixture.variant = 'single-list';
     view.rerender(<WorkbenchProvider><ShowScreen /></WorkbenchProvider>);
     expect(screen.getByText('single-list')).toBeTruthy();
+    expect(document.activeElement).toBe(browser);
   });
 });
