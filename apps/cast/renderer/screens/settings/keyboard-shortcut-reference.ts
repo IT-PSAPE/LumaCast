@@ -106,7 +106,8 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Clear source selection', 'Escape'), row('Add source in source list', 'A'),
       row('Extend source selection', 'Shift+Up Arrow / Shift+Down Arrow'),
       row('Copy sources', 'Mod+C'), row('Cut sources', 'Mod+X'), row('Paste sources', 'Mod+V', true),
-      row('Delete selected sources', 'Delete', true), row('Group / ungroup sources', 'Mod+G / Mod+Shift+G', true),
+      row('Delete selected sources', 'Delete', true), row('Delete library source from all scenes', 'Delete', true),
+      row('Group / ungroup sources', 'Mod+G / Mod+Shift+G', true),
       row('Reorder sibling sources', 'Mod+Up Arrow / Mod+Down Arrow', true),
     ] },
     { title: 'Stream source canvas', scope: 'Editable source canvas · Changes can go live with Studio off', rows: [

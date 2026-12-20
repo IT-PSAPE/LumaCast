@@ -2,6 +2,7 @@ import { type Dispatch, type RefObject, type SetStateAction, type PointerEvent a
 import { type SelectionModifiers } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
 import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
+import type { LibrarySource } from '../../library/source-library-model';
 import type { SceneHistoryOptions } from '../../shared/scene-history';
 import type { SourceShortcutActions } from '../../source/source-shortcuts';
 import type { FileDropTarget } from './file-drop-target';
@@ -63,6 +64,8 @@ export interface UseSourcesResult extends SourceShortcutActions {
   addBrowserSource: () => void;
 
   addToActiveScene: (source: StreamSource) => StreamSource;
+  renameLibrarySource: (entry: LibrarySource, name: string) => void;
+  deleteLibrarySource: (entry: LibrarySource) => void;
   reuseSource: (sourceId: string) => void;
   addSceneReference: (referencedScene: StreamScene) => void;
   addText: () => void;

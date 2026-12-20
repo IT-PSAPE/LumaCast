@@ -68,6 +68,7 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 rename |
 | Preview | Mod+Enter transition to Program when Studio mode and the scene allow it |
 | Sources | A add · ↑ / ↓ select · Shift extends · Mod+↑ / ↓ reorder siblings · F2 rename |
+| Source library | F2 or double-click title to rename · Delete asks before removing from all scenes · double-click thumbnail to add |
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
 | Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
 | Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |

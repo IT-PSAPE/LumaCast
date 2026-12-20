@@ -44,7 +44,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
   });
 
   const dragProps = handleProps as NonNullable<SceneTileProps['surfaceProps']>;
-  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, duplicate, dragProps.onKeyDown);
+  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, { duplicate, lift: dragProps.onKeyDown });
   return (
     <div ref={containerRef} style={containerStyle}>
       <SceneTile

@@ -1,8 +1,9 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { sceneHistoryBlockReason } from '../../shared/scene-history';
+import { collectLibrarySources, librarySourceKey, type LibrarySource } from '../../library/source-library-model';
 import { duplicateSource } from './source-clipboard';
 import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
-import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, MAX_SOURCE_TEXT_LENGTH, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, MAX_SOURCE_TEXT_LENGTH, mapSourceTreeById, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
@@ -77,6 +78,47 @@ export function useSourceArrangement(
   };
 
   const removeSelectedSource = () => removeSources(false);
+
+  // Library edits follow the displayed entry across scenes, independently of the dock selection.
+  const editLibrarySource = (entry: LibrarySource, name: string | null) => {
+    if (workspaceKeyRef.current !== params.workspaceKey || projectRef.current?.scenes !== project?.scenes) {
+      setActionError('The scenes changed. Select the source again.');
+      return;
+    }
+    if (name !== null) {
+      const key = librarySourceKey({ ...entry.source, name });
+      if (key !== entry.key && collectLibrarySources(project?.scenes ?? []).some((other) => other.key === key)) {
+        setActionError('Another source already uses that name. Choose a different name.');
+        return;
+      }
+    }
+    const ids = [...entry.sourceIdsByScene.values()].flat();
+    let removed = false;
+    setProjectValue((current) => {
+      if (current.scenes !== project?.scenes) return current;
+      const scenes = current.scenes.map((scene) => {
+        const placements = entry.sourceIdsByScene.get(scene.id);
+        if (!placements) return scene;
+        const sources = placements.reduce((nodes, id) => name === null
+          ? removeSourceTreeById(nodes, id)
+          : mapSourceTreeById(nodes, id, (source) => ({ ...source, name })), scene.sources);
+        return { ...scene, sources };
+      });
+      if (name !== null) return { ...current, scenes };
+      removed = true;
+      return { ...current, scenes, sourceVisibilityHotkeys: removeSourceVisibilityHotkeys(current.sourceVisibilityHotkeys, ids) };
+    }, { historyLabel: name === null ? 'delete source' : 'rename source' });
+    if (!removed) return;
+    for (const id of ids) stopRuntime(id);
+    const kept = selectionRef.current.filter((id) => !ids.includes(id));
+    if (kept.length !== selectionRef.current.length) commitSelection(kept, selection.selectedSourceId, kept.at(-1) ?? null);
+  };
+
+  const renameLibrarySource = (entry: LibrarySource, value: string) => {
+    const name = value.trim().slice(0, 120);
+    if (name && name !== entry.source.name) editLibrarySource(entry, name);
+  };
+  const deleteLibrarySource = (entry: LibrarySource) => editLibrarySource(entry, null);
 
   const nudgeSelectedSources = (dx: number, dy: number, historyGroup?: string) => {
     if (!activeScene || selectedSourceIds.length === 0 || (dx === 0 && dy === 0)) return;
@@ -300,7 +342,7 @@ export function useSourceArrangement(
 
   return {
     sourceClipboardAvailable, canCutSelectedSource, resetClipboard,
-    removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, moveSource, moveSourceTo,
+    renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, moveSource, moveSourceTo,
     onReorderSources, groupSelectedSources, ungroupSelectedSource,
   };
 }

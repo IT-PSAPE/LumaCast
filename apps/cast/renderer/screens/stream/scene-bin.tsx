@@ -22,7 +22,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
   const [renaming, setRenaming] = useState(false);
   const rename = () => setRenaming(true);
   const duplicate = () => void scenes.duplicateActiveScene(scene.id);
-  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, duplicate);
+  const shortcuts = useStreamRowShortcuts('scene', scene.id, rename, { duplicate });
   const nameField = renaming && (
     <InlineRenameInput value={scene.name} label={`Rename scene ${scene.name}`}
       onCommit={(name) => {
