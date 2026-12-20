@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { StreamAPI, StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import type { RuntimeSource } from '../../source/source-runtime';
-import { applyBrowserFrame, browserAudioCaptureConstraints } from './helpers';
+import { browserAudioCaptureConstraints } from './helpers';
+import { BrowserFramePresenter, type BrowserFrame } from './browser-frame-presenter';
 import type { SourceStatus } from './use-capture';
 import type { BrowserSessionConfig } from './use-browser-sessions';
 
@@ -17,6 +18,7 @@ export interface UseBrowserCaptureParams {
   runtimeRevision: number;
   browserSessionRevision: number;
   getReadyBrowserSession: (id: string) => BrowserSessionConfig | null;
+  getBrowserFrameToken: (id: string) => string | null;
   captureSessionGeneration: RefObject<number>;
   attachRuntime: (source: StreamSource, stream: MediaStream) => Promise<void>;
   stopRuntimeRaw: (runtimeId: string, clearStatus?: boolean) => void;
@@ -31,25 +33,61 @@ export interface UseBrowserCaptureParams {
 export function useBrowserCapture(params: UseBrowserCaptureParams) {
   const {
     api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
-    browserSessionRevision, getReadyBrowserSession, captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
+    browserSessionRevision, getReadyBrowserSession, getBrowserFrameToken, captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
   } = params;
   const browserAudioInFlight = useRef(new Set<BrowserSessionConfig>());
   const browserAudioFailures = useRef(new Map<string, BrowserSessionConfig>());
   const browserAudioSessions = useRef(new WeakMap<MediaStream, BrowserSessionConfig>());
-  const pendingBrowserFrames = useRef(new Map<string, ArrayBuffer>());
-
-  const onBrowserElement = useCallback((sourceId: string, image: HTMLImageElement) => {
-    const frame = pendingBrowserFrames.current.get(sourceId);
-    if (!frame) return;
-    pendingBrowserFrames.current.delete(sourceId);
-    applyBrowserFrame(image, frame);
+  const pendingBrowserFrames = useRef(new Map<string, BrowserFrame>());
+  const browserPresenters = useRef(new Map<string, BrowserFramePresenter>());
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const acknowledge = useCallback((sourceId: string, sequence: number) => {
+    try { apiRef.current.ackBrowserSourceFrame(sourceId, sequence); } catch { /* The host may be closing. */ }
   }, []);
 
-  useEffect(() => api.onBrowserSourceFrame((sourceId, frame) => {
-    const image = imageElements.current.get(sourceId);
-    if (image) applyBrowserFrame(image, frame);
-    else pendingBrowserFrames.current.set(sourceId, frame);
-  }), [api, imageElements]);
+  const onBrowserElement = useCallback((sourceId: string, image: HTMLImageElement) => {
+    const presenter = new BrowserFramePresenter(
+      image,
+      (next) => { if (browserPresenters.current.get(sourceId) === presenter) imageElements.current.set(sourceId, next); },
+      (ready) => setSourceStatus(sourceId, ready ? { state: 'ready' } : {
+        state: 'unavailable', message: 'The browser source could not provide a frame.',
+      }),
+      (sequence) => acknowledge(sourceId, sequence),
+      (token) => getBrowserFrameToken(sourceId) === token,
+    );
+    browserPresenters.current.set(sourceId, presenter);
+    const frame = pendingBrowserFrames.current.get(sourceId);
+    if (frame) {
+      pendingBrowserFrames.current.delete(sourceId);
+      presenter.accept(frame);
+    }
+    return () => {
+      if (browserPresenters.current.get(sourceId) === presenter) browserPresenters.current.delete(sourceId);
+      if (imageElements.current.get(sourceId) === presenter.image) imageElements.current.delete(sourceId);
+      presenter.dispose();
+    };
+  }, [acknowledge, getBrowserFrameToken, imageElements, setSourceStatus]);
+
+  useEffect(() => api.onBrowserSourceFrame((sourceId, frame, sequence, sessionToken) => {
+    const currentToken = getBrowserFrameToken(sourceId);
+    if (!currentToken || currentToken !== sessionToken) { acknowledge(sourceId, sequence); return; }
+    const presenter = browserPresenters.current.get(sourceId);
+    if (presenter) presenter.accept({ frame, sequence, sessionToken });
+    else if (activeSourceIdsRef.current.has(sourceId)) {
+      const previous = pendingBrowserFrames.current.get(sourceId);
+      if (previous) acknowledge(sourceId, previous.sequence);
+      pendingBrowserFrames.current.set(sourceId, { frame, sequence, sessionToken });
+    } else acknowledge(sourceId, sequence);
+  }), [api, activeSourceIdsRef, acknowledge, getBrowserFrameToken]);
+
+  useEffect(() => {
+    for (const [id, frame] of pendingBrowserFrames.current) {
+      if (activeSourceIds.has(id)) continue;
+      pendingBrowserFrames.current.delete(id);
+      acknowledge(id, frame.sequence);
+    }
+  }, [activeSourceIds, acknowledge]);
 
   const activeBrowserSources = allSources.filter((source) => activeSourceIds.has(source.id) && source.kind === 'browser');
   const browserAudioSignature = JSON.stringify(activeBrowserSources
@@ -121,8 +159,10 @@ export function useBrowserCapture(params: UseBrowserCaptureParams) {
   const resetBrowserCapture = useCallback(() => {
     browserAudioInFlight.current.clear();
     browserAudioFailures.current.clear();
+    for (const presenter of browserPresenters.current.values()) presenter.reset();
+    for (const [id, frame] of pendingBrowserFrames.current) acknowledge(id, frame.sequence);
     pendingBrowserFrames.current.clear();
-  }, []);
+  }, [acknowledge]);
 
   return { onBrowserElement, resetBrowserCapture };
 }

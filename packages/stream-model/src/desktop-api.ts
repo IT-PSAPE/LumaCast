@@ -52,7 +52,7 @@ export const CAMERA_RESOLUTION_OPTIONS = [
   { value: '3840x2160', label: '3840 × 2160' },
 ] as const;
 export type CameraResolutionPreset = typeof CAMERA_RESOLUTION_OPTIONS[number]['value'];
-export const CAMERA_FRAME_RATE_OPTIONS = [15, 24, 25, 30, 50, 60] as const;
+export const CAMERA_FRAME_RATE_OPTIONS = [15, 24, 25, 30, 50, 60, 120] as const;
 export type CameraFrameRatePreset = typeof CAMERA_FRAME_RATE_OPTIONS[number];
 export type AudioTrack = 1 | 2 | 3 | 4 | 5 | 6;
 export type RecordingTrackId = 0 | AudioTrack;
@@ -173,6 +173,8 @@ export interface BrowserSourceActivity {
   active: boolean;
   programActive: boolean;
   resetOnEntry: boolean;
+  /** Requested output rate. Electron rounds its offscreen rate to whole frames. */
+  frameRate: number;
 }
 
 export interface SourceCrop {
@@ -460,8 +462,12 @@ export interface StreamRuntimeStatus {
   /** Zoom SDK connection subphase while the output is still connecting. */
   connectionPhase?: 'joining' | 'starting-output';
   bitrateKbps?: number;
+  /** Effective video rate of this output's encoder. */
+  frameRate?: number;
   /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
   droppedFrames?: number;
+  /** Frames repeated by the encoder to maintain its output cadence, across reconnects. */
+  repeatedFrames?: number;
   message?: string;
   /** Set until the output stops when video was discarded during reconnection. */
   dataLoss?: boolean;
@@ -543,7 +549,8 @@ export interface StreamAPI {
   openRecording(settings: RecordingOutputSettings): Promise<{ id: string; name: string } | null>;
   writeRecordingChunk(id: string, track: RecordingTrackId, bytes: ArrayBuffer): Promise<void>;
   closeRecording(id: string): Promise<string>;
-  abortRecording(id: string): Promise<void>;
+  /** Preserve captured tracks for recovery when a write cannot finish. */
+  abortRecording(id: string, preserve?: boolean): Promise<void>;
   startStreaming(destination: string, settings: StreamOutputSettings, outputId?: string): Promise<string>;
   getYouTubeAccount(): Promise<YouTubeAccount | null>;
   connectYouTubeAccount(): Promise<YouTubeAccount>;
@@ -565,14 +572,16 @@ export interface StreamAPI {
   setGlobalHotkeys(hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>): Promise<void>;
   onGlobalHotkey(listener: (action: StreamHotkeyAction) => void): () => void;
   onStreamStatus(listener: (status: StreamRuntimeStatus) => void): () => void;
-  createBrowserSource(id: string, url: string, width: number, height: number): Promise<void>;
+  createBrowserSource(id: string, url: string, width: number, height: number, sessionToken: string): Promise<void>;
   sendBrowserSourceInput(id: string, input: BrowserSourceInput): Promise<void>;
   setBrowserSourceActivity(id: string, activity: BrowserSourceActivity): Promise<void>;
   resetBrowserSource(id: string): Promise<void>;
   /** Returns null when the source navigated while the audio grant was waiting. */
   getBrowserSourceAudioCaptureId(id: string): Promise<string | null>;
   closeBrowserSource(id: string): Promise<void>;
-  onBrowserSourceFrame(listener: (id: string, frame: ArrayBuffer) => void): () => void;
+  onBrowserSourceFrame(listener: (id: string, frame: ArrayBuffer, sequence: number, sessionToken: string) => void): () => void;
+  /** Releases the host's single outstanding frame after presentation or discard. */
+  ackBrowserSourceFrame(id: string, sequence: number): void;
   loadStreamServiceSettings(): Promise<StreamServiceSettings>;
   saveStreamServiceSettings(settings: StreamServiceSettings): Promise<StreamServiceSettings>;
   /** Opens an https URL on youtube.com, studio.youtube.com, twitch.tv, dashboard.twitch.tv, kick.com, or facebook.com in the system browser; the main process rejects every other URL. */

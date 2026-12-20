@@ -108,7 +108,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     youtubeLive, zoomLive, zoomStreaming, getContents, isTrustedUrl, excludeChannels = [], recordingDirectory,
   } = dependencies;
   const readSystemFigures = createSystemFiguresReader({ app, diskPath: recordingDirectory });
-  const authorize = (event: IpcMainInvokeEvent): WebContents => {
+  const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>): WebContents => {
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
     return contents;
@@ -241,7 +241,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.openRecording, (_, settings: RecordingOutputSettings) => recordings.open(decodeRecordingOutputSettings(settings))],
     [IPC_CHANNELS.writeRecordingChunk, (_, id: string, track: number, bytes: ArrayBuffer) => recordings.write(recordingId(id), track, bytes)],
     [IPC_CHANNELS.closeRecording, (_, id: string) => recordings.close(recordingId(id))],
-    [IPC_CHANNELS.abortRecording, (_, id: string) => recordings.abort(recordingId(id))],
+    [IPC_CHANNELS.abortRecording, (_, id: string, preserve: unknown) => recordings.abort(recordingId(id), preserve === true)],
 
     // Streaming and providers
     [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, decodeStreamOutputSettings(settings), outputId)],
@@ -268,7 +268,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.stopZoomStreaming, (_, id: string) => { zoomStreaming.stop(requireId(id, 'Invalid Zoom streaming session.')); }],
 
     // Browser sources
-    [IPC_CHANNELS.createBrowserSource, (_, id: string, url: string, width: number, height: number) => browserSources.create(id, url, width, height)],
+    [IPC_CHANNELS.createBrowserSource, (_, id: string, url: string, width: number, height: number, token: string) => browserSources.create(id, url, width, height, token)],
     [IPC_CHANNELS.sendBrowserSourceInput, (_, id: string, input: BrowserSourceInput) => browserSources.sendInput(id, input)],
     [IPC_CHANNELS.setBrowserSourceActivity, (_, id: string, activity: BrowserSourceActivity) => browserSources.setActivity(id, activity)],
     [IPC_CHANNELS.resetBrowserSource, (_, id: string) => browserSources.reset(id)],
@@ -286,7 +286,15 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       return run(contents, ...args);
     }]);
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
-  return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
+  const acknowledgeBrowserFrame = (event: Electron.IpcMainEvent, id: unknown, sequence: unknown) => {
+    try { authorize(event); } catch { return; }
+    browserSources.acknowledgeFrame(id, sequence);
+  };
+  if (!excludeChannels.includes(IPC_CHANNELS.ackBrowserSourceFrame)) ipcMain.on(IPC_CHANNELS.ackBrowserSourceFrame, acknowledgeBrowserFrame);
+  return () => {
+    for (const [channel] of handlers) ipcMain.removeHandler(channel);
+    ipcMain.removeListener(IPC_CHANNELS.ackBrowserSourceFrame, acknowledgeBrowserFrame);
+  };
 }
 
 export type { StreamAPI };

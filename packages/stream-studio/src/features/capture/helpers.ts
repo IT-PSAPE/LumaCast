@@ -97,11 +97,3 @@ export function monitoringDeviceError(error: unknown): string {
   if (error instanceof DOMException && error.name === 'NotFoundError') return 'The selected audio output is unavailable. Using System Default.';
   return 'Could not change the monitoring device. Using System Default.';
 }
-
-export function applyBrowserFrame(image: HTMLImageElement, frame: ArrayBuffer): void {
-  const nextUrl = URL.createObjectURL(new Blob([frame], { type: 'image/jpeg' }));
-  const previousUrl = image.dataset.browserFrameUrl;
-  image.dataset.browserFrameUrl = nextUrl;
-  image.src = nextUrl;
-  if (previousUrl) URL.revokeObjectURL(previousUrl);
-}

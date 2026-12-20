@@ -90,10 +90,11 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
       return () => ipcRenderer.removeListener(IPC_CHANNELS.streamStatus, handler);
     },
     onBrowserSourceFrame(listener) {
-      const handler = (_event: StreamIpcEvent, id: string, frame: ArrayBuffer) => listener(id, frame);
+      const handler = (_event: StreamIpcEvent, id: string, frame: ArrayBuffer, sequence: number, sessionToken: string) => listener(id, frame, sequence, sessionToken);
       ipcRenderer.on(IPC_CHANNELS.browserSourceFrame, handler);
       return () => ipcRenderer.removeListener(IPC_CHANNELS.browserSourceFrame, handler);
     },
+    ackBrowserSourceFrame: (id, sequence) => ipcRenderer.send(IPC_CHANNELS.ackBrowserSourceFrame, id, sequence),
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
     onMenuAction(listener) {
       const handler = (_event: StreamIpcEvent, id: string) => listener(id);
