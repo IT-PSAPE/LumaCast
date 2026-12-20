@@ -512,5 +512,13 @@ export function createMockApi(): CloudDesktopAPI {
       operationListeners.add(callback);
       return () => operationListeners.delete(callback);
     },
+
+    async systemFigures() {
+      return { cpuPercent: 4, memoryBytes: 1.1 * 1024 ** 3 };
+    },
+
+    onMenuCommand() {
+      return () => {};
+    },
   };
 }

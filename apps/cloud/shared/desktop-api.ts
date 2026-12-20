@@ -146,6 +146,16 @@ export interface SelfUpdateState {
   checkedAt: string | null;
 }
 
+/** LumaCloud's CPU and memory across all of its processes, for the status bar. */
+export interface SystemFigures {
+  /** Percent of one core, rounded to 0.1. */
+  cpuPercent: number;
+  memoryBytes: number;
+}
+
+/** Application-menu commands that open renderer UI. */
+export type MenuCommand = 'open-settings';
+
 export interface UninstallOptions {
   removeUserData?: boolean;
 }
@@ -186,8 +196,13 @@ export interface CloudDesktopAPI {
    */
   installSelfUpdate: () => Promise<void>;
 
+  /** One reading of LumaCloud's CPU and memory; the status bar polls it while the window is visible. */
+  systemFigures: () => Promise<SystemFigures>;
+
   onOverview: (callback: (overview: SuiteOverview) => void) => () => void;
   onOperation: (callback: (operation: OperationSnapshot) => void) => () => void;
+  /** Settings… in the application menu, and any later menu command that opens renderer UI. */
+  onMenuCommand: (callback: (command: MenuCommand) => void) => () => void;
 }
 
 declare global {

@@ -7,7 +7,7 @@
 // /desktop-api.ts); only the implementation behind it lives here.
 import { contextBridge, ipcRenderer } from 'electron';
 import type { CloudDesktopAPI } from '../shared/desktop-api';
-import { IPC_CHANNELS, OPERATION_CHANGE_CHANNEL, OVERVIEW_CHANGE_CHANNEL } from './ipc-channels';
+import { IPC_CHANNELS, MENU_COMMAND_CHANNEL, OPERATION_CHANGE_CHANNEL, OVERVIEW_CHANGE_CHANNEL } from './ipc-channels';
 
 const api: CloudDesktopAPI = {
   overview: () => ipcRenderer.invoke(IPC_CHANNELS.overview),
@@ -32,6 +32,8 @@ const api: CloudDesktopAPI = {
   checkForSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.checkForSelfUpdate),
   installSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.installSelfUpdate),
 
+  systemFigures: () => ipcRenderer.invoke(IPC_CHANNELS.systemFigures),
+
   onOverview: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, overview: Parameters<typeof callback>[0]) =>
       callback(overview);
@@ -43,6 +45,12 @@ const api: CloudDesktopAPI = {
       callback(operation);
     ipcRenderer.on(OPERATION_CHANGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(OPERATION_CHANGE_CHANNEL, handler);
+  },
+  onMenuCommand: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, command: Parameters<typeof callback>[0]) =>
+      callback(command);
+    ipcRenderer.on(MENU_COMMAND_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(MENU_COMMAND_CHANNEL, handler);
   },
 };
 
