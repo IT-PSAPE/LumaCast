@@ -3,6 +3,7 @@ export interface FfmpegProgressUpdate {
   bitrateKbps?: number;
   /** Frames ffmpeg reports as dropped (`drop_frames=`; older builds print `drop=`). */
   droppedFrames?: number;
+  repeatedFrames?: number;
 }
 
 /**
@@ -18,9 +19,11 @@ export function parseFfmpegProgressLine(line: string): FfmpegProgressUpdate | nu
     const parsed = Number.parseFloat(value.replace(/kbits\/s$/, '').trim());
     return Number.isFinite(parsed) ? { bitrateKbps: Math.max(0, Math.round(parsed)) } : null;
   }
-  if (key === 'drop_frames' || key === 'drop') {
+  if (key === 'drop_frames' || key === 'drop' || key === 'dup_frames' || key === 'dup') {
     if (!/^\d+$/.test(value)) return null;
-    return { droppedFrames: Number.parseInt(value, 10) };
+    const frames = Number(value);
+    if (!Number.isSafeInteger(frames)) return null;
+    return key.startsWith('dup') ? { repeatedFrames: frames } : { droppedFrames: frames };
   }
   return null;
 }

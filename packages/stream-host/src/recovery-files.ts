@@ -106,6 +106,7 @@ export async function recoverRecoveryFile(directory: string, nameValue: unknown,
     const target = `${base}${suffix === 1 ? '' : ` (${suffix})`}.webm`;
     try {
       await publishRecordingFileWithoutReplacing(source, path.join(directory, target));
+      await rm(source, { force: true });
       return target;
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') continue;

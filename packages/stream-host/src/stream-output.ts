@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
 import type { Readable, Writable } from 'node:stream';
-import type { StreamOutputSettings, StreamRuntimeStatus } from '@lumacast/stream-model';
+import { youtubeStreamSettings, type StreamOutputSettings, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { bundledMediaEnginePath } from './media-engine-path';
 import { buildStreamVideoEncoderArguments } from './output-encoder';
 import { parseFfmpegProgressLine } from './ffmpeg-progress';
@@ -33,6 +33,8 @@ interface StreamingSession {
   droppedFrames: number;
   /** Frames dropped by earlier processes before reconnects, so the total survives respawns. */
   droppedFramesBase: number;
+  repeatedFrames: number;
+  repeatedFramesBase: number;
   externallyLive: boolean;
   captureGeneration: number;
   receivedMedia: boolean;
@@ -149,7 +151,8 @@ export class StreamOutput {
       throw new Error('This stream output is already active.');
     }
     const destination = validateDestination(destinationValue);
-    const settings = validateSettings(settingsValue);
+    const validatedSettings = validateSettings(settingsValue);
+    const settings = outputId === 'youtube' ? youtubeStreamSettings(validatedSettings) : validatedSettings;
     const child = this.spawnProcess(bundledMediaEnginePath(), this.arguments(destination, settings), {
       windowsHide: true,
       stdio: ['pipe', 'ignore', 'pipe'],
@@ -159,6 +162,7 @@ export class StreamOutput {
     const closed = new Promise<void>((resolve) => { close = resolve; });
     const session: StreamingSession = {
       id: randomUUID(), outputId, statusMode, destination, settings, child, closed, close, stopping: false, stopTask: null, failure: null, progressBuffer: '', bitrateKbps: 0, droppedFrames: 0, droppedFramesBase: 0,
+      repeatedFrames: 0, repeatedFramesBase: 0,
       externallyLive: false,
       captureGeneration: 0, receivedMedia: false, hasProgress: false, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
     };
@@ -283,7 +287,7 @@ export class StreamOutput {
       this.clearStartupTimer(session);
     }
     if (status.state === 'live') session.externallyLive = true;
-    const withBitrate = status.state === 'live' ? { ...status, bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) } : status;
+    const withBitrate = status.state === 'live' ? { ...status, bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session), repeatedFrames: session.repeatedFramesBase + session.repeatedFrames } : status;
     this.sendStatus(withBitrate, session.outputId, session);
   }
 
@@ -301,6 +305,9 @@ export class StreamOutput {
     const outputFormat = protocol === 'srt:' || protocol === 'rist:' ? 'mpegts' : 'flv';
     return [
       '-hide_banner', '-nostats', '-loglevel', 'error', '-progress', 'pipe:2',
+      // Each destination has its own decoder and filter graph. Keep their
+      // worker pools bounded so simultaneous outputs leave CPU for capture.
+      '-filter_threads', '2', '-probesize', '1048576', '-analyzeduration', '1000000', '-threads', '2',
       '-f', 'webm', '-i', 'pipe:0',
       '-map', '0:v:0', '-map', '0:a:0?',
       ...buildStreamVideoEncoderArguments(settings),
@@ -324,13 +331,14 @@ export class StreamOutput {
         const update = parseFfmpegProgressLine(line);
         if (update?.bitrateKbps !== undefined) session.bitrateKbps = update.bitrateKbps;
         if (update?.droppedFrames !== undefined) session.droppedFrames = update.droppedFrames;
+        if (update?.repeatedFrames !== undefined) session.repeatedFrames = update.repeatedFrames;
         if (line.startsWith('progress=') && line !== 'progress=end') sawProgress = true;
       }
       if (sawProgress) {
         session.hasProgress = true;
         this.clearStartupTimer(session);
         if (session.statusMode === 'transport' || session.externallyLive) {
-          this.sendStatus({ state: 'live', bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) }, session.outputId, session);
+          this.sendStatus({ state: 'live', bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session), repeatedFrames: session.repeatedFramesBase + session.repeatedFrames }, session.outputId, session);
         }
       }
     });
@@ -384,6 +392,8 @@ export class StreamOutput {
       session.progressBuffer = '';
       session.droppedFramesBase = totalDroppedFrames(session);
       session.droppedFrames = 0;
+      session.repeatedFramesBase += session.repeatedFrames;
+      session.repeatedFrames = 0;
       session.captureGeneration += 1;
       session.receivedMedia = false;
       session.reconnecting = false;
@@ -504,6 +514,7 @@ export class StreamOutput {
   private sendStatus(status: StreamRuntimeStatus, outputId: string, session?: StreamingSession): void {
     const contents = this.getContents();
     const dataLoss = session?.dataLost && status.state !== 'stopped' ? { dataLoss: true } : {};
-    if (contents && !contents.isDestroyed()) contents.send('stream:output-status', { ...status, ...dataLoss, outputId });
+    const rate = session && status.state !== 'stopped' ? { frameRate: session.settings.frameRate } : {};
+    if (contents && !contents.isDestroyed()) contents.send('stream:output-status', { ...status, ...dataLoss, ...rate, outputId });
   }
 }

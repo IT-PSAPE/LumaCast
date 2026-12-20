@@ -31,6 +31,73 @@ it('drains concurrent recording writes before publishing in order', async () => 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it('releases a stalled recording without publishing and preserves its tracks after the write settles', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-stalled-recording-'));
+  try {
+    const store = new RecordingStore(() => ({ isDestroyed: () => false }) as never, directory);
+    const session = (await store.open(settings))!;
+    await store.write(session.id, 0, Buffer.from('captured'));
+    const files = Reflect.get(store, 'sessions').get(session.id).files;
+    const handle = files.get(0).handle;
+    const originalWrite = handle.write.bind(handle) as (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesWritten: number }>;
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    let written!: () => void;
+    const partialWrite = new Promise<void>((resolve) => { written = resolve; });
+    vi.spyOn(handle, 'write').mockImplementationOnce((async (buffer: Buffer, offset: number, length: number, position: number) => {
+      const result = await originalWrite(buffer, offset, Math.min(length, 2), position);
+      written();
+      await blocked;
+      return result;
+    }) as never);
+    const pending = store.write(session.id, 0, Buffer.from('pending'));
+    const pendingResult = pending.catch((error: unknown) => error);
+    await partialWrite;
+    const closing = store.close(session.id);
+    const closeResult = closing.catch((error: unknown) => error);
+    await store.abort(session.id, true);
+    expect(await closeResult).toBeInstanceOf(Error);
+    await store.closeAll();
+    expect(store.activeCount).toBe(0);
+    expect(await store.listRecoveryFiles()).toEqual([]);
+    expect(await readdir(directory)).not.toContain(session.name);
+    release();
+    expect(await pendingResult).toBeInstanceOf(Error);
+    await vi.waitFor(async () => expect(await store.listRecoveryFiles()).toHaveLength(1));
+    const [recovery] = await store.listRecoveryFiles();
+    expect(await readFile(path.join(directory, recovery!.name), 'utf8')).toBe('captured');
+    expect(await readdir(directory)).not.toContain(session.name);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it.each(['close', 'abort'] as const)('times out a stalled host %s even when the renderer is gone', async (action) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-stalled-close-'));
+  try {
+    const store = new RecordingStore(() => ({ isDestroyed: () => false }) as never, directory);
+    const session = (await store.open(settings))!;
+    await store.write(session.id, 0, Buffer.from('captured'));
+    const handle = Reflect.get(store, 'sessions').get(session.id).files.get(0).handle;
+    let release!: (value: unknown) => void;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    const write = vi.spyOn(handle, 'write').mockReturnValueOnce(blocked as never);
+    const pending = store.write(session.id, 0, Buffer.from('pending')).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+    vi.useFakeTimers();
+    const closing = action === 'close'
+      ? store.close(session.id).catch((error: unknown) => error)
+      : store.abort(session.id);
+    await vi.advanceTimersByTimeAsync(10_000);
+    if (action === 'close') expect(await closing).toEqual(expect.objectContaining({ message: 'Recording was preserved for recovery.' }));
+    else await closing;
+    expect(store.activeCount).toBe(0);
+    vi.useRealTimers();
+    expect(await readdir(directory)).not.toContain(session.name);
+    release({ bytesWritten: 1 });
+    await pending;
+    await vi.waitFor(async () => expect(await store.listRecoveryFiles()).toHaveLength(1));
+  } finally { vi.useRealTimers(); await rm(directory, { recursive: true, force: true }); }
+});
+
 it('preserves captured data when publication would overwrite an existing file', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-recovery-'));
   try {
