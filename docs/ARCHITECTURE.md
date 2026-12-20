@@ -54,6 +54,22 @@ Cast and Stream keep separate local profiles. Recording tracks carry a
 profile and process identity until the writer releases them. See
 [recording recovery](../apps/stream/README.md#recording-recovery).
 
+## Video delivery
+
+Show display windows copy completed Konva paints. A Show feed routed
+into Stream captures new paints and refreshes still images once a second
+for late subscribers. Stream Program and Preview share completed frames
+with their displays. A single unmodified full-frame live source can go
+directly to a muted display player at or below the configured rate.
+Transitions, overlays and transforms always use the composition.
+
+Active Stream outputs run on frame deadlines independent of the workbench
+refresh rate. Track processors keep only the newest live frame. Generated
+tracks feed encoders when available, with canvas capture as a fallback.
+Browser sources and Zoom bound work by acknowledging frames. Recording
+and stream writes retain order and stop on sustained backpressure.
+Show NDI uses its own sender clocks and GPU frame leases.
+
 ## Keyboard shortcuts
 
 Cast routes keyboard events to the focused control or panel before page and

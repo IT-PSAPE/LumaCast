@@ -59,6 +59,23 @@ NDI requires the installed NDI runtime. Build the native addon with
 `npm run build:ndi-native` when needed. See
 [NDI native setup](../../packages/ndi-native/README.md).
 
+For a Show NDI output, open its More menu and choose **Frame rate**.
+The default is 29.97 fps (30000/1001). The 30, 60 and 120 fps choices
+use integer rates. Actual moving-image cadence depends on the source,
+graphics hardware and NDI receiver.
+
+For Stream, choose **Settings → Video → Frame rate**. Match the source
+and output displays when possible. A 120 fps setting cannot add motion
+to a 60 Hz capture. YouTube uses up to 60 fps at 720p and above and up
+to 30 fps below 720p. A scheduled stream may impose a lower rate.
+Restart Stream NDI after changing the active output format.
+
+The status bar distinguishes frames missed by a display, a Program
+capture or the Stream NDI sender from frames dropped or repeated by an
+encoder. Repeats can occur when a source is slower than its destination.
+The FPS figure measures the workbench refresh rate. For individual NDI
+senders, check **Settings → Observability** for audio queue drops.
+
 Stream mode starts its host on first use and stores its data under
 `<userData>/stream`. See [recording recovery](../stream/README.md#recording-recovery). Packaging needs the verified Stream resources described in
 [release setup](../../docs/release-setup.md).
