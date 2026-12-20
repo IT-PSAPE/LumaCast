@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "cloud-renderer",
+      "runtimeExecutable": "node_modules/.bin/vite",
+      "runtimeArgs": ["--config", "apps/cloud/script/vite.preview.config.ts"],
+      "port": 5199
+    }
+  ]
+}
