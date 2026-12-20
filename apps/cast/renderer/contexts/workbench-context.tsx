@@ -46,7 +46,6 @@ type WorkbenchContextValue = {
 
 const WorkbenchStateContext = createContext<WorkbenchContextValue['state'] | null>(null);
 const WorkbenchActionsContext = createContext<WorkbenchContextValue['actions'] | null>(null);
-const WORKBENCH_MODE_STORAGE_KEY = 'lumacast.workbench-mode.v1';
 const SLIDE_BROWSER_MODE_STORAGE_KEY = 'lumacast.slide-browser-mode.v1';
 const LEGACY_DECK_BROWSER_STORAGE_KEY = 'lumacast.deck-browser-preferences.v1';
 const DRAWER_VIEW_MODES_STORAGE_KEY = 'lumacast.drawer-view-modes.v1';
@@ -55,9 +54,6 @@ const OVERLAY_DEFAULTS_STORAGE_KEY = 'lumacast.overlay-defaults.v1';
 const PROGRAM_MODE_STORAGE_KEY = 'lumacast.program-mode.v1';
 const PROGRAM_SINGLE_SURFACE_STORAGE_KEY = 'lumacast.program-single-surface.v1';
 const PROGRAM_GRID_DENSITY_STORAGE_KEY = 'lumacast.program-grid-density.v1';
-// `stream` is deliberately absent: it is valid to enter, never to restore. Opening Stream starts the stream runtime
-// (cameras, microphones), so a stored `stream` mode launches as Show.
-const RESTORABLE_MODES = new Set<WorkbenchMode>(['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings']);
 const DEFAULT_OVERLAY_DEFAULTS: OverlayDefaultsState = {
   animationKind: 'dissolve',
   durationMs: 400,
@@ -65,7 +61,8 @@ const DEFAULT_OVERLAY_DEFAULTS: OverlayDefaultsState = {
 };
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
-  const [workbenchMode, setWorkbenchMode] = useLocalStorage<WorkbenchMode>(WORKBENCH_MODE_STORAGE_KEY, 'show', parseWorkbenchMode);
+  // Each launch starts in Show. Only the individual workspace preferences persist.
+  const [workbenchMode, setWorkbenchMode] = useState<WorkbenchMode>('show');
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('deck');
   const [drawerViewModes, setDrawerViewModesRaw] = useLocalStorage<DrawerViewModeMap>(
     DRAWER_VIEW_MODES_STORAGE_KEY,
@@ -202,12 +199,6 @@ export function useWorkbench(): WorkbenchContextValue {
   const overlayStack = useContext(OverlayStackContext);
   if (!state || !actions || !overlayStack) throw new Error('useWorkbench must be used within WorkbenchProvider');
   return { state, actions, overlayStack };
-}
-
-function parseWorkbenchMode(raw: string): WorkbenchMode | null {
-  // Automations were originally called macros. Preserve the saved editor mode.
-  if (raw === 'macro-editor') return 'automation-editor';
-  return RESTORABLE_MODES.has(raw as WorkbenchMode) ? (raw as WorkbenchMode) : null;
 }
 
 function isValidViewMode(value: unknown): value is ResourceDrawerViewMode {

@@ -1,5 +1,5 @@
 // One-shot rename of `recast.*` localStorage keys to `lumacast.*` so user
-// preferences (workbench mode, drawer view modes, grid sizes, etc.) survive
+// preferences (drawer view modes, grid sizes, etc.) survive
 // the brand rename. Runs once at startup; on subsequent launches there are no
 // `recast.*` keys left so it is a no-op.
 const LEGACY_PREFIX = 'recast.';
@@ -23,15 +23,10 @@ export function migrateLegacyRecastStorage(): void {
   }
 }
 
-// One-shot removal of localStorage keys orphaned by #219's destruction of
-// collections/libraries/playlist-groups: `lumacast.bin.activeCollection.*`
-// (one per former bin kind — deck/image/video/audio/theme/overlay/stage/
-// automation), and the library panel's expand-state/view-toggle keys. Unlike
-// migrateLegacyRecastStorage above this doesn't rename anything forward —
-// there is no replacement value for a dead concept — it just deletes.
-// Runs once at startup; a no-op once the keys are gone.
+// Discard retired collection, library and workspace navigation keys after the rename.
 const ORPHANED_STORAGE_PREFIX = 'lumacast.bin.activeCollection.';
 const ORPHANED_STORAGE_KEYS = [
+  'lumacast.workbench-mode.v1',
   'lumacast.library-panel-expanded-groups.v1',
   'lumacast.library-panel-view.v1',
 ];

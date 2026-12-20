@@ -35,6 +35,8 @@ Compare readings over several seconds because Task Manager samples separately.
 
 ## Editing and playback
 
+LumaCast opens in Show on each launch. Your workspace layout and view preferences are kept.
+
 In Show, taking a slide from a playlist or directly from the Deck bin arms
 Program. Left and Right advance Program while you are on the live slide.
 Browsing another slide leaves Program alone. Reordering keeps the same slide

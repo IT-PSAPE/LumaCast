@@ -178,9 +178,13 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
       await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
       await button('Show').click();
       await expect(button('Clear content layer')).toBeDisabled();
+      // Close from Settings to exercise the next launch with the same profile.
+      await button('Settings').click();
+      await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
     });
 
     await withCast(directory, async (page) => {
+      await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
       await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
       await page.getByLabel('Application views', { exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
       const slides = page.getByRole('grid', { name: 'Current slides' }).getByRole('button');
