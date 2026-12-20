@@ -28,6 +28,49 @@ async function withCast(directory: string, run: (page: Page, instance: ElectronA
   }
 }
 
+test('Audience paints the active slide and clears it without waiting for a media stream', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-display-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      const displayId = await instance.evaluate(({ screen, app }) => {
+        // Exercise the real output window without covering the operator's desktop.
+        app.on('browser-window-created', (_event, popup) => {
+          popup.showInactive = () => undefined;
+        });
+        return String(screen.getPrimaryDisplay().id);
+      });
+      await page.evaluate((displayId) => {
+        localStorage.setItem('lumacast.output-channels', JSON.stringify([{
+          id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'display', displayId },
+        }]));
+      }, displayId);
+      await page.reload();
+      const audience = page.locator('[data-output="audience"]');
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).last().click();
+      await page.getByRole('button', { name: '1', exact: true }).click();
+      const opened = instance.waitForEvent('window');
+      await audience.click();
+      const popup = await opened;
+      await expect(audience).toHaveAttribute('data-output-status', 'live');
+      const hasPicture = () => popup.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+        const sample = document.createElement('canvas');
+        sample.width = 160;
+        sample.height = 90;
+        const context = sample.getContext('2d')!;
+        context.drawImage(canvas, 0, 0, sample.width, sample.height);
+        return context.getImageData(0, 0, sample.width, sample.height).data.some((n, i) => i % 4 !== 3 && n > 40);
+      });
+      await expect.poll(hasPicture).toBe(true);
+      await page.getByRole('button', { name: 'Clear all layers', exact: true }).click();
+      await expect.poll(hasPicture).toBe(false);
+      await audience.click();
+      await expect.poll(() => popup.isClosed()).toBe(true);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('replace a library image and undo and redo without requesting revoked thumbnails', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-images-'));
   try {

@@ -10,11 +10,12 @@ const fixture = vi.hoisted(() => ({
   },
   studio: { ready: true, loadingError: null as string | null, retryLoad: vi.fn() },
   context: { features: {
-    streaming: { streamStatus: { state: 'stopped' }, streamHealth: {} as Record<string, { stalled: boolean; backpressure: boolean }> },
+    ndi: { sending: false, missedFrames: 0 },
+    streaming: { outputStatuses: {} as Record<string, { state: string; repeatedFrames?: number }>, streamStatus: { state: 'stopped' }, streamHealth: {} as Record<string, { stalled: boolean; backpressure: boolean }> },
     recording: { recordingStartedAt: null as number | null, recordingPausedAt: null as number | null, recordingFinalizing: false },
     replayBuffer: { replayBufferStartedAt: null as number | null },
   } },
-  figures: { bitrateKbps: null as number | null, droppedFrames: null as number | null,
+  figures: { captureMissedFrames: undefined as number | undefined, bitrateKbps: null as number | null, droppedFrames: null as number | null,
     droppedPercent: null as number | null, diskFreeBytes: null as number | null },
   visibility: { shown: ['recording'] },
   provider: vi.fn(), shortcuts: vi.fn(), figuresPublished: vi.fn(), summaryPublished: vi.fn(),
@@ -76,10 +77,11 @@ beforeEach(() => {
   fixture.workbench.overlayStack.stack = [];
   fixture.studio.ready = true;
   fixture.studio.loadingError = null;
-  fixture.context.features.streaming = { streamStatus: { state: 'stopped' }, streamHealth: {} };
+  fixture.context.features.streaming = { outputStatuses: {}, streamStatus: { state: 'stopped' }, streamHealth: {} };
+  fixture.context.features.ndi = { sending: false, missedFrames: 0 };
   fixture.context.features.recording = { recordingStartedAt: null, recordingPausedAt: null, recordingFinalizing: false };
   fixture.context.features.replayBuffer.replayBufferStartedAt = null;
-  fixture.figures = { bitrateKbps: null, droppedFrames: null, droppedPercent: null, diskFreeBytes: null };
+  fixture.figures = { captureMissedFrames: undefined, bitrateKbps: null, droppedFrames: null, droppedPercent: null, diskFreeBytes: null };
   useOutputChannelsStore.setState({ channels: [], activeIds: new Set(), reports: {} });
 });
 afterEach(() => { cleanup(); Reflect.deleteProperty(window, 'castApi'); });
@@ -156,17 +158,19 @@ describe('embedded Stream runtime', () => {
     Reflect.set(window, 'castApi', { startStreamRuntime: async () => undefined });
     fixture.workbench.state.workbenchMode = 'stream';
     fixture.figures.bitrateKbps = 2500;
-    fixture.context.features.streaming = { streamStatus: { state: 'live' }, streamHealth: { output: { stalled: true, backpressure: false } } };
+    fixture.figures.captureMissedFrames = 2;
+    fixture.context.features.ndi = { sending: true, missedFrames: 4 };
+    fixture.context.features.streaming = { outputStatuses: { a: { state: 'live', repeatedFrames: 7 }, b: { state: 'stopped', repeatedFrames: 10 } }, streamStatus: { state: 'live' }, streamHealth: { output: { stalled: true, backpressure: false } } };
     fixture.context.features.recording.recordingStartedAt = 5;
     fixture.context.features.replayBuffer.replayBufferStartedAt = 7;
     const view = render(host());
     await screen.findByText('Open audio settings');
     await waitFor(() => {
-      expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500 }));
+      expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500, captureMissedFrames: 2, ndiMissedFrames: 4, repeatedFrames: 7 }));
       expect(fixture.summaryPublished).toHaveBeenCalledWith({ text: 'Live · stream unstable · Recording · Replay buffer on', tone: 'warning' });
     });
     fixture.workbench.overlayStack.stack = ['dialog'];
-    fixture.context.features.streaming = { streamStatus: { state: 'error' }, streamHealth: {} };
+    fixture.context.features.streaming = { outputStatuses: {}, streamStatus: { state: 'error' }, streamHealth: {} };
     view.rerender(host());
     expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: false });
     expect(fixture.summaryPublished).toHaveBeenLastCalledWith({ text: 'Stream failed · Recording · Replay buffer on', tone: 'error' });

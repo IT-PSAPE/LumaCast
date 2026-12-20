@@ -30,8 +30,8 @@ vi.mock('@lumacast/canvas', async () => {
   const { createElement, Fragment } = await import('react');
   return {
     BindingProvider: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
-    SceneOutputStage: ({ scene, surface, redrawVersion }: { scene: { nodes: { id: string }[] }; surface: string; redrawVersion: number }) =>
-      createElement('canvas', { 'data-surface': surface, 'data-nodes': scene.nodes.map((node) => node.id).join(','), 'data-repaint': redrawVersion }),
+    SceneOutputStage: ({ scene, surface, redrawVersion, onFrame }: { onFrame: (canvas: HTMLCanvasElement) => void; scene: { nodes: { id: string }[] }; surface: string; redrawVersion: number }) =>
+      createElement('canvas', { ref: (element: HTMLCanvasElement | null) => { if (element) onFrame(element); }, 'data-surface': surface, 'data-nodes': scene.nodes.map((node) => node.id).join(','), 'data-repaint': redrawVersion }),
   };
 });
 vi.mock('../../../apps/cast/renderer/rendering/scene-render-stage', async () => {
@@ -185,7 +185,7 @@ describe('show surfaces', () => {
     const canvas = view.container.querySelector('canvas')!;
     expect(canvas.getAttribute('data-surface')).toBe('show');
     expect(canvas.getAttribute('data-nodes')).toBe('slide');
-    expect(capture).toHaveBeenCalledWith(30);
+    expect(capture).toHaveBeenCalledWith();
     await act(async () => {});
     expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack, audioTrack]);
     expect(useOutputChannelsStore.getState().reports.feed).toEqual({ kind: 'live' });
@@ -299,10 +299,20 @@ describe('show surfaces', () => {
     expect(preview.container.querySelector('canvas')?.getAttribute('data-surface')).toBe('monitor');
     expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack]);
     preview.unmount();
+    capture.mockClear();
     const stage = render(<ShowFeedOutput channel={{ ...channel, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
     expect(stage.container.querySelector('canvas')?.getAttribute('data-surface')).toBe('stage');
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBeUndefined();
     expect(fixture.audio).toHaveBeenCalledOnce();
-    expect(fixture.display).toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    const [, ref, subscribe] = fixture.display.mock.lastCall!;
+    const canvas = stage.container.querySelector('canvas');
+    expect(ref.current).toBe(canvas);
+    const draw = vi.fn();
+    const unsubscribe = subscribe(canvas, draw);
+    stage.rerender(<ShowFeedOutput channel={{ ...channel, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
+    expect(draw).toHaveBeenCalled();
+    unsubscribe();
+    stage.unmount();
   });
 });

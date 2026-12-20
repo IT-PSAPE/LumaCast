@@ -7,7 +7,7 @@ const CHANNELS_KEY = 'lumacast.output-channels';
 const ACTIVE_KEY = 'lumacast.active-outputs';
 
 /** What a channel drawn in this window last reported. A channel that is on and has reported nothing is getting ready. */
-export type OutputReport = { kind: 'live' } | { kind: 'unavailable'; message: string };
+export type OutputReport = { kind: 'live'; missedFrames?: number } | { kind: 'unavailable'; message: string };
 
 interface OutputChannelsState {
   channels: readonly OutputChannel[];

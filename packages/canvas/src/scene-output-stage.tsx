@@ -6,8 +6,10 @@ import { SceneSlideBackground } from './scene-slide-background';
 import { renderSceneNodeContent } from './scene-node-content';
 
 /** Read-only scene surface. Chromium owns capture; this component only paints. */
-export function SceneOutputStage({ scene, surface, width, height, pixelRatio, redrawVersion, onDraw }: {
+export function SceneOutputStage({ scene, surface, width, height, pixelRatio, redrawVersion, onDraw, onFrame }: {
   scene: RenderScene; surface: SceneSurface; width: number; height: number; redrawVersion?: number; onDraw?: () => void;
+  /** Includes media batch draws that do not go through React or the explicit redraw callback. */
+  onFrame?: (canvas: HTMLCanvasElement) => void;
   /** Canvas pixels per scene pixel. Set to 1 for a captured canvas, so it is not larger on a high-density display. */
   pixelRatio?: number;
 }) {
@@ -15,6 +17,13 @@ export function SceneOutputStage({ scene, surface, width, height, pixelRatio, re
   useLayoutEffect(() => {
     if (pixelRatio !== undefined) for (const layer of stage.current?.getLayers() ?? []) layer.getCanvas().setPixelRatio(pixelRatio);
   }, [pixelRatio, width, height]);
+  useLayoutEffect(() => {
+    const layer = stage.current?.getLayers()[0];
+    if (!layer || !onFrame) return;
+    const present = () => onFrame(layer.getNativeCanvasElement());
+    layer.on('draw', present);
+    return () => { layer.off('draw', present); };
+  }, [onFrame]);
   const draw = useCallback(() => { stage.current?.draw(); onDraw?.(); }, [onDraw]);
   useLayoutEffect(draw, [draw, scene, width, height, redrawVersion]);
   useLayoutEffect(() => {
