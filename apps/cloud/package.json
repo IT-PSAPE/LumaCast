@@ -1,6 +1,6 @@
 {
   "name": "@lumacast/cloud",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "LumaCloud: the suite manager that installs, updates, downgrades, and removes the LumaCast apps.",
   "license": "UNLICENSED",

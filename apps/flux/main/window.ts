@@ -41,6 +41,8 @@ export function createMainWindow(): BrowserWindow {
     // Custom title bar (renderer WindowChrome) replaces the native one; native
     // window controls stay (traffic lights / caption-button overlay).
     chrome: windowChromeOptions(process.platform),
+    // Flux is dark only, so its window buttons stay dark whatever the OS uses.
+    fixedTheme: 'dark',
     webPreferences: createSecureWebPreferences(PRELOAD_PATH),
     rendererIndexPath: RENDERER_INDEX_PATH,
     devServerUrl,

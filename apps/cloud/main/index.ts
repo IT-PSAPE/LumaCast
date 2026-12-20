@@ -8,6 +8,7 @@ import { createMainWindow } from './window';
 import { createRotatingLog, describeError, noopLog, type AppLog } from './app-log';
 import { installApplicationMenu } from './application-menu';
 import { registerIpc } from './ipc';
+import { MENU_COMMAND_CHANNEL } from './ipc-channels';
 import { SelfUpdater } from './self-updater';
 import { BackgroundUpdateMonitor } from './background-updates';
 import { createWindowLifecycle } from './window-lifecycle';
@@ -230,6 +231,15 @@ if (!app.requestSingleInstanceLock()) {
         },
         onRefresh: () => {
           void manager?.refresh();
+        },
+        onOpenSettings: () => {
+          windowLifecycle.showWindow();
+          const contents = mainWindow?.webContents;
+          if (!contents) return;
+          // A window reopened from the tray is still loading; send once it can listen.
+          const send = () => contents.send(MENU_COMMAND_CHANNEL, 'open-settings');
+          if (contents.isLoading()) contents.once('did-finish-load', send);
+          else send();
         },
       });
 

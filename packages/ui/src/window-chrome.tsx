@@ -20,9 +20,12 @@ export type WindowChromePlatform = 'darwin' | 'win32' | 'linux';
 
 export function detectWindowChromePlatform(): WindowChromePlatform {
   if (typeof navigator === 'undefined') return 'linux';
-  const id = `${navigator.platform} ${navigator.userAgent}`;
-  if (/mac/i.test(id)) return 'darwin';
-  if (/win/i.test(id)) return 'win32';
+  // Electron includes the application name in the UA. Both LumaCast and LumaCloud contain "mac".
+  if (/^Mac/i.test(navigator.platform)) return 'darwin';
+  if (/^Win/i.test(navigator.platform)) return 'win32';
+  if (/^Linux/i.test(navigator.platform)) return 'linux';
+  if (/\b(Macintosh|Mac OS X)\b/i.test(navigator.userAgent)) return 'darwin';
+  if (/\bWindows\b/i.test(navigator.userAgent)) return 'win32';
   return 'linux';
 }
 
@@ -53,9 +56,11 @@ function Root({ children, platform, height = TITLE_BAR_HEIGHT, className, style,
       className={cn('relative z-10 flex min-w-0 shrink-0 select-none items-center border-b border-secondary bg-primary', DRAG, className)}
       style={{
         height,
-        minHeight: height,
-        paddingLeft: darwin ? TITLE_BAR_INSET_LEFT_DARWIN : TITLE_BAR_INSET_LEFT_OVERLAY,
-        paddingRight: darwin ? 'var(--space-3)' : TITLE_BAR_INSET_RIGHT_OVERLAY,
+        // The overlay reports the usable title bar rectangle in CSS pixels, including at page zoom.
+        minHeight: darwin ? height : `max(${height}px, env(titlebar-area-height, 0px))`,
+        paddingLeft: darwin ? TITLE_BAR_INSET_LEFT_DARWIN : `calc(env(titlebar-area-x, 0px) + ${TITLE_BAR_INSET_LEFT_OVERLAY}px)`,
+        paddingRight: darwin ? 'var(--space-3)' :
+          `calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - ${TITLE_BAR_INSET_RIGHT_OVERLAY}px)))`,
         ...style,
       }}
     >

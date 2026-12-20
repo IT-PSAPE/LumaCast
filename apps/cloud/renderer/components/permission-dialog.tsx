@@ -1,4 +1,4 @@
-import { Modal, Button } from "@lumacast/ui";
+import { Body, Button, Modal } from "@lumacast/ui";
 import type { SuiteAppDescriptor } from "@lumacast/suite";
 
 interface PermissionDialogProps {
@@ -9,37 +9,23 @@ interface PermissionDialogProps {
   busy?: boolean;
 }
 
-const PERMITTED_ACTIONS = ["Install", "Update", "Downgrade", "Remove", "Open"];
-
-export function PermissionDialog({
-  open,
-  descriptor,
-  onAllow,
-  onNotNow,
-  busy = false,
-}: PermissionDialogProps) {
+/** Asked the first time LumaCloud acts on an app. */
+export function PermissionDialog({ open, descriptor, onAllow, onNotNow, busy = false }: PermissionDialogProps) {
   if (!descriptor) return null;
 
   return (
-    <Modal
-      open={open}
-      onClose={onNotNow}
-
-    ><Modal.Header><Modal.Title>{`Allow LumaCloud to manage ${descriptor.productName}?`}</Modal.Title></Modal.Header>
-      <p className="text-body-md text-secondary">{descriptor.bundleId}</p>
-      <ul className="mt-3 list-disc space-y-1 pl-5 text-body-md text-secondary">
-        {PERMITTED_ACTIONS.map((action) => (
-          <li key={action}>{action}</li>
-        ))}
-      </ul>
-      <div className="mt-6 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onNotNow}>
-          Not now
-        </Button>
-        <Button variant="primary" disabled={busy} onClick={onAllow}>
-          {busy ? "Allowing…" : "Allow"}
-        </Button>
-      </div>
+    <Modal open={open} onClose={onNotNow} size="sm">
+      <Modal.Header><Modal.Title>{`Allow LumaCloud to manage ${descriptor.productName}?`}</Modal.Title></Modal.Header>
+      <Modal.Body className="flex flex-col gap-2 px-4 py-4">
+        <Body.md tone="secondary">
+          {`LumaCloud can then install, update, change the version of, remove and open ${descriptor.productName}.`}
+        </Body.md>
+        <Body.sm tone="muted">{descriptor.bundleId}</Body.sm>
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="ghost" onClick={onNotNow}>Not Now</Button>
+        <Button variant="primary" loading={busy} onClick={onAllow}>Allow</Button>
+      </Modal.Footer>
     </Modal>
   );
 }

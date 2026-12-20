@@ -2,13 +2,8 @@
 // bridge when the built renderer is loaded in a plain Chrome tab instead of
 // Electron (`npm run preview:browser`, see tool/browser-preview/server.ts).
 //
-// tool/browser-preview/server.ts injects this file as a classic (non-module)
-// `<script src="/__browser-shim.js">` tag ordered ahead of the renderer's
-// `type="module"` entry point in the served index.html. That ordering is
-// load-bearing: apps/cast/renderer/features/workbench/app-toolbar.tsx and
-// windows-inline-menu-bar.tsx read `window.castApi.platform` at MODULE TOP
-// LEVEL, so `window.castApi` must already exist before the module graph
-// starts evaluating, or those modules throw before React ever mounts.
+// The preview server injects this bridge before renderer startup so platform
+// and snapshot calls resolve on the first render.
 //
 // Everything not explicitly implemented below is a no-op that resolves with a
 // benign value and never throws: this is a read-only preview surface fed by
@@ -173,6 +168,7 @@ const castApi = {
   readClipboardText: noop,
   writeClipboardText: noop,
   getInlineWindowMenuItems: noop,
+  setWindowTheme: noop,
   popupInlineWindowMenu: noop,
   applySnapshotPatch: noop,
   restoreFromSnapshot: noop,

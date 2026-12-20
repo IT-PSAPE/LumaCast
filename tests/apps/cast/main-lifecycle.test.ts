@@ -207,9 +207,10 @@ it('uses only the local build when packaged and shows even if readiness is never
   expect(win.setMenuBarVisibility).toHaveBeenCalledWith(false);
   expect(app.setAppUserModelId).toHaveBeenCalledOnce();
   expect(win.options.icon).toBe(path.join(directory, 'icon.ico'));
-  nativeTheme.shouldUseDarkColors = true;
+  expect(win.options.titleBarOverlay).toMatchObject({ height: 36, color: '#171717' });
+  // The renderer resolves the app theme. An OS change must not overwrite it.
   nativeTheme.emit('updated');
-  expect(win.setTitleBarOverlay).toHaveBeenCalledTimes(2);
+  expect(win.setTitleBarOverlay).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(5_000);
   expect(win.show).toHaveBeenCalledOnce();
   win.emit('closed');
@@ -219,6 +220,8 @@ it('uses only the local build when packaged and shows even if readiness is never
 
 it('allows development navigation locally and delegates approved windows in priority order', async () => {
   const { win, app, stream, displays, shell, origin } = await start({ platform: 'linux', devServer: true });
+  expect(win.setMenuBarVisibility).toHaveBeenCalledWith(false);
+  expect(win.options.titleBarOverlay).toMatchObject({ height: 36 });
   expect(win.loadURL).toHaveBeenCalledWith(origin);
   expect(app.setAboutPanelOptions).toHaveBeenCalledWith(expect.objectContaining({ iconPath: expect.stringContaining('icon.png') }));
   const navigation = event();

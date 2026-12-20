@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyTitleBarOverlay, createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
+import { createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
 import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
@@ -259,8 +259,7 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     show: false,
     backgroundColor: '#121212',
     icon: getAppIcon(),
-    // Hidden title bar on every platform; win32/linux render the menus inline
-    // in the renderer (inline-menu-bar.tsx) since no native menu bar remains.
+    // Windows and Linux open the native application menu from the toolbar.
     ...windowChromeOptions(process.platform),
     // The preload is one bundled file that needs only contextBridge,
     // ipcRenderer, webUtils and process.platform, so the sandbox stays on.
@@ -275,13 +274,6 @@ function createMainWindow(): void {
   if (process.platform === 'win32' || process.platform === 'linux') {
     window.setMenuBarVisibility(false);
   }
-  // Caption buttons follow the OS theme (Windows/Linux overlay; no-op on macOS).
-  // Same pattern as createAppWindow in @lumacast/desktop.
-  const syncOverlay = (): void => applyTitleBarOverlay(window, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
-  syncOverlay();
-  nativeTheme.on('updated', syncOverlay);
-  window.once('closed', () => nativeTheme.off('updated', syncOverlay));
-
   let shown = false;
   const showWindow = (reason: string) => {
     if (shown || window.isDestroyed()) return;

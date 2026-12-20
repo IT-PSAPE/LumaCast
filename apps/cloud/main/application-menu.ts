@@ -7,6 +7,8 @@ import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron';
 export interface InstallApplicationMenuOptions {
   onCheckForUpdates: () => void;
   onRefresh: () => void;
+  /** Settings… opens the Settings dialog in the window. */
+  onOpenSettings: () => void;
 }
 
 const RELEASES_URL = 'https://github.com/IT-PSAPE/LumaCast/releases';
@@ -14,17 +16,18 @@ const RELEASES_URL = 'https://github.com/IT-PSAPE/LumaCast/releases';
 function buildFileMenu(options: InstallApplicationMenuOptions): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = [
     {
-      label: 'Refresh Catalog',
+      label: 'Refresh',
       accelerator: 'CmdOrCtrl+R',
       click: () => options.onRefresh(),
     },
   ];
 
-  // macOS gets Check for Updates and Quit in the app menu; every other
-  // platform has no app menu, so both live here instead.
+  // macOS gets Settings, Check for Updates and Quit in the app menu; every
+  // other platform has no app menu, so they live here instead.
   if (process.platform !== 'darwin') {
     items.push(
       { type: 'separator' },
+      { label: 'Settings…', accelerator: 'Ctrl+,', click: () => options.onOpenSettings() },
       { label: 'Check for Updates…', click: () => options.onCheckForUpdates() },
       { type: 'separator' },
       { role: 'quit' },
@@ -78,6 +81,12 @@ function buildHelpMenu(): MenuItemConstructorOptions[] {
         void shell.openExternal(RELEASES_URL);
       },
     },
+    {
+      label: 'Show Logs',
+      click: () => {
+        void shell.openPath(app.getPath('logs'));
+      },
+    },
   ];
 }
 
@@ -89,6 +98,8 @@ export function installApplicationMenu(options: InstallApplicationMenuOptions): 
       label: app.name,
       submenu: [
         { role: 'about' },
+        { type: 'separator' },
+        { label: 'Settings…', accelerator: 'Cmd+,', click: () => options.onOpenSettings() },
         { type: 'separator' },
         { label: 'Check for Updates…', click: () => options.onCheckForUpdates() },
         { type: 'separator' },

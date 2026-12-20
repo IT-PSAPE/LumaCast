@@ -7,7 +7,7 @@ import { OutputsPopover } from './outputs-popover';
 // A plain button when off, green edge when on (live or ready), amber when on but failing.
 // Never red: the dot (`ndiOutputTone`) and the border follow the same rule.
 const outputBorderStyles = cv({
-  base: 'max-w-40 border px-2',
+  base: 'max-w-40 border px-2 @max-[760px]/toolbar:max-w-22',
   variants: {
     status: {
       live: 'border-success-border',

@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ArrowsClockwise } from '@phosphor-icons/react';
+import { ArrowsClockwise, CheckSquare } from '@phosphor-icons/react';
 import {
   Banner,
-  Checkbox,
-  Modal,
+  Body,
   Button,
+  Checkbox,
   Heading,
-  Toolbar,
+  Label,
+  Modal,
 } from "@lumacast/ui";
 import {
   useMultiSelection,
@@ -24,7 +25,16 @@ import { AppCard } from "../components/app-card";
 import { PermissionDialog } from "../components/permission-dialog";
 import { UninstallDialog } from "../components/uninstall-dialog";
 import { VersionsDialog } from "../components/versions-dialog";
-import { activeOperationFor, formatRelativeTime, latestOutcomeFor } from "../presentation";
+import {
+  activeOperationFor,
+  appCount,
+  formatRelativeTime,
+  isSelectable,
+  joinNames,
+  latestOutcomeFor,
+  selectionSentence,
+  updatableApps,
+} from "../presentation";
 import { useOperationRecovery } from "../hooks/use-operation-recovery";
 import { ActionErrors } from "../components/action-errors";
 import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
@@ -108,9 +118,11 @@ interface AppsScreenProps {
   refresh: () => Promise<void>;
   actions: ManagedActionOwner;
   cancellation: OperationCancellationOwner;
-  /** False while the machine has no connection: installs and updates are disabled with a reason. */
+  /** False while the machine has no connection: installs and updates are disabled. */
   online?: boolean;
 }
+
+type CheckScope = "all" | SuiteAppId;
 
 export function AppsScreen({
   overview,
@@ -121,6 +133,8 @@ export function AppsScreen({
   cancellation,
   online = true,
 }: AppsScreenProps) {
+  const [selectMode, setSelectMode] = useState(false);
+  const [checking, setChecking] = useState<CheckScope | null>(null);
   const [versionsApp, setVersionsApp] = useState<SuiteAppId | null>(null);
   const [uninstallApp, setUninstallApp] = useState<SuiteAppId | null>(null);
   const [bulkReview, setBulkReview] = useState<BulkReview | null>(null);
@@ -128,35 +142,28 @@ export function AppsScreen({
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const bulkRunningRef = useRef(false);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
   const managed = useManagedActions(api, overview, actions, () => bulkRunningRef.current);
   const recovery = useOperationRecovery(api, actions);
   const [dismissedOutcomes, setDismissedOutcomes] = useState<ReadonlySet<string>>(new Set());
-  const orderedAppIds = useMemo(
-    () => overview.apps.map((state) => state.app),
+  const selectableIds = useMemo(
+    () => overview.apps.filter(isSelectable).map((state) => state.app),
     [overview.apps],
   );
-  const selection = useMultiSelection(orderedAppIds, "cloud-app-list");
+  const selection = useMultiSelection(selectableIds, "cloud-app-list");
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
   });
-  const selectedAppIds = orderedAppIds.filter((app) =>
-    selection.selectedIds.has(app),
+  const selectedAppIds = selectableIds.filter((app) => selection.selectedIds.has(app));
+  const installUpdateIds = selectedAppIds.filter(
+    (app) => !actions.busyApps.has(app) && isEligibleForBulkAction("install-update", app, overview, operations),
   );
-  const installUpdateIds = orderedAppIds.filter(
-    (app) =>
-      selection.selectedIds.has(app) &&
-      !actions.busyApps.has(app) &&
-      isEligibleForBulkAction("install-update", app, overview, operations),
+  const uninstallIds = selectedAppIds.filter(
+    (app) => !actions.busyApps.has(app) && isEligibleForBulkAction("uninstall", app, overview, operations),
   );
-  const uninstallIds = orderedAppIds.filter(
-    (app) =>
-      selection.selectedIds.has(app) &&
-      !actions.busyApps.has(app) &&
-      isEligibleForBulkAction("uninstall", app, overview, operations),
-  );
+  const updatable = updatableApps(overview.apps, operations).filter((state) => !actions.busyApps.has(state.app));
 
   const versionsState = versionsApp
     ? (overview.apps.find((entry) => entry.app === versionsApp) ?? null)
@@ -170,14 +177,30 @@ export function AppsScreen({
     managed.request({ kind: "install", app, version });
   }
 
-  /**
-   * Clearing removes the selection bar, which would drop focus to the page.
-   * Focus goes to the first card that was selected, where the user was working.
-   */
-  function clearSelectionKeepingFocus(): void {
-    const first = selectedAppIds[0];
+  function updateAll(): void {
+    if (!online) return;
+    updatable.forEach((state) => managed.request({ kind: "install", app: state.app }, true));
+  }
+
+  /** Check for Updates on a card, or Refresh in the header: one catalog check either way. */
+  async function check(scope: CheckScope): Promise<void> {
+    if (checking) return;
+    setChecking(scope);
+    try {
+      await refresh();
+    } finally {
+      setChecking(null);
+    }
+  }
+
+  function enterSelectMode(): void {
     selection.clearSelection();
-    if (first) gridRef.current?.querySelector<HTMLElement>(`[data-app="${first}"]`)?.focus();
+    setSelectMode(true);
+  }
+
+  function exitSelectMode(): void {
+    selection.clearSelection();
+    setSelectMode(false);
   }
 
   function retainSelection(ids: SuiteAppId[]): void {
@@ -197,6 +220,8 @@ export function AppsScreen({
     bulkRunningRef.current = true;
     setBulkRunning(true);
     setBulkError(null);
+    // Each card shows its own progress while the group runs.
+    setSelectMode(false);
     const approvedGrants = new Set(approvedGrantIds);
 
     try {
@@ -227,6 +252,7 @@ export function AppsScreen({
                 ),
             );
             retainSelection(remaining);
+            setSelectMode(true);
             setBulkReview({ kind, ids: remaining, grantIds });
             setRemoveBulkUserData(removeUserData);
             return;
@@ -247,6 +273,7 @@ export function AppsScreen({
         } catch (error) {
           const remaining = ids.slice(index);
           retainSelection(remaining);
+          setSelectMode(true);
           setBulkError(
             `Stopped at ${suiteApp(app).productName}. ${errorMessage(error)}`,
           );
@@ -275,53 +302,92 @@ export function AppsScreen({
     void runBulkAction(kind, ids, []);
   }
 
-  function handleCollectionKeyDown(
-    event: ReactKeyboardEvent<HTMLElement>,
-  ): void {
-    if (bulkRunning) return;
-    handleSelectionKeys(event);
-    if (event.defaultPrevented) return;
+  /**
+   * Select-mode keys, for focus anywhere on the screen (dialogs are portals,
+   * so their keys never count): Escape leaves select mode, Cmd/Ctrl+A ticks
+   * every app that can be ticked, Delete removes the ticked apps.
+   */
+  function handleSelectModeKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
+    if (!selectMode || bulkRunning) return;
+    if (!(event.target instanceof Node) || !rootRef.current?.contains(event.target)) return;
     const target = event.target;
     if (
       target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        target.closest("input, textarea, select, [contenteditable='true']"))
+      (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']"))
     ) {
       return;
     }
-    if (event.key !== "Delete" || selectedAppIds.length === 0) return;
+    if (event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      exitSelectMode();
+      return;
+    }
+    handleSelectionKeys(event);
+    if (event.defaultPrevented) return;
+    if (event.key !== "Delete" || uninstallIds.length === 0) return;
     event.preventDefault();
-    event.stopPropagation();
     requestBulkAction("uninstall", uninstallIds);
   }
 
+  const reviewNames = bulkReview ? bulkReview.ids.map((app) => suiteApp(app).productName) : [];
+  const grantNames = bulkReview ? bulkReview.grantIds.map((app) => suiteApp(app).productName) : [];
+
   return (
-    <div className="flex flex-col gap-6">
-      <Heading.lg>Apps</Heading.lg>
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The Apps region owns its select-mode shortcuts.
+    <section ref={rootRef} aria-labelledby="apps-title" className="flex flex-col gap-6" onKeyDown={handleSelectModeKeyDown}>
+      <header className="flex min-h-control-md items-center gap-3">
+        <Heading.md id="apps-title">Apps</Heading.md>
+        <Label.sm tone="muted" aria-live="polite">
+          {selectMode
+            ? selectionSentence(selectedAppIds.length)
+            : checking === "all"
+              ? "Checking for updates…"
+              : `Last checked ${formatRelativeTime(overview.catalog.fetchedAt, Date.now())}`}
+        </Label.sm>
+        <div className="ml-auto flex items-center gap-2">
+          {selectMode ? (
+            <>
+              <Button
+                size="md"
+                disabled={bulkRunning || uninstallIds.length === 0}
+                onClick={() => requestBulkAction("uninstall", uninstallIds)}
+              >
+                Uninstall
+              </Button>
+              <Button
+                size="md"
+                variant="primary"
+                disabled={bulkRunning || !online || installUpdateIds.length === 0}
+                onClick={() => requestBulkAction("install-update", installUpdateIds)}
+              >
+                Install and Update
+              </Button>
+            </>
+          ) : updatable.length > 1 ? (
+            <Button size="md" variant="primary" disabled={!online || !managed.ready} onClick={updateAll}>
+              {`Update ${updatable.length} Apps`}
+            </Button>
+          ) : null}
+          <Button
+            size="md"
+            pressed={selectMode}
+            disabled={bulkRunning || selectableIds.length === 0}
+            onClick={() => (selectMode ? exitSelectMode() : enterSelectMode())}
+          >
+            <CheckSquare aria-hidden="true" />
+            Select
+          </Button>
+          <Button size="md" disabled={checking !== null} onClick={() => void check("all")}>
+            <ArrowsClockwise aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+      </header>
+
       {recovery.error ? (
         <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Dismiss onClick={recovery.dismissError} /></Banner>
       ) : null}
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
-
-      <Toolbar label="Catalog" size="sm" inset="flush">
-        <Toolbar.Start>
-          <span className="text-label-sm text-tertiary">
-            Last checked{" "}
-            {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}
-          </span>
-        </Toolbar.Start>
-        <Toolbar.End>
-          <Toolbar.Button
-            variant="ghost"
-            onClick={() => {
-              void refresh();
-            }}
-          >
-            <ArrowsClockwise size={14} />
-            Refresh
-          </Toolbar.Button>
-        </Toolbar.End>
-      </Toolbar>
 
       {bulkError ? (
         <Banner tone="error">
@@ -332,13 +398,12 @@ export function AppsScreen({
 
       {overview.catalog.status === "error" ? (
         <Banner tone="error">
-          <Banner.Icon /><Banner.Content>{overview.catalog.error ?? "Could not check for updates."}</Banner.Content>
-          <Banner.Actions><Button variant="danger" onClick={() => { void refresh(); }}>Retry</Button></Banner.Actions>
+          <Banner.Icon /><Banner.Content>{overview.catalog.error ?? "Couldn't check for updates."}</Banner.Content>
+          <Banner.Actions><Button size="sm" disabled={checking !== null} onClick={() => void check("all")}>Retry</Button></Banner.Actions>
         </Banner>
       ) : null}
 
       <div
-        ref={gridRef}
         role="group"
         aria-label="Apps"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
@@ -356,32 +421,26 @@ export function AppsScreen({
               descriptor={descriptor}
               state={state}
               isSelf={isSelf}
+              version={isSelf ? overview.host.cloudVersion : (state.installed?.version ?? null)}
               selfUpdate={isSelf ? overview.selfUpdate : undefined}
               activeOperation={activeOperation}
               platform={overview.host.platform}
-              packaged={overview.host.packaged}
               offline={!online}
+              checking={checking === state.app}
+              selectMode={selectMode}
+              selectable={isSelectable(state)}
               selected={selection.selectedIds.has(state.app)}
               selectionDisabled={bulkRunning}
-              onCollectionKeyDown={handleCollectionKeyDown}
-              actionPending={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
-              onSelect={(modifiers) => selection.select(state.app, modifiers)}
-              onToggleSelect={(modifiers) => {
-                const toggleModifiers: SelectionModifiers = modifiers.shiftKey
-                  ? modifiers
-                  : modifiers.metaKey || modifiers.ctrlKey
-                    ? modifiers
-                    : { ...modifiers, ctrlKey: true };
-                selection.select(state.app, toggleModifiers);
-              }}
+              actionPending={!isSelf && (!managed.ready || bulkRunning || actions.busyApps.has(state.app))}
+              onToggleSelect={(modifiers: SelectionModifiers) => selection.select(state.app, modifiers)}
               onPrimaryAction={(action) => {
                 switch (action) {
                   case "install":
                   case "update":
                     runInstall(state.app);
                     break;
-                  case "open":
-                    managed.request({ kind: "open", app: state.app });
+                  case "check":
+                    void check(state.app);
                     break;
                   case "self-check":
                     void api.checkForSelfUpdate();
@@ -394,19 +453,10 @@ export function AppsScreen({
                     break;
                 }
               }}
-              onOpen={() => {
-                managed.request({ kind: "open", app: state.app });
-              }}
-              onReveal={() => {
-                void api.reveal(state.app);
-              }}
-              onOtherVersions={() => setVersionsApp(state.app)}
+              onOpen={() => managed.request({ kind: "open", app: state.app })}
+              onReveal={() => { void api.reveal(state.app); }}
+              onVersions={() => setVersionsApp(state.app)}
               onUninstall={() => setUninstallApp(state.app)}
-              onReleaseNotes={() => {
-                const version =
-                  state.latest?.version ?? state.installed?.version;
-                if (version) void api.openReleaseNotes(state.app, version);
-              }}
               onCancel={() => {
                 if (activeOperation) void cancellation.cancel(activeOperation);
               }}
@@ -423,55 +473,12 @@ export function AppsScreen({
         })}
       </div>
 
-      {selectedAppIds.length > 0 ? (
-        // After the grid and sticky, so selecting never moves a card.
-        <div className="sticky bottom-0 z-10 -mx-2 overflow-hidden rounded-control shadow-popover">
-          <Toolbar label="Selected apps" size="sm" variant="surface">
-          <Toolbar.Start>
-            <span className="text-label-sm text-secondary">
-              {selectedAppIds.length} selected
-            </span>
-            {!online && installUpdateIds.length > 0 ? (
-              <span className="text-label-sm text-tertiary">Offline: reconnect to install or update.</span>
-            ) : null}
-          </Toolbar.Start>
-          <Toolbar.End>
-            {installUpdateIds.length > 0 ? (
-              <Toolbar.Button
-                variant="primary"
-                disabled={bulkRunning || !online}
-                onClick={() =>
-                  requestBulkAction("install-update", installUpdateIds)
-                }
-              >
-                Install or Update ({installUpdateIds.length})
-              </Toolbar.Button>
-            ) : null}
-            {uninstallIds.length > 0 ? (
-              <Toolbar.Button
-                variant="danger"
-                disabled={bulkRunning}
-                onClick={() => requestBulkAction("uninstall", uninstallIds)}
-              >
-                Uninstall ({uninstallIds.length})
-              </Toolbar.Button>
-            ) : null}
-            <Toolbar.Button
-              variant="ghost"
-              disabled={bulkRunning}
-              onClick={clearSelectionKeepingFocus}
-            >
-              Clear
-            </Toolbar.Button>
-          </Toolbar.End>
-        </Toolbar>
-        </div>
-      ) : null}
-
       <VersionsDialog
         open={versionsApp !== null}
         descriptor={versionsApp ? suiteApp(versionsApp) : null}
-        installedVersion={versionsState?.installed?.version ?? null}
+        installedVersion={versionsApp === "cloud" ? overview.host.cloudVersion : (versionsState?.installed?.version ?? null)}
+        knownReleases={versionsState?.releases ?? []}
+        readOnly={versionsApp === "cloud"}
         offline={!online}
         api={api}
         onClose={() => setVersionsApp(null)}
@@ -482,6 +489,7 @@ export function AppsScreen({
       />
 
       <UninstallDialog
+        key={uninstallApp}
         open={uninstallApp !== null}
         descriptor={uninstallApp ? suiteApp(uninstallApp) : null}
         installedVersion={uninstallState?.installed?.version ?? null}
@@ -506,89 +514,63 @@ export function AppsScreen({
       <Modal
         open={bulkReview !== null}
         onClose={() => setBulkReview(null)}
-
-
-      ><Modal.Header><Modal.Title>{
-          bulkReview?.kind === "uninstall"
-            ? "Remove selected apps?"
-            : "Allow LumaCloud to manage these apps?"
-        }</Modal.Title></Modal.Header>
+        size="sm"
+        role={bulkReview?.kind === "uninstall" ? "alertdialog" : "dialog"}
+      >
+        <Modal.Header>
+          <Modal.Title>
+            {bulkReview?.kind === "uninstall"
+              ? `Remove ${appCount(bulkReview.ids.length)}?`
+              : `Allow LumaCloud to manage ${appCount(bulkReview?.grantIds.length ?? 0)}?`}
+          </Modal.Title>
+        </Modal.Header>
         {bulkReview ? (
-          <div className="min-h-0 overflow-y-auto p-4">
-            <p className="text-body-md text-secondary">
-              {bulkReview.grantIds.length > 0
-                ? "LumaCloud needs permission for apps marked below before it can continue. Permission allows installing, updating, downgrading, removing, and opening each app."
-                : bulkReview.kind === "uninstall"
-                  ? "Review the apps to remove. Their user data is kept unless you choose to delete it."
-                  : "Review the apps that will be installed or updated to their latest versions."}
-            </p>
-            <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
-              {bulkReview.ids.map((app) => {
-                const descriptor = suiteApp(app);
-                const needsGrant = bulkReview.grantIds.includes(app);
-                return (
-                  <li
-                    key={app}
-                    className="rounded-control bg-tertiary px-3 py-2"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-label-md text-primary">
-                        {descriptor.productName}
-                      </span>
-                      <span className="text-label-sm text-tertiary">
-                        {needsGrant
-                          ? "Permission required"
-                          : "Permission granted"}
-                      </span>
-                    </div>
-                    {needsGrant ? (
-                      <p className="mt-1 text-body-sm text-tertiary">
-                        {descriptor.bundleId}
-                      </p>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+          <Modal.Body className="flex flex-col gap-3 overflow-y-auto px-4 py-4">
+            {bulkReview.kind === "uninstall" ? (
+              <Body.md tone="secondary">{`${joinNames(reviewNames)} will be removed. This can't be undone.`}</Body.md>
+            ) : null}
+            {bulkReview.grantIds.length > 0 ? (
+              <>
+                <Body.md tone="secondary">
+                  {bulkReview.kind === "uninstall"
+                    ? `LumaCloud also needs permission to manage ${joinNames(grantNames)}.`
+                    : `LumaCloud can then install, update, change the version of, remove and open ${joinNames(grantNames)}.`}
+                </Body.md>
+                <Body.sm tone="muted">{bulkReview.grantIds.map((app) => suiteApp(app).bundleId).join(", ")}</Body.sm>
+              </>
+            ) : null}
             {bulkReview.kind === "uninstall" ? (
               <Checkbox
-                className="mt-4"
-                label="Also delete user data from these apps"
+                label="Also delete their data"
                 checked={removeBulkUserData}
                 onCheckedChange={setRemoveBulkUserData}
               />
             ) : null}
-          </div>
+          </Modal.Body>
         ) : null}
-              <Modal.Footer>{bulkReview ? (
+        <Modal.Footer>
+          {bulkReview ? (
             <>
               <Button variant="ghost" onClick={() => setBulkReview(null)}>
-                Cancel
+                {bulkReview.kind === "uninstall" ? "Cancel" : "Not Now"}
               </Button>
               <Button
                 variant={bulkReview.kind === "uninstall" ? "danger" : "primary"}
                 disabled={bulkRunning || bulkReview.ids.length === 0}
                 onClick={() => {
                   const review = bulkReview;
-                  if (!review) return;
                   setBulkReview(null);
-                  void runBulkAction(
-                    review.kind,
-                    review.ids,
-                    review.grantIds,
-                    removeBulkUserData,
-                  );
+                  void runBulkAction(review.kind, review.ids, review.grantIds, removeBulkUserData);
                 }}
               >
-                {bulkReview.grantIds.length > 0
-                  ? bulkReview.kind === "uninstall"
-                    ? "Allow and Remove"
-                    : "Allow and Continue"
-                  : "Remove"}
+                {bulkReview.kind === "uninstall"
+                  ? bulkReview.grantIds.length > 0 ? "Allow and Remove" : "Remove"
+                  : "Allow"}
               </Button>
             </>
-          ) : undefined}</Modal.Footer>
+          ) : null}
+        </Modal.Footer>
       </Modal>
-    </div>
+    </section>
   );
 }

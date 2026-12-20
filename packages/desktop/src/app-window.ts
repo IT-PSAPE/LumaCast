@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type BrowserWindowConstructorOptions } from 'electron';
 import type { SecureWebPreferences } from './navigation-policy';
 import { createRendererRecovery, type RendererRecoveryOptions } from './renderer-recovery';
-import { applyTitleBarOverlay } from './window-chrome';
+import { applyTitleBarOverlay, type OverlayTheme } from './window-chrome';
 
 export interface AppWindowOptions {
   title: string;
@@ -19,6 +19,12 @@ export interface AppWindowOptions {
   webPreferences: SecureWebPreferences;
   /** Extra constructor options, e.g. `windowChromeOptions(process.platform)`. Cannot override the options above. */
   chrome?: Pick<BrowserWindowConstructorOptions, 'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition'>;
+  /**
+   * The app's theme when its interface never follows the OS (LumaFlux and
+   * LumaSoundboard are dark only). The native window buttons on Windows and
+   * Linux then keep it. Omit for an app that follows the OS theme.
+   */
+  fixedTheme?: OverlayTheme;
   /** Absolute path of the packaged renderer's index.html. */
   rendererIndexPath: string;
   /** Dev-server URL (`ELECTRON_RENDERER_URL`); when set it is loaded instead of the packaged file. */
@@ -43,8 +49,8 @@ export interface AppWindowOptions {
 }
 
 /**
- * Creates a main window with the behaviour LumaChord, LumaCloud and LumaFlux
- * share: shown on first paint with a timed fallback (a never-visible window
+ * Creates a main window with the behaviour LumaChord, LumaCloud, LumaFlux,
+ * LumaSoundboard and Recast share: shown on first paint with a timed fallback (a never-visible window
  * reads as a hung app), diagnostic logging of load/renderer/preload failures,
  * navigation confined to the app's own renderer, no in-app windows (approved
  * https URLs go to the OS browser), and dev-server-or-file loading. Size,
@@ -64,12 +70,18 @@ export function createAppWindow(options: AppWindowOptions): BrowserWindow {
     webPreferences: options.webPreferences,
   });
 
-  // Caption-button colours follow the OS theme (the apps' renderers do too; no
-  // main-process theme store exists), initially and on every change.
-  const syncOverlay = (): void => applyTitleBarOverlay(window, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
-  syncOverlay();
-  nativeTheme.on('updated', syncOverlay);
-  window.once('closed', () => nativeTheme.off('updated', syncOverlay));
+  // The native window buttons (Windows/Linux) match the app's interface: a
+  // fixed-theme app keeps its theme; any other follows the OS, as its renderer
+  // does, initially and on every change.
+  const fixedTheme = options.fixedTheme;
+  if (fixedTheme) {
+    applyTitleBarOverlay(window, fixedTheme);
+  } else {
+    const syncOverlay = (): void => applyTitleBarOverlay(window, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+    syncOverlay();
+    nativeTheme.on('updated', syncOverlay);
+    window.once('closed', () => nativeTheme.off('updated', syncOverlay));
+  }
 
   let shown = false;
   const showWindow = (reason: string): void => {

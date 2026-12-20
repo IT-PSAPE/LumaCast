@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Checkbox, Modal, Button } from "@lumacast/ui";
+import { Body, Button, Checkbox, Modal } from "@lumacast/ui";
 import type { SuiteAppDescriptor } from "@lumacast/suite";
 
 interface UninstallDialogProps {
@@ -10,41 +10,22 @@ interface UninstallDialogProps {
   onConfirm: (removeUserData: boolean) => void;
 }
 
-export function UninstallDialog({
-  open,
-  descriptor,
-  installedVersion,
-  onClose,
-  onConfirm,
-}: UninstallDialogProps) {
+export function UninstallDialog({ open, descriptor, installedVersion, onClose, onConfirm }: UninstallDialogProps) {
   const [removeUserData, setRemoveUserData] = useState(false);
 
   if (!descriptor) return null;
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-
-    ><Modal.Header><Modal.Title>{`Remove ${descriptor.productName} ${installedVersion ?? ""}?`.trim()}</Modal.Title></Modal.Header>
-      <p className="text-body-md text-secondary">This can&rsquo;t be undone.</p>
-      <Checkbox
-        className="mt-4"
-        label="Also delete its data"
-        checked={removeUserData}
-        onCheckedChange={setRemoveUserData}
-      />
-      <div className="mt-6 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          variant="danger"
-          onClick={() => onConfirm(removeUserData)}
-        >
-          Remove
-        </Button>
-      </div>
+    <Modal open={open} onClose={onClose} size="sm" role="alertdialog">
+      <Modal.Header><Modal.Title>{`Remove ${descriptor.productName} ${installedVersion ?? ""}?`.trim()}</Modal.Title></Modal.Header>
+      <Modal.Body className="flex flex-col gap-3 px-4 py-4">
+        <Body.md tone="secondary">This can&rsquo;t be undone.</Body.md>
+        <Checkbox label="Also delete its data" checked={removeUserData} onCheckedChange={setRemoveUserData} />
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="danger" onClick={() => onConfirm(removeUserData)}>Remove</Button>
+      </Modal.Footer>
     </Modal>
   );
 }

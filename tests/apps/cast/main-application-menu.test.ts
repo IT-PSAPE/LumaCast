@@ -117,7 +117,7 @@ describe('native application menu', () => {
   it('uses the platform native menu roles and undo accelerators', () => {
     const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
     try {
-      for (const platform of ['darwin', 'linux'] as const) {
+      for (const platform of ['darwin', 'linux', 'win32'] as const) {
         Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
         const items = menuItems(null, { ...DEFAULT_APP_MENU_STATE, canUndo: true, canRedo: true });
         expect(find(items, 'Undo')).toMatchObject({ registerAccelerator: false });
@@ -126,6 +126,10 @@ describe('native application menu', () => {
         const file = find(items, 'File').submenu!;
         expect(file.at(-1)?.role).toBe(platform === 'darwin' ? 'close' : 'quit');
         expect(items.some((item) => item.role === 'appMenu')).toBe(platform === 'darwin');
+        if (platform !== 'darwin') {
+          expect(items.map((item) => item.label)).toEqual(['File', 'Edit', 'View', 'Playback', 'Window', 'Help']);
+          expect(items.every((item) => item.submenu?.length)).toBe(true);
+        }
       }
     } finally { Object.defineProperty(process, 'platform', descriptor); }
   });
@@ -178,19 +182,21 @@ describe('native application menu', () => {
     expect(getInlineWindowMenuItems()).toEqual([]);
     await popupInlineWindowMenu('file', {} as never, { x: 0, y: 0 });
     const popup = { popup: vi.fn(({ callback }: { callback: () => void }) => callback()) };
-    const menu = { ...popup, items: [
+    const menu = { popup: vi.fn(({ callback }: { callback: () => void }) => callback()), items: [
       { id: 'file', label: 'File', submenu: popup },
       { id: 'other', label: 'Other' },
       { label: 'Unnamed', submenu: popup },
     ] };
     fake.get.mockReturnValue(menu);
     expect(getInlineWindowMenuItems()).toEqual([{ id: 'file', label: 'File' }]);
-    const window = {};
+    const window = { webContents: { getZoomFactor: vi.fn(() => 1) } };
     await popupInlineWindowMenu('file', window as never, { x: 1.4, y: 2.7 });
     expect(popup.popup).toHaveBeenCalledWith({ window, x: 1, y: 3, callback: expect.any(Function) });
-    await popupInlineWindowMenu('application-menu', window as never, { x: 0, y: 0 });
-    expect(popup.popup).toHaveBeenCalledTimes(2);
+    window.webContents.getZoomFactor.mockReturnValue(1.25);
+    await popupInlineWindowMenu('application-menu', window as never, { x: 8, y: 34 });
+    expect(menu.popup).toHaveBeenCalledWith({ window, x: 10, y: 43, callback: expect.any(Function) });
     await popupInlineWindowMenu('missing', window as never, { x: 0, y: 0 });
-    expect(popup.popup).toHaveBeenCalledTimes(2);
+    expect(popup.popup).toHaveBeenCalledOnce();
+    expect(menu.popup).toHaveBeenCalledOnce();
   });
 });

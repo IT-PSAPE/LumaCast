@@ -7,7 +7,7 @@ import { decodeAppMenuState } from './validation';
 import { type AppMenuState } from '@lumacast/commands';
 import { sampleSystemMetrics } from '@lumacast/engine';
 import { type InlineWindowMenuBounds, type InlineWindowMenuItem, decodeInlineWindowMenuBounds, expectRpcPrimitiveArgs } from '@lumacast/protocol';
-import { createSystemFiguresReader } from '@lumacast/desktop';
+import { applyTitleBarOverlay, createSystemFiguresReader } from '@lumacast/desktop';
 import { app, clipboard, shell } from 'electron';
 
 export function createShellHandlers(ctx: IpcContext) {
@@ -21,6 +21,11 @@ export function createShellHandlers(ctx: IpcContext) {
       await clipboard.writeText(text);
     },
     getInlineWindowMenuItems: (): InlineWindowMenuItem[] => getInlineWindowMenuItems(),
+    setWindowTheme: (event, theme: 'light' | 'dark') => {
+      expectRpcPrimitiveArgs([theme], [{ name: 'theme', kind: 'enum', values: ['light', 'dark'] }], rpcContext('setWindowTheme'));
+      const window = getDialogWindow(event);
+      if (window) applyTitleBarOverlay(window, theme);
+    },
     popupInlineWindowMenu: async (event, menuId: string, bounds: InlineWindowMenuBounds) => {
       const ctx = rpcContext('popupInlineWindowMenu');
       expectRpcPrimitiveArgs([menuId], [{ name: 'menuId', kind: 'string' }], ctx);

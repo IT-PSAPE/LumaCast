@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { AppRelease, AppState } from '@lumacast/suite';
+import {
+  activityDay,
+  activityTitle,
+  isSelectable,
+  joinNames,
+  primaryAction,
+  selectionSentence,
+  updatableApps,
+  versionAction,
+} from '../../../apps/cloud/renderer/presentation';
+import { parseReleaseNotes, plainInline } from '../../../apps/cloud/renderer/release-notes';
+import type { OperationSnapshot, SelfUpdateState } from '../../../apps/cloud/shared/desktop-api';
+
+const release = (version: string): AppRelease => ({
+  app: 'cast', version, tag: `cast-v${version}`, legacy: false, publishedAt: null, notesUrl: '', notes: null, assets: [],
+});
+
+function app(overrides: Partial<AppState> = {}): AppState {
+  return { app: 'cast', status: 'up-to-date', installed: null, latest: release('0.1.27'), releases: [release('0.1.27')], ...overrides };
+}
+
+function operation(overrides: Partial<OperationSnapshot> = {}): OperationSnapshot {
+  return {
+    id: 'op-1', app: 'cast', kind: 'update', version: '0.1.27', status: 'done',
+    progress: { percent: 100, bytesPerSecond: null }, startedAt: '2026-12-20T10:00:00Z', finishedAt: '2026-12-20T10:01:00Z',
+    error: null, ...overrides,
+  } as OperationSnapshot;
+}
+
+const selfUpdate = (status: SelfUpdateState['status'], availableVersion: string | null = null): SelfUpdateState =>
+  ({ status, availableVersion, percent: null, error: null, checkedAt: null });
+
+describe('card button', () => {
+  it('carries the app state in its label', () => {
+    expect(primaryAction(app({ status: 'not-installed' }), []).label).toBe('Install');
+    expect(primaryAction(app({ status: 'not-installed', latest: null, releases: [] }), [])).toEqual({ label: 'Coming Soon', action: 'none' });
+    expect(primaryAction(app({ status: 'update-available' }), [])).toEqual({ label: 'Update to 0.1.27', action: 'update' });
+    expect(primaryAction(app(), [])).toEqual({ label: 'Check for Updates', action: 'check' });
+    expect(primaryAction(app(), [], undefined, true)).toEqual({ label: 'Checking for Updates…', action: 'none' });
+  });
+
+  it('gives an active operation the button until it finishes', () => {
+    const running = operation({ status: 'queued', finishedAt: null });
+    expect(primaryAction(app({ status: 'update-available' }), [running])).toEqual({ label: 'Queued', action: 'none' });
+  });
+
+  it("reads LumaCloud's own updater for its card", () => {
+    const cloud = app({ app: 'cloud' });
+    expect(primaryAction(cloud, [], selfUpdate('available', '0.2.0')).label).toBe('Update to 0.2.0 & Restart');
+    expect(primaryAction(cloud, [], selfUpdate('ready')).label).toBe('Restart to Update');
+    expect(primaryAction(cloud, [], selfUpdate('unavailable'))).toEqual({ label: 'Development Build', action: 'none' });
+    expect(primaryAction(cloud, [], selfUpdate('error'))).toEqual({ label: 'Check for Updates', action: 'self-check' });
+  });
+});
+
+describe('selection and bulk updates', () => {
+  it('lets only released or installed companion apps be ticked', () => {
+    expect(isSelectable(app())).toBe(true);
+    expect(isSelectable(app({ app: 'cloud' }))).toBe(false);
+    expect(isSelectable(app({ status: 'not-installed', latest: null, releases: [] }))).toBe(false);
+  });
+
+  it('updates every idle companion with a newer release, never LumaCloud', () => {
+    const apps = [
+      app({ status: 'update-available' }),
+      app({ app: 'flux', status: 'update-available' }),
+      app({ app: 'cloud', status: 'update-available' }),
+      app({ app: 'chord' }),
+    ];
+    const busy = operation({ app: 'flux', status: 'downloading', finishedAt: null });
+    expect(updatableApps(apps, []).map((state) => state.app)).toEqual(['cast', 'flux']);
+    expect(updatableApps(apps, [busy]).map((state) => state.app)).toEqual(['cast']);
+  });
+
+  it('writes counts as sentences', () => {
+    expect(selectionSentence(0)).toBe('No apps selected');
+    expect(selectionSentence(1)).toBe('1 app selected');
+    expect(selectionSentence(2)).toBe('2 apps selected');
+    expect(joinNames(['LumaCast', 'Lumaflux', 'LumaChord'])).toBe('LumaCast, Lumaflux and LumaChord');
+  });
+});
+
+describe('versions dialog actions', () => {
+  it('offers installation when Windows reports a four-part file version', () => {
+    expect(versionAction(release('0.3.0'), '0.2.0.0', true)).toEqual({ label: 'Install', emphasis: true });
+  });
+
+  it('makes the newest release the call to action and marks the installed one', () => {
+    expect(versionAction(release('0.1.27'), null, true)).toEqual({ label: 'Install', emphasis: true });
+    expect(versionAction(release('0.1.27'), '0.1.26', true)).toEqual({ label: 'Update', emphasis: true });
+    expect(versionAction(release('0.1.26'), '0.1.26', false)).toBeNull();
+    expect(versionAction(release('0.1.20'), '0.1.26', false)).toEqual({ label: 'Install This Version', emphasis: false });
+  });
+});
+
+describe('activity', () => {
+  it('titles a row by what is running, what ran, or what stopped', () => {
+    expect(activityTitle(operation({ status: 'downloading', finishedAt: null }), 'LumaCast')).toBe('Updating LumaCast to 0.1.27');
+    expect(activityTitle(operation(), 'LumaCast')).toBe('Updated LumaCast to 0.1.27');
+    expect(activityTitle(operation({ kind: 'install' }), 'LumaCast')).toBe('Installed LumaCast 0.1.27');
+    expect(activityTitle(operation({ status: 'cancelled' }), 'LumaCast')).toBe('Stopped updating LumaCast to 0.1.27');
+    expect(activityTitle(operation({ kind: 'uninstall', status: 'failed' }), 'LumaCast')).toBe('Could not remove LumaCast');
+  });
+
+  it('groups by Today, Yesterday, then the date', () => {
+    const now = new Date(2026, 11, 20, 9, 0);
+    expect(activityDay(new Date(2026, 11, 20, 1, 0).toISOString(), now)).toBe('Today');
+    expect(activityDay(new Date(2026, 11, 19, 23, 0).toISOString(), now)).toBe('Yesterday');
+    expect(activityDay(new Date(2026, 11, 10, 12, 0).toISOString(), now)).toMatch(/10/);
+  });
+});
+
+describe('release notes text', () => {
+  it('keeps headings, paragraphs and bullets, and reduces markup to its words', () => {
+    expect(parseReleaseNotes([
+      "## What's Changed",
+      '* Faster **NDI** start-up by @someone in [#12](https://github.com/x/y/pull/12)',
+      '- Keeps `focus` on rename',
+      '  after a long pause',
+      '',
+      '![screenshot](https://example.invalid/a.png)',
+      '<img src="x"> Plain <b>text</b> with a [link](javascript:alert(1)).',
+      '---',
+      '1. Numbered',
+    ].join('\n'))).toEqual([
+      { kind: 'heading', text: "What's Changed" },
+      { kind: 'list', items: ['Faster NDI start-up by @someone in #12', 'Keeps focus on rename after a long pause'] },
+      { kind: 'paragraph', text: 'Plain text with a link.' },
+      { kind: 'list', items: ['Numbered'] },
+    ]);
+  });
+
+  it('never leaves markup behind', () => {
+    expect(plainInline('<script>alert(1)</script>__bold__ _it_')).toBe('alert(1)bold it');
+    expect(plainInline('Renamed check_on_launch to *checkOnLaunch*')).toBe('Renamed check_on_launch to checkOnLaunch');
+  });
+});

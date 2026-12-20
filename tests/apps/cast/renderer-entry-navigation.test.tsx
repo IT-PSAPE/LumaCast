@@ -121,7 +121,9 @@ async function openExtraEditor(toolbar: ReturnType<typeof within>, name: string,
 
 it('recovers startup, creates a playlist, and navigates the workbench', async () => {
   repository.createPlaylist('Existing playlist');
-  const { getSnapshot } = installBridge();
+  const { api, getSnapshot } = installBridge();
+  api.platform = 'win32';
+  api.setWindowTheme = vi.fn(async () => undefined);
   getSnapshot.mockRejectedValueOnce(new Error('Database is unavailable'));
   const originalError = console.error;
   const errorLog = vi.spyOn(console, 'error').mockImplementation((message, ...args) => {
@@ -159,6 +161,10 @@ it('recovers startup, creates a playlist, and navigates the workbench', async ()
 
   fireEvent.click(toolbar.getByRole('button', { name: 'Settings' }));
   expect(await screen.findByRole('heading', { name: 'Settings' }, { timeout: 15000 })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('radio', { name: 'Light' }));
+  await waitFor(() => expect(api.setWindowTheme).toHaveBeenLastCalledWith('light'));
+  fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+  await waitFor(() => expect(api.setWindowTheme).toHaveBeenLastCalledWith('dark'));
   fireEvent.click(toolbar.getByRole('button', { name: 'Show' }));
   expect(await screen.findByRole('button', { name: 'New playlist' }, { timeout: 15000 })).toBeTruthy();
   expect(screen.getByText('Sunday service')).toBeTruthy();

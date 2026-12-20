@@ -5,15 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkbenchProvider, useWorkbench } from '../../../apps/cast/renderer/contexts/workbench-context';
 import type { WorkbenchMode } from '../../../apps/cast/renderer/types/ui';
 import { AppToolbar } from '../../../apps/cast/renderer/features/workbench/app-toolbar';
-import { InlineMenuBar } from '../../../apps/cast/renderer/features/workbench/inline-menu-bar';
+import { ApplicationMenuButton } from '../../../apps/cast/renderer/features/workbench/application-menu-button';
 
 const fixture = vi.hoisted(() => ({
-  getMenus: vi.fn(), popup: vi.fn(), toggle: vi.fn(),
+  platform: 'linux', popup: vi.fn(), toggle: vi.fn(),
   selected: null as string | null,
   visible: new Set(['show-left', 'show-bottom', 'show-right']),
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({
-  castApi: { platform: 'linux', getInlineWindowMenuItems: fixture.getMenus, popupInlineWindowMenu: fixture.popup },
+vi.mock('@renderer/runtime/cast-gateway', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../apps/cast/renderer/runtime/cast-gateway')>(),
+  castApi: { get platform() { return fixture.platform; }, popupInlineWindowMenu: fixture.popup },
 }));
 vi.mock('@renderer/components/layout/panel-split/split-panel', () => ({
   usePanelRoute: () => ({
@@ -41,7 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.selected = null;
   fixture.visible = new Set(['show-left', 'show-bottom', 'show-right']);
-  fixture.getMenus.mockResolvedValue([{ id: 'file', label: 'File' }, { id: 'edit', label: 'Edit' }]);
+  fixture.platform = 'linux';
   fixture.popup.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -80,36 +81,60 @@ describe('workbench toolbar', () => {
     expect(screen.queryByRole('group', { name: 'Panel visibility' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByLabelText('Current mode').textContent).toBe('settings');
-    await waitFor(() => expect(fixture.getMenus).toHaveBeenCalled());
   }, 20000);
 
-  it('opens native menus at the button bounds and clears the pressed state after dismissal', async () => {
-    let finish!: () => void;
-    fixture.popup.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
-    render(<InlineMenuBar />);
-    const file = await screen.findByRole('button', { name: 'File' });
-    vi.spyOn(file, 'getBoundingClientRect').mockReturnValue({ left: 10, bottom: 24 } as DOMRect);
-    fireEvent.click(file);
-    expect(fixture.popup).toHaveBeenCalledWith('file', { x: 10, y: 26 });
-    expect(file.getAttribute('aria-pressed')).toBe('true');
-    await act(async () => finish());
-    expect(file.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(screen.getByRole('button', { name: 'Application menu' }));
-    expect(fixture.popup).toHaveBeenLastCalledWith('application-menu', { x: 0, y: 2 });
+  it.each(['win32', 'linux'])('uses one caption-safe application menu on %s', (platform) => {
+    fixture.platform = platform;
+    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={vi.fn()} /></WorkbenchProvider>);
+    expect(screen.getByRole('banner').dataset.platform).toBe(platform);
+    const menu = screen.getByRole('button', { name: 'Application menu' });
+    expect(menu.getAttribute('aria-haspopup')).toBe('menu');
+    expect(menu.closest('[data-slot="start"]')?.firstElementChild).toBe(menu);
+    expect(screen.queryByRole('button', { name: /^(File|View|Playback|Window|Help)$/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
   });
 
-  it('ignores menu results after unmount and reports a failed menu request', async () => {
-    let resolve!: (items: object[]) => void;
-    fixture.getMenus.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
-    const view = render(<InlineMenuBar />);
-    view.unmount();
-    await act(async () => resolve([{ id: 'file', label: 'File' }]));
-    expect(view.container.textContent).toBe('');
+  it('keeps the native macOS menu and traffic-light inset', () => {
+    fixture.platform = 'darwin';
+    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={vi.fn()} /></WorkbenchProvider>);
+    expect(screen.getByRole('banner').dataset.platform).toBe('darwin');
+    expect(screen.getByRole('banner').style.paddingLeft).toBe('78px');
+    expect(screen.queryByRole('button', { name: 'Application menu' })).toBeNull();
+    expect(screen.getByText('⌘K')).toBeTruthy();
+  });
+
+  it('opens the entire native menu once at the button and preserves the editing target', async () => {
+    let finish!: () => void;
+    fixture.popup.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    render(<><input aria-label="Editor" /><ApplicationMenuButton /></>);
+    const editor = screen.getByRole('textbox');
+    const button = screen.getByRole('button', { name: 'Application menu' });
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 8, bottom: 32 } as DOMRect);
+    editor.focus();
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(editor);
+    expect(fixture.popup).toHaveBeenCalledWith('application-menu', { x: 8, y: 34 });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(button);
+    expect(fixture.popup).toHaveBeenCalledOnce();
+    await act(async () => finish());
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('resets the button after a failed menu request and allows retry', async () => {
     const error = new Error('Menu unavailable');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fixture.getMenus.mockRejectedValueOnce(error);
-    render(<InlineMenuBar />);
-    await waitFor(() => expect(log).toHaveBeenCalledWith('[InlineMenuBar]', error));
-    log.mockRestore();
+    try {
+      fixture.popup.mockRejectedValueOnce(error);
+      render(<ApplicationMenuButton />);
+      const button = screen.getByRole('button', { name: 'Application menu' });
+      fireEvent.click(button);
+      await waitFor(() => expect(log).toHaveBeenCalledWith('[castApi] Open application menu failed', error));
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      await act(async () => { fireEvent.click(button); });
+      expect(fixture.popup).toHaveBeenCalledTimes(2);
+    } finally { log.mockRestore(); }
   });
 });

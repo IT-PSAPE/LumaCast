@@ -1,31 +1,21 @@
-import { useState, type KeyboardEvent } from "react";
-import { AppWindow, Check, Circle, DotsThree } from '@phosphor-icons/react';
+import type { KeyboardEvent, MouseEvent } from "react";
+import { DotsThree } from '@phosphor-icons/react';
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
   Banner,
+  Body,
+  Button,
+  Checkbox,
   Label,
   Panel,
   PointContextMenu,
-  Body,
   Progress,
-  Button,
+  cn,
   usePointContextMenu,
   type MenuEntry,
 } from "@lumacast/ui";
-import type {
-  AppState,
-  HostPlatform,
-  SuiteAppDescriptor,
-  SuiteAppId,
-} from "@lumacast/suite";
-import type {
-  OperationSnapshot,
-  SelfUpdateState,
-} from "../../shared/desktop-api";
-import castIcon from "../assets/app-icons/cast.svg";
-import cloudIcon from "../assets/app-icons/cloud.svg";
-import fluxIcon from "../assets/app-icons/flux.svg";
-import streamIcon from "../assets/app-icons/stream.svg";
+import type { AppState, HostPlatform, SuiteAppDescriptor } from "@lumacast/suite";
+import type { OperationSnapshot, SelfUpdateState } from "../../shared/desktop-api";
 import {
   failureAdvice,
   failureHeadline,
@@ -33,58 +23,38 @@ import {
   operationStatusLabel,
   primaryAction,
   revealLabel,
-  unavailableReason,
   type PrimaryActionKind,
 } from "../presentation";
-
-const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
-  cast: castIcon,
-  cloud: cloudIcon,
-  flux: fluxIcon,
-  stream: streamIcon,
-};
-
-function AppIcon({ src }: { src: string | undefined }) {
-  const [failed, setFailed] = useState(false);
-  if (src && !failed) {
-    return <img src={src} alt="" className="size-6 shrink-0" onError={() => setFailed(true)} />;
-  }
-
-  return (
-    <span
-      aria-hidden="true"
-      data-app-icon="placeholder"
-      className="flex size-6 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
-    >
-      <AppWindow className="size-icon-md" />
-    </span>
-  );
-}
+import { AppIcon } from "./app-icon";
 
 interface AppCardProps {
   descriptor: SuiteAppDescriptor;
   state: AppState;
   isSelf: boolean;
+  /** The version shown beside the name: the installed one, or LumaCloud's own. */
+  version: string | null;
   selfUpdate?: SelfUpdateState;
   activeOperation?: OperationSnapshot;
   platform: HostPlatform;
-  /** False in a development build, where LumaCloud's own location is the Electron binary, not an install. */
-  packaged: boolean;
-  /** No connection: Install and Update are disabled and say why. */
+  /** No connection: Install and Update are disabled (the window's offline banner says why). */
   offline?: boolean;
+  /** This card's Check for Updates is running. */
+  checking?: boolean;
+  /** Select mode is on: the card shows a checkbox instead of More actions, and a click ticks it. */
+  selectMode: boolean;
+  /** Whether this app can be ticked at all (released or installed, and not LumaCloud). */
+  selectable: boolean;
   selected: boolean;
   selectionDisabled?: boolean;
   actionPending?: boolean;
   /** Collection shortcuts (select all, clear, delete) for keys pressed anywhere inside the card. */
   onCollectionKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
-  onSelect: (modifiers: SelectionModifiers) => void;
   onToggleSelect: (modifiers: SelectionModifiers) => void;
   onPrimaryAction: (action: PrimaryActionKind) => void;
   onOpen: () => void;
   onReveal: () => void;
-  onOtherVersions: () => void;
+  onVersions: () => void;
   onUninstall: () => void;
-  onReleaseNotes: () => void;
   onCancel: () => void;
   cancelPending?: boolean;
   /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
@@ -95,27 +65,38 @@ interface AppCardProps {
   onDismissOutcome?: () => void;
 }
 
+/** A plain click in select mode toggles; Shift extends a range; Cmd/Ctrl toggles as usual. */
+function toggleModifiers(event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): SelectionModifiers {
+  if (event.shiftKey || event.metaKey || event.ctrlKey) {
+    return { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+  }
+  return { shiftKey: false, metaKey: false, ctrlKey: true };
+}
+
+const INTERACTIVE = "button, a, input, select, textarea, label, [role='checkbox'], [role='menu']";
+
 export function AppCard({
   descriptor,
   state,
   isSelf,
+  version,
   selfUpdate,
   activeOperation,
   platform,
-  packaged,
   offline = false,
+  checking = false,
+  selectMode,
+  selectable,
   selected,
   selectionDisabled = false,
   actionPending = false,
   onCollectionKeyDown,
-  onSelect,
   onToggleSelect,
   onPrimaryAction,
   onOpen,
   onReveal,
-  onOtherVersions,
+  onVersions,
   onUninstall,
-  onReleaseNotes,
   onCancel,
   cancelPending = false,
   outcome,
@@ -124,119 +105,90 @@ export function AppCard({
   onOpenLogs,
   onDismissOutcome,
 }: AppCardProps) {
-  const icon = APP_ICONS[descriptor.id];
-  const primary = primaryAction(
-    state,
-    activeOperation ? [activeOperation] : [],
-    selfUpdate,
-  );
+  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate, checking);
   const menu = usePointContextMenu();
   const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
-  const blockedReason = blockedByOffline
-    ? "Offline. Reconnect to install or update."
-    : primary.action === "none" && !activeOperation
-      ? unavailableReason(state, platform, selfUpdate)
-      : null;
-  const reasonId = `${descriptor.id}-card-reason`;
+  const canToggle = selectMode && selectable && !selectionDisabled;
+  const isTicked = selectMode && selected;
+  const selfDownloading = isSelf && selfUpdate?.status === "downloading";
+
   const menuEntries: MenuEntry[] = [
-    { id: "versions", label: "Other versions…", onSelect: onOtherVersions },
-    ...(state.installed
+    ...(state.installed && !isSelf
       ? [
           { id: "open", label: "Open", onSelect: onOpen },
           { id: "reveal", label: revealLabel(platform), onSelect: onReveal },
         ]
       : []),
-    ...(state.latest
-      ? [{ id: "notes", label: "Release notes", onSelect: onReleaseNotes }]
+    ...(state.releases.length > 0 || state.latest
+      ? [{ id: "versions", label: "Versions and Release Notes…", onSelect: onVersions }]
       : []),
-    ...(state.installed
+    ...(state.installed && !isSelf
       ? [
           { separator: true as const },
-          {
-            id: "uninstall",
-            label: "Uninstall…",
-            danger: true,
-            onSelect: onUninstall,
-          },
+          { id: "uninstall", label: "Uninstall…", danger: true, onSelect: onUninstall },
         ]
       : []),
   ];
-  const selectionModifiers = (event: {
-    shiftKey: boolean;
-    metaKey: boolean;
-    ctrlKey: boolean;
-  }): SelectionModifiers => ({
-    shiftKey: event.shiftKey,
-    metaKey: event.metaKey,
-    ctrlKey: event.ctrlKey,
-  });
+
+  function stopModified(event: MouseEvent<HTMLElement>): boolean {
+    event.stopPropagation();
+    return event.metaKey || event.ctrlKey || event.shiftKey;
+  }
 
   return (
     <Panel
       variant="raised"
       fill={false}
       role="group"
-      aria-label={`${descriptor.productName}${selected ? ", selected" : ""}`}
+      aria-label={`${descriptor.productName}${isTicked ? ", selected" : ""}`}
       tabIndex={0}
       data-app={descriptor.id}
-      data-selected={selected ? "true" : undefined}
-      className={`cursor-pointer ${selected ? "ring-2 ring-brand ring-inset" : ""} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
+      data-selected={isTicked ? "true" : undefined}
+      className={cn(
+        "h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+        canToggle && "cursor-pointer",
+        isTicked && "ring-2 ring-brand ring-inset",
+      )}
       onClick={(event) => {
-        if (selectionDisabled) return;
-        if (
-          event.target instanceof Element &&
-          event.target.closest("button, a, input, select, textarea")
-        )
-          return;
-        onSelect(selectionModifiers(event));
+        if (!canToggle) return;
+        if (event.target instanceof Element && event.target.closest(INTERACTIVE)) return;
+        onToggleSelect(toggleModifiers(event));
       }}
       onKeyDown={(event) => {
-        onCollectionKeyDown?.(event);
-        if (event.defaultPrevented) return;
-        if (selectionDisabled) return;
+        if (selectMode) onCollectionKeyDown?.(event);
+        if (event.defaultPrevented || !canToggle) return;
         if (event.target !== event.currentTarget) return;
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
-        onSelect(selectionModifiers(event));
+        onToggleSelect(toggleModifiers(event));
       }}
     >
       <Panel.Header divided={false}>
         <Panel.HeaderContent>
-          <AppIcon key={icon} src={icon} />
-          <Label.md tone="primary" className="min-w-0 flex-1">{descriptor.productName}</Label.md>
+          <AppIcon app={descriptor.id} />
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <Label.md tone="primary">{descriptor.productName}</Label.md>
+            {version ? <>{" "}<Label.sm tone="muted">{version}</Label.sm></> : null}
+          </span>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          <Button.Icon
-            label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
-            variant="ghost"
-            pressed={selected}
-            disabled={selectionDisabled}
-            onClick={(event) => {
-              event.stopPropagation();
-              const modifiers = selectionModifiers(event);
-              if (
-                !modifiers.shiftKey &&
-                !modifiers.metaKey &&
-                !modifiers.ctrlKey
-              ) {
-                modifiers.ctrlKey = true;
-              }
-              onToggleSelect(modifiers);
-            }}
-          >
-            {/* A check means selected; the empty ring means "can be selected". */}
-            {selected ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}
-          </Button.Icon>
-          {!isSelf ? (
+          {selectMode ? (
+            <Checkbox
+              hideLabel
+              aria-label={`Select ${descriptor.productName}`}
+              checked={isTicked}
+              disabled={!selectable || selectionDisabled}
+              onCheckedChange={() => onToggleSelect({ shiftKey: false, metaKey: false, ctrlKey: true })}
+            />
+          ) : (
             <>
               <Button.Icon
                 label={`More actions for ${descriptor.productName}`}
                 variant="ghost"
                 aria-haspopup="menu"
-                disabled={actionPending}
+                disabled={actionPending || menuEntries.length === 0}
                 onClick={(event) => {
-                  event.stopPropagation();
-                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  if (stopModified(event)) return;
                   const rect = event.currentTarget.getBoundingClientRect();
                   menu.show({
                     clientX: rect.left,
@@ -255,39 +207,25 @@ export function AppCard({
                 onClose={menu.close}
               />
             </>
-          ) : null}
+          )}
         </Panel.HeaderActions>
       </Panel.Header>
-      <Panel.Body padded className="flex flex-col gap-3 pt-0">
-        <Body.sm className="text-tertiary">
-          {descriptor.summary}
-        </Body.sm>
+      <Panel.Body padded className="flex flex-1 flex-col gap-3 pt-0">
+        <Body.sm tone="muted">{descriptor.summary}</Body.sm>
 
-        {state.installed ? (
-          <p className="text-body-sm truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>
-            {isSelf && !packaged ? "Development build" : state.installed.location}
-          </p>
-        ) : null}
-
-        {activeOperation ? (
-          <div className="flex flex-col gap-1.5">
-            <Progress
-              value={activeOperation.progress.percent}
-              label={operationStatusLabel(activeOperation)}
-            />
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-label-sm text-tertiary">
-                {operationStatusLabel(activeOperation)}
-              </span>
+        <div className="mt-auto flex flex-col gap-3">
+          {activeOperation ? (
+            <div className="flex items-center gap-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Label.sm tone="secondary">{operationStatusLabel(activeOperation)}</Label.sm>
+                <Progress size="sm" value={activeOperation.progress.percent} label={operationStatusLabel(activeOperation)} />
+              </div>
               {isCancellable(activeOperation) ? (
                 <Button
-                  variant="ghost"
                   size="sm"
                   disabled={cancelPending}
                   onClick={(event) => {
-                    event.stopPropagation();
-                    if (event.metaKey || event.ctrlKey || event.shiftKey)
-                      return;
+                    if (stopModified(event)) return;
                     onCancel();
                   }}
                 >
@@ -295,73 +233,49 @@ export function AppCard({
                 </Button>
               ) : null}
             </div>
-          </div>
-        ) : (
-          <>
+          ) : selfDownloading ? (
+            <div className="flex flex-col gap-1.5">
+              <Label.sm tone="secondary">
+                {selfUpdate?.percent != null ? `Downloading update ${Math.round(selfUpdate.percent)}%` : "Downloading update"}
+              </Label.sm>
+              <Progress size="sm" value={selfUpdate?.percent ?? null} label="Downloading LumaCloud update" />
+            </div>
+          ) : (
             <Button
-              // Install/Update are the card's call to action.
-              variant={
-                primary.action === "install" || primary.action === "update"
-                  ? "primary"
-                  : "default"
-              }
+              variant={primary.action === "install" || primary.action === "update" || primary.action === "self-install" || primary.action === "self-restart" ? "primary" : "default"}
               fullWidth
-              aria-describedby={blockedReason ? reasonId : undefined}
               disabled={actionPending || primary.action === "none" || blockedByOffline}
               onClick={(event) => {
-                event.stopPropagation();
-                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                if (stopModified(event)) return;
                 onPrimaryAction(primary.action);
               }}
             >
               {primary.label}
             </Button>
-            {blockedReason ? (
-              <p id={reasonId} className="text-body-sm text-tertiary">
-                {blockedReason}
-              </p>
-            ) : null}
-          </>
-        )}
+          )}
 
-        {!activeOperation && outcome?.status === "failed" ? (
-          <Banner tone="error" size="sm">
-            <Banner.Icon />
-            <Banner.Content>
-              <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
-              <Banner.Description>{outcome.error ?? "The operation failed."} {failureAdvice(outcome)}</Banner.Description>
-            </Banner.Content>
-            <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
-            <Banner.Actions>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={retryDisabled}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onRetryOutcome?.();
-                  }}
-                >
+          {!activeOperation && outcome?.status === "failed" ? (
+            <Banner tone="error" size="sm">
+              <Banner.Icon />
+              <Banner.Content>
+                <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
+                <Banner.Description>{[outcome.error ?? "The operation failed.", failureAdvice(outcome)].filter(Boolean).join(" ")}</Banner.Description>
+              </Banner.Content>
+              <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
+              <Banner.Actions>
+                <Button size="sm" disabled={retryDisabled} onClick={(event) => { event.stopPropagation(); onRetryOutcome?.(); }}>
                   Retry
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onOpenLogs?.();
-                  }}
-                >
-                  Open logs
+                <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); onOpenLogs?.(); }}>
+                  Open Logs
                 </Button>
-            </Banner.Actions>
-          </Banner>
-        ) : null}
-        {!activeOperation && outcome?.status === "done" ? (
-          <Body.sm className="text-warning">
-            {outcome.verification?.message ?? "Unverified publisher."}
-          </Body.sm>
-        ) : null}
+              </Banner.Actions>
+            </Banner>
+          ) : null}
+          {!activeOperation && outcome?.status === "done" ? (
+            <Body.sm className="text-warning">{outcome.verification?.message ?? "Unverified publisher."}</Body.sm>
+          ) : null}
+        </div>
       </Panel.Body>
     </Panel>
   );

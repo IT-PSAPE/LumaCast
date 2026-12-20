@@ -5,6 +5,7 @@
 // `shell` effects, and this window's push channels — mirroring
 // apps/flux/main/index.ts's sender-validated `ipcMain.handle` wrapper.
 import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { createSystemFiguresReader } from '@lumacast/desktop';
 import { z } from 'zod';
 import { isSuiteAppId, type AppRelease, type SuiteAppId } from '@lumacast/suite';
 import type {
@@ -13,6 +14,7 @@ import type {
   OperationSnapshot,
   SelfUpdateState,
   SuiteOverview,
+  SystemFigures,
   UninstallOptions,
 } from '../shared/desktop-api';
 import {
@@ -54,6 +56,7 @@ export interface IpcEffects {
   showItemInFolder: (path: string) => void;
   openExternal: (url: string) => Promise<void>;
   openLogs: () => Promise<void>;
+  readSystemFigures: () => Promise<SystemFigures>;
 }
 
 export type IpcHandlerMap = Record<IpcChannel, (...args: unknown[]) => unknown>;
@@ -144,6 +147,8 @@ export function createIpcHandlers(
     [IPC_CHANNELS.installSelfUpdate]: async () => {
       await selfUpdater.installAndRestart();
     },
+
+    [IPC_CHANNELS.systemFigures]: async () => effects.readSystemFigures(),
   };
 }
 
@@ -155,6 +160,7 @@ export interface RegisterIpcOptions {
 
 export function registerIpc(options: RegisterIpcOptions): void {
   const { manager, selfUpdater, getWindow } = options;
+  const readFigures = createSystemFiguresReader({ app });
   const effects: IpcEffects = {
     showItemInFolder: (path) => {
       shell.showItemInFolder(path);
@@ -163,6 +169,10 @@ export function registerIpc(options: RegisterIpcOptions): void {
     openLogs: async () => {
       const failure = await shell.openPath(app.getPath('logs'));
       if (failure) throw new Error(`Could not open the log folder: ${failure}`);
+    },
+    readSystemFigures: async () => {
+      const { cpuPercent, memoryBytes } = await readFigures();
+      return { cpuPercent, memoryBytes };
     },
   };
   const handlers = createIpcHandlers(manager, selfUpdater, effects);

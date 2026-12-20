@@ -49,6 +49,16 @@ function candidateFor(app: SuiteAppDescriptor, release: GitHubRelease): Candidat
   return { version, tag: release.tag_name, legacy, release };
 }
 
+// Notes are shown as text in LumaCloud's Versions dialog; past this length
+// they are cut, so one oversized release body cannot bloat every overview.
+const MAX_RELEASE_NOTES_LENGTH = 10_000;
+
+function releaseNotes(body: string | null | undefined): string | null {
+  const trimmed = body?.trim();
+  if (!trimmed) return null;
+  return trimmed.length > MAX_RELEASE_NOTES_LENGTH ? `${trimmed.slice(0, MAX_RELEASE_NOTES_LENGTH).trimEnd()}…` : trimmed;
+}
+
 /**
  * Parse a GitHub release list into the installable catalog for `app`,
  * newest first. A legacy tag and a per-app tag for the same version both
@@ -74,6 +84,7 @@ export function parseReleaseCatalog(releases: GitHubRelease[], app: SuiteAppDesc
       legacy: candidate.legacy,
       publishedAt: candidate.release.published_at,
       notesUrl: candidate.release.html_url,
+      notes: releaseNotes(candidate.release.body),
       assets: candidate.release.assets.map((asset) => ({
         name: asset.name,
         browser_download_url: asset.browser_download_url,

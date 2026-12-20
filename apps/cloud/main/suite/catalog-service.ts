@@ -46,6 +46,9 @@ const githubReleaseSchema = z.object({
   prerelease: z.boolean(),
   published_at: z.string().nullable(),
   html_url: z.string(),
+  // Shown in the Versions dialog. Optional so a cache written before notes
+  // were kept still loads (its releases simply have no notes).
+  body: z.string().nullable().optional(),
   assets: z.array(githubAssetSchema),
 });
 

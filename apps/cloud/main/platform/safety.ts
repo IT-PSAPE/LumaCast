@@ -15,8 +15,10 @@ export type PathStyle = 'posix' | 'win32';
  * reaching outside an install location, a Cloud-owned staging dir, or a
  * managed app's own user-data/updater-cache dir.
  */
-export function assertInside(base: string, target: string, style: PathStyle = 'posix'): void {
-  const p = style === 'win32' ? path.win32 : path.posix;
+export function assertInside(base: string, target: string, style?: PathStyle): void {
+  // Downloads and startup cleanup build paths with the host's path.join.
+  // Adapters can still request a specific platform when working with foreign paths.
+  const p = style ? path[style] : path;
   const normalizedBase = p.normalize(base);
   const normalizedTarget = p.normalize(target);
   const baseWithSep = normalizedBase.endsWith(p.sep) ? normalizedBase : normalizedBase + p.sep;
@@ -38,7 +40,7 @@ export function assertNotSelf(app: SuiteAppDescriptor): void {
 }
 
 /** Like `assertInside`, passing when `target` is inside any one of `bases`. */
-export function assertInsideAny(bases: readonly string[], target: string, style: PathStyle = 'posix'): void {
+export function assertInsideAny(bases: readonly string[], target: string, style?: PathStyle): void {
   for (const base of bases) {
     try {
       assertInside(base, target, style);

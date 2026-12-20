@@ -25,6 +25,8 @@ Use **Control** for these defaults even on Mac. With no destinations selected, s
 
 ## In the app
 
+On Windows and Linux, open **Application menu** at the top left for File, Edit, View, Playback, Window and Help. On macOS, use the system menu bar.
+
 | Keys | Action |
 | --- | --- |
 | Mod+, · Mod+/ · Mod+K | Settings · Shortcuts · Command palette |

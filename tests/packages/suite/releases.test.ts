@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, isSafeArtifactName, selectInstallArtifact, suiteApp } from '@lumacast/suite';
-import type { AppRelease, UpdateMetadata } from '@lumacast/suite';
+import { compareVersions, isSafeArtifactName, parseReleaseCatalog, selectInstallArtifact, suiteApp } from '@lumacast/suite';
+import type { AppRelease, GitHubRelease, UpdateMetadata } from '@lumacast/suite';
 
 describe('release selection', () => {
   it('orders Flux revisions while rejecting revisions for stable-only apps', () => {
@@ -15,7 +15,7 @@ describe('release selection', () => {
     const name = 'LumaCast-1.2.3-x64-win.exe';
     const release: AppRelease = {
       app: 'cast', version: '1.2.3', tag: 'cast-v1.2.3', legacy: false,
-      publishedAt: null, notesUrl: '', assets: [{ name, size: 20, browser_download_url: 'https://example.invalid/installer' }],
+      publishedAt: null, notesUrl: '', notes: null, assets: [{ name, size: 20, browser_download_url: 'https://example.invalid/installer' }],
     };
     const metadata: UpdateMetadata = {
       version: '1.2.3', path: name, sha512: 'digest', releaseDate: null,
@@ -23,5 +23,28 @@ describe('release selection', () => {
     };
     expect(() => selectInstallArtifact({ app: suiteApp('cast'), release, metadata, platform: 'win32', arch: 'x64' }))
       .toThrow(/size mismatch/);
+  });
+});
+
+describe('release notes', () => {
+  const release = (tag: string, body?: string | null): GitHubRelease => ({
+    tag_name: tag, draft: false, prerelease: false, published_at: '2026-12-18T10:00:00Z',
+    html_url: `https://github.com/IT-PSAPE/LumaCast/releases/tag/${tag}`, body,
+    assets: [{ name: 'latest-mac.yml', browser_download_url: 'https://example.invalid/latest-mac.yml', size: 1 }],
+  });
+
+  it('keeps each release body as its notes, and none for an empty or missing body', () => {
+    const releases = parseReleaseCatalog([
+      release('cast-v0.1.27', '## What\'s new\n\n- Faster start-up\n'),
+      release('cast-v0.1.26', '   '),
+      release('cast-v0.1.20'),
+    ], suiteApp('cast'));
+    expect(releases.map((entry) => entry.notes)).toEqual(["## What's new\n\n- Faster start-up", null, null]);
+  });
+
+  it('cuts an oversized body', () => {
+    const [entry] = parseReleaseCatalog([release('cast-v0.1.27', 'x'.repeat(50_000))], suiteApp('cast'));
+    expect(entry?.notes?.length).toBe(10_001);
+    expect(entry?.notes?.endsWith('…')).toBe(true);
   });
 });

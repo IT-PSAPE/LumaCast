@@ -21,6 +21,7 @@ export const IPC_CHANNELS = {
   openLogs: 'cloud-open-logs',
   checkForSelfUpdate: 'cloud-check-for-update',
   installSelfUpdate: 'cloud-install-update',
+  systemFigures: 'cloud-system-figures',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -29,6 +30,8 @@ export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 export const OVERVIEW_CHANGE_CHANNEL = 'suite-overview-change';
 /** Pushed on every operation progress or status change. */
 export const OPERATION_CHANGE_CHANNEL = 'suite-operation-change';
+/** Pushed when the application menu asks the renderer to open something (Settings…). */
+export const MENU_COMMAND_CHANNEL = 'cloud-menu-command';
 
 /** Channels the renderer invokes, in the order main registers them. */
 export const INVOKED_CHANNELS: readonly IpcChannel[] = Object.values(IPC_CHANNELS);

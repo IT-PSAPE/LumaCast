@@ -3,7 +3,7 @@ import { useObservabilityPort } from './observability-port';
 import { NDI_OUTPUT_NAMES, ndiOutputRecord, type NdiDiagnostics, type NdiOutputConfig, type NdiOutputConfigMap, type NdiOutputName, type NdiOutputState } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
 import { useAppStore, useShallow, type AppStoreState } from './app-store';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 import {
   deriveNdiOutputStatus,
   ndiOutputStatusFromKey,
@@ -61,9 +61,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [setSystemPref]);
 
-  // Apply theme attribute to document root.
+  // The title bar and native controls must follow the same resolved preference,
+  // including when the app's explicit theme differs from the operating system.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', resolvedTheme);
+    if (castApi.platform === 'win32' || castApi.platform === 'linux') {
+      void guarded('Update window theme', () => castApi.setWindowTheme(resolvedTheme));
+    }
   }, [resolvedTheme]);
 
   // NDI diagnostics + output state subscriptions.
