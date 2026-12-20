@@ -15,6 +15,10 @@ describe('Stream status summary', () => {
       .toEqual({ text: 'Reconnecting', tone: 'warning' });
     expect(summarizeStreamActivity({ ...idle, streamStatus: { state: 'live' } }))
       .toEqual({ text: 'Live · stream healthy', tone: 'success' });
+    for (const history of [{ droppedFrames: 1 }, { repeatedFrames: 1 }]) {
+      expect(summarizeStreamActivity({ ...idle, streamStatus: { state: 'live', ...history } }))
+        .toEqual({ text: 'Live', tone: 'success' });
+    }
     expect(summarizeStreamActivity({ ...idle, streamStatus: { state: 'live' }, streamUnhealthy: true }))
       .toEqual({ text: 'Live · stream unstable', tone: 'warning' });
   });

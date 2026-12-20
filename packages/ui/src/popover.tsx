@@ -128,4 +128,4 @@ function Content({ children, placement = 'bottom', offset = 4, className, axisLo
 }
 
 /** Non-modal floating surface. Compose `Root`, an optional `Trigger`, and `Content`. */
-export const Popover = Object.assign(Root, { Root, Trigger, Content });
+export const Popover = Object.assign(Root, { Root, Trigger, Content, Title: BasePopover.Title });

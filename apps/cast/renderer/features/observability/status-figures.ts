@@ -22,6 +22,10 @@ export interface PublishedStreamFigures {
   bitrateKbps?: number | null;
   droppedFrames?: number | null;
   droppedPercent?: number | null;
+  /** Missed NDI send intervals and the highest encoder repetition count among live destinations. */
+  captureMissedFrames?: number;
+  ndiMissedFrames?: number;
+  repeatedFrames?: number;
   /** Free space of the recording volume. Left out of the bar when absent. */
   diskFreeBytes?: number | null;
 }
@@ -147,7 +151,7 @@ function useOnline(): boolean {
 }
 
 /** Everything the status bar's `StatusFigures` shows. Figures not measured yet are `undefined`. */
-export function useStatusFigures(): StatusFiguresProps {
+export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'ndiMissedFrames' | 'repeatedFrames' | 'captureMissedFrames'> {
   const [system, setSystem] = useState<SystemFigures | null>(null);
   const [fps, setFps] = useState<number | null>(null);
   const online = useOnline();
@@ -161,6 +165,9 @@ export function useStatusFigures(): StatusFiguresProps {
     bitrateKbps: published?.bitrateKbps,
     droppedFrames: published?.droppedFrames,
     droppedPercent: published?.droppedPercent,
+    captureMissedFrames: published?.captureMissedFrames,
+    repeatedFrames: published?.repeatedFrames,
+    ndiMissedFrames: published?.ndiMissedFrames,
     cpuPercent: system?.cpuPercent,
     memoryBytes: system?.memoryBytes,
     diskFreeBytes: published?.diskFreeBytes ?? system?.diskFreeBytes,
