@@ -3,7 +3,7 @@ import { Button, Select, TextField, type MenuEntry } from '@lumacast/ui';
 import type { RecordingContainer, StreamProject, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
 import { updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
 import { formatElapsed } from '../../shared/format-elapsed';
-import { ndiOutputFrameRate, ndiOutputSize } from '../../output/ndi-media';
+import { ndiFormatFps, ndiOutputFormat, sameNdiOutputFormat, type NdiOutputFormat } from '../../output/ndi-media';
 import { ChannelCard, type ChannelState } from './channel-card';
 import { CHANNEL_ICONS } from './channel-icons';
 import { ChannelRunActions } from './channel-run-actions';
@@ -88,6 +88,7 @@ export interface NdiChannelCardProps {
   starting: boolean;
   stopping: boolean;
   output?: Pick<StreamProject['output'], 'width' | 'height' | 'frameRate'>;
+  activeFormat?: NdiOutputFormat | null;
   onStart(name: string): void;
   onStop(): void;
   onRemove?: () => void;
@@ -98,12 +99,12 @@ export interface NdiChannelCardProps {
 const NDI_AUDIO_TRACK = 1;
 
 /** The NDI channel: the sender name, start and stop. */
-export function NdiChannelCard({ name, onNameChange, unavailable = false, inUse = false, sending, starting, stopping, output, onStart, onStop, onRemove, error }: NdiChannelCardProps) {
+export function NdiChannelCard({ name, onNameChange, unavailable = false, inUse = false, sending, starting, stopping, output, activeFormat, onStart, onStop, onRemove, error }: NdiChannelCardProps) {
   const busy = sending || starting || stopping;
   const runState: ChannelState = unavailable || inUse ? 'disconnected' : sending ? 'live' : busy ? 'connecting' : 'ready';
   const state: ChannelState = error && runState === 'ready' ? 'failed' : runState;
-  const size = output ? ndiOutputSize(output.width, output.height) : null;
-  const detail = sending && output && size ? `${size.height}p${ndiOutputFrameRate(output.frameRate)} · Track ${NDI_AUDIO_TRACK}` : '';
+  const needsRestart = Boolean(sending && activeFormat && output && !sameNdiOutputFormat(activeFormat, ndiOutputFormat(output)));
+  const detail = sending && activeFormat ? `${activeFormat.width} × ${activeFormat.height} · ${ndiFormatFps(activeFormat)} FPS · Track ${NDI_AUDIO_TRACK}` : '';
   const trimmed = name.trim();
   const badge = unavailable || inUse ? 'Unavailable' : sending ? 'Sending' : stopping ? 'Stopping' : starting ? 'Starting' : undefined;
   return (
@@ -118,6 +119,7 @@ export function NdiChannelCard({ name, onNameChange, unavailable = false, inUse 
         </ChannelCard.Actions>
       </>}
       {inUse ? <ChannelCard.Detail>Stream NDI is in use by another output.</ChannelCard.Detail> : error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
+      {needsRestart && <ChannelCard.Detail>Restart NDI to apply the Program format.</ChannelCard.Detail>}
     </ChannelCard.Root>
   );
 }

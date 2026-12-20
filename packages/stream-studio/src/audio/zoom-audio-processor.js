@@ -14,7 +14,10 @@ class ZoomPcm16Processor extends AudioWorkletProcessor {
     };
   }
 
-  process(inputs) {
+  process(inputs, outputs) {
+    // The node stays connected to the destination so Chromium keeps it running.
+    // Its input is sent over the media port and must never be monitored here.
+    for (const channel of outputs[0] ?? []) channel.fill(0);
     const input = inputs[0];
     const left = input?.[0];
     const right = input?.[1] ?? left;

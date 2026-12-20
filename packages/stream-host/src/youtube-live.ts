@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import type { StreamOutputSettings, YouTubeAccount, YouTubeBroadcast, YouTubeBroadcastDraft, YouTubeLiveDetails, YouTubeLiveNotice } from '@lumacast/stream-model';
+import { youtubeStreamProfile, youtubeStreamSettings, type StreamOutputSettings, type YouTubeAccount, type YouTubeBroadcast, type YouTubeBroadcastDraft, type YouTubeLiveDetails, type YouTubeLiveNotice } from '@lumacast/stream-model';
 import type { StreamOutput } from './stream-output';
 import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
@@ -53,7 +53,7 @@ interface YouTubeStreamResource {
       }>;
     };
   };
-  cdn?: { ingestionInfo?: { rtmpsIngestionAddress?: string; streamName?: string } };
+  cdn?: { frameRate?: string; resolution?: string; ingestionInfo?: { rtmpsIngestionAddress?: string; streamName?: string } };
 }
 
 interface YouTubeVideoResource {
@@ -396,8 +396,7 @@ export class YouTubeLiveService {
 
     let streamId = broadcast.contentDetails?.boundStreamId;
     if (!streamId) {
-      const frameRate = settings.frameRate > 30 ? '60fps' : '30fps';
-      const resolution = settings.height >= 2160 ? '2160p' : settings.height >= 1440 ? '1440p' : settings.height >= 1080 ? '1080p' : settings.height >= 720 ? '720p' : settings.height >= 480 ? '480p' : '360p';
+      const { cdnFrameRate: frameRate, resolution } = youtubeStreamProfile(settings);
       const stream = await this.apiRequest<YouTubeStreamResource>('liveStreams?part=id,snippet,cdn,contentDetails', {
         method: 'POST',
         signal,
@@ -420,8 +419,11 @@ export class YouTubeLiveService {
     signal.throwIfAborted();
     const stream = streamResponse.items?.[0];
     if (!stream) throw new Error('The selected YouTube stream ingest details could not be loaded.');
+    if (stream.cdn?.frameRate === '60fps' && settings.height < 720) {
+      throw new Error('This YouTube stream requires at least 720p for 60fps ingest. Select a higher output resolution or another stream.');
+    }
     const destination = this.ingestDestination(stream);
-    const outputId = this.output.start(destination, this.youtubeSettings(settings), 'youtube', 'external');
+    const outputId = this.output.start(destination, this.youtubeSettings(settings, stream.cdn?.frameRate), 'youtube', 'external');
     this.broadcastsByOutput.set(outputId, broadcastId);
     this.monitorTransition(outputId, broadcastId, streamId, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails?.monitorStream?.enableMonitorStream !== false);
     return outputId;
@@ -646,9 +648,9 @@ export class YouTubeLiveService {
     return buildIngestDestination(info.rtmpsIngestionAddress, info.streamName);
   }
 
-  private youtubeSettings(settings: StreamOutputSettings): StreamOutputSettings {
+  private youtubeSettings(settings: StreamOutputSettings, boundFrameRate?: string): StreamOutputSettings {
     // YouTube recommends a two second keyframe interval and allows at most four.
-    return { ...settings, keyframeIntervalSeconds: Math.min(settings.keyframeIntervalSeconds, 4) };
+    return { ...youtubeStreamSettings(settings, boundFrameRate), keyframeIntervalSeconds: Math.min(settings.keyframeIntervalSeconds, 4) };
   }
 
   private async completeBroadcastWithDeadline(broadcastId: string, transitionAttempted: boolean): Promise<void> {

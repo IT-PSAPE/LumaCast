@@ -4,6 +4,7 @@ import { captureTargetForOption, hasWindowCaptureAudioIntent, type CaptureAudioM
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamProject, StreamSource } from '@lumacast/stream-model';
 import { createSource } from '../../shared/source-factory';
 import { CaptureOperationCancelled } from './capture-support';
+import { adjustGrantedDesktopFrameRate, desktopVideoConstraints, rememberDesktopFrameRate } from './desktop-frame-rate';
 
 /** Pure and narrowly scoped steps of the "add / reconnect desktop capture" flow, kept apart from React state. */
 export type PickerKind = 'screen' | 'window' | 'audio';
@@ -130,7 +131,7 @@ export async function acquireDesktopStream(request: DesktopStreamRequest): Promi
   const { option, pickerKind, captureAudio, frameRate, cursorMode, prepare, isCancelled } = request;
   const rate = pickerKind === 'audio' ? 1 : frameRate;
   const mediaRequest = navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: rate, max: rate }, cursor: cursorMode } as MediaTrackConstraints,
+    video: desktopVideoConstraints(rate, cursorMode),
     audio: captureAudio,
   });
   void mediaRequest.catch(() => undefined);
@@ -139,7 +140,9 @@ export async function acquireDesktopStream(request: DesktopStreamRequest): Promi
     if (isCancelled()) throw new CaptureOperationCancelled();
     const stream = await mediaRequest;
     if (isCancelled()) throw new CaptureOperationCancelled();
-    return stream;
+    if (pickerKind !== 'audio') await adjustGrantedDesktopFrameRate(stream, rate, cursorMode, () => !isCancelled());
+    if (isCancelled()) throw new CaptureOperationCancelled();
+    return rememberDesktopFrameRate(stream, rate, cursorMode);
   } catch (error) {
     // Preparation can fail after Chromium has already produced a stream.
     void mediaRequest.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);

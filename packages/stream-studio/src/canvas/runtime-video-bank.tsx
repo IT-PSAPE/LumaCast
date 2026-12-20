@@ -31,7 +31,7 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, p
   onMediaPlaybackState: (sourceId: string, element: HTMLMediaElement | null) => void;
   onPreviewMediaElement?: (sourceId: string, element: HTMLMediaElement | null) => void;
   onPreviewMediaPlaybackState?: (sourceId: string, state: PreviewMediaPlaybackState) => void;
-  onBrowserElement: (sourceId: string, element: HTMLImageElement) => void;
+  onBrowserElement: (sourceId: string, element: HTMLImageElement) => () => void;
   onSourceStatus?: (sourceId: string, status: SourceStatus) => void;
 }) {
   const runtimeSources = new Map<string, RuntimeSource>();
@@ -81,7 +81,7 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, p
 function StageBrowser({ source, elements, onBrowserElement, onSourceStatus }: {
   source: RuntimeSource;
   elements: Map<string, HTMLImageElement>;
-  onBrowserElement: (sourceId: string, element: HTMLImageElement) => void;
+  onBrowserElement: (sourceId: string, element: HTMLImageElement) => () => void;
   onSourceStatus?: (sourceId: string, status: SourceStatus) => void;
 }) {
   const onBrowserElementRef = useRef(onBrowserElement);
@@ -92,27 +92,11 @@ function StageBrowser({ source, elements, onBrowserElement, onSourceStatus }: {
     const image = new Image();
     elements.set(source.id, image);
     image.dataset.sourceUnavailable = 'true';
-    image.onload = () => {
-      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-        image.dataset.browserFrameWidth = String(image.naturalWidth);
-        image.dataset.browserFrameHeight = String(image.naturalHeight);
-      }
-      image.dataset.sourceUnavailable = 'false';
-      onSourceStatusRef.current?.(source.id, { state: 'ready' });
-    };
-    image.onerror = () => {
-      image.dataset.sourceUnavailable = 'true';
-      onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'The browser source could not provide a frame.' });
-    };
     onSourceStatusRef.current?.(source.id, { state: 'starting' });
-    onBrowserElementRef.current(source.id, image);
+    const dispose = onBrowserElementRef.current(source.id, image);
     return () => {
+      dispose();
       if (elements.get(source.id) === image) elements.delete(source.id);
-      const frameUrl = image.dataset.browserFrameUrl;
-      if (frameUrl) URL.revokeObjectURL(frameUrl);
-      image.onload = null;
-      image.onerror = null;
-      image.src = '';
     };
   }, [source.id, elements]);
   return null;

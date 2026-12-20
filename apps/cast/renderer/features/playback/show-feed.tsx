@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BindingProvider, SceneOutputStage } from '@lumacast/canvas';
 import type { RenderScene, SceneSurface } from '@lumacast/composition';
 import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH } from '@lumacast/protocol';
@@ -8,7 +8,6 @@ import { openProgramAudioFeed } from '../../runtime/ndi-audio-capture';
 import { useProgramOutput } from './use-program-output';
 import { useLiveBindingValue, useProgramBindingValue, useStageBindingValue, useStageScene } from './use-stage-scene';
 
-const FRAME_RATE = 30;
 // A still slide never repaints, and a page that joins a capture late would stay black until it did.
 const STILL_REPAINT_MS = 1000;
 const AUDIO_RETRY_MS = 5000;
@@ -40,14 +39,24 @@ function StageFeed({ channel }: { channel: OutputChannel }) {
 }
 
 function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene: RenderScene; surface: SceneSurface }) {
-  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const mirror = useRef<(() => void) | null>(null);
+  const present = useCallback((canvas: HTMLCanvasElement) => {
+    canvasRef.current = canvas;
+    mirror.current?.();
+  }, []);
+  const subscribe = useCallback((_canvas: HTMLCanvasElement, draw: () => void) => {
+    mirror.current = draw;
+    return () => { mirror.current = null; };
+  }, []);
   const [redrawVersion, setRedrawVersion] = useState(0);
   const [stream, setStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
-    const canvas = hostRef.current?.querySelector('canvas');
-    if (!canvas) return;
-    const captured = canvas.captureStream(FRAME_RATE);
+    const canvas = canvasRef.current;
+    if (!canvas || channel.destination.kind !== 'stream') return;
+    // Let each new Konva paint drive the feed, including high-rate video.
+    const captured = canvas.captureStream();
     setStream(captured);
     const repaint = window.setInterval(() => setRedrawVersion((version) => version + 1), STILL_REPAINT_MS);
     return () => {
@@ -55,14 +64,14 @@ function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene
       for (const track of captured.getTracks()) track.stop();
       setStream(null);
     };
-  }, []);
+  }, [channel.destination.kind]);
 
-  useDisplayOutput(channel, stream);
+  useDisplayOutput(channel, canvasRef, subscribe);
   useStreamFeed(channel, stream);
 
   return (
-    <div ref={hostRef} aria-hidden="true" className="pointer-events-none fixed -left-px -top-px size-px overflow-hidden opacity-0">
-      <SceneOutputStage scene={scene} surface={surface} width={NDI_OUTPUT_WIDTH} height={NDI_OUTPUT_HEIGHT} pixelRatio={1} redrawVersion={redrawVersion} />
+    <div aria-hidden="true" className="pointer-events-none fixed -left-px -top-px size-px overflow-hidden opacity-0">
+      <SceneOutputStage onFrame={present} scene={scene} surface={surface} width={NDI_OUTPUT_WIDTH} height={NDI_OUTPUT_HEIGHT} pixelRatio={1} redrawVersion={redrawVersion} />
     </div>
   );
 }

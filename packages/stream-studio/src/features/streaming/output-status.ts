@@ -21,11 +21,8 @@ export function aggregateOutputStatuses(statuses: Record<string, StreamRuntimeSt
   const values = Object.values(statuses);
   const live = values.find((value) => value.state === 'live');
   if (live) {
-    // Each destination has its own encoder; surface the worst drop count rather than the first destination's.
-    const dropped = values.reduce<number | undefined>((worst, value) => (
-      value.state === 'live' && value.droppedFrames !== undefined ? Math.max(worst ?? 0, value.droppedFrames) : worst
-    ), undefined);
-    return dropped === undefined ? live : { ...live, droppedFrames: dropped };
+    // Keep the rate and start time associated with the encoder that reported the most drops.
+    return values.reduce((worst, value) => value.state === 'live' && (value.droppedFrames ?? 0) > (worst.droppedFrames ?? 0) ? value : worst, live);
   }
   return values.find((value) => value.state === 'connecting')
     ?? values.find((value) => value.state === 'error')

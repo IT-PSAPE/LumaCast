@@ -1,7 +1,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 // Minimal ABI surface used by the addon. Everything stays in this process.
@@ -38,6 +43,8 @@ struct Receiver {
   std::vector<uint8_t> video;
   std::vector<float> audio;
 };
+struct Sender { std::string name; };
+struct SendCreate { const char* name; const char* groups; bool clockVideo; bool clockAudio; };
 
 std::mutex mutex;
 std::condition_variable ready;
@@ -52,20 +59,46 @@ extern "C" {
 void* napi_register_module_v1(void*, void* exports) { return exports; }
 bool NDIlib_initialize() { return true; }
 void NDIlib_destroy() {}
-void* NDIlib_send_create(const void*) { return &video; }
-void NDIlib_send_destroy(void*) {}
+void* NDIlib_send_create(const void* config) { return new Sender{static_cast<const SendCreate*>(config)->name}; }
+void NDIlib_send_destroy(void* sender) { delete static_cast<Sender*>(sender); }
+int32_t NDIlib_send_get_no_connections(void*, uint32_t) { return 1; }
 void* NDIlib_recv_create_v3(const void*) { return new Receiver; }
 void NDIlib_recv_destroy(void* receiver) { delete static_cast<Receiver*>(receiver); }
 
-void NDIlib_send_send_video_v2(void*, const Video* frame) {
+void NDIlib_send_send_video_v2(void* sender, const Video* frame) {
+  // Optional test gate proves audio can be submitted while video is stalled.
+  const char* selected = std::getenv("LUMACAST_TEST_NDI_VIDEO_SENDER");
+  if (const char* entered = std::getenv("LUMACAST_TEST_NDI_VIDEO_ENTERED"); entered
+      && (!selected || static_cast<Sender*>(sender)->name == selected)) {
+    std::ofstream(entered).put('1');
+    if (const char* ms = std::getenv("LUMACAST_TEST_NDI_VIDEO_DELAY_MS")) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(ms)));
+    } else {
+      const char* release = std::getenv("LUMACAST_TEST_NDI_VIDEO_RELEASE");
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (release && !std::ifstream(release).good() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      if (release && !std::ifstream(release).good()) {
+        if (const char* timeout = std::getenv("LUMACAST_TEST_NDI_VIDEO_TIMEOUT")) std::ofstream(timeout).put('1');
+      }
+    }
+  }
   std::lock_guard<std::mutex> lock(mutex);
   video = *frame;
   videoBytes.assign(frame->data, frame->data + frame->stride * frame->height);
+  constexpr uint32_t rgba = 'R' | ('G' << 8) | ('B' << 16) | ('A' << 24);
+  constexpr uint32_t rgbx = 'R' | ('G' << 8) | ('B' << 16) | ('X' << 24);
+  if (video.fourcc == rgba || video.fourcc == rgbx) {
+    for (size_t i = 0; i < videoBytes.size(); i += 4) std::swap(videoBytes[i], videoBytes[i + 2]);
+    video.fourcc = 'B' | ('G' << 8) | ('R' << 16) | ((video.fourcc == rgba ? 'A' : 'X') << 24);
+  }
   hasVideo = true;
   ready.notify_all();
 }
 
 void NDIlib_send_send_audio_v2(void*, const AudioV2* frame) {
+  if (const char* entered = std::getenv("LUMACAST_TEST_NDI_AUDIO_ENTERED")) std::ofstream(entered).put('1');
   std::lock_guard<std::mutex> lock(mutex);
   audio = *frame;
   audioSamples.assign(frame->data, frame->data + frame->channels * frame->samples);

@@ -23,6 +23,7 @@ vi.mock('@lumacast/stream-studio', async () => {
   const { createElement } = await import('react');
   return {
     useStreamStudio: () => fixture.studio,
+    subscribeToCanvasFrames: vi.fn(),
     useWorkbenchContext: () => fixture.workbench,
     PreviewOutputCanvas: ({ ref }: { ref: React.Ref<HTMLCanvasElement> }) => createElement('canvas', { ref, 'aria-label': 'Preview output' }),
   };
@@ -86,26 +87,27 @@ describe('Stream output routes', () => {
     ]);
   });
 
-  it('captures Program at committed rate and Preview at draft rate, releasing tracks and windows', () => {
-    const stopProgram = vi.fn();
-    const stopPreview = vi.fn();
-    fixture.capture.mockReturnValueOnce({ getTracks: () => [{ stop: stopProgram }] })
-      .mockReturnValueOnce({ getTracks: () => [{ stop: stopPreview }] });
+  it('mirrors Program and shares one full-resolution Preview across displays, releasing only closed outputs', () => {
     const closeProgram = vi.fn();
     const closePreview = vi.fn();
-    fixture.open.mockReturnValueOnce({ close: closeProgram }).mockReturnValueOnce({ close: closePreview });
-    const channels = [channel('program', 'stream-program', display), channel('preview', 'stream-preview', display)];
-    useOutputChannelsStore.setState({ channels, activeIds: new Set(['program', 'preview']) });
+    const closeOther = vi.fn();
+    fixture.open.mockReturnValueOnce({ close: closeProgram }).mockReturnValueOnce({ close: closePreview }).mockReturnValueOnce({ close: closeOther });
+    const channels = [channel('program', 'stream-program', display), channel('preview', 'stream-preview', display), channel('other', 'stream-preview', display)];
+    useOutputChannelsStore.setState({ channels, activeIds: new Set(['program', 'preview', 'other']) });
     const view = render(<StreamOutputs />);
-    expect(view.getByLabelText('Preview output')).toBeTruthy();
-    expect(fixture.capture.mock.calls).toEqual([[60], [30]]);
-    expect(fixture.open.mock.calls.map(([args]) => args.channelId)).toEqual(['program', 'preview']);
-    expect(useOutputChannelsStore.getState().reports).toEqual({ program: { kind: 'live' }, preview: { kind: 'live' } });
+    const preview = view.getByLabelText('Preview output');
+    expect(fixture.capture).not.toHaveBeenCalled();
+    expect(fixture.open.mock.calls.map(([args]) => args.channelId)).toEqual(['program', 'preview', 'other']);
+    expect(fixture.open.mock.calls.map(([args]) => args.canvas)).toEqual([fixture.studio.programCanvasRef.current, preview, preview]);
+    expect(useOutputChannelsStore.getState().reports).toEqual({ program: { kind: 'live' }, preview: { kind: 'live' }, other: { kind: 'live' } });
+    act(() => useOutputChannelsStore.getState().setActive('preview', false));
+    expect(closePreview).toHaveBeenCalledOnce();
+    expect(view.getByLabelText('Preview output')).toBe(preview);
+    expect(closeOther).not.toHaveBeenCalled();
     view.unmount();
-    expect(stopProgram).toHaveBeenCalledOnce();
-    expect(stopPreview).toHaveBeenCalledOnce();
     expect(closeProgram).toHaveBeenCalledOnce();
     expect(closePreview).toHaveBeenCalledOnce();
+    expect(closeOther).toHaveBeenCalledOnce();
     expect(useOutputChannelsStore.getState().reports).toEqual({});
   });
 

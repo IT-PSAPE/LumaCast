@@ -14,6 +14,7 @@ interface RecordingFile {
   writeQueue: Promise<void>;
   writeError: Error | null;
   offset: number;
+  safeToRelease: boolean;
 }
 
 interface RecordingSession {
@@ -23,11 +24,13 @@ interface RecordingSession {
   closing: boolean;
   closePromise: Promise<string> | null;
   abortPromise: Promise<void> | null;
+  abandonment: AbortController;
   finalization: AbortController | null;
   lastCopyProgress?: number;
 }
 
 const EXTENSIONS: Record<RecordingContainer, string> = { webm: 'webm', mkv: 'mkv', mp4: 'mp4' };
+const RECORDING_IO_TIMEOUT_MS = 10_000;
 
 function decodeRecordingSettings(value: unknown): RecordingOutputSettings {
   if (!value || typeof value !== 'object') throw new Error('Invalid recording output settings.');
@@ -106,7 +109,7 @@ export class RecordingStore {
       this.reservedFinalPaths.delete(this.finalPathKey(finalPath));
       throw error;
     }
-    this.sessions.set(id, { finalPath, settings, files, closing: false, closePromise: null, abortPromise: null, finalization: null });
+    this.sessions.set(id, { finalPath, settings, files, closing: false, closePromise: null, abortPromise: null, abandonment: new AbortController(), finalization: null });
     return { id, name: path.basename(finalPath) };
   }
 
@@ -124,14 +127,24 @@ export class RecordingStore {
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Recording chunk is too large.');
     const chunk = Buffer.from(bytes);
     const operation = file.writeQueue.then(async () => {
+      if (session.abandonment.signal.aborted) throw new Error('Recording was preserved for recovery.');
       if (file.writeError) throw file.writeError;
       let written = 0;
-      while (written < chunk.byteLength) {
-        const result = await file.handle.write(chunk, written, chunk.byteLength - written, file.offset + written);
-        if (result.bytesWritten === 0) throw new Error('Recording file stopped accepting data.');
-        written += result.bytesWritten;
+      try {
+        while (written < chunk.byteLength) {
+          const result = await file.handle.write(chunk, written, chunk.byteLength - written, file.offset + written);
+          if (session.abandonment.signal.aborted) throw new Error('Recording was preserved for recovery.');
+          if (result.bytesWritten === 0) throw new Error('Recording file stopped accepting data.');
+          written += result.bytesWritten;
+        }
+        file.offset += written;
+      } catch (error) {
+        // A write may have reached disk before it failed or cancellation was
+        // observed. Recover only complete chunks, ending at the committed offset.
+        try { await file.handle.truncate(file.offset); }
+        catch { file.safeToRelease = false; }
+        throw error;
       }
-      file.offset += written;
     });
     // Keep the queue handled even when the caller handles the separate operation.
     // Retain the first failure so close cannot publish an incomplete recording.
@@ -193,9 +206,13 @@ export class RecordingStore {
     this.cancelFinalizations();
   }
 
-  async abort(id: string): Promise<void> {
+  async abort(id: string, preserve = false): Promise<void> {
     const session = this.sessions.get(id);
     if (!session) return;
+    if (preserve) {
+      this.preserveSession(id, session);
+      return;
+    }
     if (session.abortPromise) return session.abortPromise;
     if (session.closePromise) {
       await session.closePromise.catch(() => undefined);
@@ -203,15 +220,50 @@ export class RecordingStore {
     }
     session.closing = true;
     session.abortPromise = (async () => {
-      await Promise.all([...session.files.values()].map(async (file) => {
+      const cleanup = Promise.all([...session.files.values()].map(async (file) => {
         await file.writeQueue;
         await file.handle.close().catch(() => undefined);
-        await rm(file.path, { force: true }).catch(() => undefined);
+        if (!session.abandonment.signal.aborted) await rm(file.path, { force: true }).catch(() => undefined);
       }));
-      this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
-      this.sessions.delete(id);
+      const timeout = setTimeout(() => this.preserveSession(id, session), RECORDING_IO_TIMEOUT_MS);
+      let onAbort!: () => void;
+      try {
+        await Promise.race([cleanup, new Promise<void>((resolve) => {
+          onAbort = resolve;
+          session.abandonment.signal.addEventListener('abort', onAbort, { once: true });
+        })]);
+      } finally {
+        clearTimeout(timeout);
+        session.abandonment.signal.removeEventListener('abort', onAbort);
+      }
+      if (this.sessions.get(id) === session) {
+        this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
+        this.sessions.delete(id);
+      }
     })();
     return session.abortPromise;
+  }
+
+  private preserveSession(id: string, session: RecordingSession): void {
+    if (session.abandonment.signal.aborted) return;
+    // A filesystem write may never settle. Keep its owned file in place
+    // until it does, and release the session without publishing or deleting it.
+    session.closing = true;
+    session.abandonment.abort();
+    session.finalization?.abort();
+    this.sessions.delete(id);
+    this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
+    void (async () => {
+      await session.closePromise?.catch(() => undefined);
+      await Promise.all([...session.files.entries()].map(async ([track, file]) => {
+        await file.writeQueue;
+        await file.handle.close().catch(() => undefined);
+        if (!file.safeToRelease) return;
+        const recoveryPath = path.join(path.dirname(session.finalPath), recordingTrackName(track));
+        // If renaming fails, the owned path remains recoverable after exit.
+        await rename(file.path, recoveryPath).catch(() => undefined);
+      }));
+    })().catch(() => undefined);
   }
 
   private async recoveryDirectory(): Promise<string> {
@@ -272,19 +324,35 @@ export class RecordingStore {
   private async createFile(finalPath: string, id: string, track: RecordingTrackId): Promise<RecordingFile> {
     const temporaryPath = path.join(path.dirname(finalPath), recordingTrackName(track, { id, profileId: await this.profileId }));
     const handle = await open(temporaryPath, 'wx');
-    return { path: temporaryPath, handle, writeQueue: Promise.resolve(), writeError: null, offset: 0 };
+    return { path: temporaryPath, handle, writeQueue: Promise.resolve(), writeError: null, offset: 0, safeToRelease: true };
   }
 
   private async finish(id: string, session: RecordingSession): Promise<string> {
     const files = [...session.files.entries()];
+    const signal = session.abandonment.signal;
+    // Closing can also be initiated after a renderer crash. Never let an
+    // unresponsive filesystem hold application shutdown indefinitely.
+    let ioTimeout = setTimeout(() => this.preserveSession(id, session), RECORDING_IO_TIMEOUT_MS);
+    const wait = async (work: Promise<unknown>) => {
+      let onAbort!: () => void;
+      try {
+        await Promise.race([work, new Promise<never>((_, reject) => {
+          onAbort = () => reject(new Error('Recording was preserved for recovery.'));
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        })]);
+      } finally { signal.removeEventListener('abort', onAbort); }
+    };
     try {
-      await Promise.all(files.map(([, file]) => file.writeQueue));
+      await wait(Promise.all(files.map(([, file]) => file.writeQueue)));
       const writeError = files.find(([, file]) => file.writeError)?.[1].writeError;
       if (writeError) throw writeError;
-      await Promise.all(files.map(async ([, file]) => {
+      await wait(Promise.all(files.map(async ([, file]) => {
         await file.handle.sync();
         await file.handle.close();
-      }));
+      })));
+      if (signal.aborted) throw new Error('Recording was preserved for recovery.');
+      clearTimeout(ioTimeout);
       const video = session.files.get(0)!;
       const audioTracks = session.settings.audioTracks.map((track) => ({ track, path: session.files.get(track)!.path }));
       const direct = session.settings.container === 'webm' && audioTracks.length === 0;
@@ -295,17 +363,40 @@ export class RecordingStore {
       if (this.terminating) session.finalization.abort();
       const progress = () => { session.lastCopyProgress = Date.now(); };
       if (direct) {
-        await publishRecordingFileWithoutReplacing(video.path, session.finalPath, session.finalization.signal, progress);
+        // Link and copy can stall on removable storage. Retain the source until
+        // publication has completed and the session is still active.
+        const armPublicationTimeout = () => {
+          if (signal.aborted) return;
+          clearTimeout(ioTimeout);
+          ioTimeout = setTimeout(() => this.preserveSession(id, session), RECORDING_IO_TIMEOUT_MS);
+        };
+        armPublicationTimeout();
+        await wait(publishRecordingFileWithoutReplacing(video.path, session.finalPath, session.finalization.signal, () => {
+          progress();
+          armPublicationTimeout();
+        }));
+        if (signal.aborted || session.finalization.signal.aborted) {
+          void rm(session.finalPath, { force: true }).catch(() => undefined);
+          throw new Error('Recording was preserved for recovery.');
+        }
+        clearTimeout(ioTimeout);
+        // Source removal is cleanup after the published file is committed.
+        void rm(video.path, { force: true }).catch(() => undefined);
         return path.basename(session.finalPath);
       }
       return await this.finalizer.finalize({ videoPath: video.path, audioTracks }, session.finalPath, session.settings, session.finalization.signal, progress);
     } catch (error) {
-      await Promise.all(files.map(([, file]) => file.handle.close().catch(() => undefined)));
+      // Abandonment owns deferred cleanup after any outstanding writes settle.
+      if (signal.aborted) throw new Error('Recording was preserved for recovery.', { cause: error });
+      clearTimeout(ioTimeout);
+      ioTimeout = setTimeout(() => this.preserveSession(id, session), RECORDING_IO_TIMEOUT_MS);
+      await wait(Promise.all(files.map(([, file]) => file.handle.close().catch(() => undefined))));
       const recoveryNames: string[] = [];
       for (const [track, file] of files) {
+        if (!file.safeToRelease) { recoveryNames.push(path.basename(file.path)); continue; }
         const recoveryPath = path.join(path.dirname(session.finalPath), recordingTrackName(track));
         try {
-          await rename(file.path, recoveryPath);
+          await wait(rename(file.path, recoveryPath));
           recoveryNames.push(path.basename(recoveryPath));
         } catch {
           // Leave the source in place if it cannot be renamed. Never discard it.
@@ -316,8 +407,11 @@ export class RecordingStore {
       if (recoveryNames.length > 0) throw new Error(`${detail} Recovery WebM files: ${recoveryNames.join(', ')}.`, { cause: error });
       throw new Error(detail, { cause: error });
     } finally {
-      this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
-      this.sessions.delete(id);
+      clearTimeout(ioTimeout);
+      if (this.sessions.get(id) === session) {
+        this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
+        this.sessions.delete(id);
+      }
     }
   }
 }

@@ -1,11 +1,35 @@
 import type { NdiFrame } from '@lumacast/stream-model';
+import { fitCanvasToOutput, type VideoSize } from '../canvas/output-scaling';
 
-export function ndiVideoRgba(frame: Extract<NdiFrame, { kind: 'video' }>): Uint8ClampedArray<ArrayBuffer> {
+const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+export function validateNdiVideo(frame: Extract<NdiFrame, { kind: 'video' }>): void {
   const { width, height, stride, data } = frame;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
     || width * height > 8_294_400 || !Number.isInteger(stride) || stride < width * 4
     || data.byteLength < stride * height) throw new Error('Invalid NDI video frame.');
+}
+
+export function ndiVideoRgba(frame: Extract<NdiFrame, { kind: 'video' }>): Uint8ClampedArray<ArrayBuffer> {
+  validateNdiVideo(frame);
+  const { width, height, stride, data } = frame;
   const result = new Uint8ClampedArray(width * height * 4);
+  // Native receive frames are normally tightly packed and aligned. Swap
+  // channels a word at a time to keep video conversion off the audio budget.
+  if (LITTLE_ENDIAN && data.byteOffset % 4 === 0 && stride % 4 === 0) {
+    const source = new Uint32Array(data.buffer, data.byteOffset, Math.floor(data.byteLength / 4));
+    const target = new Uint32Array(result.buffer);
+    const wordsPerRow = stride / 4;
+    for (let y = 0; y < height; y++) {
+      const sourceRow = y * wordsPerRow;
+      const targetRow = y * width;
+      for (let x = 0; x < width; x++) {
+        const pixel = source[sourceRow + x]!;
+        target[targetRow + x] = (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >>> 16) & 0xff);
+      }
+    }
+    return result;
+  }
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const from = y * stride + x * 4;
@@ -41,5 +65,58 @@ export function ndiOutputSize(width: number, height: number) {
 }
 
 export function ndiOutputFrameRate(frameRate: number) {
-  return Math.min(60, frameRate);
+  return Number.isFinite(frameRate) ? Math.min(120, Math.max(1, frameRate)) : 30;
+}
+
+export interface NdiOutputFormat {
+  width: number;
+  height: number;
+  frameRateN: number;
+  frameRateD: number;
+}
+
+/** Match conventional NTSC rates entered to two decimal places. */
+export function ndiOutputRateRatio(frameRate: number): { frameRateN: number; frameRateD: number } {
+  const fps = ndiOutputFrameRate(frameRate);
+  const ntsc = [24_000, 30_000, 48_000, 60_000, 96_000, 120_000]
+    .find((numerator) => Math.round(numerator / 1001 * 100) === Math.round(fps * 100));
+  if (ntsc) return { frameRateN: ntsc, frameRateD: 1001 };
+  const numerator = Math.round(fps * 1000);
+  let a = numerator;
+  let b = 1000;
+  while (b) [a, b] = [b, a % b];
+  return { frameRateN: numerator / a, frameRateD: 1000 / a };
+}
+
+export function ndiOutputFormat(output: { width: number; height: number; frameRate: number }): NdiOutputFormat {
+  return { ...ndiOutputSize(output.width, output.height), ...ndiOutputRateRatio(output.frameRate) };
+}
+
+/** Fit the current Program inside the active sender's fixed frame size. */
+export function drawNdiProgramFrame(drawing: CanvasRenderingContext2D, program: HTMLCanvasElement, output: VideoSize): boolean {
+  if (program.width < 1 || program.height < 1 || output.width < 1 || output.height < 1) return false;
+  if (program.width * output.height === program.height * output.width) {
+    drawing.drawImage(program, 0, 0, output.width, output.height);
+    return true;
+  }
+  const viewport = fitCanvasToOutput(program, output);
+  drawing.fillStyle = '#000000';
+  drawing.fillRect(0, 0, output.width, output.height);
+  drawing.drawImage(program, viewport.x, viewport.y, viewport.width, viewport.height);
+  return true;
+}
+
+export function sameNdiOutputFormat(a: NdiOutputFormat, b: NdiOutputFormat): boolean {
+  return a.width === b.width && a.height === b.height && a.frameRateN * b.frameRateD === b.frameRateN * a.frameRateD;
+}
+
+export function ndiFormatFps(format: NdiOutputFormat): number {
+  return Number((format.frameRateN / format.frameRateD).toFixed(2));
+}
+
+/** Advance on the original clock, skipping missed slots without replaying old frames. */
+export function nextNdiFrameDeadline(previous: number, now: number, interval: number): { deadline: number; skipped: number } {
+  const next = previous + interval;
+  const skipped = Math.max(0, Math.floor((now - next) / interval));
+  return { deadline: next + skipped * interval, skipped };
 }

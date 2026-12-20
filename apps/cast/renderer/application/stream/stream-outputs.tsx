@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { PreviewOutputCanvas, useStreamStudio, useWorkbenchContext, type HostFeed } from '@lumacast/stream-studio';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { PreviewOutputCanvas, subscribeToCanvasFrames, useStreamStudio, useWorkbenchContext, type HostFeed } from '@lumacast/stream-studio';
 import { useNdi } from '../../contexts/app-context';
 import { useDisplayOutput, useOutputChannelsStore, type OutputChannel } from '../../contexts/output-channels';
 import { useActiveStreamOutputs } from './stream-outputs-wanted';
@@ -28,38 +28,33 @@ export function StreamOutputs() {
   const { ready, loadingError } = useStreamStudio();
   const channels = useActiveStreamOutputs();
   if (!ready) return loadingError ? <StreamOutputsFailure message={loadingError} /> : null;
-  return channels.map((channel) => {
-    if (channel.destination.kind === 'ndi') return <NdiOutput key={channel.id} channel={channel} sender={channel.destination.sender} />;
-    return channel.input === 'stream-preview' ? <PreviewDisplay key={channel.id} channel={channel} /> : <ProgramDisplay key={channel.id} channel={channel} />;
-  });
-}
-
-function useCanvasStream(canvasRef: RefObject<HTMLCanvasElement | null>, frameRate: number): MediaStream | null {
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  useEffect(() => {
-    const captured = canvasRef.current?.captureStream(frameRate);
-    if (!captured) return;
-    setStream(captured);
-    return () => {
-      for (const track of captured.getTracks()) track.stop();
-      setStream(null);
-    };
-  }, [canvasRef, frameRate]);
-  return stream;
+  const preview = channels.filter((channel) => channel.input === 'stream-preview' && channel.destination.kind === 'display');
+  return <>
+    {channels.map((channel) => {
+      if (channel.destination.kind === 'ndi') return <NdiOutput key={channel.id} channel={channel} sender={channel.destination.sender} />;
+      return channel.input === 'stream-program' ? <ProgramDisplay key={channel.id} channel={channel} /> : null;
+    })}
+    {preview.length > 0 && <PreviewDisplays channels={preview} />}
+  </>;
 }
 
 function ProgramDisplay({ channel }: { channel: OutputChannel }) {
   const { programCanvasRef } = useStreamStudio();
-  const { features: { program }, runtime: { project } } = useWorkbenchContext();
-  useDisplayOutput(channel, useCanvasStream(programCanvasRef, program.programProject?.output.frameRate ?? project.output.frameRate));
+  useDisplayOutput(channel, programCanvasRef, subscribeToCanvasFrames);
   return null;
 }
 
-function PreviewDisplay({ channel }: { channel: OutputChannel }) {
+function PreviewDisplays({ channels }: { channels: OutputChannel[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { runtime: { project } } = useWorkbenchContext();
-  useDisplayOutput(channel, useCanvasStream(canvasRef, project.output.frameRate));
-  return <PreviewOutputCanvas ref={canvasRef} />;
+  return <>
+    <PreviewOutputCanvas ref={canvasRef} />
+    {channels.map((channel) => <PreviewDisplay key={channel.id} channel={channel} canvasRef={canvasRef} />)}
+  </>;
+}
+
+function PreviewDisplay({ channel, canvasRef }: { channel: OutputChannel; canvasRef: RefObject<HTMLCanvasElement | null> }) {
+  useDisplayOutput(channel, canvasRef, subscribeToCanvasFrames);
+  return null;
 }
 
 /** Program over NDI through Stream's own sender, which carries one feed at a time. */

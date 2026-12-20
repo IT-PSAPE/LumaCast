@@ -25,7 +25,9 @@
 .stage-surface:focus-visible { outline: var(--stroke-regular) solid var(--color-focus-ring); outline-offset: var(--space-0-5); }
 .stage-surface { position: relative; align-self: center; flex: 0 0 auto; overflow: hidden; aspect-ratio: auto; background: var(--color-black); touch-action: none; }
 .composition-canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
-.video-staging { position: fixed; z-index: -1; width: var(--stroke-hairline); height: var(--stroke-hairline); left: calc(var(--space-2-5) * -1); top: calc(var(--space-2-5) * -1); overflow: hidden; opacity: 0; pointer-events: none; }
+/* These decoders feed the canvas. Explicitly hide them so Chromium does not pace file
+   playback to the workbench monitor when an output has a higher refresh rate. */
+.video-staging { visibility: hidden; position: fixed; z-index: -1; width: var(--stroke-hairline); height: var(--stroke-hairline); left: calc(var(--space-2-5) * -1); top: calc(var(--space-2-5) * -1); overflow: hidden; opacity: 0; pointer-events: none; }
 .video-staging video, .video-staging audio { width: var(--stroke-hairline); height: var(--stroke-hairline); }
 /* Off-viewport (not display:none) so the per-scene compositions behind the Multiview window keep painting while open. */
 .program-offscreen { position: fixed; z-index: -1; width: var(--stroke-hairline); height: var(--stroke-hairline); left: calc(var(--space-2-5) * -1); top: calc(var(--space-2-5) * -1); overflow: hidden; opacity: 0; pointer-events: none; }

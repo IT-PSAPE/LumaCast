@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { ndiVideoFrameIntervalMs, type NdiFrameRate } from '@lumacast/protocol';
 import { readGpuFrameMetadata } from './gpu-texture-metadata';
 
 export interface GpuFrameResult {
@@ -38,12 +39,56 @@ export class GpuFrameQueue<T extends FrameLease> {
   private readonly sendSamples: number[] = [];
   private readonly totalSamples: number[] = [];
   private readonly intervalSamples: number[] = [];
+  private frameIntervalMs: number | null = null;
+  private nextSubmissionAtMs: number | null = null;
+  private pacingWait: { timer: ReturnType<typeof setTimeout>; resolve(): void } | null = null;
 
   constructor(
     private readonly submit: (frame: T) => Promise<GpuFrameResult>,
     private readonly warmupFrames = 30,
     private readonly onReleaseError?: (error: unknown) => void,
-  ) {}
+    frameRate?: NdiFrameRate,
+  ) {
+    if (frameRate !== undefined) this.setFrameRate(frameRate);
+  }
+
+  setFrameRate(rate: NdiFrameRate): void {
+    const interval = ndiVideoFrameIntervalMs(rate);
+    if (interval === this.frameIntervalMs) return;
+    this.frameIntervalMs = interval;
+    this.nextSubmissionAtMs = null;
+    this.wakePacer();
+  }
+
+  private wakePacer(): void {
+    if (!this.pacingWait) return;
+    const wait = this.pacingWait;
+    this.pacingWait = null;
+    clearTimeout(wait.timer);
+    wait.resolve();
+  }
+
+  private async waitForSlot(): Promise<void> {
+    while (this.pending && !this.stopped && this.nextSubmissionAtMs !== null) {
+      const remaining = this.nextSubmissionAtMs - performance.now();
+      // Small paint timing fluctuations may use the current slot early.
+      if (remaining <= 1) return;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => { this.pacingWait = null; resolve(); }, Math.ceil(remaining));
+        this.pacingWait = { timer, resolve };
+      });
+    }
+  }
+
+  private advanceSlot(now: number): void {
+    if (this.frameIntervalMs === null) return;
+    const interval = this.frameIntervalMs;
+    const previous = this.nextSubmissionAtMs;
+    // Preserve the rational phase during motion, and start a new phase after
+    // a long gap. Never catch up missed slots with consecutive submissions.
+    this.nextSubmissionAtMs = previous === null || now - previous > interval / 4
+      ? now + interval : previous + interval;
+  }
 
   /** Release rejected textures through the same error path as queued leases. */
   releaseFrame(frame: FrameLease): void {
@@ -79,6 +124,7 @@ export class GpuFrameQueue<T extends FrameLease> {
   discardPending(): void {
     const frame = this.pending;
     this.pending = null;
+    this.wakePacer();
     if (frame) this.releaseFrame(frame);
   }
 
@@ -102,9 +148,12 @@ export class GpuFrameQueue<T extends FrameLease> {
 
   private async drain(): Promise<void> {
     while (this.pending && !this.stopped) {
+      if (this.nextSubmissionAtMs !== null) await this.waitForSlot();
+      if (!this.pending || this.stopped) break;
       const frame = this.pending;
       this.pending = null;
       const startedAt = performance.now();
+      this.advanceSlot(startedAt);
       try {
         const result = await this.submit(frame);
         const completedAt = performance.now();

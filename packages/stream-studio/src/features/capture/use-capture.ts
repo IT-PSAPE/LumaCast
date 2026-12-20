@@ -6,6 +6,7 @@ import type { CaptureAudioMode, AudioApplicationOption, CaptureCursorMode, Deskt
 import type { SceneRuntimeLease, SceneRuntimePair, SceneRuntimePort } from '../../shared/scene-runtime-port';
 import { getSourceRuntimeId, type RuntimeSource } from '../../source/source-runtime';
 import { useBrowserSessions } from './use-browser-sessions';
+import { browserFrameRateForSource } from './browser-frame-rate';
 import { useBrowserCapture } from './use-browser-capture';
 import { useInputCapture } from './use-input-capture';
 import type { SourceStatus } from './capture-support';
@@ -36,6 +37,11 @@ export interface UseCaptureParams {
   programSourceOriginIds?: ReadonlySet<string>;
   /** Runtime resources still owned by an outgoing transition snapshot. */
   retainedSourceIds?: ReadonlySet<string>;
+  /** Runtime IDs visible in the draft, including previews and thumbnails. */
+  draftSourceIds?: ReadonlySet<string>;
+  /** Runtime IDs and output rate retained by an outgoing transition. */
+  outgoingSourceIds?: ReadonlySet<string>;
+  outgoingFrameRate?: number;
   liveScene: StreamScene | null;
   /** The memoized set of source ids currently rendered (depends on studio mode / multiview) — same value used to gate the RuntimeVideoBank. */
   activeSourceIds: Set<string>;
@@ -67,7 +73,7 @@ export interface UseCaptureResult {
   stopHostFeedRuntime: (sourceId: string, copy: MediaStream) => void;
   connectMediaElement: (source: StreamSource, element: HTMLMediaElement) => Promise<void>;
   onMediaPlaybackState: (sourceId: string, element: HTMLMediaElement | null) => void;
-  onBrowserElement: (sourceId: string, image: HTMLImageElement) => void;
+  onBrowserElement: (sourceId: string, image: HTMLImageElement) => () => void;
   mediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   meterLevels: Record<string, StereoLevel>;
   sourceStatuses: Record<string, SourceStatus>;
@@ -199,6 +205,12 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     releaseMixer();
   }, [api, applicationAudioInputs, applicationAudioSessions, captureAudioApplicationRequest, captureSessionGeneration, desktopRestoreAttempts, inputRestoreAttempts, inputRestoreInFlight, manualCaptureRevision, mediaElementConnectionOwners, releaseMixer, restoreBlockedProject, runtimeSources, runtimes]);
 
+  const { draftSourceIds, outgoingSourceIds, outgoingFrameRate, programProject } = params;
+  const draftFrameRate = project?.output.frameRate;
+  const programFrameRate = programProject?.output.frameRate;
+  const browserFrameRate = useCallback((sourceId: string) => browserFrameRateForSource(sourceId, {
+    draftSourceIds, programSourceIds, outgoingSourceIds, draftFrameRate, programFrameRate, outgoingFrameRate,
+  }), [draftSourceIds, programSourceIds, outgoingSourceIds, draftFrameRate, programFrameRate, outgoingFrameRate]);
   const browserSessions = useBrowserSessions({
     api,
     sources: allSources,
@@ -208,12 +220,14 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
       width: project?.output.baseWidth ?? 1920,
       height: project?.output.baseHeight ?? 1080,
     },
+    frameRateForSource: browserFrameRate,
     onError: setActionError,
     onSourceStatus: setSourceStatus,
   });
   const { onBrowserElement, resetBrowserCapture } = useBrowserCapture({
     api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
     browserSessionRevision: browserSessions.readyRevision, getReadyBrowserSession: browserSessions.getReadySession,
+    getBrowserFrameToken: browserSessions.getFrameToken,
     captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
   });
   resetBrowserCaptureRef.current = resetBrowserCapture;

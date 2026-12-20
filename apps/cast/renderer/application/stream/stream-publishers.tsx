@@ -5,10 +5,18 @@ import { summarizeStreamActivity } from './stream-summary';
 
 /** Publishes the studio's live figures to the status bar and clears them when the studio goes. */
 export function StreamFiguresPublisher() {
-  const { bitrateKbps, droppedFrames, droppedPercent, diskFreeBytes } = useStreamFigures();
+  return useStreamStudio().ready ? <ReadyFiguresPublisher /> : null;
+}
+
+function ReadyFiguresPublisher() {
+  const { features: { streaming, ndi } } = useWorkbenchContext();
+  const ndiMissedFrames = ndi.sending ? ndi.missedFrames : undefined;
+  const repeatedFrames = Object.values(streaming.outputStatuses).reduce((worst, status) =>
+    status.state === 'live' ? Math.max(worst, status.repeatedFrames ?? 0) : worst, 0);
+  const { bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, diskFreeBytes } = useStreamFigures();
   useEffect(() => {
-    publishStreamFigures({ bitrateKbps, droppedFrames, droppedPercent, diskFreeBytes });
-  }, [bitrateKbps, droppedFrames, droppedPercent, diskFreeBytes]);
+    publishStreamFigures({ bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, diskFreeBytes, ndiMissedFrames, repeatedFrames });
+  }, [bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, diskFreeBytes, ndiMissedFrames, repeatedFrames]);
   useEffect(() => () => publishStreamFigures(null), []);
   return null;
 }

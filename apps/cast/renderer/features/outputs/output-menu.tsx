@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Button, DotsThree, DropdownMenu, Modal, TextField, useConfirm, type MenuEntry } from '@lumacast/ui';
-import type { NdiOutputName } from '@lumacast/protocol';
+import { NDI_DEFAULT_FRAME_RATE, NDI_FRAME_RATES, type NdiOutputName } from '@lumacast/protocol';
 import { useNdi } from '../../contexts/app-context';
 import { OUTPUT_LAYERS, isRequiredChannel, useOutputChannelActions, usesNativeNdi, type OutputChannelEntry, type OutputLayer } from '../../contexts/output-channels';
 
@@ -41,7 +41,14 @@ export function OutputMenu({ channel, status, onRename }: OutputChannelEntry & {
     { id: 'auto-start', label: 'Turn on when LumaCast opens', checked: autoStart, closeOnSelect: false, onSelect: () => update(id, { autoStart: !autoStart }) },
   );
   if (usesNativeNdi(channel)) {
-    const { withAlpha } = outputConfigs[channel.destination.sender];
+    const { withAlpha, frameRate = NDI_DEFAULT_FRAME_RATE } = outputConfigs[channel.destination.sender];
+    entries.push({
+      id: 'frame-rate', label: 'Frame rate',
+      children: NDI_FRAME_RATES.map((rate) => ({
+        id: String(rate), label: `${rate} fps`, checked: rate === frameRate,
+        onSelect: () => { if (rate !== frameRate) updateOutputConfig(channel.destination.sender, { frameRate: rate }); },
+      })),
+    });
     entries.push({
       id: 'alpha', label: 'Transparent background', checked: withAlpha, closeOnSelect: false,
       onSelect: () => updateOutputConfig(channel.destination.sender, { withAlpha: !withAlpha }),

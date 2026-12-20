@@ -2,9 +2,11 @@ import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents, 
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { IPC_CHANNELS } from '@lumacast/stream-model';
 import type { BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
+import { BrowserFramePump } from './browser-frame-pump';
 
 interface BrowserSourceSession {
   id: string;
+  frameToken: string;
   url: string;
   width: number;
   height: number;
@@ -15,7 +17,7 @@ interface BrowserSourceSession {
   resetOnEntry: boolean;
   window: BrowserWindow;
   ready: Promise<void>;
-  lastFrameAt: number;
+  frames: BrowserFramePump;
   navigationEpoch: number;
   audioCaptureGrant?: BrowserSourceAudioGrant;
 }
@@ -150,14 +152,17 @@ function validateBrowserSourceActivity(rawActivity: unknown): BrowserSourceActiv
   }
   const activity = rawActivity as Record<string, unknown>;
   const activityKeys = Object.keys(activity).sort();
-  if (activityKeys.length !== 3 || activityKeys[0] !== 'active' || activityKeys[1] !== 'programActive' || activityKeys[2] !== 'resetOnEntry'
-    || typeof activity.active !== 'boolean' || typeof activity.programActive !== 'boolean' || typeof activity.resetOnEntry !== 'boolean') {
+  if (activityKeys.length !== 4 || activityKeys[0] !== 'active' || activityKeys[1] !== 'frameRate'
+    || activityKeys[2] !== 'programActive' || activityKeys[3] !== 'resetOnEntry'
+    || typeof activity.active !== 'boolean' || typeof activity.programActive !== 'boolean' || typeof activity.resetOnEntry !== 'boolean'
+    || typeof activity.frameRate !== 'number' || !Number.isFinite(activity.frameRate) || activity.frameRate < 1 || activity.frameRate > 240) {
     throw new Error('Invalid browser source activity.');
   }
   return {
     active: activity.active,
     programActive: activity.programActive,
     resetOnEntry: activity.resetOnEntry,
+    frameRate: activity.frameRate,
   };
 }
 
@@ -185,11 +190,19 @@ export class BrowserSourceManager {
     private readonly createWindow: (options: BrowserWindowConstructorOptions) => BrowserWindow = (options) => new BrowserWindow(options),
   ) {}
 
-  async create(rawId: unknown, rawUrl: unknown, rawWidth: unknown, rawHeight: unknown): Promise<void> {
+  async create(rawId: unknown, rawUrl: unknown, rawWidth: unknown, rawHeight: unknown, rawToken: unknown): Promise<void> {
     const config = validateBrowserSource(rawId, rawUrl, rawWidth, rawHeight);
+    if (typeof rawToken !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawToken)) {
+      throw new Error('Invalid browser source session.');
+    }
     const existing = this.sources.get(config.id);
-    if (existing && existing.url === config.url && existing.width === config.width && existing.height === config.height) {
+    if (existing && existing.frameToken === rawToken && existing.url === config.url
+      && existing.width === config.width && existing.height === config.height) {
       await existing.ready;
+      if (this.sources.get(config.id) === existing) {
+        existing.frames.restart();
+        if (existing.active && !existing.window.isDestroyed()) existing.window.webContents.invalidate();
+      }
       return;
     }
     this.close(config.id);
@@ -218,6 +231,7 @@ export class BrowserSourceManager {
     window.webContents.session.setPermissionCheckHandler(() => false);
     const session: BrowserSourceSession = {
       ...config,
+      frameToken: rawToken,
       viewportWidth,
       viewportHeight,
       active: true,
@@ -225,13 +239,18 @@ export class BrowserSourceManager {
       resetOnEntry: false,
       window,
       ready: Promise.resolve(),
-      lastFrameAt: 0,
+      frames: new BrowserFramePump((frame, sequence) => {
+        const contents = this.getContents();
+        if (!contents || contents.isDestroyed()) return false;
+        contents.send(IPC_CHANNELS.browserSourceFrame, config.id, frame, sequence, session.frameToken);
+        return true;
+      }),
       navigationEpoch: 0,
     };
     this.sources.set(config.id, session);
     window.webContents.setAudioMuted(true);
     window.webContents.setBackgroundThrottling(false);
-    window.webContents.setFrameRate(15);
+    window.webContents.setFrameRate(30);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('did-start-navigation', (event) => {
       if (!event.isMainFrame) return;
@@ -246,14 +265,7 @@ export class BrowserSourceManager {
     window.webContents.on('will-navigate', (event, url) => { if (!allowedUrl(url)) event.preventDefault(); });
     window.webContents.on('will-redirect', (event, url) => { if (!allowedUrl(url)) event.preventDefault(); });
     window.webContents.on('paint', (_event, _dirtyRect, image) => {
-      const now = Date.now();
-      if (now - session.lastFrameAt < 60 || image.isEmpty() || this.sources.get(config.id) !== session) return;
-      session.lastFrameAt = now;
-      try {
-        const frame = Uint8Array.from(image.toJPEG(72)).buffer;
-        const contents = this.getContents();
-        if (contents && !contents.isDestroyed()) contents.send(IPC_CHANNELS.browserSourceFrame, config.id, frame);
-      } catch { /* A frame may disappear while its offscreen page is closing. */ }
+      if (this.sources.get(config.id) === session) session.frames.paint(image);
     });
     session.ready = window.loadURL(config.url).then(() => undefined).catch(() => {
       if (this.sources.get(config.id) !== session) return;
@@ -330,11 +342,14 @@ export class BrowserSourceManager {
     return this.enqueue(source, async () => {
       const enteringProgram = !source.programActive && activity.programActive;
       const shouldReset = enteringProgram && activity.resetOnEntry;
+      const becameActive = !source.active && activity.active;
       source.active = activity.active;
       source.programActive = activity.programActive;
       source.resetOnEntry = activity.resetOnEntry;
       source.window.webContents.setBackgroundThrottling(!source.active);
-      source.window.webContents.setFrameRate(source.active ? 15 : 1);
+      source.frames.setActive(source.active);
+      source.window.webContents.setFrameRate(source.active ? Math.round(activity.frameRate) : 1);
+      if (becameActive) source.window.webContents.invalidate();
       if (shouldReset) {
         try {
           await source.window.loadURL(source.url);
@@ -343,6 +358,12 @@ export class BrowserSourceManager {
         }
       }
     });
+  }
+
+  acknowledgeFrame(rawId: unknown, sequence: unknown): void {
+    if (typeof rawId !== 'string' || !/^[0-9a-f-]{16,128}$/i.test(rawId)
+      || typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1) return;
+    this.sources.get(rawId)?.frames.acknowledge(sequence);
   }
 
   private enqueue(source: BrowserSourceSession, operation: () => Promise<void> | void): Promise<void> {
@@ -446,6 +467,7 @@ export class BrowserSourceManager {
     const session = this.sources.get(id);
     if (!session) return;
     session.audioCaptureGrant?.revoke();
+    session.frames.dispose();
     this.sources.delete(id);
     if (!session.window.isDestroyed()) session.window.destroy();
   }

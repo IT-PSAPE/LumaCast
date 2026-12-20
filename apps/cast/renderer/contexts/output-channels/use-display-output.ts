@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, type RefObject } from 'react';
 import { resolveDisplay, type OutputChannel } from './output-channels';
 import { useOutputChannelsStore } from './output-channels-store';
-import { openOutputWindow } from './output-window';
+import { openOutputWindow, type SubscribeToFrames } from './output-window';
 
 /** Keeps a channel's full-screen window open on its display for as long as there is a picture and the display is connected. */
-export function useDisplayOutput(channel: OutputChannel, stream: MediaStream | null): void {
+export function useDisplayOutput(channel: OutputChannel, canvasRef: RefObject<HTMLCanvasElement | null>, subscribe: SubscribeToFrames): void {
   const { id, destination } = channel;
   const displays = useOutputChannelsStore((state) => state.displays);
   const report = useOutputChannelsStore((state) => state.report);
@@ -18,12 +18,17 @@ export function useDisplayOutput(channel: OutputChannel, stream: MediaStream | n
       report(id, { kind: 'unavailable', message: chosen ? 'The display is not connected.' : 'No display is chosen.' });
       return () => report(id, null);
     }
-    if (!stream) return;
-    const output = openOutputWindow({ displayId, channelId: id, stream, onClosed: () => setActive(id, false) });
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const output = openOutputWindow({
+      displayId, channelId: id, canvas, subscribe,
+      onClosed: () => setActive(id, false),
+      onMissedFrames: (missedFrames) => report(id, { kind: 'live', missedFrames }),
+    });
     report(id, output ? { kind: 'live' } : { kind: 'unavailable', message: 'The output window could not be opened.' });
     return () => {
       output?.close();
       report(id, null);
     };
-  }, [chosen, destination.kind, displayId, id, report, setActive, stream]);
+  }, [chosen, destination.kind, displayId, id, report, setActive, canvasRef, subscribe]);
 }

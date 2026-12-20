@@ -11,6 +11,7 @@ import { buildRecordingVideoEncoderArguments } from './output-encoder';
 // A progressing export can run for hours. Only a lack of encoder progress is timed out.
 export const FINALIZER_IDLE_TIMEOUT_MS = 120_000;
 const FINALIZER_KILL_TIMEOUT_MS = 5_000;
+const PUBLICATION_IDLE_TIMEOUT_MS = 10_000;
 const activeFinalizerCancellations = new Set<() => void>();
 
 /** Last-resort kill for abnormal exit paths; graceful quit awaits finalization instead. */
@@ -23,10 +24,35 @@ export interface RecordingMuxInputs {
   audioTracks: Array<{ track: AudioTrack; path: string }>;
 }
 
+/** Publish without replacing an existing file. The caller owns source cleanup. */
 export async function publishRecordingFileWithoutReplacing(sourcePath: string, finalPath: string, signal?: AbortSignal, onCopyProgress?: () => void): Promise<void> {
+  signal?.throwIfAborted();
+  let abandoned = false;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
-    await link(sourcePath, finalPath);
+    // A link cannot be cancelled once submitted. If it finishes after an
+    // abort or timeout, remove the new link and leave the source untouched.
+    const linking = link(sourcePath, finalPath).then(async () => {
+      if (abandoned || signal?.aborted) {
+        void rm(finalPath, { force: true }).catch(() => undefined);
+        throw new Error('Recording export was cancelled.');
+      }
+    });
+    await Promise.race([linking, new Promise<never>((_, reject) => {
+      onAbort = () => reject(new Error('Recording export was cancelled.'));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      timeout = setTimeout(() => reject(new Error('Recording publication stopped responding.')), PUBLICATION_IDLE_TIMEOUT_MS);
+    })]);
+    if (signal?.aborted) {
+      void rm(finalPath, { force: true }).catch(() => undefined);
+      throw new Error('Recording export was cancelled.');
+    }
   } catch (error) {
+    abandoned = true;
+    clearTimeout(timeout);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+    if (signal?.aborted) throw new Error('Recording export was cancelled.', { cause: error });
     const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
     if (code === 'EEXIST') throw error;
     if (code !== 'EPERM' && code !== 'EACCES' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP'
@@ -36,22 +62,55 @@ export async function publishRecordingFileWithoutReplacing(sourcePath: string, f
     signal?.throwIfAborted();
     const source = createReadStream(sourcePath, { highWaterMark: 1024 * 1024 });
     const destination = createWriteStream(finalPath, { flags: 'wx' });
+    const copy = new AbortController();
+    const cancelCopy = () => copy.abort();
+    signal?.addEventListener('abort', cancelCopy, { once: true });
+    let idleTimeout: ReturnType<typeof setTimeout> | undefined;
+    const armIdleTimeout = () => {
+      clearTimeout(idleTimeout);
+      idleTimeout = setTimeout(cancelCopy, PUBLICATION_IDLE_TIMEOUT_MS);
+    };
+    const progress = () => { armIdleTimeout(); onCopyProgress?.(); };
+    armIdleTimeout();
     let created = false;
     destination.once('open', () => { created = true; });
-    if (onCopyProgress) source.on('data', onCopyProgress);
+    source.on('data', progress);
+    let onCopyAbort!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      onCopyAbort = () => reject(new Error('Recording publication stopped responding.'));
+      copy.signal.addEventListener('abort', onCopyAbort, { once: true });
+    });
     try {
-      await pipeline(source, destination, { signal });
+      await Promise.race([pipeline(source, destination, { signal: copy.signal }), stopped]);
+      signal?.throwIfAborted();
     } catch (error) {
-      if (created) await rm(finalPath, { force: true }).catch(() => undefined);
+      // The copy may still be waiting on a filesystem operation. Remove only
+      // a file we opened exclusively, once its stream has closed.
+      const removePartial = () => { if (created) void rm(finalPath, { force: true }).catch(() => undefined); };
+      if (destination.closed) removePartial();
+      else destination.once('close', removePartial);
+      source.destroy();
+      destination.destroy();
       if (signal?.aborted) throw new Error('Recording export was cancelled.', { cause: error });
+      if (copy.signal.aborted) throw new Error('Recording publication stopped responding.', { cause: error });
       throw error;
+    } finally {
+      clearTimeout(idleTimeout);
+      signal?.removeEventListener('abort', cancelCopy);
+      copy.signal.removeEventListener('abort', onCopyAbort);
+      source.off('data', progress);
     }
+  } finally {
+    clearTimeout(timeout);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
   }
-  await rm(sourcePath, { force: true });
+  // The caller removes the source only after accepting the publication.
 }
 
 export function buildRecordingMuxArguments(inputs: RecordingMuxInputs, temporaryOutput: string, settings: RecordingOutputSettings): string[] {
-  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'webm', '-i', inputs.videoPath];
+  // Recording export can run while live outputs are active. Bound decoder
+  // and filter workers so its defaults do not compete with capture threads.
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-filter_threads', '2', '-threads', '2', '-f', 'webm', '-i', inputs.videoPath];
   for (const audio of inputs.audioTracks) args.push('-f', 'webm', '-i', audio.path);
   args.push('-map', '0:v:0');
   inputs.audioTracks.forEach((audio, index) => {
@@ -82,10 +141,16 @@ export class RecordingFinalizer {
       finally { this.encoders -= 1; }
       if (signal?.aborted) throw new Error('Recording export was cancelled.');
       await publishRecordingFileWithoutReplacing(temporaryOutput, finalPath, signal, onCopyProgress);
-      await Promise.all([inputs.videoPath, ...inputs.audioTracks.map((audio) => audio.path)].map((input) => rm(input, { force: true }).catch(() => undefined)));
+      if (signal?.aborted) {
+        void rm(finalPath, { force: true }).catch(() => undefined);
+        throw new Error('Recording export was cancelled.');
+      }
+      // Publication is committed. Cleanup must not hold the export open if
+      // the storage device stops responding.
+      void Promise.all([temporaryOutput, inputs.videoPath, ...inputs.audioTracks.map((audio) => audio.path)].map((input) => rm(input, { force: true }).catch(() => undefined)));
       return path.basename(finalPath);
     } catch (error) {
-      await rm(temporaryOutput, { force: true }).catch(() => undefined);
+      void rm(temporaryOutput, { force: true }).catch(() => undefined);
       throw error instanceof Error ? error : new Error('Recording export failed.');
     }
   }

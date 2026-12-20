@@ -24,9 +24,11 @@ export function summarizeStreamActivity({ streamStatus, streamUnhealthy, recordi
   } else if (streamStatus.state === 'connecting') {
     parts.push({ text: streamStatus.reconnectAttempt !== undefined ? 'Reconnecting' : 'Connecting', tone: 'warning' });
   } else if (streamStatus.state === 'live') {
+    // The encoder totals include earlier incidents. They do not tell us whether delivery has recovered.
+    const hasFrameHistory = Boolean(streamStatus.droppedFrames || streamStatus.repeatedFrames);
     parts.push(streamUnhealthy
       ? { text: 'Live · stream unstable', tone: 'warning' }
-      : { text: 'Live · stream healthy', tone: 'success' });
+      : { text: hasFrameHistory ? 'Live' : 'Live · stream healthy', tone: 'success' });
   }
 
   if (recording.finalizing) parts.push({ text: 'Saving recording', tone: 'warning' });

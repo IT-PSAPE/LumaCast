@@ -21,12 +21,13 @@ export function isCaptureOperationCancelled(error: unknown): boolean {
   return error instanceof CaptureOperationCancelled;
 }
 
-export function desktopRestoreConstraints(sourceId: string, frameRate: number, cursorMode: CaptureCursorMode, includeAudio: boolean): MediaStreamConstraints {
+export function desktopRestoreConstraints(sourceId: string, frameRate: number, cursorMode: CaptureCursorMode, includeAudio: boolean, minimumFrameRate?: number): MediaStreamConstraints {
   const video = {
     mandatory: {
       chromeMediaSource: 'desktop',
       chromeMediaSourceId: sourceId,
       maxFrameRate: frameRate,
+      ...(minimumFrameRate === undefined ? {} : { minFrameRate: minimumFrameRate }),
     },
     cursor: cursorMode,
   } as unknown as MediaTrackConstraints;

@@ -4,6 +4,8 @@ export interface NdiSenderConfig {
   width: number;
   height: number;
   withAlpha: boolean;
+  frameRateN?: number;
+  frameRateD?: number;
 }
 
 export interface NdiRuntimeInfo {
@@ -29,6 +31,8 @@ export interface NdiNativeModule {
     channels: number,
     samplesPerChannel: number,
   ) => void;
+  /** Cumulative frames evicted from this sender's native audio queue. */
+  getDroppedAudioFrames?: (senderName: string) => number;
   getSenderConnections?: (senderName: string, timeoutMs?: number) => number;
   // Polls the NDI tally signal from receivers. Optional because older NDI
   // runtimes / older builds of the addon don't expose it.

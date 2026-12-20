@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
+import { performance } from 'node:perf_hooks';
 import { createRequire } from 'node:module';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NDI_GPU_SCENE_CHANNEL, NDI_GPU_SCENE_READY_CHANNEL, NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH, type NdiGpuSceneSnapshot } from '@lumacast/protocol';
+import { createDefaultNdiOutputConfigs, NDI_GPU_SCENE_CHANNEL, NDI_GPU_SCENE_READY_CHANNEL, NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH, type NdiGpuSceneSnapshot } from '@lumacast/protocol';
 
 interface ContentsStub extends EventEmitter {
   mainFrame: object;
@@ -84,8 +85,11 @@ function texture(overrides: Record<string, unknown> = {}) {
 function makeService() {
   let listener: ((state: { audience: boolean; stage: boolean }) => void) | undefined;
   const state = { audience: true, stage: false };
+  const configs = createDefaultNdiOutputConfigs();
   return {
     state,
+    configs,
+    getOutputConfigs: vi.fn(() => configs),
     getOutputState: vi.fn(() => ({ ...state })),
     getGpuTransport: vi.fn(() => ({ supported: true, pid: 123, receiverEndpoint: 'endpoint' })),
     submitGpuFrame: vi.fn(async (_name: string, _handle: unknown, _format: string, _telemetry: unknown) => result),
@@ -102,6 +106,8 @@ async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
 
 beforeEach(() => {
   vi.useFakeTimers();
+  const startedAt = Date.now();
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - startedAt);
   electron.windows.length = 0;
   electron.failLoad = false;
   electron.ipcMain.removeAllListeners();
@@ -112,6 +118,25 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('NDI GPU window', () => {
+  it('applies the configured capture rate and updates only the affected window', async () => {
+    const service = makeService();
+    service.state.stage = true;
+    service.configs.audience.frameRate = 120;
+    const output = new NdiGpuOutput(service as never, '/build/main');
+    output.publish(scene('audience-r1'));
+    output.publish({ ...scene('stage-r1'), name: 'stage', surface: 'stage' });
+    const [audience, stage] = electron.windows;
+    const audienceContents = audience.webContents as ContentsStub & { setFrameRate: ReturnType<typeof vi.fn> };
+    const stageContents = stage.webContents as ContentsStub & { setFrameRate: ReturnType<typeof vi.fn> };
+    expect(audienceContents.setFrameRate).toHaveBeenCalledExactlyOnceWith(120);
+    expect(stageContents.setFrameRate).toHaveBeenCalledExactlyOnceWith(30);
+    service.configs.audience.frameRate = 60;
+    output.invalidate();
+    expect(audienceContents.setFrameRate).toHaveBeenLastCalledWith(60);
+    expect(stageContents.setFrameRate).toHaveBeenCalledOnce();
+    await output.stop();
+  });
+
   it('continues cleanup when stopping painting or destroying a window fails', async () => {
     const service = makeService();
     service.state.stage = true;
@@ -266,31 +291,34 @@ describe('NDI GPU window', () => {
     paint(window, first); paint(window, replaced); paint(window, last);
     expect(replaced.release).toHaveBeenCalledOnce();
     finish(result); await settle();
+    await vi.advanceTimersByTimeAsync(34);
     expect(service.submitGpuFrame).toHaveBeenCalledTimes(2);
     expect(service.submitGpuFrame.mock.calls[1]?.[3]).toMatchObject({ framesDroppedBackpressure: 1, dropReasons: { backpressure: 1 } });
     expect(first.release).toHaveBeenCalledOnce();
     expect(last.release).toHaveBeenCalledOnce();
 
     service.submitGpuFrame.mockImplementationOnce(() => { throw new Error('dispatch failed'); });
-    const failed = texture(); paint(window, failed); await settle();
+    const failed = texture(); paint(window, failed); await vi.advanceTimersByTimeAsync(34);
     expect(native.discardSharedTexture).toHaveBeenCalledWith({ token: 'lease' });
     expect(failed.release).toHaveBeenCalledOnce();
     native.exportSharedTexture.mockImplementationOnce(() => { throw new Error('bad handle'); });
-    const bad = texture(); paint(window, bad); await settle();
+    const bad = texture(); paint(window, bad); await vi.advanceTimersByTimeAsync(34);
     expect(service.reportGpuSourceError).toHaveBeenCalledWith('bad handle');
     expect(bad.release).toHaveBeenCalledOnce();
     native.exportSharedTexture.mockImplementationOnce(() => { throw 'invalid texture'; });
-    const invalid = texture(); paint(window, invalid); await settle();
+    const invalid = texture(); paint(window, invalid); await vi.advanceTimersByTimeAsync(34);
     expect(service.reportGpuSourceError).toHaveBeenCalledWith('invalid texture');
     expect(invalid.release).toHaveBeenCalledOnce();
     service.submitGpuFrame.mockRejectedValueOnce(new Error('native send failed'));
-    const rejected = texture(); paint(window, rejected); await settle();
+    const rejected = texture(); paint(window, rejected); await vi.advanceTimersByTimeAsync(34);
     expect(rejected.release).toHaveBeenCalledOnce();
     expect(native.discardSharedTexture).toHaveBeenCalledTimes(1);
 
     let complete!: (value: typeof result) => void;
     service.submitGpuFrame.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
-    const active = texture(), pending = texture(); paint(window, active); paint(window, pending);
+    const active = texture(), pending = texture(); paint(window, active);
+    await vi.advanceTimersByTimeAsync(34);
+    paint(window, pending);
     const stopped = output.stop();
     expect(output.stop()).toBe(stopped);
     expect(pending.release).toHaveBeenCalledOnce();

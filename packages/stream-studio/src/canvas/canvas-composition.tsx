@@ -1,6 +1,8 @@
 import { forwardRef, useCallback, useEffect, useRef } from 'react';
 import { type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
-import { getSourceRuntimeId } from '../source/source-runtime';
+import { startCompositionClock } from './composition-clock';
+import type { LiveFrames } from './live-frames';
+import { canMirrorCapture, publishCanvasFrame } from './canvas-frames';
 import { ChromaKeyProcessor } from './chroma-key';
 import { shouldShowMediaFrame } from '../source/media-playback';
 import { currentSourceSlideIndex, isSlideSource, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
@@ -9,7 +11,7 @@ import { drawCameraColorBars, drawUnavailablePlaceholder } from './source-placeh
 import { drawTextSource } from './text-overlay';
 import { fitCanvasToOutput } from './output-scaling';
 import { hasLiveVideoTrack } from './live-video-track';
-import { getRenderableSources } from './source-render-list';
+import { sourceRenderList } from './source-render-list';
 import { sceneSourceBufferSize } from './scene-source-buffer';
 
 
@@ -24,7 +26,8 @@ function rotateSourceContext(context: CanvasRenderingContext2D, source: StreamSo
 }
 
 /** Returns null when keying is unavailable; the source is then drawn as it is. */
-interface ChromaKeyRenderer {
+interface FrameRenderer {
+  live?: LiveFrames;
   render: (...args: Parameters<ChromaKeyProcessor['render']>) => HTMLCanvasElement | null;
 }
 
@@ -38,6 +41,8 @@ interface Props {
   renderScale?: number;
   /** Limits thumbnail composition work while keeping Program output uncapped by default. */
   maxFrameRate?: number;
+  /** A native sender reads this canvas independently of display subscribers. */
+  sending?: boolean;
   /** Stops rendering offscreen thumbnails while preserving their last frame. */
   renderEnabled?: boolean;
   /** Frozen outgoing graph for animated Program transitions. */
@@ -63,7 +68,7 @@ function drawSources(
   videos: Map<string, HTMLVideoElement>,
   overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
-  keyProcessor: ChromaKeyRenderer,
+  keyProcessor: FrameRenderer,
   scenesById: Map<string, StreamScene>,
   sceneCanvases: Map<string, HTMLCanvasElement>,
   scenePath: Set<string>,
@@ -71,19 +76,10 @@ function drawSources(
   pixelScaleX: number,
   pixelScaleY: number,
 ): void {
-  for (const source of getRenderableSources(sources)) {
-    const runtimeSourceId = getSourceRuntimeId(source);
+  for (const { source, runtimeSourceId, filter } of sourceRenderList(sources)) {
     context.save();
-    const filters = source.filters;
-    // Neutral canvas filters still force expensive filtered video readback on
-    // some GPUs. Keep ordinary captures on the unfiltered drawing path.
-    const filterOperations: string[] = [];
-    if ((filters?.brightness ?? 100) !== 100) filterOperations.push(`brightness(${filters!.brightness}%)`);
-    if ((filters?.contrast ?? 100) !== 100) filterOperations.push(`contrast(${filters!.contrast}%)`);
-    if ((filters?.saturation ?? 100) !== 100) filterOperations.push(`saturate(${filters!.saturation}%)`);
-    if ((filters?.blur ?? 0) !== 0) filterOperations.push(`blur(${filters!.blur}px)`);
-    context.filter = filterOperations.join(' ') || 'none';
-    context.globalAlpha *= (filters?.opacity ?? 100) / 100;
+    if (filter !== 'none') context.filter = filter;
+    context.globalAlpha *= (source.filters?.opacity ?? 100) / 100;
     const { x, y, width: boxWidth, height: boxHeight } = source.transform;
     if (source.kind === 'scene') {
       rotateSourceContext(context, source);
@@ -163,19 +159,20 @@ function drawSources(
       const ended = video?.ended === true || (source.kind === 'media' && video?.dataset.runtimeMediaEnded === 'true');
       const canDrawVideoFrame = hasVideoFrame && video && shouldShowMediaFrame(ended, source.showNothingWhenPlaybackEnds ?? true);
       if (canDrawVideoFrame && video) {
+        const frame = isCaptureSource ? keyProcessor.live?.get(video) ?? video : video;
         const crop = clampCrop(source.crop, video.videoWidth, video.videoHeight);
         const cropWidth = video.videoWidth - crop.left - crop.right;
         const cropHeight = video.videoHeight - crop.top - crop.bottom;
         if (cropWidth > 0 && cropHeight > 0) {
           let keyed: HTMLCanvasElement | null = null;
           if (source.chromaKey?.enabled) {
-            try { keyed = keyProcessor.render(video, source.transform, source.chromaKey, crop, video.videoWidth, video.videoHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
+            try { keyed = keyProcessor.render(frame, source.transform, source.chromaKey, crop, video.videoWidth, video.videoHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
           }
           try {
             if (keyed) context.drawImage(keyed, 0, 0, canvasWidth, canvasHeight);
             else {
               rotateSourceContext(context, source);
-              context.drawImage(video, crop.left, crop.top, cropWidth, cropHeight, x, y, boxWidth, boxHeight);
+              context.drawImage(frame, crop.left, crop.top, cropWidth, cropHeight, x, y, boxWidth, boxHeight);
             }
           } catch { /* A frame may become unavailable while capture ends. */ }
         }
@@ -201,7 +198,7 @@ function drawScene(
   videos: Map<string, HTMLVideoElement>,
   overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
-  keyProcessor: ChromaKeyRenderer,
+  keyProcessor: FrameRenderer,
   scenesById: Map<string, StreamScene>,
   sceneCanvases: Map<string, HTMLCanvasElement>,
   pixelScaleX: number,
@@ -217,7 +214,7 @@ function drawScene(
 }
 
 export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function CanvasComposition(
-  { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
+  { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, sending = false, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
   canvasRef,
 ) {
   const localCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -230,7 +227,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
   onTransitionEndRef.current = onTransitionEnd;
   const renderScaleRef = useRef(renderScale);
   renderScaleRef.current = renderScale;
-  const { baseWidth, baseHeight, width: outputWidth, height: outputHeight } = project.output;
+  const { baseWidth, baseHeight, width: outputWidth, height: outputHeight, frameRate } = project.output;
   useEffect(() => {
     const canvas = localCanvas.current;
     if (!canvas || !renderEnabled) return;
@@ -249,17 +246,19 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       return scale;
     };
     const initialScale = resizeCanvas();
-    let frame = 0;
     let finishedTransition = false;
-    let lastDrawAt = Number.NEGATIVE_INFINITY;
     let keyProcessor: ChromaKeyProcessor | null | undefined;
     const scenesById = new Map(project.scenes.map((item) => [item.id, item]));
     const outgoingScenesById = new Map((outgoingProject?.scenes ?? project.scenes).map((item) => [item.id, item]));
     const sceneCanvases = new Map<string, HTMLCanvasElement>();
+    const entries = sourceRenderList(scene.sources);
+    const mirrorId = canMirrorCapture(entries.map((entry) => entry.source), {
+      baseWidth, baseHeight, width: outputWidth, height: outputHeight,
+    }) ? entries[0].runtimeSourceId : null;
     let keyRenderScale = initialScale * Math.min(1, canvasViewport.scale);
     // Opened for the first keyed source only: the browser drops the oldest WebGL context past 16, and a collection can
     // show more scene thumbnails than that.
-    const keyRenderer: ChromaKeyRenderer = {
+    const keyRenderer: FrameRenderer = {
       render: (...args) => {
         if (keyProcessor === undefined) {
           try { keyProcessor = new ChromaKeyProcessor(baseWidth, baseHeight, keyRenderScale); } catch { keyProcessor = null; /* Chroma key is unavailable when WebGL cannot initialize. */ }
@@ -267,13 +266,8 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         return keyProcessor?.render(...args) ?? null;
       },
     };
-    const draw = (now = performance.now()) => {
-      if (!renderEnabled) return;
-      if (maxFrameRate && maxFrameRate > 0 && now - lastDrawAt < 1000 / maxFrameRate) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
-      lastDrawAt = now;
+    const stopClock = startCompositionClock(canvas, frameRate, maxFrameRate, sending, (missed, live) => {
+      keyRenderer.live = live;
       const scale = resizeCanvas();
       const sourcePixelScale = (canvas.width / outputWidth) * canvasViewport.scale;
       keyRenderScale = scale * Math.min(1, canvasViewport.scale);
@@ -324,15 +318,16 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         }
       } else drawToOutput(scene, scenesById, 1);
       context.restore();
+      // A transition always owns the whole picture, including its first and last blended frames.
+      const capture = mirrorId && progress >= 1 ? overlayVideoElements?.get(mirrorId) ?? videoElements.get(mirrorId) : undefined;
+      if (missed !== null) publishCanvasFrame(canvas, capture, frameRate, missed);
       if (transition && progress >= 1 && !finishedTransition) {
         finishedTransition = true;
         onTransitionEndRef.current?.();
       }
-      frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
+    });
     return () => {
-      cancelAnimationFrame(frame);
+      stopClock();
       keyProcessor?.dispose();
       for (const sceneCanvas of sceneCanvases.values()) {
         sceneCanvas.width = 0;
@@ -340,6 +335,6 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       }
       sceneCanvases.clear();
     };
-  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, overlayVideoElements, imageElements, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
+  }, [baseWidth, baseHeight, outputWidth, outputHeight, frameRate, project.scenes, scene, videoElements, overlayVideoElements, imageElements, maxFrameRate, sending, renderEnabled, outgoingProject, outgoingScene, transition]);
   return <canvas ref={setCanvas} className="composition-canvas" />;
 });

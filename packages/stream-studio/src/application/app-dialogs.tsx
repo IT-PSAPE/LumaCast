@@ -34,6 +34,7 @@ export function AppDialogs({
     {ndiDialog && <NdiDialog api={api.ndi} appName={appName} mode={ndiDialog} onClose={() => setNdiDialog(null)}
       sending={ndi.studioOwnsSender && ndi.sending} starting={ndi.studioOwnsSender && ndi.starting} stopping={ndi.studioOwnsSender && ndi.stopping}
       inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender} onStart={ndi.startSending} onStop={ndi.stopSending}
+      activeFormat={ndi.studioOwnsSender ? ndi.activeFormat : null}
       output={program.programProject?.output} onSelect={(choice) => {
         sources.addToActiveScene(createSource('ndi', project.output, choice.name.slice(0, 120),
           { ndiSourceName: choice.name, ndiUrlAddress: choice.urlAddress, captureAudioEnabled: true }));

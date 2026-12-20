@@ -114,7 +114,12 @@ export function useAudioMixer(api: StreamAPI) {
     const timer = window.setInterval(() => {
       const next: Record<string, StereoLevel> = {};
       for (const sourceId of mixer.current?.sourceIds() ?? []) next[sourceId] = mixer.current?.level(sourceId) ?? SILENT_LEVEL;
-      setMeterLevels(next);
+      setMeterLevels((current) => {
+        const ids = Object.keys(next);
+        if (ids.length === Object.keys(current).length && ids.every((id) =>
+          current[id]?.left === next[id]!.left && current[id]?.right === next[id]!.right)) return current;
+        return next;
+      });
     }, 80);
     return () => window.clearInterval(timer);
   }, []);

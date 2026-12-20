@@ -80,9 +80,10 @@ export function SenderCard({
       </div>
       <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-3">
         <Stat label="Audio frames in" value={formatNumber(audio.audioFramesReceived)} />
-        <Stat label="Audio frames sent" value={formatNumber(audio.audioFramesSent)} />
-        <Stat label="Audio samples sent" value={formatNumber(audio.audioSamplesSent)} />
-        <Stat label="Silence frames" value={formatNumber(audio.audioSilenceFramesSent)} />
+        <Stat label="Audio frames submitted" value={formatNumber(audio.audioFramesSent)} />
+        <Stat label="Audio samples submitted/ch" value={formatNumber(audio.audioSamplesSent)} />
+        <Stat label="Audio queue drops" value={audio.audioFramesDropped == null ? 'unavailable' : formatNumber(audio.audioFramesDropped)} highlight={(audio.audioFramesDropped ?? 0) > 0} />
+        <Stat label="Silence frames submitted" value={formatNumber(audio.audioSilenceFramesSent)} />
         <Stat label="Audio rejected" value={formatNumber(audio.audioFramesRejected)} highlight={audio.audioFramesRejected > 0} />
         <Stat label="Audio format" value={audio.lastSampleRate > 0 ? `${audio.lastSampleRate} Hz × ${audio.lastChannels}ch` : 'inactive'} />
       </div>

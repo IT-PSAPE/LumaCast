@@ -385,9 +385,13 @@ struct SenderInstance {
   bool withAlpha = true;
   std::vector<uint8_t> bgraScratch[kDoubleBufferCount];
   int currentBuffer = 0;
-  std::unique_ptr<AudioSendWorker> audioWorker;
+  // Video buffers and native submission belong to one sender. The registry
+  // lock protects lookup and lifetime, while this lock protects video work.
+  std::unique_ptr<std::mutex> videoMutex = std::make_unique<std::mutex>();
+  std::shared_ptr<AudioSendWorker> audioWorker;
   std::unique_ptr<ndi_gpu::Converter> gpuConverter;
   bool gpuFramePending = false;
+  bool rgbaFramePending = false;
   uint64_t generation = 0;
   ndi_gpu::Pixels gpuLastFrame{};
 };
@@ -410,6 +414,10 @@ struct SenderState {
   DynamicLibrary runtime;
   NdiSymbols symbols;
   std::unordered_map<std::string, SenderInstance> senders;
+  // Audio submissions must never wait for a video conversion or NDI video
+  // send holding mutex. Registry entries keep the worker alive during enqueue.
+  std::mutex audioMutex;
+  std::unordered_map<std::string, std::shared_ptr<AudioSendWorker>> audioWorkers;
   std::unordered_map<std::string, std::shared_ptr<ReceiverInstance>> receivers;
   uint64_t nextReceiverId = 0;
   uint64_t receiverShutdownGeneration = 0;
@@ -624,13 +632,20 @@ void InitializeNdiIfNeeded(SenderState& state) {
   state.ndiInitialized = true;
 }
 
-void DestroySenderInstanceUnlocked(SenderState& state, SenderInstance* sender) {
+void DestroySenderInstanceUnlocked(SenderState& state, const std::string& name, SenderInstance* sender) {
   if (sender == nullptr) {
     return;
   }
+  // Workers hold this lock after releasing the registry lock. Wait for them
+  // before freeing buffers or destroying the NDI sender.
+  std::lock_guard<std::mutex> videoGuard(*sender->videoMutex);
 
   // Drain and join audio before the shared NDI sender handle is destroyed.
   if (sender->audioWorker) {
+    {
+      std::lock_guard<std::mutex> guard(state.audioMutex);
+      state.audioWorkers.erase(name);
+    }
     sender->audioWorker->Stop();
     sender->audioWorker.reset();
   }
@@ -695,7 +710,7 @@ void DestroySenderInstanceUnlocked(SenderState& state, SenderInstance* sender) {
 
 void DestroyAllSendersUnlocked(SenderState& state) {
   for (auto& entry : state.senders) {
-    DestroySenderInstanceUnlocked(state, &entry.second);
+    DestroySenderInstanceUnlocked(state, entry.first, &entry.second);
   }
   state.senders.clear();
 }
@@ -756,7 +771,7 @@ void EnsureSender(SenderState& state,
       return;
     }
 
-    DestroySenderInstanceUnlocked(state, &existing->second);
+    DestroySenderInstanceUnlocked(state, existing->first, &existing->second);
     state.senders.erase(existing);
   }
 
@@ -791,8 +806,9 @@ void EnsureSender(SenderState& state,
     instance.bgraScratch[i].resize(size);
   }
   if (state.symbols.sendAudioV2 != nullptr) {
-    instance.audioWorker =
-        std::make_unique<AudioSendWorker>(state.symbols.sendAudioV2, sender);
+    instance.audioWorker = std::make_shared<AudioSendWorker>(state.symbols.sendAudioV2, sender);
+    std::lock_guard<std::mutex> guard(state.audioMutex);
+    state.audioWorkers[senderName] = instance.audioWorker;
   }
   state.senders[senderName] = std::move(instance);
 }
@@ -864,13 +880,17 @@ class GpuFrameWorker final : public Napi::AsyncWorker {
 
   void Execute() override {
     auto& state = State();
-    std::lock_guard<std::mutex> guard(state.mutex);
+    std::unique_lock<std::mutex> guard(state.mutex);
     auto found = state.senders.find(name_);
     if (found == state.senders.end() || found->second.generation != generation_) {
       SetError("NDI GPU sender was replaced or destroyed");
       return;
     }
     auto& sender = found->second;
+    std::unique_lock<std::mutex> videoGuard(*sender.videoMutex);
+    const auto sendAsync = state.symbols.sendVideoAsyncV2;
+    const auto sendSync = state.symbols.sendVideoV2;
+    guard.unlock();
     try {
       const auto started = std::chrono::steady_clock::now();
       ndi_gpu::Pixels pixels = sender.gpuLastFrame;
@@ -896,8 +916,8 @@ class GpuFrameWorker final : public Napi::AsyncWorker {
       frame.timecode = kTimecodeSynthesize;
       frame.p_data = pixels.data;
       frame.line_stride_in_bytes = pixels.stride;
-      if (state.symbols.sendVideoAsyncV2) state.symbols.sendVideoAsyncV2(sender.sender, &frame);
-      else state.symbols.sendVideoV2(sender.sender, &frame);
+      if (sendAsync) sendAsync(sender.sender, &frame);
+      else sendSync(sender.sender, &frame);
       if (!replay_) sender.currentBuffer = (sender.currentBuffer + 1) % kDoubleBufferCount;
       sender.gpuLastFrame = pixels;
       conversionMs_ = std::chrono::duration<double, std::milli>(converted - started).count();
@@ -905,8 +925,15 @@ class GpuFrameWorker final : public Napi::AsyncWorker {
       frameBytes_ = pixels.size;
     } catch (const std::exception& error) {
       SetError(error.what());
+    } catch (...) {
+      SetError("NDI GPU video send failed");
     }
-    sender.gpuFramePending = false;
+    // Release video before reacquiring the registry. Teardown takes the locks
+    // in registry/video order and can remove or replace this sender here.
+    videoGuard.unlock();
+    guard.lock();
+    found = state.senders.find(name_);
+    if (found != state.senders.end() && found->second.generation == generation_) found->second.gpuFramePending = false;
   }
 
   void OnOK() override {
@@ -928,6 +955,72 @@ class GpuFrameWorker final : public Napi::AsyncWorker {
   bool replay_ = false, consumed_ = false;
   double conversionMs_ = 0, sendMs_ = 0;
   size_t frameBytes_ = 0;
+};
+
+// Stream supplies CPU RGBA frames. Convert and submit them away from the
+// JavaScript thread, keeping a private copy until the worker completes.
+class RgbaFrameWorker final : public Napi::AsyncWorker {
+ public:
+  RgbaFrameWorker(Napi::Env env, std::string name, uint64_t generation,
+                  int32_t width, int32_t height, const uint8_t* data, size_t size)
+      : Napi::AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)),
+        name_(std::move(name)), generation_(generation), width_(width), height_(height),
+        pixels_(data, data + size) {}
+
+  Napi::Promise Promise() { return deferred_.Promise(); }
+
+  void Execute() override {
+    auto& state = State();
+    std::unique_lock<std::mutex> guard(state.mutex);
+    auto found = state.senders.find(name_);
+    if (found == state.senders.end() || found->second.generation != generation_) {
+      SetError("NDI sender was replaced or destroyed");
+      return;
+    }
+    auto& sender = found->second;
+    std::unique_lock<std::mutex> videoGuard(*sender.videoMutex);
+    const auto sendAsync = state.symbols.sendVideoAsyncV2;
+    const auto sendSync = state.symbols.sendVideoV2;
+    guard.unlock();
+    try {
+      const int stride = width_ * 4;
+      sender.gpuLastFrame = {};
+      auto& scratch = sender.bgraScratch[sender.currentBuffer];
+      CopyRgbaFrame(pixels_.data(), scratch.data(), width_, height_, stride, stride, sender.withAlpha);
+      NDIlib_video_frame_v2_t frame{};
+      frame.xres = width_;
+      frame.yres = height_;
+      frame.FourCC = sender.withAlpha ? kFourCCRgba : kFourCCRgbx;
+      frame.frame_rate_N = sender.frameRateN;
+      frame.frame_rate_D = sender.frameRateD;
+      frame.picture_aspect_ratio = static_cast<float>(width_) / height_;
+      frame.frame_format_type = kFrameFormatProgressive;
+      frame.timecode = kTimecodeSynthesize;
+      frame.p_data = scratch.data();
+      frame.line_stride_in_bytes = stride;
+      if (sendAsync) sendAsync(sender.sender, &frame);
+      else sendSync(sender.sender, &frame);
+      sender.currentBuffer = (sender.currentBuffer + 1) % kDoubleBufferCount;
+    } catch (const std::exception& error) {
+      SetError(error.what());
+    } catch (...) {
+      SetError("NDI RGBA video send failed");
+    }
+    videoGuard.unlock();
+    guard.lock();
+    found = state.senders.find(name_);
+    if (found != state.senders.end() && found->second.generation == generation_) found->second.rgbaFramePending = false;
+  }
+
+  void OnOK() override { deferred_.Resolve(Env().Undefined()); }
+  void OnError(const Napi::Error& error) override { deferred_.Reject(error.Value()); }
+
+ private:
+  Napi::Promise::Deferred deferred_;
+  std::string name_;
+  uint64_t generation_;
+  int32_t width_, height_;
+  std::vector<uint8_t> pixels_;
 };
 
 struct DiscoveredSource {
@@ -1725,7 +1818,7 @@ Napi::Value SendSharedTextureFrame(const Napi::CallbackInfo& info) {
   std::lock_guard<std::mutex> guard(state.mutex);
   auto found = state.senders.find(name);
   if (found == state.senders.end() || found->second.width != width || found->second.height != height
-      || found->second.gpuFramePending) {
+      || found->second.gpuFramePending || found->second.rgbaFramePending) {
     return reject("NDI GPU sender unavailable or busy");
   }
   bool transferred = false;
@@ -1754,7 +1847,8 @@ Napi::Value ReplaySharedTextureFrame(const Napi::CallbackInfo& info) {
   auto& state = State();
   std::lock_guard<std::mutex> guard(state.mutex);
   auto found = state.senders.find(name);
-  if (found == state.senders.end() || found->second.gpuFramePending || !found->second.gpuLastFrame.data) {
+  if (found == state.senders.end() || found->second.gpuFramePending || found->second.rgbaFramePending
+      || !found->second.gpuLastFrame.data) {
     Napi::Error::New(env, "Cached NDI GPU frame unavailable or busy").ThrowAsJavaScriptException();
     return env.Undefined();
   }
@@ -1906,6 +2000,14 @@ Napi::Value SendBgraFrame(const Napi::CallbackInfo& info) {
     return env.Undefined();
   }
 
+  std::lock_guard<std::mutex> videoGuard(*sender.videoMutex);
+  // A synchronous frame, including blackout, supersedes any queued worker.
+  if (sender.gpuFramePending || sender.rgbaFramePending) {
+    sender.generation = ++state.nextGeneration;
+    sender.gpuFramePending = false;
+    sender.rgbaFramePending = false;
+  }
+  sender.gpuLastFrame = {};
   const int bufIdx = sender.currentBuffer;
   std::vector<uint8_t>& scratch = sender.bgraScratch[bufIdx];
 
@@ -2004,6 +2106,13 @@ Napi::Value SendRgbaFrame(const Napi::CallbackInfo& info) {
     return env.Undefined();
   }
 
+  std::lock_guard<std::mutex> videoGuard(*sender.videoMutex);
+  if (sender.gpuFramePending || sender.rgbaFramePending) {
+    sender.generation = ++state.nextGeneration;
+    sender.gpuFramePending = false;
+    sender.rgbaFramePending = false;
+  }
+  sender.gpuLastFrame = {};
   const int bufIdx = sender.currentBuffer;
   std::vector<uint8_t>& scratch = sender.bgraScratch[bufIdx];
 
@@ -2041,6 +2150,46 @@ Napi::Value SendRgbaFrame(const Napi::CallbackInfo& info) {
   sender.currentBuffer = (bufIdx + 1) % kDoubleBufferCount;
 
   return env.Undefined();
+}
+
+Napi::Value SendRgbaFrameAsync(const Napi::CallbackInfo& info) {
+  const auto env = info.Env();
+  if (info.Length() != 4 || !info[0].IsString() || !info[1].IsTypedArray()
+      || !info[2].IsNumber() || !info[3].IsNumber()
+      || info[1].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array) {
+    Napi::TypeError::New(env, "sendRgbaFrameAsync expects (senderName, Uint8Array, width, height)")
+        .ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  const auto name = info[0].As<Napi::String>().Utf8Value();
+  const auto pixels = info[1].As<Napi::Uint8Array>();
+  const auto width = info[2].As<Napi::Number>().Int32Value();
+  const auto height = info[3].As<Napi::Number>().Int32Value();
+  size_t size = 0;
+  if (name.empty() || !DimensionsAreValid(width, height) || !TryComputeSize(width * 4, height, &size)
+      || pixels.ByteLength() < size) {
+    Napi::TypeError::New(env, "Invalid NDI RGBA frame").ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  auto& state = State();
+  std::lock_guard<std::mutex> guard(state.mutex);
+  const auto found = state.senders.find(name);
+  if (found == state.senders.end() || found->second.width != width || found->second.height != height
+      || found->second.gpuFramePending || found->second.rgbaFramePending) {
+    Napi::Error::New(env, "NDI sender unavailable or busy").ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  try {
+    auto* worker = new RgbaFrameWorker(env, name, found->second.generation, width, height, pixels.Data(), size);
+    auto promise = worker->Promise();
+    found->second.rgbaFramePending = true;
+    try { worker->Queue(); }
+    catch (...) { found->second.rgbaFramePending = false; delete worker; throw; }
+    return promise;
+  } catch (const std::exception& error) {
+    Napi::Error::New(env, error.what()).ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
 }
 
 // Queues planar 32-bit float audio for the sender's dedicated native thread.
@@ -2098,23 +2247,19 @@ Napi::Value SendAudioFrame(const Napi::CallbackInfo& info) {
   queued.samples.assign(samples.Data(), samples.Data() + expectedLength);
 
   auto& state = State();
-  std::lock_guard<std::mutex> guard(state.mutex);
-  if (state.symbols.sendAudioV2 == nullptr) {
-    Napi::Error::New(env, "NDIlib_send_send_audio_v2 unavailable in loaded runtime").ThrowAsJavaScriptException();
+  std::shared_ptr<AudioSendWorker> worker;
+  {
+    std::lock_guard<std::mutex> guard(state.audioMutex);
+    const auto found = state.audioWorkers.find(senderName);
+    if (found != state.audioWorkers.end()) worker = found->second;
+  }
+  if (!worker) {
+    Napi::Error::New(env, "NDI sender not initialized or audio unavailable").ThrowAsJavaScriptException();
     return env.Undefined();
   }
-
-  auto senderIt = state.senders.find(senderName);
-  if (senderIt == state.senders.end() || senderIt->second.sender == nullptr) {
-    Napi::Error::New(env, "NDI sender not initialized").ThrowAsJavaScriptException();
-    return env.Undefined();
-  }
-  if (!senderIt->second.audioWorker) {
-    Napi::Error::New(env, "NDI audio worker unavailable").ThrowAsJavaScriptException();
-    return env.Undefined();
-  }
-
-  if (!senderIt->second.audioWorker->Enqueue(std::move(queued))) {
+  // Stop marks the worker before destroying the native sender. An enqueue
+  // racing with teardown either precedes Stop or is rejected by the worker.
+  if (!worker->Enqueue(std::move(queued))) {
     Napi::Error::New(env, "NDI audio worker is stopping").ThrowAsJavaScriptException();
   }
   return env.Undefined();
@@ -2127,12 +2272,12 @@ Napi::Value GetDroppedAudioFrames(const Napi::CallbackInfo& info) {
     return env.Undefined();
   }
   auto& state = State();
-  std::lock_guard<std::mutex> guard(state.mutex);
-  auto senderIt = state.senders.find(info[0].As<Napi::String>().Utf8Value());
-  if (senderIt == state.senders.end() || !senderIt->second.audioWorker) {
+  std::lock_guard<std::mutex> guard(state.audioMutex);
+  auto senderIt = state.audioWorkers.find(info[0].As<Napi::String>().Utf8Value());
+  if (senderIt == state.audioWorkers.end()) {
     return Napi::Number::New(env, 0);
   }
-  return Napi::Number::New(env, static_cast<double>(senderIt->second.audioWorker->DroppedFrames()));
+  return Napi::Number::New(env, static_cast<double>(senderIt->second->DroppedFrames()));
 }
 
 Napi::Value GetSenderConnections(const Napi::CallbackInfo& info) {
@@ -2227,7 +2372,7 @@ Napi::Value DestroySender(const Napi::CallbackInfo& info) {
   const std::string senderName = info[0].As<Napi::String>().Utf8Value();
   const auto senderIt = state.senders.find(senderName);
   if (senderIt != state.senders.end()) {
-    DestroySenderInstanceUnlocked(state, &senderIt->second);
+    DestroySenderInstanceUnlocked(state, senderIt->first, &senderIt->second);
     state.senders.erase(senderIt);
   }
 
@@ -2269,6 +2414,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("destroyReceiver", Napi::Function::New(env, DestroyReceiver));
   exports.Set("sendBgraFrame", Napi::Function::New(env, SendBgraFrame));
   exports.Set("sendRgbaFrame", Napi::Function::New(env, SendRgbaFrame));
+  exports.Set("sendRgbaFrameAsync", Napi::Function::New(env, SendRgbaFrameAsync));
   exports.Set("getSharedTextureSupport", Napi::Function::New(env, GetSharedTextureSupport));
   exports.Set("getSharedTextureId", Napi::Function::New(env, GetSharedTextureId));
   exports.Set("sendSharedTextureFrame", Napi::Function::New(env, SendSharedTextureFrame));

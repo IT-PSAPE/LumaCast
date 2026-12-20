@@ -115,6 +115,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
           starting={ndi.studioOwnsSender && ndi.starting}
           stopping={ndi.studioOwnsSender && ndi.stopping}
           output={programOutput}
+          activeFormat={ndi.studioOwnsSender ? ndi.activeFormat : null}
           error={ndi.sendError}
           onStart={(name) => void ndi.startSending(name, 1)}
           onStop={() => void ndi.stopSending()}

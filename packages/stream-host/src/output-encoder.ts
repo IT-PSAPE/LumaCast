@@ -107,7 +107,7 @@ function videoToolboxArguments(settings: EncoderArguments): string[] {
 }
 
 function openH264Arguments(settings: EncoderArguments): string[] {
-  const args = ['-c:v', 'libopenh264', '-rc_mode', 'bitrate'];
+  const args = ['-c:v', 'libopenh264', '-rc_mode', 'bitrate', '-threads:v', '2'];
   appendBitrateArguments(args, settings);
   return args;
 }

@@ -17,6 +17,7 @@ export interface UseBrowserSessionsParams {
   /** Resources retained by Program or an outgoing transition snapshot. */
   playbackSourceIds: ReadonlySet<string>;
   defaultViewport: { width: number; height: number };
+  frameRateForSource: (sourceId: string) => number;
   onError: (message: string) => void;
   onSourceStatus?: (id: string, status: BrowserSessionStatus) => void;
 }
@@ -39,6 +40,7 @@ type BrowserSessionRequest = Omit<BrowserSessionDesired, 'generation'>;
 
 interface PendingBrowserCreate {
   desired: BrowserSessionDesired;
+  token: string;
   cancelRequested: boolean;
   cancelPromise: Promise<void> | null;
   cancelError: unknown;
@@ -50,6 +52,7 @@ interface BrowserSessionEntry {
   pageApi: StreamAPI | null;
   pageConfig: BrowserSessionConfig | null;
   pageGeneration: number | null;
+  pageToken: string | null;
   pendingCreate: PendingBrowserCreate | null;
   lastActivityKey: string | null;
   attemptedActivityKey: string | null;
@@ -72,7 +75,7 @@ function sameRequest(left: BrowserSessionDesired | null, right: BrowserSessionDe
 }
 
 function activityKey(activity: BrowserSourceActivity): string {
-  return `${activity.active ? 1 : 0}:${activity.programActive ? 1 : 0}:${activity.resetOnEntry ? 1 : 0}`;
+  return `${activity.active ? 1 : 0}:${activity.programActive ? 1 : 0}:${activity.resetOnEntry ? 1 : 0}:${activity.frameRate}`;
 }
 
 class BrowserSessionLifecycle {
@@ -96,6 +99,21 @@ class BrowserSessionLifecycle {
     return entry.pageConfig;
   }
 
+  /** Frames can arrive while loadURL is still pending. Accept that create's
+   * token immediately, but never a token from a cancelled or older page. */
+  getFrameToken(id: string): string | null {
+    const entry = this.entries.get(id);
+    const desired = entry?.desired;
+    if (this.disposed || !entry || !desired?.activity.active) return null;
+    if (entry.pendingCreate && !entry.pendingCreate.cancelRequested && sameRequest(desired, entry.pendingCreate.desired)) {
+      return entry.pendingCreate.token;
+    }
+    if (entry.pageApi === desired.api && entry.pageGeneration === desired.generation && sameConfig(entry.pageConfig, desired.config)) {
+      return entry.pageToken;
+    }
+    return null;
+  }
+
   reconcile(desiredSources: readonly BrowserSessionRequest[]): void {
     if (this.disposed) return;
     const desired = new Map(desiredSources.map((source) => [source.config.id, { ...source, generation: this.generation }]));
@@ -115,6 +133,7 @@ class BrowserSessionLifecycle {
         pageApi: null,
         pageConfig: null,
         pageGeneration: null,
+        pageToken: null,
         pendingCreate: null,
         lastActivityKey: null,
         attemptedActivityKey: null,
@@ -191,6 +210,7 @@ class BrowserSessionLifecycle {
           entry.pageApi = null;
           entry.pageConfig = null;
           entry.pageGeneration = null;
+          entry.pageToken = null;
           entry.lastActivityKey = null;
           entry.attemptedActivityKey = null;
           try {
@@ -211,6 +231,7 @@ class BrowserSessionLifecycle {
         entry.pageApi = null;
         entry.pageConfig = null;
         entry.pageGeneration = null;
+        entry.pageToken = null;
         entry.lastActivityKey = null;
         entry.attemptedActivityKey = null;
         try {
@@ -230,6 +251,7 @@ class BrowserSessionLifecycle {
         this.notifyStatus(entry.id, { state: 'starting' });
         const pending: PendingBrowserCreate = {
           desired,
+          token: crypto.randomUUID(),
           cancelRequested: false,
           cancelPromise: null,
           cancelError: null,
@@ -237,7 +259,7 @@ class BrowserSessionLifecycle {
         entry.pendingCreate = pending;
         let createError: unknown;
         try {
-          await desired.api.createBrowserSource(desired.config.id, desired.config.url, desired.config.width, desired.config.height);
+          await desired.api.createBrowserSource(desired.config.id, desired.config.url, desired.config.width, desired.config.height, pending.token);
         } catch (error) {
           createError = error;
         }
@@ -274,6 +296,7 @@ class BrowserSessionLifecycle {
           entry.pageApi = desired.api;
           entry.pageConfig = desired.config;
           entry.pageGeneration = desired.generation;
+          entry.pageToken = pending.token;
           entry.lastActivityKey = null;
           entry.attemptedActivityKey = null;
           entry.failedCreate = null;
@@ -285,6 +308,7 @@ class BrowserSessionLifecycle {
           entry.pageApi = desired.api;
           entry.pageConfig = desired.config;
           entry.pageGeneration = desired.generation;
+          entry.pageToken = pending.token;
         }
         continue;
       }
@@ -326,6 +350,7 @@ export function useBrowserSessions({
   activeSourceIds,
   playbackSourceIds,
   defaultViewport,
+  frameRateForSource,
   onError,
   onSourceStatus,
 }: UseBrowserSessionsParams) {
@@ -359,6 +384,7 @@ export function useBrowserSessions({
     const desired: BrowserSessionRequest[] = [];
     for (const source of sources) {
       if (source.kind !== 'browser' || !source.url?.trim()) continue;
+      const active = activeSourceIds.has(source.id);
       desired.push({
         api,
         config: {
@@ -368,15 +394,17 @@ export function useBrowserSessions({
           height: source.browserViewportHeight ?? defaultViewport.height,
         },
         activity: {
-          active: activeSourceIds.has(source.id),
+          active,
           programActive: playbackSourceIds.has(source.id),
           resetOnEntry: source.restartPlaybackWhenActive === true,
+          frameRate: active ? frameRateForSource(source.id) : 1,
         },
       });
     }
     lifecycle.current?.reconcile(desired);
-  }, [api, sources, activeSourceIds, playbackSourceIds, defaultViewport.width, defaultViewport.height]);
+  }, [api, sources, activeSourceIds, playbackSourceIds, defaultViewport.width, defaultViewport.height, frameRateForSource]);
 
   const getReadySession = useCallback((id: string) => lifecycle.current?.getReadySession(id) ?? null, []);
-  return { reset: () => lifecycle.current?.reset(), getReadySession, readyRevision };
+  const getFrameToken = useCallback((id: string) => lifecycle.current?.getFrameToken(id) ?? null, []);
+  return { reset: () => lifecycle.current?.reset(), getReadySession, getFrameToken, readyRevision };
 }

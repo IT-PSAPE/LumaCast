@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 async function loopback(runtime) {
@@ -35,6 +36,76 @@ async function loopback(runtime) {
     assert.equal(audio?.kind, 'audio');
     assert.deepEqual([audio.sampleRate, audio.channels, audio.samplesPerChannel, audio.channelStrideBytes], [48000, 2, 2, 8]);
     assert.deepEqual([...audio.data], [0.25, 0.5, -0.25, -0.5]);
+
+    const videoEntered = join(dirname(runtime), 'video-entered');
+    const videoRelease = join(dirname(runtime), 'video-release');
+    const audioEntered = join(dirname(runtime), 'audio-entered');
+    const videoTimeout = join(dirname(runtime), 'video-timeout');
+    process.env.LUMACAST_TEST_NDI_VIDEO_ENTERED = videoEntered;
+    process.env.LUMACAST_TEST_NDI_VIDEO_RELEASE = videoRelease;
+    process.env.LUMACAST_TEST_NDI_AUDIO_ENTERED = audioEntered;
+    process.env.LUMACAST_TEST_NDI_VIDEO_TIMEOUT = videoTimeout;
+    process.env.LUMACAST_TEST_NDI_VIDEO_SENDER = 'synthetic';
+    const waitFor = async (path) => {
+      const until = Date.now() + 1500;
+      while (!existsSync(path) && Date.now() < until) await delay(5);
+      assert.ok(existsSync(path), `timed out waiting for ${path}`);
+    };
+    let finished = false;
+    ndi.initializeSender({ senderName: 'secondary', width: 2, height: 2, withAlpha: false });
+    const input = Uint8Array.of(9, 8, 7, 255, 6, 5, 4, 255, 3, 2, 1, 255, 8, 7, 6, 255);
+    const pendingVideo = ndi.sendRgbaFrameAsync('synthetic', input, 2, 2).then(() => { finished = true; });
+    input.fill(0); // The native worker owns an independent snapshot.
+    try {
+      await waitFor(videoEntered);
+      ndi.sendAudioFrame('synthetic', Float32Array.of(0.75, -0.75), 48000, 2, 1);
+      await waitFor(audioEntered);
+      assert.equal(finished, false, 'audio must reach the runtime while video is stalled');
+      assert.equal(ndi.getSenderConnections('synthetic', 0), 1);
+      assert.equal(existsSync(videoTimeout), false, 'sender queries must not block the JS thread behind video');
+      await ndi.sendRgbaFrameAsync('secondary', new Uint8Array(16), 2, 2);
+      assert.equal(finished, false, 'another sender must progress during a stalled send');
+      ndi.destroySender('secondary');
+    } finally {
+      writeFileSync(videoRelease, '1');
+      await pendingVideo;
+      delete process.env.LUMACAST_TEST_NDI_VIDEO_ENTERED;
+      delete process.env.LUMACAST_TEST_NDI_VIDEO_RELEASE;
+      delete process.env.LUMACAST_TEST_NDI_AUDIO_ENTERED;
+      delete process.env.LUMACAST_TEST_NDI_VIDEO_TIMEOUT;
+      delete process.env.LUMACAST_TEST_NDI_VIDEO_SENDER;
+    }
+    let captured = null;
+    const until = Date.now() + 1000;
+    while (captured?.kind !== 'video' && Date.now() < until) captured = await ndi.receiveFrame(receiver, 100);
+    assert.equal(captured?.kind, 'video');
+    assert.deepEqual([...captured.data], [7, 8, 9, 255, 4, 5, 6, 255, 1, 2, 3, 255, 6, 7, 8, 255]);
+
+    // Teardown, replacement and legacy writes can race a native video job.
+    for (const operation of ['destroy', 'replace', 'legacy']) {
+      const entered = join(dirname(runtime), `video-${operation}`);
+      process.env.LUMACAST_TEST_NDI_VIDEO_ENTERED = entered;
+      process.env.LUMACAST_TEST_NDI_VIDEO_DELAY_MS = '80';
+      const job = ndi.sendRgbaFrameAsync('synthetic', new Uint8Array(16), 2, 2);
+      try {
+        await waitFor(entered);
+        if (operation === 'destroy') {
+          ndi.destroySender('synthetic');
+          ndi.initializeSender({ senderName: 'synthetic', width: 2, height: 2, withAlpha: false });
+        } else if (operation === 'replace') {
+          ndi.initializeSender({ senderName: 'synthetic', width: 2, height: 2, withAlpha: false, frameRateN: 60, frameRateD: 1 });
+        } else {
+          ndi.sendRgbaFrame('synthetic', Uint8Array.of(42, 2, 3, 255, 42, 2, 3, 255, 42, 2, 3, 255, 42, 2, 3, 255), 2, 2);
+        }
+        await job;
+      } finally {
+        delete process.env.LUMACAST_TEST_NDI_VIDEO_ENTERED;
+        delete process.env.LUMACAST_TEST_NDI_VIDEO_DELAY_MS;
+      }
+    }
+    captured = await ndi.receiveFrame(receiver, 100);
+    assert.equal(captured?.kind, 'video');
+    assert.deepEqual([...captured.data].slice(0, 4), [3, 2, 42, 255]);
   } finally {
     try {
       if (receiver) await ndi.destroyReceiver(receiver);

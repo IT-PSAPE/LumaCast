@@ -3,8 +3,9 @@ import { bindDesktopCaptureSource } from './desktop-capture-binding';
 import { captureAudioModeForSource, captureTargetForOption, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
+import { getOriginSourceId, getSourceRuntimeId, toRuntimeSource } from '../../source/source-runtime';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
+import { desktopFrameRateForSource } from './desktop-frame-rate';
 import {
   acquireDesktopStream, audioOnlyStream, buildDesktopCaptureSource, desktopAudioSelectionError, desktopBindingPatch,
   desktopCaptureAudioFields, resolveDesktopAudioSelection, videoOnlyStream, type DesktopAudioSelection, type PickerKind,
@@ -21,7 +22,7 @@ export function useDesktopCapturePicker(
   deps: Pick<RuntimeLifecycle, 'attachRuntime'> & Pick<NativeAudio, 'startNativeAudioRuntime'>,
 ) {
   const { manualCaptureRevision, captureAudioApplicationRequest, captureSessionGeneration, isVisibleInDraft, findSourceByOrigin, setSourceStatus, desktopRestoreAttempts } = core;
-  const { api, project, setActionError, working, setWorking, closeSourceMenu, addToActiveScene, updateSource } = params;
+  const { api, project, programProject, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, setActionError, working, setWorking, closeSourceMenu, addToActiveScene, updateSource } = params;
   const { attachRuntime, startNativeAudioRuntime } = deps;
   const [captureOptions, setCaptureOptions] = useState<DesktopSourceOption[] | null>(null);
   const [captureKind, setCaptureKind] = useState<'screen' | 'window' | 'audio' | null>(null);
@@ -232,9 +233,14 @@ export function useDesktopCapturePicker(
     let selectedOption = option;
     try {
       const displayLoopback = pickerKind === 'audio' || (selectedAudioMode === 'system' && api.platform === 'win32');
+      const target = captureTargetSourceId ? findSourceByOrigin(captureTargetSourceId) : undefined;
+      const frameRate = target ? desktopFrameRateForSource(getSourceRuntimeId(target), {
+        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate,
+        programFrameRate: programProject?.output.frameRate, draftFrameRate: project.output.frameRate,
+      }) : project.output.frameRate;
       stream = await acquireDesktopStream({
         option, pickerKind, captureAudio: displayLoopback, cursorMode: captureCursorMode,
-        frameRate: project.output.frameRate,
+        frameRate,
         prepare: async (_, includeSystemAudio) => {
           selectedOption = await refreshOption();
           if (isCancelled()) throw new CaptureOperationCancelled();

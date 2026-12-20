@@ -7,7 +7,7 @@ import { destinationsFor, isRequiredChannel, MAX_OUTPUT_CHANNELS, ndiSenderFor, 
 import { useOutputChannelsStore, type OutputReport } from './output-channels-store';
 
 /** One reading for every kind of output, so the toolbar, the status bar and the settings cannot disagree. */
-export type OutputStatus = NdiOutputStatus;
+export type OutputStatus = NdiOutputStatus & { missedFrames?: number };
 
 export interface OutputChannelEntry {
   channel: OutputChannel;

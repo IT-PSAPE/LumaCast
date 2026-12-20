@@ -1,6 +1,6 @@
 // NDI telemetry sanitizers and output-config codecs.
 
-import { NDI_OUTPUT_NAMES, NDI_RENDERER_FRAME_DROP_REASONS, NDI_TAKE_KINDS, NDI_TAKE_REASONS, ndiOutputRecord } from './ndi-observability';
+import { isNdiFrameRate, NDI_OUTPUT_NAMES, NDI_RENDERER_FRAME_DROP_REASONS, NDI_TAKE_KINDS, NDI_TAKE_REASONS, ndiOutputRecord } from './ndi-observability';
 import type { NdiFrameDropReasonCounts, NdiFrameTelemetry, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName } from './ndi-observability';
 import { NDI_OUTPUT_DEFINITIONS } from './ndi';
 import { child, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
@@ -148,8 +148,11 @@ export function decodeNdiOutputName(value: unknown, context: CodecContext, field
 
 export function decodeNdiOutputConfigInput(value: unknown, context: CodecContext): Partial<NdiOutputConfig> {
   if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['senderName', 'withAlpha']);
+  rejectUnknownKeys(value, context, ['senderName', 'withAlpha', 'frameRate']);
   checkOptionalFields(value, context, { senderName: 'string', withAlpha: 'boolean' });
+  if (value.frameRate !== undefined && !isNdiFrameRate(value.frameRate)) {
+    fail(child(context, 'frameRate'), 'must be 29.97, 30, 60, or 120');
+  }
   return promoteValidated<Partial<NdiOutputConfig>>(value);
 }
 
@@ -157,9 +160,11 @@ function decodeStoredNdiOutputConfigEntry(value: unknown, context: CodecContext)
   if (!isRecord(value)) fail(context, 'must be an object');
   const senderName = expectString(value.senderName, context, 'senderName');
   const withAlpha = expectBoolean(value.withAlpha, context, 'withAlpha');
-  // Extra keys beyond senderName/withAlpha are ignored, not rejected — see
-  // the section comment above.
-  return { senderName, withAlpha };
+  if (value.frameRate !== undefined && !isNdiFrameRate(value.frameRate)) {
+    fail(child(context, 'frameRate'), 'must be 29.97, 30, 60, or 120');
+  }
+  // Unrecognized keys are ignored for forward compatibility.
+  return { senderName, withAlpha, ...(isNdiFrameRate(value.frameRate) ? { frameRate: value.frameRate } : {}) };
 }
 
 /**

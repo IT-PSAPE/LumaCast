@@ -4,7 +4,10 @@ import { captureAudioModeForSource, hasWindowCaptureAudioIntent, uniqueAudioAppl
 import type { AudioApplicationOption } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, getSourceRuntimeId, preserveDesktopCaptureRuntime, type RuntimeSource } from '../../source/source-runtime';
-import { CaptureOperationCancelled, desktopRestoreConstraints, hasLiveVideoTrack, isCaptureOperationCancelled, type DesktopRestoreReason } from './capture-support';
+import { CaptureOperationCancelled, hasLiveVideoTrack, isCaptureOperationCancelled, type DesktopRestoreReason } from './capture-support';
+import { desktopFrameRateForSource } from './desktop-frame-rate';
+import { requestDesktopRestoreStream } from './desktop-restore-stream';
+import { useDesktopFrameRate } from './use-desktop-frame-rate';
 import type { CaptureCore } from './capture-core';
 import type { NativeAudio } from './use-native-audio';
 import type { RuntimeLifecycle } from './use-runtime-lifecycle';
@@ -18,8 +21,9 @@ export function useDesktopRestore(
     & Pick<NativeAudio, 'startNativeAudioRuntime'> & { captureKind: 'screen' | 'window' | 'audio' | null; restoreRevision: number },
 ) {
   const { manualCaptureRevision, desktopRestoreQueue, runtimeRevision, runtimes, runtimeOwnershipEpochs, restoreBlockedProject, captureSessionGeneration, setSourceStatus, clearSourceStatus, desktopRestoreAttempts, desktopRestoreRef } = core;
-  const { api, projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, setActionError, updateSource } = params;
+  const { api, projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programProject, setActionError, updateSource } = params;
   const { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind, restoreRevision } = deps;
+  useDesktopFrameRate(core, params);
   const restoreDesktopCapture = useCallback(async (source: RuntimeSource, reason: DesktopRestoreReason = 'startup') => {
     if ((source.kind !== 'display' && source.kind !== 'window') || captureKind !== null) return;
     const unsupportedWindowAudioRequested = hasWindowCaptureAudioIntent(source);
@@ -82,14 +86,16 @@ export function useDesktopRestore(
 
       const audioMode = captureAudioModeForSource(source, api.platform);
       const includeDisplayAudio = audioMode === 'system' && api.platform === 'win32';
-      const frameRate = projectRef.current?.output.frameRate ?? 30;
+      const frameRate = desktopFrameRateForSource(source.id, {
+        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programFrameRate: programProject?.output.frameRate,
+        draftFrameRate: projectRef.current?.output.frameRate,
+      });
       const cursorMode = source.cursorMode ?? 'motion';
-      await api.prepareDesktopCapture(option.id, includeDisplayAudio, 'automatic-restore');
-      if (!isCurrent()) throw new CaptureOperationCancelled();
-
-      const requestStream = async (withAudio: boolean) => navigator.mediaDevices.getUserMedia(
-        desktopRestoreConstraints(option.id, frameRate, cursorMode, withAudio),
-      );
+      const requestStream = (withAudio: boolean) => requestDesktopRestoreStream({
+        sourceId: option.id, frameRate, cursorMode, includeAudio: withAudio, isCurrent,
+        prepare: () => api.prepareDesktopCapture(option.id, withAudio, 'automatic-restore'),
+        getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+      });
       let audioUnavailable = unsupportedWindowAudioRequested;
       let audioWarning = unsupportedWindowAudioRequested
         ? `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`
@@ -98,7 +104,6 @@ export function useDesktopRestore(
         stream = await requestStream(includeDisplayAudio);
       } catch (error) {
         if (!includeDisplayAudio) throw error;
-        await api.prepareDesktopCapture(option.id, false, 'automatic-restore');
         if (!isCurrent()) throw new CaptureOperationCancelled();
         stream = await requestStream(false);
         audioUnavailable = true;
@@ -199,7 +204,7 @@ export function useDesktopRestore(
       // Only stop the stream still owned by this restore.
       if (runtimeId && stream && runtimes.current.get(runtimeId) === stream) stopRuntimeRaw(runtimeId, false);
     }
-  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
+  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programProject?.output.frameRate, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
 
   desktopRestoreRef.current = (source) => { void restoreDesktopCapture(source, 'track-ended'); };
 

@@ -3,6 +3,7 @@
 export { AppStatusBar } from './application/app-status-bar';
 export { MonitorStage } from './application/monitor-stage';
 export type { MonitorView } from './application/monitor-stage';
+export { subscribeToCanvasFrames } from './canvas/canvas-frames';
 export { PreviewOutputCanvas } from './application/preview-output-canvas';
 export { StreamStudioProvider } from './application/stream-studio-provider';
 export { useStreamFigures, useStreamStudio } from './application/stream-studio-context';
