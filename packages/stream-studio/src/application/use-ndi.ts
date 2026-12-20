@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { StreamNdiAPI, AudioTrack, StreamProject, StreamSource } from '@lumacast/stream-model';
 import type { UseCaptureResult } from '../features/capture';
-import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } from '../output/ndi-media';
+import { drawNdiProgramFrame, ndiAudioChannels, ndiOutputFormat, nextNdiFrameDeadline, type NdiOutputFormat } from '../output/ndi-media';
+import { createNdiVideoTrack, type NdiVideoTrack } from '../output/ndi-video-track';
+import { NdiAudioQueue } from '../output/ndi-audio-queue';
 import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
 type ReceiveSession = { cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
-type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode };
+type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode; audioQueue?: NdiAudioQueue; videoInFlight?: Promise<void> };
 
 export function useNdi({ api, sources, activeIds, capture, programCanvas, project, onError }: {
   api?: StreamNdiAPI;
@@ -26,6 +28,8 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   const [sendRevision, setSendRevision] = useState(0);
   const [sendErrors, setSendErrors] = useState<ReadonlyMap<symbol, string>>(() => new Map());
   const [sending, setSending] = useState(false);
+  const [activeFormat, setActiveFormat] = useState<NdiOutputFormat | null>(null);
+  const [missedFrames, setMissedFrames] = useState(0);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
@@ -51,12 +55,15 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     session.input?.disconnect();
     session.node?.disconnect();
     session.node?.port.close();
+    const audioStopped = session.audioQueue?.close();
     session.stopTask = (async () => {
       await session.context?.close().catch(() => undefined);
+      await Promise.allSettled([audioStopped, session.videoInFlight]);
       const id = await session.creation?.catch(() => undefined) ?? session.id;
       if (id) await api?.stopSend(id).catch((error) => current.current.onError(`NDI output: ${String(error)}`));
       if (sender.current === session) {
         sender.current = null;
+        setActiveFormat(null);
         setSendOwner(null);
         // Notify waiters even when React batches acquisition and release.
         setSendRevision((revision) => revision + 1);
@@ -81,10 +88,12 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       const session: ReceiveSession = { cancelled: false, close: () => Promise.resolve() };
       receivers.current.set(runtimeId, session);
       let stream: MediaStream | undefined;
+      let video: NdiVideoTrack | undefined;
       let audio: AudioContext | undefined;
       session.close = () => {
         if (session.stopTask) return session.stopTask;
         session.cancelled = true;
+        video?.stop();
         stream?.getTracks().forEach((track) => track.stop());
         const audioClosing = audio?.close().catch(() => undefined);
         current.current.capture.stopRuntime(runtimeId);
@@ -104,6 +113,13 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
         );
         return stopTask;
       };
+      const fail = (error: unknown) => {
+        if (session.cancelled) return;
+        const message = error instanceof Error ? error.message : String(error);
+        setSourceErrors((old) => ({ ...old, [runtimeId]: message }));
+        current.current.onError(`NDI source: ${message}`);
+        void session.close();
+      };
       void (async () => {
         try {
           const pendingTeardowns = [...receiverTeardowns.current];
@@ -113,11 +129,8 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           const id = await session.creation;
           session.id = id;
           if (session.cancelled) { await session.close(); return; }
-          const canvas = document.createElement('canvas');
-          canvas.width = 1920; canvas.height = 1080;
-          const drawing = canvas.getContext('2d');
-          if (!drawing) throw new Error('NDI video cannot be displayed.');
-          stream = canvas.captureStream(60);
+          video = createNdiVideoTrack(fail);
+          stream = video.stream;
           let destination: MediaStreamAudioDestinationNode | undefined;
           if (source.captureAudioEnabled !== false) {
             audio = new AudioContext();
@@ -135,10 +148,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
             const frame = await api.readFrame(id);
             if (session.cancelled) break;
             if (frame?.kind === 'video') {
-              const pixels = ndiVideoRgba(frame);
-              if (canvas.width !== frame.width) canvas.width = frame.width;
-              if (canvas.height !== frame.height) canvas.height = frame.height;
-              drawing.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
+              video.push(frame);
               lastVideo = performance.now();
               if (signalLost) {
                 signalLost = false;
@@ -159,19 +169,11 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
             } else if (!frame) await new Promise((resolve) => setTimeout(resolve, 8));
             if (!signalLost && performance.now() - lastVideo > 3000) {
               signalLost = true;
-              drawing.fillStyle = '#000000';
-              drawing.fillRect(0, 0, canvas.width, canvas.height);
+              video.black();
               setSourceErrors((old) => ({ ...old, [runtimeId]: 'NDI signal lost. Waiting for source.' }));
             }
           }
-        } catch (error) {
-          if (!session.cancelled) {
-            const message = error instanceof Error ? error.message : String(error);
-            setSourceErrors((old) => ({ ...old, [runtimeId]: message }));
-            current.current.onError(`NDI source: ${message}`);
-            session.close();
-          }
-        }
+        } catch (error) { fail(error); }
       })();
     }
   }, [api, sources, activeIds, retry]);
@@ -197,13 +199,16 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     }
     const session: SendSession = { owner, cancelled: false };
     sender.current = session;
+    setMissedFrames(0);
     setSendOwner(owner);
     setStarting(true);
     try {
       const output = current.current.project.output;
-      const size = ndiOutputSize(output.width, output.height);
-      const fps = ndiOutputFrameRate(output.frameRate);
-      session.creation = api.startSend({ senderName: senderName.trim(), ...size, frameRateN: Math.round(fps * 1000), frameRateD: 1000 });
+      const format = ndiOutputFormat(output);
+      setActiveFormat(format);
+      const size = { width: format.width, height: format.height };
+      const fps = format.frameRateN / format.frameRateD;
+      session.creation = api.startSend({ senderName: senderName.trim(), ...format });
       session.id = await session.creation;
       if (session.cancelled) return;
       const canvas = document.createElement('canvas');
@@ -217,28 +222,42 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       const input = context.createMediaStreamSource(current.current.capture.ensureMixer().destinationFor(audioTrack).stream);
       const node = new AudioWorkletNode(context, 'stream-ndi-output', { outputChannelCount: [2] });
       session.input = input; session.node = node;
-      let audioInFlight = false;
-      node.port.onmessage = ({ data }) => {
-        if (session.cancelled || audioInFlight || !session.id) return;
-        audioInFlight = true;
-        void api.sendAudio(session.id, data).catch((error) => {
+      session.audioQueue = new NdiAudioQueue(
+        (frame) => api.sendAudio(session.id!, frame),
+        (error) => {
           if (!session.cancelled) { reportSendError(owner, `NDI output: ${String(error)}`); void stopSending(owner); }
-        }).finally(() => { audioInFlight = false; });
+        },
+      );
+      node.port.onmessage = ({ data }) => {
+        if (!session.cancelled && session.id) session.audioQueue?.enqueue(data);
       };
       input.connect(node); node.connect(context.destination);
       await context.resume();
       if (session.cancelled) return;
+      let deadline = performance.now();
+      let missed = 0;
+      let lastReportAt = deadline;
       const send = async () => {
         if (session.cancelled || !session.id) return;
-        const started = performance.now();
         try {
           const program = programCanvas.current;
-          if (program) {
-            drawing.drawImage(program, 0, 0, size.width, size.height);
+          if (program && drawNdiProgramFrame(drawing, program, size)) {
             const pixels = drawing.getImageData(0, 0, size.width, size.height);
-            await api.sendVideo(session.id, { ...size, data: new Uint8Array(pixels.data.buffer) });
+            const task = api.sendVideo(session.id, { ...size, data: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength) });
+            session.videoInFlight = task;
+            try { await task; } finally { if (session.videoInFlight === task) session.videoInFlight = undefined; }
           }
-          if (!session.cancelled) session.timer = setTimeout(() => void send(), Math.max(0, 1000 / fps - (performance.now() - started)));
+          if (!session.cancelled) {
+            const now = performance.now();
+            const next = nextNdiFrameDeadline(deadline, now, 1000 / fps);
+            deadline = next.deadline;
+            missed += next.skipped;
+            if (now - lastReportAt >= 1000) {
+              if (missed > 0) setMissedFrames(missed);
+              lastReportAt = now;
+            }
+            session.timer = setTimeout(() => void send(), Math.max(0, deadline - now));
+          }
         } catch (error) {
           if (!session.cancelled) { reportSendError(owner, `NDI output: ${String(error)}`); await stopSending(owner); }
         }
@@ -258,7 +277,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   };
   const studioOwnsSender = sendOwner === studioOwner.current;
   return {
-    sending, starting, stopping, sendOwner, sendRevision, studioOwnsSender,
+    sending, starting, stopping, activeFormat, missedFrames, sendOwner, sendRevision, studioOwnsSender,
     sendError: sendErrors.get(studioOwner.current) ?? null, sendErrors,
     sourceErrors, startSending, stopSending, getSendOwner, clearSendError, retrySource,
   };

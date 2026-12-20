@@ -114,6 +114,8 @@ class NdiUtilityClient {
       stdio: 'pipe',
     });
     this.host = host;
+    // Surface native audio-drop warnings from the isolated NDI process.
+    host.stderr?.on('data', (chunk: Buffer) => console.warn(chunk.toString().trimEnd()));
     // Electron UtilityProcess emits the structured-clone payload directly;
     // only the utility process's process.parentPort API wraps incoming data.
     host.on('message', (reply: NdiHostReply) => this.handleReply(host, reply));
