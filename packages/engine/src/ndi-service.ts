@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, NDI_VIDEO_FRAME_INTERVAL_MS, ndiOutputRecord, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
+import { NDI_DEFAULT_FRAME_RATE, NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, ndiOutputRecord, ndiVideoFrameRate, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
 import type { NdiActiveSenderDiagnostics, NdiSharedTextureHandle, NdiGpuTransport, NdiGpuFrameResult, NdiDiagnostics, NdiFrameRelease, NdiFrameReleaseReason, NdiFrameTelemetry, NdiOutputConfig, NdiOutputAvailabilityDropCounts, NdiOutputConfigMap, NdiOutputName, NdiOutputState, NdiSourceStatus } from '@lumacast/protocol';
 import { defaultNdiModuleLoader } from './ndi-native-module';
 import type { NdiNativeModule } from './ndi-native-module';
@@ -8,9 +8,8 @@ import { RollingAverage, RollingSampleBuffer, percentile, standardDeviation, sat
 import { createEmptySenderPerformanceDiagnostics, createEmptyPipelineLastSamples, mergeFrameDropReasons, recordPipelineSpans, planAcceptedCorrelationAggregation, createEmptySenderAudioDiagnostics, cloneSenderDiagnostics, cloneSenderPerformance } from './ndi-diagnostics';
 import type { SenderState } from './ndi-diagnostics';
 
-const HEARTBEAT_INTERVAL_MS = NDI_VIDEO_FRAME_INTERVAL_MS;
-
-const HEARTBEAT_STALL_THRESHOLD_MS = HEARTBEAT_INTERVAL_MS * 2;
+// Wait for two missing frames before replaying the most recent image.
+const REPLAY_STALL_FRAMES = 2;
 
 const DIAGNOSTICS_EMIT_INTERVAL_MS = 250;
 
@@ -250,7 +249,8 @@ export class NdiService {
     this.blackedOutSenders.delete(sender);
     sender.lastFrameWidth = width;
     sender.lastFrameHeight = height;
-    sender.lastFrameReceivedAt = Date.now();
+    this.markFreshFrame(sender);
+    sender.hasGpuFrame = false;
     this.sourceStatus = 'live';
     this.lastError = null;
     this.startHeartbeat();
@@ -311,7 +311,6 @@ export class NdiService {
       if (!this.outputState[name]) reason = 'outputDisabled';
       else if (!this.destroyed && sender && this.senders.get(name) === sender && !this.activeBlackouts.has(name)
           && this.blackoutVersions.get(sender) === blackoutVersion && this.module?.sendSharedTextureFrame) {
-        sender.lastFrameReceivedAt = Date.now();
         sender.diagnostics.performance.framesCaptured += 1;
         const send = this.module.sendSharedTextureFrame;
         const job = (async () => {
@@ -320,6 +319,7 @@ export class NdiService {
           if (this.senders.get(name) !== sender || this.destroyed) return;
           sender.hasGpuFrame = true;
           sender.lastFrame = null;
+          this.markFreshFrame(sender);
           if (this.blackoutVersions.get(sender) === blackoutVersion) this.blackedOutSenders.delete(sender);
           this.startHeartbeat();
           this.recordGpuSend(sender, result, false, sanitized);
@@ -548,9 +548,8 @@ export class NdiService {
       this.blackoutVersions.set(sender, (this.blackoutVersions.get(sender) ?? 0) + 1);
     }
     if (targets.length === 0) return null;
-    // Keep the timer for unaffected senders. Stop it when no live sender
-    // remains, including a full shutdown or the last targeted blackout.
-    if (!this.hasHeartbeatSender()) this.stopHeartbeat();
+    // Keep the timer for unaffected senders.
+    this.startHeartbeat();
     return {
       targets,
       frameCount: opts?.frameCount ?? DEFAULT_BLACKOUT_FRAME_COUNT,
@@ -587,6 +586,7 @@ export class NdiService {
         );
         sender.diagnostics.audio.audioSilenceFramesSent += 1;
         sender.diagnostics.audio.audioFramesSent += 1;
+        sender.diagnostics.audio.audioSamplesSent += BLACKOUT_AUDIO_SAMPLES_PER_CHANNEL;
       } catch (error) {
         console.error('[NdiService] Blackout audio send failed:', error);
       }
@@ -690,6 +690,8 @@ export class NdiService {
     const config = this.outputConfigs[name];
     const width = NDI_OUTPUT_WIDTH;
     const height = NDI_OUTPUT_HEIGHT;
+    const frameRate = config.frameRate ?? NDI_DEFAULT_FRAME_RATE;
+    const rate = ndiVideoFrameRate(frameRate);
 
     try {
       this.module!.initializeSender({
@@ -697,6 +699,7 @@ export class NdiService {
         width,
         height,
         withAlpha: config.withAlpha,
+        ...rate,
       });
       this.refreshRuntimeInfo();
       console.log(`[NdiService] Sender created`, JSON.stringify({ output: name, senderName, width, height, withAlpha: config.withAlpha }));
@@ -714,12 +717,14 @@ export class NdiService {
           audio: createEmptySenderAudioDiagnostics(),
         },
         outputName: name,
+        frameRate,
+        frameIntervalMs: 1_000 * rate.frameRateD / rate.frameRateN,
+        nextReplayAtMs: Infinity,
         lastFrame: null,
         hasGpuFrame: false,
         gpuFrameInFlight: null,
         lastFrameWidth: 0,
         lastFrameHeight: 0,
-        lastFrameReceivedAt: 0,
         lastSendAt: 0,
         captureDurationRolling: new RollingAverage(),
         readbackDurationRolling: new RollingAverage(),
@@ -764,6 +769,12 @@ export class NdiService {
     const sender = this.senders.get(name);
     if (!sender) return;
 
+    // Preserve the native counter before destroying the worker. Recreated
+    // senders inherit the same lifetime statistics as their other counters.
+    const dropped = this.readNativeAudioDrops(sender.diagnostics.senderName);
+    const previousDrops = sender.diagnostics.audio.audioFramesDropped;
+    sender.diagnostics.audio.audioFramesDropped = dropped === null || previousDrops === null
+      ? null : saturatingAddInt(previousDrops, dropped);
     try {
       this.module.destroySender(sender.diagnostics.senderName);
     } catch (error) {
@@ -793,7 +804,8 @@ export class NdiService {
       // changes after the burst, so its destroy operation cannot be bypassed.
       if (this.activeBlackouts.has(name)) continue;
       if (senderNames.get(name) !== sender.diagnostics.senderName
-          || this.outputConfigs[name].withAlpha !== sender.diagnostics.withAlpha) {
+          || this.outputConfigs[name].withAlpha !== sender.diagnostics.withAlpha
+          || (this.outputConfigs[name].frameRate ?? NDI_DEFAULT_FRAME_RATE) !== sender.frameRate) {
         this.destroySenderForOutput(name);
       }
     }
@@ -815,7 +827,7 @@ export class NdiService {
       restored.lastFrame = previous.lastFrame ? new Uint8Array(previous.lastFrame) : null;
       restored.lastFrameWidth = previous.lastFrameWidth;
       restored.lastFrameHeight = previous.lastFrameHeight;
-      restored.lastFrameReceivedAt = previous.lastFrameReceivedAt;
+      if (restored.lastFrame) restored.nextReplayAtMs = performance.now() + REPLAY_STALL_FRAMES * restored.frameIntervalMs;
       restored.diagnostics.performance = cloneSenderPerformance(previous.diagnostics.performance);
       restored.diagnostics.audio = { ...previous.diagnostics.audio };
       restored.diagnostics.startedAtMs = previous.diagnostics.startedAtMs;
@@ -966,61 +978,67 @@ export class NdiService {
     }
   }
 
-  private hasHeartbeatSender(): boolean {
-    for (const [name, sender] of this.senders) {
-      if (this.outputState[name] && !this.activeBlackouts.has(name) && !this.blackedOutSenders.has(sender)) return true;
-    }
-    return false;
+  private markFreshFrame(sender: SenderState): void {
+    sender.nextReplayAtMs = performance.now() + REPLAY_STALL_FRAMES * sender.frameIntervalMs;
   }
 
+  private canReplay(name: NdiOutputName, sender: SenderState): boolean {
+    return this.outputState[name] && !this.activeBlackouts.has(name) && !this.blackedOutSenders.has(sender)
+      && (Boolean(sender.hasGpuFrame && this.module?.replaySharedTextureFrame) || Boolean(sender.lastFrame))
+      && Number.isFinite(sender.nextReplayAtMs);
+  }
+
+  /** One timer serves the earliest sender deadline. Fresh frames postpone only their own replay. */
   private startHeartbeat(): void {
-    if (this.destroyed || this.heartbeatTimer || !this.hasHeartbeatSender()) return;
-    this.heartbeatDeadlineMs = performance.now() + HEARTBEAT_INTERVAL_MS;
-    const scheduleNextHeartbeat = () => {
-      if (this.destroyed || this.heartbeatTimer || !this.hasHeartbeatSender()) return;
-      const delayMs = Math.max(0, this.heartbeatDeadlineMs - performance.now());
-      this.heartbeatTimer = setTimeout(() => {
-        this.heartbeatTimer = null;
-        this.heartbeatDeadlineMs += HEARTBEAT_INTERVAL_MS;
-        const currentPerfMs = performance.now();
-        while (this.heartbeatDeadlineMs <= currentPerfMs) {
-          this.heartbeatDeadlineMs += HEARTBEAT_INTERVAL_MS;
+    if (this.destroyed) return;
+    let deadline = Infinity;
+    for (const [name, sender] of this.senders) {
+      if (this.canReplay(name, sender)) deadline = Math.min(deadline, sender.nextReplayAtMs);
+    }
+    if (!Number.isFinite(deadline)) { this.stopHeartbeat(); return; }
+    // An earlier timer may wake once to recalculate after fresh frames arrive.
+    if (this.heartbeatTimer && this.heartbeatDeadlineMs <= deadline) return;
+    this.stopHeartbeat();
+    this.heartbeatDeadlineMs = deadline;
+    const delayMs = Math.max(1, Math.ceil(deadline - performance.now()));
+    this.heartbeatTimer = setTimeout(() => {
+      this.heartbeatTimer = null;
+      this.heartbeatDeadlineMs = 0;
+      if (this.destroyed) return;
+      const now = performance.now();
+      let replayedFrame = false;
+      for (const [name, sender] of this.senders) {
+        if (!this.canReplay(name, sender) || sender.nextReplayAtMs > now) continue;
+        const interval = sender.frameIntervalMs;
+        // Skip missed slots. Reanchor when the next slot is too close to
+        // prevent a burst after an event-loop delay.
+        let next = sender.nextReplayAtMs + (Math.floor((now - sender.nextReplayAtMs) / interval) + 1) * interval;
+        if (next - now < interval * 0.75) next = now + interval;
+        sender.nextReplayAtMs = next;
+        if (sender.gpuFrameInFlight) continue;
+        if (sender.hasGpuFrame && this.module?.replaySharedTextureFrame) {
+          // The native binding may throw before returning a promise.
+          const job = (async () => this.module!.replaySharedTextureFrame!(sender.diagnostics.senderName))().then((result) => {
+            if (this.senders.get(name) === sender && !this.destroyed) {
+              this.recordGpuSend(sender, result, true);
+              this.queueDiagnosticsEmit();
+            }
+          }).catch((error) => {
+            if (this.senders.get(name) === sender) {
+              this.lastError = error instanceof Error ? error.message : String(error);
+              sender.diagnostics.performance.frameDrops.nativeSendFailed += 1;
+              this.queueDiagnosticsEmit();
+            }
+          }).finally(() => { if (sender.gpuFrameInFlight === job) sender.gpuFrameInFlight = null; });
+          sender.gpuFrameInFlight = job;
+        } else if (sender.lastFrame) {
+          this.sendFrame(name, sender.lastFrame, sender.lastFrameWidth, sender.lastFrameHeight, true);
+          replayedFrame = true;
         }
-        if (this.destroyed) return;
-        const now = Date.now();
-        let replayedFrame = false;
-
-        for (const [name, sender] of this.senders) {
-          if (!this.outputState[name] || this.activeBlackouts.has(name) || this.blackedOutSenders.has(sender)) continue;
-          if (now - sender.lastFrameReceivedAt <= HEARTBEAT_STALL_THRESHOLD_MS) continue;
-          if (sender.hasGpuFrame && !sender.gpuFrameInFlight && this.module?.replaySharedTextureFrame) {
-            // The native binding may throw before returning a promise.
-            const job = (async () => this.module!.replaySharedTextureFrame!(sender.diagnostics.senderName))().then((result) => {
-              if (this.senders.get(name) === sender && !this.destroyed) {
-                this.recordGpuSend(sender, result, true);
-                this.queueDiagnosticsEmit();
-              }
-            }).catch((error) => {
-              if (this.senders.get(name) === sender) {
-                this.lastError = error instanceof Error ? error.message : String(error);
-                sender.diagnostics.performance.frameDrops.nativeSendFailed += 1;
-                this.queueDiagnosticsEmit();
-              }
-            }).finally(() => { if (sender.gpuFrameInFlight === job) sender.gpuFrameInFlight = null; });
-            sender.gpuFrameInFlight = job;
-          } else if (sender.lastFrame) {
-            this.sendFrame(name, sender.lastFrame, sender.lastFrameWidth, sender.lastFrameHeight, true);
-            replayedFrame = true;
-          }
-        }
-
-        if (replayedFrame) {
-          this.queueDiagnosticsEmit();
-        }
-        scheduleNextHeartbeat();
-      }, delayMs);
-    };
-    scheduleNextHeartbeat();
+      }
+      if (replayedFrame) this.queueDiagnosticsEmit();
+      this.startHeartbeat();
+    }, delayMs);
   }
 
   private stopHeartbeat(): void {
@@ -1028,6 +1046,7 @@ export class NdiService {
       clearTimeout(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+    this.heartbeatDeadlineMs = 0;
   }
 
   private stopDiagnosticsTimer(): void {
@@ -1075,7 +1094,25 @@ export class NdiService {
 
   private cloneSenderDiagnosticsForOutput(name: NdiOutputName): NdiActiveSenderDiagnostics | null {
     const sender = this.senders.get(name);
-    return sender ? cloneSenderDiagnostics(sender.diagnostics) : null;
+    if (!sender) return null;
+    const diagnostics = cloneSenderDiagnostics(sender.diagnostics);
+    // Read native counters only when taking a diagnostics snapshot, never on
+    // the audio submission path.
+    const dropped = this.readNativeAudioDrops(diagnostics.senderName);
+    const previousDrops = diagnostics.audio.audioFramesDropped;
+    diagnostics.audio.audioFramesDropped = dropped === null || previousDrops === null
+      ? null : saturatingAddInt(previousDrops, dropped);
+    return diagnostics;
+  }
+
+  private readNativeAudioDrops(senderName: string): number | null {
+    // Older addons may not provide this metric.
+    const getDropped = this.module?.getDroppedAudioFrames;
+    if (!getDropped) return null;
+    try {
+      const count = getDropped(senderName);
+      return Number.isSafeInteger(count) && count >= 0 ? count : null;
+    } catch { return null; }
   }
 
   private getOrCreateBlackoutVideoFrame(opaque: boolean): Uint8Array {

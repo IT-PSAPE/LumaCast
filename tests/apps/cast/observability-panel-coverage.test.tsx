@@ -36,7 +36,7 @@ const sender: NdiActiveSenderDiagnostics = {
     p50SendDurationMs: 5, p95SendDurationMs: 17, p99SendDurationMs: 34, sendIntervalJitterMs: 6,
     lastFrameBytes: 1024, minFrameBytes: 0, maxFrameBytes: 2048, blackoutFramesSent: 1, pipeline,
   },
-  audio: { audioFramesReceived: 4, audioFramesSent: 3, audioFramesRejected: 1, audioSamplesSent: 1024, audioSilenceFramesSent: 2, lastSampleRate: 48000, lastChannels: 2 },
+  audio: { audioFramesReceived: 4, audioFramesSent: 3, audioFramesDropped: 7, audioFramesRejected: 1, audioSamplesSent: 1024, audioSilenceFramesSent: 2, lastSampleRate: 48000, lastChannels: 2 },
 };
 const system: SystemMetricsSnapshot = {
   capturedAtMs: 10000, uptimeSeconds: 3660,
@@ -97,6 +97,8 @@ describe('observability dashboard', () => {
     expect(stat('Activate → native send')).toContain('—');
     expect(stat('Tally')).toContain('PGM · —');
     expect(stat('Audio format')).toContain('48000 Hz × 2ch');
+    expect(stat('Audio frames submitted')).toContain('3');
+    expect(stat('Audio queue drops')).toContain('7');
     expect(screen.getByText('clip.mp4')).toBeTruthy();
     expect(stat('Dropped')).toContain('3 (3.00%)');
     expect(stat('Clipping')).toContain('yes');

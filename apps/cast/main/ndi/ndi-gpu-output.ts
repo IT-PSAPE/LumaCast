@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type * as NdiNative from '@lumacast/ndi-native';
 function nativeModule(): typeof NdiNative { return require('@lumacast/ndi-native') as typeof NdiNative; }
-import { NDI_GPU_SCENE_CHANNEL, NDI_GPU_SCENE_READY_CHANNEL, NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH, type NdiGpuSceneSnapshot, type NdiOutputName } from '@lumacast/protocol';
+import { NDI_DEFAULT_FRAME_RATE, NDI_GPU_SCENE_CHANNEL, NDI_GPU_SCENE_READY_CHANNEL, NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH, type NdiFrameRate, type NdiGpuSceneSnapshot, type NdiOutputName } from '@lumacast/protocol';
 import { NdiServiceProxy } from './ndi-service-proxy';
 import { GpuFrameQueue } from './gpu-frame-queue';
 import { readGpuFrameMetadata, type GpuFrameMetadata } from './gpu-texture-metadata';
@@ -12,7 +12,7 @@ import { getDevServerUrl } from '../security';
 import { createNdiGpuWebPreferences } from '../web-preferences';
 
 interface Lease { texture: OffscreenSharedTexture; frame: GpuFrameMetadata; snapshot: NdiGpuSceneSnapshot; refreshId: number; release(): void }
-interface Output { window: BrowserWindow; refresh: GpuFrameRefresh; queue: GpuFrameQueue<Lease>; snapshot: NdiGpuSceneSnapshot; committed: NdiGpuSceneSnapshot | null; ready: boolean }
+interface Output { window: BrowserWindow; refresh: GpuFrameRefresh; queue: GpuFrameQueue<Lease>; snapshot: NdiGpuSceneSnapshot; committed: NdiGpuSceneSnapshot | null; ready: boolean; frameRate: NdiFrameRate }
 
 function attemptCleanup(errors: unknown[], cleanup: () => void): void {
   try { cleanup(); } catch (error) { errors.push(error); }
@@ -82,7 +82,14 @@ export class NdiGpuOutput {
 
   invalidate(): void {
     for (const output of this.outputs.values()) {
-      if (!output.window.isDestroyed() && this.service.getOutputState()[output.snapshot.name]) this.requestFrame(output, true);
+      if (output.window.isDestroyed()) continue;
+      const frameRate = this.service.getOutputConfigs()[output.snapshot.name].frameRate ?? NDI_DEFAULT_FRAME_RATE;
+      if (frameRate !== output.frameRate) {
+        if (Math.round(frameRate) !== Math.round(output.frameRate)) output.window.webContents.setFrameRate(Math.round(frameRate));
+        output.queue.setFrameRate(frameRate);
+        output.frameRate = frameRate;
+      }
+      if (this.service.getOutputState()[output.snapshot.name]) this.requestFrame(output, true);
     }
   }
 
@@ -130,7 +137,8 @@ export class NdiGpuOutput {
       webPreferences: createNdiGpuWebPreferences(path.join(this.mainDirectory, '../preload/ndi-gpu-preload.js')),
     });
     window.webContents.setZoomFactor(1);
-    window.webContents.setFrameRate(30);
+    const frameRate = this.service.getOutputConfigs()[snapshot.name].frameRate ?? NDI_DEFAULT_FRAME_RATE;
+    window.webContents.setFrameRate(Math.round(frameRate));
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     window.webContents.on('will-attach-webview', (event) => event.preventDefault());
@@ -170,13 +178,13 @@ export class NdiGpuOutput {
       } finally { if (!handedOff) nativeModule().discardSharedTexture(handle); }
     }, 30, (error) => {
       this.service.reportGpuSourceError(`NDI ${snapshot.name} texture release failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
+    }, frameRate);
     const refresh = new GpuFrameRefresh(() => {
       if (this.stopped || window.isDestroyed() || !this.service.getOutputState()[snapshot.name]) return;
       window.webContents.stopPainting();
       window.webContents.startPainting();
     }, () => this.service.reportGpuSourceError(`NDI ${snapshot.name} did not produce a shared texture`));
-    const output: Output = { window, queue, refresh, snapshot, committed: null, ready: false };
+    const output: Output = { window, queue, refresh, snapshot, committed: null, ready: false, frameRate };
     window.webContents.on('paint', (event) => {
       const texture = event.texture;
       if (!texture) return;

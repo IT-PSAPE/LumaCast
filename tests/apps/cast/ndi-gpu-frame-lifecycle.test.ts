@@ -64,6 +64,84 @@ describe('GPU frame metadata', () => {
 });
 
 describe('GPU frame queue', () => {
+  it('paces 30 Hz paints at 30000/1001 and delivers the last paint after the burst', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - start);
+    const submitted: { id: number; at: number }[] = [];
+    const queue = new GpuFrameQueue<ReturnType<typeof lease>>(async (frame) => {
+      submitted.push({ id: frame.id, at: performance.now() });
+      return result;
+    }, 0, undefined, 29.97);
+    const frames = Array.from({ length: 1002 }, (_, id) => lease(id));
+    frames.forEach((frame, index) => setTimeout(() => queue.offer(frame), Math.round(index * 1000 / 30)));
+    await vi.advanceTimersByTimeAsync(33_450);
+    await queue.flush();
+    expect(submitted.at(-1)?.id).toBe(1001);
+    expect(submitted.length).toBeLessThan(frames.length);
+    expect(submitted.length).toBeGreaterThanOrEqual(999);
+    const interval = 1000 * 1001 / 30000;
+    submitted.forEach(({ at }, index) => expect(at).toBeGreaterThanOrEqual(index * interval - 1.01));
+    for (const frame of frames) expect(frame.release).toHaveBeenCalledOnce();
+    await queue.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('delivers the newest pending paint, and cancels the wait on stop or rate change', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - start);
+    const submitted: number[] = [];
+    const queue = new GpuFrameQueue<ReturnType<typeof lease>>(async (frame) => {
+      submitted.push(frame.id);
+      return result;
+    }, 0, undefined, 29.97);
+    const [first, replaced, last, discarded] = [lease(1), lease(2), lease(3), lease(4)];
+    queue.offer(first);
+    await vi.advanceTimersByTimeAsync(5);
+    queue.offer(replaced);
+    await vi.advanceTimersByTimeAsync(5);
+    queue.offer(last);
+    expect(replaced.release).toHaveBeenCalledOnce();
+    expect(submitted).toEqual([1]);
+    await vi.advanceTimersByTimeAsync(24);
+    expect(submitted).toEqual([1, 3]);
+    queue.offer(discarded);
+    queue.setFrameRate(120);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(submitted).toEqual([1, 3, 4]);
+    const pending = lease(5);
+    queue.offer(pending);
+    await queue.stop();
+    expect(pending.release).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reanchors after a late paint instead of submitting a catch-up burst', async () => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    let lag = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - start + lag);
+    const times: number[] = [];
+    const queue = new GpuFrameQueue<ReturnType<typeof lease>>(async () => {
+      times.push(performance.now());
+      return result;
+    }, 0, undefined, 29.97);
+    queue.offer(lease(1));
+    await queue.flush();
+    await vi.advanceTimersByTimeAsync(34);
+    lag = 10;
+    queue.offer(lease(2));
+    await queue.flush();
+    queue.offer(lease(3));
+    await vi.advanceTimersByTimeAsync(23);
+    expect(times).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(12);
+    expect(times).toHaveLength(3);
+    expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(1000 * 1001 / 30000 - 1);
+    await queue.stop();
+  });
+
   it('retains release failures while draining active work and releases each pending lease only once', async () => {
     const active = deferred<typeof result>();
     const failure = new Error('device lost');

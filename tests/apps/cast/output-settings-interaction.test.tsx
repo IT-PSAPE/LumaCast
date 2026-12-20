@@ -86,6 +86,18 @@ describe('output controls', () => {
     expect(store().activeIds.has('screen')).toBe(false);
   }, 30000);
 
+  it('selects a Show NDI frame rate and identifies the current rate', async () => {
+    bridge.config!.audience.frameRate = 60;
+    const view = render(<ConfirmProvider><OutputSettingsPanel /></ConfirmProvider>);
+    const audience = view.getByRole('group', { name: 'Audience' });
+    fireEvent.click(within(audience).getByRole('button', { name: 'More for Audience' }));
+    const rate = await view.findByRole('menuitem', { name: 'Frame rate' });
+    fireEvent.keyDown(rate, { key: 'ArrowRight' });
+    expect((await view.findByRole('menuitemcheckbox', { name: '60 fps' })).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(await view.findByRole('menuitemcheckbox', { name: '120 fps' }));
+    expect(bridge.update).toHaveBeenCalledWith('audience', { frameRate: 120 });
+  }, 30000);
+
   it('opens the toolbar panel and routes to output settings', async () => {
     const view = render(<ConfirmProvider><OutputToggles /></ConfirmProvider>);
     const audience = view.getByRole('button', { name: 'Audience' });

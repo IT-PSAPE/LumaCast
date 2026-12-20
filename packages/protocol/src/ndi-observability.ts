@@ -28,9 +28,20 @@ export type NdiOutputState = Record<NdiOutputName, boolean>;
 
 export type NdiSourceStatus = 'idle' | 'live';
 
+/** 29.97 uses the broadcast rate 30000/1001. */
+export const NDI_DEFAULT_FRAME_RATE = 29.97;
+export const NDI_FRAME_RATES = [NDI_DEFAULT_FRAME_RATE, 30, 60, 120] as const;
+export type NdiFrameRate = (typeof NDI_FRAME_RATES)[number];
+
+export function isNdiFrameRate(value: unknown): value is NdiFrameRate {
+  return (NDI_FRAME_RATES as readonly unknown[]).includes(value);
+}
+
 export interface NdiOutputConfig {
   senderName: string;
   withAlpha: boolean;
+  /** Omitted by existing configurations to preserve 30000/1001. */
+  frameRate?: NdiFrameRate;
 }
 
 export type NdiOutputConfigMap = Record<NdiOutputName, NdiOutputConfig>;
@@ -197,8 +208,12 @@ export interface NdiSenderPerformanceDiagnostics {
 
 export interface NdiSenderAudioDiagnostics {
   audioFramesReceived: number;
+  /** Frames submitted to the native sender, including silence frames. */
   audioFramesSent: number;
+  /** Native queue evictions, or null when the addon cannot report them. */
+  audioFramesDropped: number | null;
   audioFramesRejected: number;
+  /** Samples per channel submitted to the native sender. */
   audioSamplesSent: number;
   audioSilenceFramesSent: number;
   lastSampleRate: number;

@@ -7,6 +7,7 @@ import { fail } from './codecs';
 import { PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, ProjectBackupValidationError } from './project-backup-specs';
 import { validateProjectBackup } from './project-backup-validation';
 import type { SearchContentInput, BundleExportSelection } from './rpc-inputs';
+import { NDI_FRAME_RATES } from './ndi-observability';
 import type { NdiOutputConfig } from './ndi-observability';
 import type { BundleConflictAction, BundleImportInput } from './rpc-results';
 import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupAutomationRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
@@ -328,6 +329,7 @@ export const outputSetEnabledSchema = s.object({ name: ndiOutputNameSchema, enab
 const ndiOutputConfigPatchSchema = s.object({
   senderName: s.optional(s.string()),
   withAlpha: s.optional(s.boolean()),
+  frameRate: s.optional(s.union(NDI_FRAME_RATES.map((rate) => s.literal(rate)))),
 }) satisfies Schema<Partial<NdiOutputConfig>>;
 
 export const outputUpdateConfigSchema = s.object({ name: ndiOutputNameSchema, config: ndiOutputConfigPatchSchema });

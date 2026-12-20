@@ -50,6 +50,105 @@ async function sendGpuFrame(service: NdiService, name: NdiOutputName) {
 }
 
 describe('NDI sender heartbeat', () => {
+  it('replays simultaneous static outputs at their own rational rates', async () => {
+    const configs = createDefaultNdiOutputConfigs();
+    configs.stage.frameRate = 60;
+    configs['aux-1'].frameRate = 120;
+    const { service, native } = createService(configs);
+    const names = ['audience', 'stage', 'aux-1'] as const;
+    const samples = new Map(names.map((name) => [configs[name].senderName, [] as number[]]));
+    native.replaySharedTextureFrame.mockImplementation(async (name) => {
+      samples.get(name)!.push(performance.now());
+      return gpuResult;
+    });
+    for (const name of names) {
+      service.setOutputEnabled(name, true);
+      await sendGpuFrame(service, name);
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    for (const values of samples.values()) values.length = 0;
+    await vi.advanceTimersByTimeAsync(1_000);
+    for (const [name, expected] of [['audience', 30], ['stage', 60], ['aux-1', 120]] as const) {
+      const times = samples.get(configs[name].senderName)!;
+      expect(times.length).toBeGreaterThanOrEqual(expected - 1);
+      expect(times.length).toBeLessThanOrEqual(expected + 1);
+      const interval = name === 'audience' ? 1000 * 1001 / 30000 : 1000 / expected;
+      for (let index = 1; index < times.length; index++) {
+        expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(interval / 2);
+      }
+    }
+    service.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('hands a stalled replay back to motion without replaying over fresh frames', async () => {
+    const configs = createDefaultNdiOutputConfigs();
+    configs.audience.frameRate = 120;
+    const { service, native } = createService(configs);
+    service.setOutputEnabled('audience', true);
+    await sendGpuFrame(service, 'audience');
+    let finishReplay!: (result: NdiGpuFrameResult) => void;
+    native.replaySharedTextureFrame.mockImplementationOnce(() => new Promise((resolve) => { finishReplay = resolve; }));
+    await vi.advanceTimersByTimeAsync(17);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    const fresh = sendGpuFrame(service, 'audience');
+    await vi.advanceTimersByTimeAsync(80);
+    expect(native.sendSharedTextureFrame).toHaveBeenCalledTimes(1);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    finishReplay(gpuResult);
+    await fresh;
+    for (let frame = 0; frame < 12; frame++) {
+      await vi.advanceTimersByTimeAsync(8);
+      await sendGpuFrame(service, 'audience');
+    }
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(16);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips missed replay slots after an event-loop stall without catching up in a burst', async () => {
+    const configs = createDefaultNdiOutputConfigs();
+    configs.audience.frameRate = 120;
+    const { service, native } = createService(configs);
+    const startedAt = Date.now();
+    let lag = 0;
+    vi.mocked(performance.now).mockImplementation(() => Date.now() - startedAt + lag);
+    service.setOutputEnabled('audience', true);
+    await sendGpuFrame(service, 'audience');
+    lag = 49;
+    await vi.advanceTimersByTimeAsync(17);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(8);
+    expect(native.replaySharedTextureFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes exact rates to native senders and recreates only the changed sender', () => {
+    const { service, native } = createService();
+    const configs = service.getOutputConfigs();
+    service.setOutputEnabled('audience', true);
+    service.setOutputEnabled('stage', true);
+    expect(native.initializeSender).toHaveBeenCalledWith({
+      ...configs.audience, width: NDI_OUTPUT_WIDTH, height: NDI_OUTPUT_HEIGHT, frameRateN: 30_000, frameRateD: 1_001,
+    });
+    native.initializeSender.mockClear();
+    native.destroySender.mockClear();
+    for (const rate of [30, 60, 120] as const) {
+      service.updateOutputConfig('audience', { frameRate: rate });
+      expect(native.initializeSender).toHaveBeenLastCalledWith({
+        ...configs.audience, width: NDI_OUTPUT_WIDTH, height: NDI_OUTPUT_HEIGHT, frameRateN: rate, frameRateD: 1,
+      });
+      expect(native.destroySender).toHaveBeenLastCalledWith(configs.audience.senderName);
+    }
+    expect(native.initializeSender).toHaveBeenCalledTimes(3);
+    expect(native.destroySender).toHaveBeenCalledTimes(3);
+    service.updateOutputConfig('audience', { frameRate: 29.97 });
+    expect(native.initializeSender).toHaveBeenLastCalledWith(expect.objectContaining({ frameRateN: 30_000, frameRateD: 1_001 }));
+  });
+
   it.each([
     ['audience', 'stage'],
     ['stage', 'audience'],
@@ -196,10 +295,13 @@ describe('NDI sender heartbeat', () => {
     service.receiveFrame('stage', frame, NDI_OUTPUT_WIDTH, NDI_OUTPUT_HEIGHT);
     await vi.advanceTimersByTimeAsync(200);
     await blackout;
-    expect(events).toEqual([
+    // The unaffected sender continues replaying its cached frame during blackout.
+    const stageLive = 'live:' + configs.stage.senderName;
+    expect(events.filter((event) => event !== stageLive)).toEqual([
       'gpu:' + configs.audience.senderName, 'black:' + configs.audience.senderName,
-      'live:' + configs.stage.senderName, 'black:' + configs.audience.senderName, 'black:' + configs.audience.senderName,
+      'black:' + configs.audience.senderName, 'black:' + configs.audience.senderName,
     ]);
+    expect(events.filter((event) => event === stageLive).length).toBeGreaterThan(1);
     expect(native.sendAudioFrame).toHaveBeenCalledTimes(3);
     expect(native.sendAudioFrame.mock.calls.every(([, samples, , , count]) => samples.length === 2048 && count === 1024)).toBe(true);
     expect(native.discardSharedTexture).toHaveBeenCalledTimes(3);

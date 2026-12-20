@@ -1,4 +1,4 @@
-import type { NdiActiveSenderDiagnostics, NdiFrameDropReason, NdiFrameDropReasonCounts, NdiFrameTelemetry, NdiOutputName, NdiTakeReason, NdiPipelineLatencyDiagnostics, NdiPipelineStageStats, NdiSenderAudioDiagnostics, NdiSenderPerformanceDiagnostics } from '@lumacast/protocol';
+import type { NdiActiveSenderDiagnostics, NdiFrameDropReason, NdiFrameDropReasonCounts, NdiFrameTelemetry, NdiFrameRate, NdiOutputName, NdiTakeReason, NdiPipelineLatencyDiagnostics, NdiPipelineStageStats, NdiSenderAudioDiagnostics, NdiSenderPerformanceDiagnostics } from '@lumacast/protocol';
 import { RollingAverage, RollingSampleBuffer, pushSpan, saturatingAddInt, computeStageStats, MAX_PIPELINE_SPAN_MS } from './ndi-sampling';
 
 export interface PipelineSampleBuffers {
@@ -32,12 +32,14 @@ export interface PipelineLastSamples {
 export interface SenderState {
   diagnostics: NdiActiveSenderDiagnostics;
   outputName: NdiOutputName;
+  frameRate: NdiFrameRate;
+  frameIntervalMs: number;
+  nextReplayAtMs: number;
   lastFrame: Uint8Array | null;
   hasGpuFrame: boolean;
   gpuFrameInFlight: Promise<void> | null;
   lastFrameWidth: number;
   lastFrameHeight: number;
-  lastFrameReceivedAt: number;
   lastSendAt: number;
   captureDurationRolling: RollingAverage;
   readbackDurationRolling: RollingAverage;
@@ -287,6 +289,9 @@ export function createEmptySenderAudioDiagnostics(): NdiSenderAudioDiagnostics {
   return {
     audioFramesReceived: 0,
     audioFramesSent: 0,
+    // Completed native sender generations. The current generation is read
+    // when a diagnostics snapshot is taken.
+    audioFramesDropped: 0,
     audioFramesRejected: 0,
     audioSamplesSent: 0,
     audioSilenceFramesSent: 0,
