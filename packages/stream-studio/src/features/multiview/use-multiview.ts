@@ -86,20 +86,20 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
       setActionError(`The ${kind} output is not ready.`);
       return;
     }
-    // The popup must open within the user gesture. Mount the output canvas before capturing it.
+    // The popup must open within the user gesture. Mount the output canvas first.
     if (kind === 'preview') flushSync(() => setPreviewProjectorOpen(true));
     const canvas = kind === 'preview' ? previewOutputCanvasRef.current : programCanvasRef.current;
     if (!canvas) {
-      if (kind === 'preview') setPreviewProjectorOpen(Boolean(projectorSessions.preview.stream));
+      if (kind === 'preview') setPreviewProjectorOpen(Boolean(projectorSessions.preview.unsubscribeFrames));
       setActionError(`The ${kind} output is not ready.`);
       return;
     }
     setActionError('');
     if (kind === 'preview') {
       prepareCanvasForOutput(canvas, project.output);
-      const opened = openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, setPreviewProjectorOpen, appName);
-      if (!opened) setPreviewProjectorOpen(Boolean(projectorSessions.preview.stream));
-    } else openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, undefined, appName);
+      const opened = openCanvasProjector(kind, () => previewOutputCanvasRef.current, frameRate, projectorSessions[kind], setActionError, setPreviewProjectorOpen, appName);
+      if (!opened) setPreviewProjectorOpen(Boolean(projectorSessions.preview.unsubscribeFrames));
+    } else openCanvasProjector(kind, () => programCanvasRef.current, frameRate, projectorSessions[kind], setActionError, undefined, appName);
   };
 
   // App derives capture scope from popup/dock visibility. The capture owner

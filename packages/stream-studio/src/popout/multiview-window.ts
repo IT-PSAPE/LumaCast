@@ -1,5 +1,7 @@
 import { DEFAULT_STREAM_APP_NAME, PROJECTOR_WINDOW_NAMES } from '@lumacast/stream-model';
+import { subscribeToCanvasFrames } from '../canvas/canvas-frames';
 import { readMultiviewColors, type MultiviewColors } from '../shared/chrome-colors';
+import { createPopoutFrameScheduler } from './frame-scheduler';
 import { computeMultiviewLayout, hitTestMultiview, type MultiviewTile } from './multiview-layout';
 
 export interface MultiviewScene {
@@ -51,7 +53,6 @@ export function openMultiviewWindow(
 ): MultiviewWindowControl {
   const width = options?.width ?? 1280;
   const height = options?.height ?? 720;
-  const frameRate = options?.frameRate ?? 30;
   const maxScenes = options?.maxScenes ?? 8;
 
   const openedPopup = window.open('about:blank', PROJECTOR_WINDOW_NAMES.multiview, 'popup,width=1280,height=720');
@@ -61,24 +62,23 @@ export function openMultiviewWindow(
   // their bodies even though `popup` itself never changes.
   const popup: Window = openedPopup;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
-
   let closed = false;
-  let animationFrameId: number | null = null;
   let watcherId: number | null = null;
-  let stream: MediaStream | null = null;
+  let popupDocument: Document;
+  let canvas: HTMLCanvasElement;
+  let context: CanvasRenderingContext2D;
   let latestTiles: MultiviewTile[] = [];
+  let latestSceneSignature = '';
+  let colors = readMultiviewColors();
+  const subscriptions = new Map<HTMLCanvasElement, () => void>();
 
   function stopFeed(): void {
-    if (animationFrameId !== null) window.cancelAnimationFrame(animationFrameId);
+    scheduler.stop();
+    for (const unsubscribe of subscriptions.values()) unsubscribe();
+    subscriptions.clear();
     if (watcherId !== null) window.clearInterval(watcherId);
-    animationFrameId = null;
     watcherId = null;
-    for (const track of stream?.getTracks() ?? []) track.stop();
-    stream = null;
+    popupDocument?.removeEventListener('keydown', handleKeyDown);
   }
 
   function finishClose(notify: boolean): void {
@@ -91,14 +91,12 @@ export function openMultiviewWindow(
     if (notify) handlers.onClosed();
   }
 
-  function mapClientPointToCanvas(video: HTMLVideoElement, clientX: number, clientY: number): { x: number; y: number } | null {
-    const rect = video.getBoundingClientRect();
-    const videoWidth = video.videoWidth || canvas.width;
-    const videoHeight = video.videoHeight || canvas.height;
-    if (!rect.width || !rect.height || !videoWidth || !videoHeight) return null;
-    const scale = Math.min(rect.width / videoWidth, rect.height / videoHeight);
-    const displayWidth = videoWidth * scale;
-    const displayHeight = videoHeight * scale;
+  function mapClientPointToCanvas(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height || !canvas.width || !canvas.height) return null;
+    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    const displayWidth = canvas.width * scale;
+    const displayHeight = canvas.height * scale;
     const offsetX = (rect.width - displayWidth) / 2;
     const offsetY = (rect.height - displayHeight) / 2;
     const px = clientX - rect.left - offsetX;
@@ -108,8 +106,7 @@ export function openMultiviewWindow(
   }
 
   function handlePointer(event: MouseEvent, transition: boolean): void {
-    const video = event.currentTarget as HTMLVideoElement;
-    const point = mapClientPointToCanvas(video, event.clientX, event.clientY);
+    const point = mapClientPointToCanvas(event.clientX, event.clientY);
     if (!point) return;
     const tile = hitTestMultiview(latestTiles, point.x, point.y);
     if (!tile || tile.kind !== 'scene' || !tile.sceneId) return;
@@ -117,36 +114,45 @@ export function openMultiviewWindow(
     else handlers.onSelectScene(tile.sceneId);
   }
 
-  let popupDocument: Document;
-  try {
+  function handleKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') finishClose(true);
+  }
+
+  function mountCanvas(): void {
+    popupDocument?.removeEventListener('keydown', handleKeyDown);
     popupDocument = popup.document;
     popupDocument.title = `${options?.appName ?? DEFAULT_STREAM_APP_NAME} Multiview`;
     popupDocument.documentElement.setAttribute('style', 'width:100%;height:100%;overflow:hidden;background:#000');
     popupDocument.body.setAttribute('style', 'width:100%;height:100%;margin:0;overflow:hidden;background:#000');
-    const video = popupDocument.createElement('video');
-    video.dataset.multiviewFeed = 'true';
-    video.autoplay = true;
-    video.muted = true;
-    video.playsInline = true;
-    video.setAttribute('style', 'display:block;width:100%;height:100%;background:#000;object-fit:contain');
-    video.addEventListener('click', (event) => handlePointer(event, false));
-    video.addEventListener('dblclick', (event) => handlePointer(event, true));
-    popupDocument.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') finishClose(true);
-    });
-    popupDocument.body.replaceChildren(video);
+    canvas = popupDocument.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.dataset.multiviewFeed = 'true';
+    canvas.setAttribute('style', 'display:block;width:100%;height:100%;background:#000;object-fit:contain');
+    const outputContext = canvas.getContext('2d', { alpha: false });
+    if (!outputContext) throw new Error('Canvas context unavailable.');
+    context = outputContext;
+    canvas.addEventListener('click', (event) => handlePointer(event, false));
+    canvas.addEventListener('dblclick', (event) => handlePointer(event, true));
+    popupDocument.addEventListener('keydown', handleKeyDown);
+    popupDocument.body.replaceChildren(canvas);
+  }
+
+  const scheduler = createPopoutFrameScheduler(popup, options?.frameRate ?? 30, () => {
+    if (closed) return;
+    if (popup.closed) { finishClose(true); return; }
+    try { drawFrame(); }
+    catch { finishClose(true); }
+  });
+
+  try {
+    mountCanvas();
   } catch {
     finishClose(false);
     throw new Error('The multiview window could not be initialized.');
   }
 
   try { popup.focus(); } catch { /* Focus can be denied while the popup is closing. */ }
-
-  try { stream = canvas.captureStream(frameRate); }
-  catch {
-    finishClose(false);
-    throw new Error('The multiview output could not be shared with the window.');
-  }
 
   function drawTile(ctx: CanvasRenderingContext2D, tile: MultiviewTile, scenesById: Map<string, MultiviewScene>, colors: MultiviewColors): void {
     const sourceCanvas = tile.kind === 'scene' ? source.getCanvas('scene', tile.sceneId) : source.getCanvas(tile.kind);
@@ -192,35 +198,72 @@ export function openMultiviewWindow(
     ctx.restore();
   }
 
+  function sceneSignature(scenes: MultiviewScene[]): string {
+    return JSON.stringify(scenes.map(({ id, name, isPreview, isProgram }) => [id, name, isPreview, isProgram]));
+  }
+
+  // Canvases can mount, unmount or be replaced while the window is open.
+  // Each distinct source has one subscription even if it appears in two tiles.
+  function syncSources(scenes: MultiviewScene[]): boolean {
+    const current = new Set<HTMLCanvasElement>();
+    const add = (sourceCanvas: HTMLCanvasElement | null) => {
+      if (sourceCanvas) current.add(sourceCanvas);
+    };
+    add(source.getCanvas('preview'));
+    add(source.getCanvas('program'));
+    for (const scene of scenes.slice(0, maxScenes)) add(source.getCanvas('scene', scene.id));
+    let changed = false;
+    for (const [sourceCanvas, unsubscribe] of subscriptions) {
+      if (current.has(sourceCanvas)) continue;
+      unsubscribe();
+      subscriptions.delete(sourceCanvas);
+      changed = true;
+    }
+    for (const sourceCanvas of current) {
+      if (subscriptions.has(sourceCanvas)) continue;
+      subscriptions.set(sourceCanvas, subscribeToCanvasFrames(sourceCanvas, scheduler.request));
+      changed = true;
+    }
+    return changed;
+  }
+
   function drawFrame(): void {
-    if (!context) return;
+    const scenes = source.scenes();
+    syncSources(scenes);
+    latestSceneSignature = sceneSignature(scenes);
     context.fillStyle = '#000000';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    const scenes = source.scenes();
     const scenesById = new Map(scenes.map((scene) => [scene.id, scene] as const));
     latestTiles = computeMultiviewLayout(canvas.width, canvas.height, scenes.map((scene) => scene.id), { maxScenes });
-    const colors = readMultiviewColors();
     for (const tile of latestTiles) drawTile(context, tile, scenesById, colors);
   }
 
-  function tick(): void {
-    if (closed) return;
-    if (popup.closed) { finishClose(true); return; }
+  try {
     drawFrame();
-    try {
-      const video = popup.document.querySelector<HTMLVideoElement>('[data-multiview-feed]');
-      if (video && video.srcObject !== stream) {
-        video.srcObject = stream;
-        void video.play().catch(() => undefined);
-      }
-    } catch { /* The popup may be closing. */ }
-    animationFrameId = window.requestAnimationFrame(tick);
+  } catch {
+    finishClose(false);
+    throw new Error('The multiview output could not be initialized.');
   }
 
-  animationFrameId = window.requestAnimationFrame(tick);
   watcherId = window.setInterval(() => {
     if (closed) return;
-    if (popup.closed) finishClose(true);
+    if (popup.closed) { finishClose(true); return; }
+    try {
+      // A named popup may navigate after window.open returns.
+      if (popup.document !== popupDocument || !popupDocument.contains(canvas)) {
+        scheduler.reset();
+        mountCanvas();
+        drawFrame();
+      }
+      const scenes = source.scenes();
+      const changed = syncSources(scenes);
+      const nextColors = readMultiviewColors();
+      const colorsChanged = (Object.keys(nextColors) as (keyof MultiviewColors)[]).some((key) => nextColors[key] !== colors[key]);
+      colors = nextColors;
+      if (changed || colorsChanged || sceneSignature(scenes) !== latestSceneSignature) scheduler.request();
+    } catch {
+      finishClose(true);
+    }
   }, WATCH_INTERVAL_MS);
 
   return {
