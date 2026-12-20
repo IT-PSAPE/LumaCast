@@ -1,3 +1,4 @@
+import { VideoFrameClock } from '../../output/video-frame-clock';
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import zoomAudioProcessorUrl from '../../audio/zoom-audio-processor.js?url';
@@ -5,7 +6,9 @@ import type { StreamAPI, StreamOutputSettings, StreamProject, StreamRuntimeStatu
 import { friendlyError } from '../../shared/friendly-error';
 import { providerErrorMessage } from '../../shared/provider-error';
 import { discardZoomMediaPort, postZoomMediaMessage, waitForZoomMediaPort } from './zoom-media-port';
-import { convertZoomRgbToI420 } from './zoom-video-frame';
+import { ZoomVideoConverter } from './zoom-video-converter';
+
+const VIDEO_ACK_TIMEOUT_MS = 5_000;
 
 export interface ActiveZoomStreaming {
   id: string;
@@ -16,23 +19,18 @@ export interface ActiveZoomStreaming {
   settings: StreamOutputSettings;
   startedAt: number;
   started: boolean;
+  startingMedia: boolean;
   stopped: boolean;
   framePending: boolean;
   animationFrame: number | null;
+  videoAckTimeout: number | null;
+  videoClock: VideoFrameClock;
+  videoConverter: ZoomVideoConverter;
+  droppedVideoFrames: number;
+  reportedDroppedVideoFrames: number;
+  lastVideoStatsAt: number;
   audioSource: MediaStreamAudioSourceNode | null;
   audioNode: AudioWorkletNode | null;
-  videoFrameBuffer: Uint8Array | null;
-}
-
-interface ZoomVideoFrameLike {
-  format: string | null;
-  allocationSize(options: { format: 'RGBA' | 'BGRA' | 'RGBX' | 'BGRX' }): number;
-  copyTo(destination: Uint8Array, options: { format: 'RGBA' | 'BGRA' | 'RGBX' | 'BGRX' }): Promise<Array<{ offset: number; stride: number }>>;
-  close(): void;
-}
-
-interface ZoomVideoFrameConstructor {
-  new(source: CanvasImageSource, init: { timestamp: number }): ZoomVideoFrameLike;
 }
 
 /** Bookkeeping `useStreaming` owns and every output pipeline (WebM streams, Zoom) reads and updates. */
@@ -73,6 +71,9 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
     if (zoomStreaming.current === active) zoomStreaming.current = null;
     if (active.animationFrame !== null) cancelAnimationFrame(active.animationFrame);
     active.animationFrame = null;
+    if (active.videoAckTimeout !== null) window.clearTimeout(active.videoAckTimeout);
+    active.videoAckTimeout = null;
+    active.videoConverter.close();
     active.port.onmessage = null;
     active.port.close();
     active.audioNode?.port.close();
@@ -99,49 +100,55 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
 
   const scheduleZoomVideoFrame = (active: ActiveZoomStreaming) => {
     if (!active.started || active.stopped || active.framePending || active.animationFrame !== null) return;
-    active.animationFrame = requestAnimationFrame(() => {
+    active.animationFrame = requestAnimationFrame((timestamp) => {
       active.animationFrame = null;
+      const missed = active.videoClock.advance(timestamp);
+      if (missed === null) { scheduleZoomVideoFrame(active); return; }
+      active.droppedVideoFrames += missed;
+      if (timestamp - active.lastVideoStatsAt >= 1_000 && active.droppedVideoFrames !== active.reportedDroppedVideoFrames) {
+        const status = outputStatusRef.current.zoom;
+        if (status?.state === 'live') {
+          const updated = { ...status, droppedFrames: active.droppedVideoFrames };
+          outputStatusRef.current.zoom = updated;
+          setOutputStatuses((previous) => ({ ...previous, zoom: updated }));
+          active.reportedDroppedVideoFrames = active.droppedVideoFrames;
+          active.lastVideoStatsAt = timestamp;
+        }
+      }
+      active.framePending = true;
+      active.videoAckTimeout = window.setTimeout(() => failZoomStreaming(active, 'Zoom video output stopped responding. Start the output again.'), VIDEO_ACK_TIMEOUT_MS);
       void (async () => {
         const canvas = active.canvas;
-        const Frame = (globalThis as typeof globalThis & { VideoFrame?: ZoomVideoFrameConstructor }).VideoFrame;
+        const Frame = globalThis.VideoFrame;
         if (!Frame) throw new Error('This version of Chromium does not provide WebCodecs video frames for Zoom streaming.');
         if (canvas.width !== active.settings.width || canvas.height !== active.settings.height) {
           throw new Error('The program canvas size must match the Zoom output size.');
         }
         const frame = new Frame(canvas, { timestamp: Math.round(performance.now() * 1000) });
         try {
-          const format = frame.format;
-          if (format !== 'RGBA' && format !== 'BGRA' && format !== 'RGBX' && format !== 'BGRX') {
-            throw new Error('Zoom video frames must use RGBA, BGRA, RGBX, or BGRX pixels.');
-          }
-          const packedSize = frame.allocationSize({ format });
-          const packed = active.videoFrameBuffer?.byteLength === packedSize
-            ? active.videoFrameBuffer
-            : new Uint8Array(packedSize);
-          const layout = await frame.copyTo(packed, { format });
-          if (active.stopped) return;
-          active.videoFrameBuffer = packed;
           const width = active.settings.width;
           const height = active.settings.height;
-          const compact = convertZoomRgbToI420(packed, width, height, format, layout);
+          const compact = await active.videoConverter.convert(frame, width, height);
           if (active.stopped) return;
-          active.framePending = true;
-          postZoomMediaMessage(active.port, { type: 'video', data: compact.buffer, width, height });
+          postZoomMediaMessage(active.port, { type: 'video', data: compact, width, height });
         } finally { frame.close(); }
       })().catch((error) => failZoomStreaming(active, `Zoom video output failed: ${friendlyError(error)}`));
     });
   };
 
   const startZoomMedia = async (active: ActiveZoomStreaming) => {
-    if (active.started || active.stopped) return;
+    if (active.started || active.startingMedia || active.stopped) return;
+    active.startingMedia = true;
     try {
+      if (active.mixer.context.sampleRate !== 48_000) throw new Error('Zoom audio requires a 48 kHz audio context.');
       await active.mixer.context.audioWorklet.addModule(zoomAudioProcessorUrl);
       if (active.stopped || zoomStreaming.current !== active) return;
       const audioStream = new MediaStream([active.audioTrack]);
       const source = active.mixer.context.createMediaStreamSource(audioStream);
       const audioNode = new AudioWorkletNode(active.mixer.context, 'lumastream-zoom-pcm16', {
         numberOfInputs: 1,
-        numberOfOutputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
         channelCount: 2,
         channelCountMode: 'explicit',
         channelInterpretation: 'speakers',
@@ -150,11 +157,14 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       active.audioNode = audioNode;
       audioNode.port.onmessage = (event: MessageEvent) => {
         if (active.stopped || !event.data || event.data.type !== 'audio' || !(event.data.data instanceof ArrayBuffer)) return;
-        postZoomMediaMessage(active.port, event.data);
+        try { postZoomMediaMessage(active.port, event.data); }
+        catch (error) { failZoomStreaming(active, `Zoom audio output failed: ${friendlyError(error)}`); }
       };
       active.port.onmessage = (event: MessageEvent) => {
         if (event.data?.type !== 'ack') return;
         if (event.data.media === 'video') {
+          if (active.videoAckTimeout !== null) window.clearTimeout(active.videoAckTimeout);
+          active.videoAckTimeout = null;
           active.framePending = false;
           scheduleZoomVideoFrame(active);
         } else if (event.data.media === 'audio') {
@@ -163,12 +173,16 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       };
       active.port.start();
       source.connect(audioNode);
+      // A connected, silent output keeps the worklet scheduled by Chromium.
+      audioNode.connect(active.mixer.context.destination);
       active.started = true;
       active.startedAt = Date.now();
       refreshStreamingStartedAt();
       scheduleZoomVideoFrame(active);
     } catch (error) {
       failZoomStreaming(active, `Zoom media could not start: ${friendlyError(error)}`);
+    } finally {
+      active.startingMedia = false;
     }
   };
   startZoomMediaRef.current = (active) => { void startZoomMedia(active); };
@@ -243,12 +257,18 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
         settings: { ...settings },
         startedAt: Date.now(),
         started: false,
+        startingMedia: false,
         stopped: false,
         framePending: false,
         animationFrame: null,
+        videoAckTimeout: null,
+        videoClock: new VideoFrameClock(settings.frameRate),
+        videoConverter: new ZoomVideoConverter(),
+        droppedVideoFrames: 0,
+        reportedDroppedVideoFrames: 0,
+        lastVideoStatsAt: 0,
         audioSource: null,
         audioNode: null,
-        videoFrameBuffer: null,
       };
       zoomStreaming.current = active;
       mediaPort = null;

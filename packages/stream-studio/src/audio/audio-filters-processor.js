@@ -19,23 +19,49 @@ class LumaStreamAudioFilters extends AudioWorkletProcessor {
     this.holdSamples = 0;
     this.gain = 1;
     this.expanderGain = 1;
+    this.updateCoefficients();
     this.port.onmessage = (event) => {
       this.settings = { ...this.settings, ...event.data };
+      this.updateCoefficients();
     };
+  }
+
+  updateCoefficients() {
+    const coefficient = (ms) => Math.exp(-1 / Math.max(1, sampleRate * ms / 1000));
+    this.attackCoefficient = coefficient(this.settings.attackMs);
+    this.releaseCoefficient = coefficient(this.settings.releaseMs);
+    this.expanderAttackCoefficient = coefficient(this.settings.expanderAttackMs);
+    this.expanderReleaseCoefficient = coefficient(this.settings.expanderReleaseMs);
   }
 
   process(inputs, outputs) {
     const input = inputs[0] ?? [];
     const output = outputs[0] ?? [];
+    // The common case is transparent. Preserve the gain ramps when a filter
+    // is disabled, then copy whole channels once the ramps have settled.
+    if (!this.settings.enabled && !this.settings.expanderEnabled
+      && Math.abs(1 - this.gain) < 1e-7 && Math.abs(1 - this.expanderGain) < 1e-7) {
+      this.open = true;
+      this.holdSamples = 0;
+      this.gain = 1;
+      this.expanderGain = 1;
+      for (let channel = 0; channel < output.length; channel += 1) {
+        if (input[channel]) output[channel].set(input[channel]);
+        else output[channel].fill(0);
+      }
+      return true;
+    }
     const sampleCount = output[0]?.length ?? 128;
     let energy = 0;
     let measuredSamples = 0;
-    for (const channel of input) {
-      for (let index = 0; index < channel.length; index += 1) energy += channel[index] * channel[index];
-      measuredSamples += channel.length;
+    if (this.settings.enabled || this.settings.expanderEnabled) {
+      for (const channel of input) {
+        for (let index = 0; index < channel.length; index += 1) energy += channel[index] * channel[index];
+        measuredSamples += channel.length;
+      }
     }
 
-    const levelDb = measuredSamples > 0 ? 20 * Math.log10(Math.max(1e-8, Math.sqrt(energy / measuredSamples))) : -160;
+    const levelDb = measuredSamples > 0 ? 10 * Math.log10(Math.max(1e-16, energy / measuredSamples)) : -160;
     if (!this.settings.enabled) {
       this.open = true;
       this.holdSamples = 0;
@@ -51,22 +77,20 @@ class LumaStreamAudioFilters extends AudioWorkletProcessor {
     }
 
     const targetGain = this.open ? 1 : 0;
-    const transitionMs = this.open ? this.settings.attackMs : this.settings.releaseMs;
-    const coefficient = Math.exp(-1 / Math.max(1, sampleRate * transitionMs / 1000));
+    const coefficient = this.open ? this.attackCoefficient : this.releaseCoefficient;
     const belowThresholdDb = levelDb - this.settings.expanderThresholdDb;
     const expanderAttenuationDb = this.settings.expanderEnabled && belowThresholdDb < 0
       ? Math.max(-60, belowThresholdDb * (this.settings.expanderRatio - 1))
       : 0;
     const targetExpanderGain = 10 ** (expanderAttenuationDb / 20);
-    const expanderTransitionMs = targetExpanderGain < this.expanderGain
-      ? this.settings.expanderAttackMs
-      : this.settings.expanderReleaseMs;
-    const expanderCoefficient = Math.exp(-1 / Math.max(1, sampleRate * expanderTransitionMs / 1000));
+    const expanderCoefficient = targetExpanderGain < this.expanderGain
+      ? this.expanderAttackCoefficient : this.expanderReleaseCoefficient;
     for (let index = 0; index < sampleCount; index += 1) {
       this.gain = targetGain + (this.gain - targetGain) * coefficient;
       this.expanderGain = targetExpanderGain + (this.expanderGain - targetExpanderGain) * expanderCoefficient;
+      const gain = this.gain * this.expanderGain;
       for (let channelIndex = 0; channelIndex < output.length; channelIndex += 1) {
-        output[channelIndex][index] = (input[channelIndex]?.[index] ?? 0) * this.gain * this.expanderGain;
+        output[channelIndex][index] = (input[channelIndex]?.[index] ?? 0) * gain;
       }
     }
     return true;

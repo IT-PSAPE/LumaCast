@@ -3,17 +3,26 @@ export interface ZoomVideoFramePlaneLayout {
   stride: number;
 }
 
-const Y_RED = new Int32Array(256);
-const Y_GREEN = new Int32Array(256);
-const Y_BLUE = new Int32Array(256);
-
-for (let value = 0; value < 256; value += 1) {
-  Y_RED[value] = value * 19595;
-  Y_GREEN[value] = value * 38470;
-  Y_BLUE[value] = value * 7471;
-}
-
 const MAX_VIDEO_PIXELS = 3840 * 2160;
+
+/** Reads a canvas frame in its native packed format and reuses storage when possible. */
+export async function copyZoomVideoFrame(
+  frame: VideoFrame,
+  width: number,
+  height: number,
+  packedBuffer: ArrayBuffer | null,
+  outputBuffer: ArrayBuffer | null,
+): Promise<{ packed: ArrayBuffer; output: ArrayBuffer }> {
+  const format = frame.format;
+  if (format !== 'RGBA' && format !== 'BGRA' && format !== 'RGBX' && format !== 'BGRX') {
+    throw new Error('Zoom video frames must use RGBA, BGRA, RGBX, or BGRX pixels.');
+  }
+  const size = frame.allocationSize({ format });
+  const packed = packedBuffer?.byteLength === size ? packedBuffer : new ArrayBuffer(size);
+  const layout = await frame.copyTo(new Uint8Array(packed), { format });
+  const output = convertZoomRgbToI420(new Uint8Array(packed), width, height, format, layout, outputBuffer);
+  return { packed, output: output.buffer };
+}
 
 /** Converts packed RGB canvas pixels into the full-range BT.601 I420 expected by Zoom. */
 export function convertZoomRgbToI420(
@@ -22,7 +31,8 @@ export function convertZoomRgbToI420(
   height: number,
   format: string,
   layout: readonly ZoomVideoFramePlaneLayout[],
-): Uint8Array {
+  destination?: ArrayBuffer | null,
+): Uint8Array<ArrayBuffer> {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2
     || width % 2 !== 0 || height % 2 !== 0 || width * height > MAX_VIDEO_PIXELS) {
     throw new Error('Zoom video frames must have even dimensions between 2×2 and 3840×2160.');
@@ -43,16 +53,20 @@ export function convertZoomRgbToI420(
   const chromaWidth = width / 2;
   const chromaHeight = height / 2;
   const chromaPlaneSize = chromaWidth * chromaHeight;
-  const output = new Uint8Array(pixelCount + chromaPlaneSize * 2);
+  const outputSize = pixelCount + chromaPlaneSize * 2;
+  const output = destination?.byteLength === outputSize ? new Uint8Array(destination) : new Uint8Array(outputSize);
   const yPlane = output;
   const uPlaneOffset = pixelCount;
   const vPlaneOffset = pixelCount + chromaPlaneSize;
-  const redOffset = format === 'RGBA' || format === 'RGBX' ? 0 : 2;
-  const blueOffset = format === 'RGBA' || format === 'RGBX' ? 2 : 0;
+  const redShift = format === 'RGBA' || format === 'RGBX' ? 0 : 16;
+  const blueShift = 16 - redShift;
   const { offset, stride } = plane;
+  // Packed reads reduce per-pixel indexing. DataView also handles unaligned
+  // offsets and row strides, and the explicit byte order works on any host.
+  const pixels = new DataView(source.buffer, source.byteOffset + offset, (height - 1) * stride + rowBytes);
 
   for (let y = 0; y < height; y += 2) {
-    const row0 = offset + y * stride;
+    const row0 = y * stride;
     const row1 = row0 + stride;
     const yRow0 = y * width;
     const yRow1 = yRow0 + width;
@@ -64,23 +78,27 @@ export function convertZoomRgbToI420(
       const source2 = row1 + x * 4;
       const source3 = source2 + 4;
 
-      const red0 = source[source0 + redOffset]!;
-      const green0 = source[source0 + 1]!;
-      const blue0 = source[source0 + blueOffset]!;
-      const red1 = source[source1 + redOffset]!;
-      const green1 = source[source1 + 1]!;
-      const blue1 = source[source1 + blueOffset]!;
-      const red2 = source[source2 + redOffset]!;
-      const green2 = source[source2 + 1]!;
-      const blue2 = source[source2 + blueOffset]!;
-      const red3 = source[source3 + redOffset]!;
-      const green3 = source[source3 + 1]!;
-      const blue3 = source[source3 + blueOffset]!;
+      const pixel0 = pixels.getUint32(source0, true);
+      const pixel1 = pixels.getUint32(source1, true);
+      const pixel2 = pixels.getUint32(source2, true);
+      const pixel3 = pixels.getUint32(source3, true);
+      const red0 = (pixel0 >>> redShift) & 255;
+      const green0 = (pixel0 >>> 8) & 255;
+      const blue0 = (pixel0 >>> blueShift) & 255;
+      const red1 = (pixel1 >>> redShift) & 255;
+      const green1 = (pixel1 >>> 8) & 255;
+      const blue1 = (pixel1 >>> blueShift) & 255;
+      const red2 = (pixel2 >>> redShift) & 255;
+      const green2 = (pixel2 >>> 8) & 255;
+      const blue2 = (pixel2 >>> blueShift) & 255;
+      const red3 = (pixel3 >>> redShift) & 255;
+      const green3 = (pixel3 >>> 8) & 255;
+      const blue3 = (pixel3 >>> blueShift) & 255;
 
-      yPlane[yRow0 + x] = (Y_RED[red0]! + Y_GREEN[green0]! + Y_BLUE[blue0]! + 32768) >> 16;
-      yPlane[yRow0 + x + 1] = (Y_RED[red1]! + Y_GREEN[green1]! + Y_BLUE[blue1]! + 32768) >> 16;
-      yPlane[yRow1 + x] = (Y_RED[red2]! + Y_GREEN[green2]! + Y_BLUE[blue2]! + 32768) >> 16;
-      yPlane[yRow1 + x + 1] = (Y_RED[red3]! + Y_GREEN[green3]! + Y_BLUE[blue3]! + 32768) >> 16;
+      yPlane[yRow0 + x] = (red0 * 19595 + green0 * 38470 + blue0 * 7471 + 32768) >> 16;
+      yPlane[yRow0 + x + 1] = (red1 * 19595 + green1 * 38470 + blue1 * 7471 + 32768) >> 16;
+      yPlane[yRow1 + x] = (red2 * 19595 + green2 * 38470 + blue2 * 7471 + 32768) >> 16;
+      yPlane[yRow1 + x + 1] = (red3 * 19595 + green3 * 38470 + blue3 * 7471 + 32768) >> 16;
 
       const redSum = red0 + red1 + red2 + red3;
       const greenSum = green0 + green1 + green2 + green3;
@@ -88,8 +106,9 @@ export function convertZoomRgbToI420(
       const chromaIndex = chromaRow + x / 2;
       const u = 128 + ((-11059 * redSum - 21709 * greenSum + 32768 * blueSum + 131072) >> 18);
       const v = 128 + ((32768 * redSum - 27439 * greenSum - 5329 * blueSum + 131072) >> 18);
-      output[uPlaneOffset + chromaIndex] = Math.max(0, Math.min(255, u));
-      output[vPlaneOffset + chromaIndex] = Math.max(0, Math.min(255, v));
+      // Full-range RGB inputs keep these values in [1, 256].
+      output[uPlaneOffset + chromaIndex] = Math.min(255, u);
+      output[vPlaneOffset + chromaIndex] = Math.min(255, v);
     }
   }
 

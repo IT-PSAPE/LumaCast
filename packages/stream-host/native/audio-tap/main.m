@@ -345,6 +345,8 @@ static void OutputFailed(PCMWriterState state, int errorNumber, void *context) {
   AVAudioFormat *_inputFormat;
   AVAudioFormat *_outputFormat;
   AVAudioConverter *_converter;
+  AVAudioPCMBuffer *_outputBuffer;
+  BOOL _passthrough;
   PCMWriter *_writer;
   int _writerCreationError;
   dispatch_source_t _refreshTimer;
@@ -398,6 +400,7 @@ static void OutputFailed(PCMWriterState state, int errorNumber, void *context) {
     *error = Failure(ExitFailure, [NSString stringWithFormat:@"The tap format (%d Hz, %u channels) cannot be converted to 48 kHz stereo.", (int)_inputFormat.sampleRate, _inputFormat.channelCount]);
     return NO;
   }
+  _passthrough = [_inputFormat isEqual:_outputFormat] && _inputFormat.isInterleaved;
 
   NSDictionary *aggregateDescription = @{
     @kAudioAggregateDeviceNameKey: @"LumaStream Audio Tap",
@@ -477,13 +480,25 @@ static void OutputFailed(PCMWriterState state, int errorNumber, void *context) {
       return;
     }
   }
+  // The writer copies the data before returning. Avoid conversion and buffer
+  // allocation when the tap already supplies the exact wire format.
+  if (_passthrough) {
+    if (_writer) (void)PCMWriterEnqueue(_writer, firstBuffer->mData, firstBuffer->mDataByteSize);
+    return;
+  }
   AVAudioPCMBuffer *inputBuffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_inputFormat bufferListNoCopy:inputData deallocator:nil];
   if (!inputBuffer) return;
   inputBuffer.frameLength = frameCount;
   double ratio = _outputFormat.sampleRate / _inputFormat.sampleRate;
   AVAudioFrameCount capacity = (AVAudioFrameCount)((double)frameCount * ratio) + 64;
-  AVAudioPCMBuffer *outputBuffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_outputFormat frameCapacity:capacity];
+  // The IOProc uses a serial queue, and the writer copies on enqueue. Reuse
+  // this buffer across callbacks until the device requests a larger block.
+  if (!_outputBuffer || _outputBuffer.frameCapacity < capacity) {
+    _outputBuffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:_outputFormat frameCapacity:capacity];
+  }
+  AVAudioPCMBuffer *outputBuffer = _outputBuffer;
   if (!outputBuffer) return;
+  outputBuffer.frameLength = 0;
   __block BOOL consumed = NO;
   NSError *conversionError = nil;
   AVAudioConverterOutputStatus status = [_converter convertToBuffer:outputBuffer error:&conversionError
