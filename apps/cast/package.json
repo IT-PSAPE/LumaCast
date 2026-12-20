@@ -1,6 +1,6 @@
 {
   "name": "@lumacast/cast",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "productName": "LumaCast",
   "private": true,
   "description": "LumaCast: the cross-platform presentation desktop app with NDI output.",
