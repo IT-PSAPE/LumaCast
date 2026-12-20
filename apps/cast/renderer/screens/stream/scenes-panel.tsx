@@ -56,8 +56,10 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
         surfaceProps={renaming ? undefined : { ...dragProps, ...shortcuts }}
         onSelect={() => scenes.chooseScene(scene.id)}
         onActivate={() => scenes.transitionScene(scene.id)}
+        onRename={rename}
         nameSlot={renaming
           ? <InlineRenameInput
+            wrap
             value={scene.name}
             label={`Rename scene ${scene.name}`}
             onCommit={(name) => { setRenaming(false); if (name && name !== scene.name) scenes.renameScene(scene.id, name); }}
@@ -94,7 +96,7 @@ function ScenesElsewhere() {
   );
 }
 
-/** The active playlist's scenes in air order. Click previews a scene, double-click transitions to it, drag reorders. */
+/** The active playlist's scenes in air order. Click a preview to select, double-click it to transition or double-click a title to rename. */
 export function ScenesPanel() {
   const { features, runtime } = useWorkbenchContext();
   const { scenes, playlists } = features;

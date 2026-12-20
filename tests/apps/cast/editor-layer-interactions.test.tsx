@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement } from '@lumacast/composition';
 import { ConfirmProvider } from '@lumacast/ui';
@@ -64,7 +64,7 @@ function ResourcesHarness({ empty = false, currentId = 'one', label = 'Resources
     reorder={calls.reorder} onOpen={calls.open}
     renderRow={(item, row) => <ResourceListItem {...row} id={item.id} name={item.name} noun="stage"
       preview={{ width: 1920, height: 1080, background: null, elements: [] }}
-      onDuplicate={calls.duplicate} onDelete={calls.remove} onRename={calls.rename} renameOnDoubleClick />}
+      onDuplicate={calls.duplicate} onDelete={calls.remove} onRename={calls.rename} />}
   /></ConfirmProvider>;
 }
 
@@ -321,7 +321,11 @@ describe('resource rows', () => {
     const row = screen.getByRole('button', { name: /One/ });
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'F2' });
-    expect(calls.rename).toHaveBeenCalledWith('one');
+    const field = screen.getByRole('textbox', { name: 'Rename stage One' });
+    fireEvent.change(field, { target: { value: 'Discard' } });
+    fireEvent.keyDown(field, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    expect(calls.rename).not.toHaveBeenCalled();
     fireEvent.keyDown(row, { key: 'd', metaKey: true, ctrlKey: true });
     expect(calls.duplicate).not.toHaveBeenCalled();
     fireEvent.keyDown(row, { key: 'd', metaKey: true });
@@ -385,7 +389,10 @@ describe('resource rows', () => {
   it('renames a resource by its caption and duplicates its context selection', async () => {
     render(<ResourcesHarness />);
     fireEvent.doubleClick(screen.getByText('Three'));
-    expect(calls.rename).toHaveBeenCalledWith('three');
+    const field = screen.getByRole('textbox', { name: 'Rename stage Three' });
+    fireEvent.change(field, { target: { value: '  Three updated  ' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(calls.rename).toHaveBeenCalledExactlyOnceWith('three', 'Three updated');
     fireEvent.contextMenu(screen.getByText('Three').closest('[role="button"]')!, { clientX: 30, clientY: 30 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     expect(calls.duplicate).toHaveBeenCalledWith('three');

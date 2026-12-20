@@ -8,7 +8,7 @@ import { useOverlayEditorScreen } from './screen-context';
 type ListedOverlay = ReturnType<typeof useOverlayEditorScreen>['state']['overlays'][number];
 
 function OverlayRow({ overlay, ...row }: { overlay: ListedOverlay } & ResourceRowProps) {
-  const { duplicateOverlay, deleteOverlay, requestNameFocus } = useOverlayEditor();
+  const { duplicateOverlay, deleteOverlay, updateOverlayDraft } = useOverlayEditor();
   // The preview depends only on background and elements; the latest overlay is read
   // through a ref so unrelated row state (e.g. the name) does not rebuild it.
   const overlayRef = useRef(overlay);
@@ -26,7 +26,7 @@ function OverlayRow({ overlay, ...row }: { overlay: ListedOverlay } & ResourceRo
       preview={{ width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: overlay.background ?? null, elements }}
       onDuplicate={duplicateOverlay}
       onDelete={deleteOverlay}
-      onRename={requestNameFocus}
+      onRename={(id, name) => updateOverlayDraft({ id, name })}
     />
   );
 }

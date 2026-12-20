@@ -269,6 +269,28 @@ describe('Stream screen and library', () => {
     expect(actions.transitionScene).not.toHaveBeenCalled();
   });
 
+  it.each(['playlist', 'grid', 'list'] as const)('edits the %s scene title without switching live output', (view) => {
+    fixture.workbench.runtime.project.studioMode = false;
+    render(view === 'playlist' ? <ScenesPanel /> : (
+      <BinControlsProvider searchValue="" onSearchChange={vi.fn()} viewMode={view} onViewModeChange={vi.fn()} grid={null}>
+        <SceneBin columns={4} />
+      </BinControlsProvider>
+    ));
+    const title = screen.getByText('Preview scene');
+    fireEvent.click(title, { detail: 1 });
+    fireEvent.click(title, { detail: 2 });
+    fireEvent.doubleClick(title);
+    const input = screen.getByRole('textbox', { name: 'Rename scene Preview scene' }) as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length]);
+    fireEvent.doubleClick(input);
+    fireEvent.change(input, { target: { value: '  Opening  ' } });
+    fireEvent.blur(input);
+    expect(actions.renameScene).toHaveBeenCalledExactlyOnceWith('preview', 'Opening');
+    expect(actions.chooseScene).not.toHaveBeenCalled();
+    expect(actions.transitionScene).not.toHaveBeenCalled();
+  });
+
   it('keeps focus on another control when leaving a scene rename', async () => {
     render(<><ScenesPanel /><button type="button">Outside</button></>);
     const scene = screen.getByRole('button', { name: /Preview scene, in Preview/ });
@@ -585,7 +607,8 @@ describe('Stream screen and library', () => {
     expect(actions.chooseScene).toHaveBeenCalledTimes(2);
     view.rerender(controls('list'));
     const row = screen.getByText('Extra scene').closest('[draggable="true"]')!;
-    fireEvent.click(screen.getByText('Extra scene'));
+    fireEvent.click(screen.getByRole('button', { name: 'Extra scene' }));
+    expect(actions.chooseScene).toHaveBeenCalledTimes(3);
     expect(actions.chooseScene).toHaveBeenLastCalledWith('extra');
     fireEvent.dragStart(row, { dataTransfer: transfer });
     expect(readSceneDragData(transfer)).toBe('extra');

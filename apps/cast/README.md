@@ -73,6 +73,10 @@ The default is 29.97 fps (30000/1001). The 30, 60 and 120 fps choices
 use integer rates. Actual moving-image cadence depends on the source,
 graphics hardware and NDI receiver.
 
+In Stream, double-click a scene title or press F2 to rename it in place.
+Click its thumbnail to choose the scene. Double-click a playlist thumbnail
+to transition to it.
+
 In the Stream **Source** library, right-click to rename or delete across all
 scenes. Use the Sources panel to edit just one placement. Double-click a
 library title or press F2 to rename it. Double-click its thumbnail to add it.

@@ -34,14 +34,21 @@ function SourceBinItem({ entry, mode }: { entry: LibrarySource; mode: 'grid' | '
     if (confirmed) sources.deleteLibrarySource(entry);
   };
   const shortcuts = useStreamRowShortcuts('source', source.id, rename, { remove: requestDelete });
-  const title = renaming
-    ? <InlineRenameInput value={source.name} label={`Rename source ${source.name}`}
-        onCommit={(name) => {
-          setRenaming(false);
-          if (name && name !== source.name) sources.renameLibrarySource(entry, name);
-        }}
-        onCancel={() => setRenaming(false)} />
-    : <Body.sm className="truncate" onDoubleClick={(event) => { event.stopPropagation(); rename(); }}>{source.name}</Body.sm>;
+  const title = (
+    <Body.sm
+      className={renaming ? 'w-full truncate' : 'w-fit max-w-full truncate'}
+      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); rename(); }}
+    >
+      {renaming ? (
+        <InlineRenameInput value={source.name} label={`Rename source ${source.name}`}
+          onCommit={(name) => {
+            setRenaming(false);
+            if (name && name !== source.name) sources.renameLibrarySource(entry, name);
+          }}
+          onCancel={() => setRenaming(false)} />
+      ) : source.name}
+    </Body.sm>
+  );
   const entries: MenuEntry[] = [
     { id: 'source-bin.select', label: 'Select', disabled: !placement, onSelect: select },
     { id: 'source-bin.add', label: 'Add to scene', onSelect: add },

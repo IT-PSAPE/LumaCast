@@ -1,5 +1,5 @@
 import { type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type Ref } from 'react';
-import { Badge, Button, DropdownMenu, PointContextMenu, TextBlock, Tile, usePointContextMenu, type MenuEntry, DotsThree } from '@lumacast/ui';
+import { cn, Badge, Button, DropdownMenu, PointContextMenu, TextBlock, Tile, usePointContextMenu, type MenuEntry, DotsThree } from '@lumacast/ui';
 import { MONITOR_LABELS, MONITOR_TONES, type MonitorKind } from '../shared/monitor-tones';
 
 /** Where a scene is on air: the Preview monitor, the Program monitor, or both. */
@@ -34,13 +34,14 @@ export interface SceneTileProps {
   nameSlot?: ReactNode;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
   onActivate?: () => void;
+  onRename?: () => void;
   /** Extra props for the clickable surface, e.g. a sortable list's drag handle. */
   surfaceProps?: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'onClick' | 'onDoubleClick' | 'onContextMenu'>;
   surfaceRef?: Ref<HTMLButtonElement>;
 }
 
 /** A scene as a row: picture with where it is on air, name, and its menu. Used by the playlist's scene list. */
-export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, nameSlot, onSelect, onActivate, surfaceProps, surfaceRef }: SceneTileProps) {
+export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, nameSlot, onSelect, onActivate, onRename, surfaceProps, surfaceRef }: SceneTileProps) {
   const menu = usePointContextMenu();
   return (
     <>
@@ -59,7 +60,20 @@ export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, na
           <span className="absolute left-1 right-0.5 top-1"><SceneStatusBadges statuses={statuses} /></span>
         </Tile.Media>
         <Tile.Caption className="pr-8">
-          {nameSlot ?? <TextBlock className="text-label-sm line-clamp-3 min-w-0 break-words font-semibold leading-[1.4] text-primary" title={name}>{name}</TextBlock>}
+          <TextBlock
+            className={cn('text-label-sm min-w-0 break-words font-semibold leading-[1.4] text-primary',
+              nameSlot ? 'max-h-[3lh] flex-1' : 'line-clamp-3')}
+            title={nameSlot ? undefined : name}
+            // The clicks preceding a rename must never switch the live scene.
+            onClick={onRename && ((event) => event.stopPropagation())}
+            onDoubleClick={onRename && ((event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRename();
+            })}
+          >
+            {nameSlot ?? name}
+          </TextBlock>
         </Tile.Caption>
         <Tile.Overlay>
           <DropdownMenu

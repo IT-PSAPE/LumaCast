@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { _electron as electron, type ElectronApplication } from 'playwright';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -710,6 +710,68 @@ test('focus stays on tiles and controls without outlining the surrounding worksp
       await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('button', { name: 'Delete', exact: true }).click();
       await expect(library.getByText('No sources')).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('renaming keeps the title, tile and surrounding rows in place', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-inline-rename-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const panel = (id: string) => page.locator(`[data-shortcut-panel="${id}"]`).first();
+      const geometry = (locator: Locator) => locator.evaluate((element) => {
+        const { x, y, height } = element.getBoundingClientRect();
+        const row = element.closest('button, [role="button"], [role="treeitem"]')!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return { x, y, height, row: [row.x, row.y, row.width, row.height], font: style.font, spacing: style.letterSpacing };
+      });
+      const checkRename = async (region: Locator, title: string, label: string) => {
+        const text = region.getByText(title, { exact: true }).first();
+        await text.hover();
+        const original = await geometry(text);
+        await text.dblclick();
+        const input = region.getByRole('textbox', { name: label, exact: true });
+        await expect(input).toBeFocused();
+        expect(await geometry(input)).toEqual(original);
+        expect(await input.evaluate((field: HTMLInputElement) => [field.selectionStart, field.selectionEnd])).toEqual([0, title.length]);
+        await expect(input).toHaveCSS('padding', '0px');
+        await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(input).toHaveCSS('outline-style', 'none');
+        await expect(input).toHaveCSS('box-shadow', 'none');
+        await page.keyboard.type('A much longer name to replace the original text');
+        await expect(input).toHaveValue('A much longer name to replace the original text');
+        expect(await geometry(input)).toEqual(original);
+        await input.press('Escape');
+        await expect(text).toBeVisible();
+        expect(await geometry(text)).toEqual(original);
+      };
+
+      await checkRename(panel('playlist'), 'Sunday Service', 'Name');
+      await page.keyboard.press('ControlOrMeta+2');
+      await page.locator('[data-stream-preview]').press('Alt+2');
+      const scenes = panel('stream-scenes');
+      await checkRename(scenes, 'Scene 1', 'Rename scene Scene 1');
+      const library = panel('stream-library');
+      await library.getByRole('tab', { name: 'Scene', exact: true }).click();
+      await checkRename(library, 'Scene 1', 'Rename scene Scene 1');
+
+      const longName = 'Opening sequence with a long title that wraps across several lines in the scene list';
+      await scenes.getByRole('button', { name: 'Scene 1 options' }).click();
+      await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      const name = scenes.getByRole('textbox', { name: 'Rename scene Scene 1' });
+      await expect(name).toBeFocused();
+      await page.keyboard.type(longName);
+      await library.getByRole('tab', { name: 'Scene', exact: true }).click();
+      await expect(library.getByText(longName, { exact: true })).toBeVisible();
+      await checkRename(scenes, longName, `Rename scene ${longName}`);
+      await page.getByRole('button', { name: 'Add source', exact: true }).click();
+      await page.getByRole('button', { name: 'Color Source', exact: true }).click();
+      await checkRename(panel('stream-sources'), 'Color Source', 'Rename source Color Source');
+      await library.getByRole('tab', { name: 'Source', exact: true }).click();
+      await checkRename(library, 'Color Source', 'Rename source Color Source');
     });
   } finally {
     await rm(directory, { force: true, recursive: true });
