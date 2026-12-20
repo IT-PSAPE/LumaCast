@@ -32,6 +32,24 @@ function setup() {
 }
 
 describe('shell IPC', () => {
+  it.each(['win32', 'linux'])('uses the resolved app theme for the %s caption buttons', (platform) => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    try {
+      Object.defineProperty(process, 'platform', { ...descriptor, value: platform });
+      const { handlers, getDialogWindow, event } = setup();
+      const overlay = vi.fn();
+      getDialogWindow.mockReturnValue({ isDestroyed: () => false, setTitleBarOverlay: overlay });
+      handlers.setWindowTheme(event, 'dark');
+      expect(overlay).toHaveBeenLastCalledWith({ color: '#171717', symbolColor: '#CBCBCB', height: 36 });
+      handlers.setWindowTheme(event, 'light');
+      expect(overlay).toHaveBeenLastCalledWith({ color: '#FFFFFF', symbolColor: '#2D2D2D', height: 36 });
+      expect(() => handlers.setWindowTheme(event, 'system' as never)).toThrow();
+      getDialogWindow.mockReturnValue(null);
+      handlers.setWindowTheme(event, 'dark');
+      expect(overlay).toHaveBeenCalledTimes(2);
+    } finally { Object.defineProperty(process, 'platform', descriptor); }
+  });
+
   it('validates clipboard and native menu requests and respects a missing window', async () => {
     const { handlers, getDialogWindow, window, event } = setup();
     electronHarness.electron.clipboard.readText.mockReturnValue('copied' as never);

@@ -168,6 +168,7 @@ const castApi = {
   readClipboardText: noop,
   writeClipboardText: noop,
   getInlineWindowMenuItems: noop,
+  setWindowTheme: noop,
   popupInlineWindowMenu: noop,
   applySnapshotPatch: noop,
   restoreFromSnapshot: noop,

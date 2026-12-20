@@ -134,6 +134,7 @@ interface RpcMethodSignatures {
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
   getInlineWindowMenuItems: () => Promise<InlineWindowMenuItem[]>;
+  setWindowTheme: (theme: 'light' | 'dark') => Promise<void>;
   popupInlineWindowMenu: (menuId: string, bounds: InlineWindowMenuBounds) => Promise<void>;
   updateAppMenuState: (state: AppMenuState) => Promise<void>;
   getSnapshot: () => Promise<AppSnapshot>;
@@ -620,6 +621,7 @@ export const IPC = {
   readClipboardText: 'cast:readClipboardText',
   writeClipboardText: 'cast:writeClipboardText',
   getInlineWindowMenuItems: 'cast:getInlineWindowMenuItems',
+  setWindowTheme: 'cast:setWindowTheme',
   popupInlineWindowMenu: 'cast:popupInlineWindowMenu',
   updateAppMenuState: 'cast:updateAppMenuState',
   getSnapshot: 'cast:getSnapshot',
