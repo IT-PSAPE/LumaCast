@@ -65,6 +65,8 @@ export interface GitHubRelease {
   prerelease: boolean;
   published_at: string | null;
   html_url: string;
+  /** The release notes as GitHub Markdown; absent in catalogs cached before notes were kept. */
+  body?: string | null;
   assets: GitHubReleaseAsset[];
 }
 
@@ -77,6 +79,8 @@ export interface AppRelease {
   legacy: boolean;
   publishedAt: string | null;
   notesUrl: string;
+  /** The release notes as GitHub Markdown, or null when the release has none (or the cache predates them). */
+  notes: string | null;
   assets: GitHubReleaseAsset[];
 }
 

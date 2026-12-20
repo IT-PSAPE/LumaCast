@@ -30,7 +30,7 @@ describe('Cloud release trust', () => {
     const manifest = verifySignedManifest(bytes, signature, keys);
     const release: AppRelease = {
       app: 'cast', version: '1.2.3', tag: 'cast-v1.2.3', legacy: false,
-      publishedAt: null, notesUrl: '', assets: [],
+      publishedAt: null, notesUrl: '', notes: null, assets: [],
     };
     expect(() => assertManifestMatchesRelease(manifest, release)).not.toThrow();
     expect(() => assertManifestMatchesRelease(manifest, { ...release, version: '1.2.4' })).toThrow(ReleaseSignatureError);

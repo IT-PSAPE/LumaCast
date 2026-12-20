@@ -36,7 +36,7 @@ it('passes the correct Windows download path and digest from a Cast update to th
     settings: { get: () => ({ installScope: 'user', checkOnLaunch: true, checkInBackground: true, grants: [] }) },
     catalog: {
       releasesFor: () => [{
-        app: 'cast', version, tag: 'cast-v0.3.0', publishedAt: null, notesUrl: '', legacy: false,
+        app: 'cast', version, tag: 'cast-v0.3.0', publishedAt: null, notesUrl: '', notes: null, legacy: false,
         assets: [{ name, browser_download_url: url, size: 100 }],
       }],
       metadataFor: async () => ({ version, files: [{ url: name, sha512, size: 100 }], path: name, sha512, releaseDate: null }),

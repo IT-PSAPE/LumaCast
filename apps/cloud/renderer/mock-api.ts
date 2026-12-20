@@ -44,6 +44,7 @@ function release(
   tag: string,
   legacy: boolean,
   publishedAt: string,
+  notes: string | null = null,
 ): AppRelease {
   return {
     app,
@@ -52,19 +53,20 @@ function release(
     legacy,
     publishedAt,
     notesUrl: `https://github.com/IT-PSAPE/LumaCast/releases/tag/${tag}`,
+    notes,
     assets: [],
   };
 }
 
 const RELEASES_BY_APP: Record<SuiteAppId, AppRelease[]> = {
   cast: [
-    release("cast", "0.1.27", "cast-v0.1.27", false, daysAgo(1)),
-    release("cast", "0.1.26", "cast-v0.1.26", false, daysAgo(9)),
-    release("cast", "0.1.20", "cast-v0.1.20", false, daysAgo(40)),
-    release("cast", "0.1.0", "v0.1.0", true, daysAgo(210)),
+    release("cast", "0.1.27", "cast-v0.1.27", false, daysAgo(1), "## What's new\n\n- Renaming a slide keeps keyboard focus on it\n- Playback no longer stops after a long pause\n- Faster NDI output start-up"),
+    release("cast", "0.1.26", "cast-v0.1.26", false, daysAgo(9), "- Move and resize objects from the keyboard\n- Editor lists keep focus and selection together"),
+    release("cast", "0.1.20", "cast-v0.1.20", false, daysAgo(40), "* Zoom access is requested with the right scope\n* Keychain is only asked when it's needed"),
+    release("cast", "0.1.0", "v0.1.0", true, daysAgo(210), "First release."),
   ],
   flux: [
-    release("flux", "0.11.0+1", "flux-v0.11.0+1", false, daysAgo(3)),
+    release("flux", "0.11.0+1", "flux-v0.11.0+1", false, daysAgo(3), "- Agent automations can be paused and resumed\n- **Exports** keep their colour profile"),
     release("flux", "0.10.0", "flux-v0.10.0", false, daysAgo(30)),
   ],
   chord: [],
