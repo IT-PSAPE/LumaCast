@@ -26,6 +26,13 @@ npm run dev --workspace apps/cast -- --user-data-dir=/tmp/cast-profile
 The assistant's saved key uses Electron safeStorage. On macOS, decrypting it
 can prompt for Keychain access. A scratch profile avoids loading that key.
 
+On Windows, the Cast build uses node-gyp and the Visual C++ build tools for
+the status bar sampler. CPU shows the application's share of all logical
+processors. On supported Windows builds, memory shows the private working
+set of Electron and its media helpers. An ≈ marks an estimated reading when
+Windows cannot provide every private working set.
+Compare readings over several seconds because Task Manager samples separately.
+
 ## Editing and playback
 
 In Show, taking a slide from a playlist or directly from the Deck bin arms

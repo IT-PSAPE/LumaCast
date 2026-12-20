@@ -39,6 +39,7 @@ export async function verifyCastPackage(resources, platform, arch) {
     await requireFile(path.join(resources, 'zoom-sdk', 'lumastream-zoom-sdk.node'));
     await requireFile(path.join(resources, 'third-party', 'zoom', 'OSS-LICENSE.pdf'));
     if (platform === 'win32') {
+      await requireFile(path.join(resources, 'app.asar.unpacked', 'out', 'main', 'windows_figures.node'));
       await requireFile(path.join(resources, 'zoom-sdk', 'bin', 'sdk.dll'));
     } else {
       const contents = path.dirname(resources);

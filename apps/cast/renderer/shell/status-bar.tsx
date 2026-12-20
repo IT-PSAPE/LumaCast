@@ -48,7 +48,7 @@ export function StatusBar() {
   const outputs = useOutputChannels();
   const labels = outputs.map(({ channel, status }) => ndiOutputStatusLabel(channel.name, status));
   const { ndiMissedFrames, captureMissedFrames, repeatedFrames, ...figures } = useStatusFigures();
-  const { cpuPercent, memoryBytes, diskFreeBytes, fps, ...transferFigures } = figures;
+  const { cpuPercent, memoryBytes, memoryEstimated, diskFreeBytes, fps, ...transferFigures } = figures;
   const displayMisses = outputs.filter(({ status }) => status.kind === 'live' && status.missedFrames);
   const missed = displayMisses.reduce((total, { status }) => total + (status.missedFrames ?? 0), 0);
   const streamSummary = useStreamSummary();
@@ -92,7 +92,7 @@ export function StatusBar() {
         {hasSystemFigures && (
           <div className="cast-status-system">
             {hasTransferFigures && <UiStatusBar.Divider />}
-            <StatusFigures cpuPercent={cpuPercent} memoryBytes={memoryBytes} diskFreeBytes={diskFreeBytes} fps={fps} />
+            <StatusFigures cpuPercent={cpuPercent} memoryBytes={memoryBytes} memoryEstimated={memoryEstimated} diskFreeBytes={diskFreeBytes} fps={fps} />
           </div>
         )}
         <Popover.Root>

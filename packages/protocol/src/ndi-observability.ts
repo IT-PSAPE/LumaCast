@@ -273,6 +273,8 @@ export interface SystemMetricsSnapshot {
 export interface SystemFigures {
   cpuPercent: number;
   memoryBytes: number;
+  /** Windows could not supply a private working set for every process. */
+  memoryEstimated?: boolean;
   /** Null when no volume is being watched or it cannot be read. */
   diskFreeBytes: number | null;
 }

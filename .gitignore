@@ -4,6 +4,7 @@ dist
 *.log
 .DS_Store
 *.db
+apps/cast/native/windows-figures/build/
 packages/ndi-native/build
 .electron-dev-dist
 .npm-cache

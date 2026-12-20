@@ -104,6 +104,6 @@ describe('shell IPC', () => {
       { type: 'GPU', cpu: { percentCPUUsage: 1 }, memory: { workingSetSize: 5 } },
       { type: 'Other', cpu: { percentCPUUsage: 30 }, memory: { workingSetSize: 1 } },
     ]);
-    await expect(handlers.getSystemFigures(event)).resolves.toEqual({ cpuPercent: 4.4, memoryBytes: 16384, diskFreeBytes: null });
+    await expect(handlers.getSystemFigures(event)).resolves.toEqual({ cpuPercent: 34.4, memoryBytes: 16384, diskFreeBytes: null });
   });
 });

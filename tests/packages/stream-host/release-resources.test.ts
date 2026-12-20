@@ -65,6 +65,8 @@ it('requires the Zoom framework layout used by macOS SDK authentication and the 
 
 it('requires the actual Windows Zoom SDK DLL', async () => {
   const verify = await prepare('win32');
+  await expect(verify()).rejects.toThrow('windows_figures.node');
+  await put('app.asar.unpacked/out/main/windows_figures.node');
   await put('zoom-sdk/bin/unrelated.dll');
   await expect(verify()).rejects.toThrow('sdk.dll');
   await put('zoom-sdk/bin/sdk.dll');

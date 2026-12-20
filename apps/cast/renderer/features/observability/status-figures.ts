@@ -6,7 +6,7 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Figures for the status bar, in every mode and with no dependency on the
 // stream runtime:
-//  - CPU, memory: polled from main (`getSystemFigures`) every 2 s while the
+//  - CPU, memory: polled from main (`getSystemFigures`) every second while the
 //    window is visible.
 //  - Frame rate: the measured draw rate of the renderer, counted in short
 //    requestAnimationFrame bursts so an idle app is not kept awake.
@@ -14,7 +14,8 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 // A later slice supplies streaming figures (bitrate, dropped frames) and the
 // recording volume's free space through `publishStreamFigures`.
 
-export const SYSTEM_FIGURES_INTERVAL_MS = 2000;
+export const SYSTEM_FIGURES_INTERVAL_MS = 1000;
+const FRAME_RATE_INTERVAL_MS = 2000;
 export const FRAME_RATE_BURST_MS = 500;
 
 export interface PublishedStreamFigures {
@@ -132,7 +133,7 @@ function sampleFrameRate(onFps: (fps: number) => void): () => void {
     if (!cancelled && fps !== null) onFps(fps);
   }
   void burst();
-  const id = window.setInterval(burst, SYSTEM_FIGURES_INTERVAL_MS);
+  const id = window.setInterval(burst, FRAME_RATE_INTERVAL_MS);
   return () => { cancelled = true; window.clearInterval(id); };
 }
 
@@ -170,6 +171,7 @@ export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFig
     ndiMissedFrames: published?.ndiMissedFrames,
     cpuPercent: system?.cpuPercent,
     memoryBytes: system?.memoryBytes,
+    memoryEstimated: system?.memoryEstimated,
     diskFreeBytes: published?.diskFreeBytes ?? system?.diskFreeBytes,
     fps,
   };
