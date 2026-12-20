@@ -17,7 +17,7 @@ import { useRecording } from '../features/recording';
 import { useReplayBuffer } from '../features/replay-buffer';
 import { useProgram, useRuntimeScopes, useScenes } from '../features/scenes';
 import { useFileDrop, useSources } from '../features/sources';
-import { computeStreamFigures, useRuntimeStats } from '../features/status';
+import { computeStreamFigures, getProgramCaptureMisses, useRuntimeStats } from '../features/status';
 import { useStreaming } from '../features/streaming';
 import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
@@ -175,9 +175,9 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       ? current : { ...current, [sourceId]: status });
   }, []);
 
-  // Thumbnail capture, Program playback, and audio output have distinct scopes.
-  const activeSourceIds = useMemo(() => {
-    const ids = new Set(retainedSourceIds);
+  // Keep draft visibility separate from the Program and outgoing snapshots.
+  const draftSourceIds = useMemo(() => {
+    const ids = new Set<string>();
     if (runtimeDraftProject) {
       const sceneIds = [runtimeDraftProject.activeSceneId];
       if (multiviewWindowOpen) sceneIds.push(...runtimeDraftProject.scenes.slice(0, multiviewTileCapacityFor(runtimeDraftProject.scenes.length)).map((scene) => scene.id));
@@ -185,14 +185,21 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       for (const id of getVisibleSourceIdsForScenes(runtimeDraftProject.scenes, sceneIds)) ids.add(id);
     }
     return ids;
-  }, [runtimeDraftProject, retainedSourceIds, multiviewWindowOpen, visibleThumbnails]);
+  }, [runtimeDraftProject, multiviewWindowOpen, visibleThumbnails]);
+  const outgoingSourceIds = useMemo(() => runtimeOutgoingProject && program.outgoingScene
+    ? getVisibleSourceIdsForScenes(runtimeOutgoingProject.scenes, [program.outgoingScene.id]) : new Set<string>(),
+  [runtimeOutgoingProject, program.outgoingScene]);
+  // Thumbnail capture, Program playback, and audio output have distinct scopes.
+  const activeSourceIds = useMemo(() => new Set([...retainedSourceIds, ...draftSourceIds]), [retainedSourceIds, draftSourceIds]);
   activeSourceIdsRef.current = activeSourceIds;
 
   const capture = useCapture({
     api, project: runtimeDraftProject, projectRef: runtimeProjectRef,
     allSources: runtimeSources, allSourcesRef: runtimeSourcesRef,
     liveScene: runtimeProgramProject?.scenes.find((scene) => scene.id === liveScene?.id) ?? null,
-    programProject: runtimeProgramProject, programSourceIds, programSourceOriginIds: programOriginIds, retainedSourceIds, activeSourceIds, activeSourceIdsRef,
+    programProject: runtimeProgramProject, programSourceIds, programSourceOriginIds: programOriginIds,
+    retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate,
+    activeSourceIds, activeSourceIdsRef,
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
     closeSourceMenu: () => sources.setSourceMenuOpen(false),
     addToActiveScene: (source) => sources.addToActiveScene(source),
@@ -306,8 +313,11 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const ready = loaded !== null;
   const duration = formatElapsed(recording.recordingStartedAt === null ? 0 : recordingElapsedTime(clockNow, recording.recordingPausedAt, recording.recordingAccumulatedPauseMs) - recording.recordingStartedAt, 'full');
   const streamDuration = formatElapsed(streaming.streamingStartedAt === null ? 0 : clockNow - streaming.streamingStartedAt, 'full');
+  const captureMisses = getProgramCaptureMisses(programCanvasRef.current);
   const figures = computeStreamFigures({
-    streamStatus: streaming.streamStatus, streamingStartedAt: streaming.streamingStartedAt,
+    captureMissedFrames: captureMisses.total,
+    streamStatus: streaming.streamStatus,
+    streamingStartedAt: streaming.streamStatus.outputId ? streaming.outputStartedAt[streaming.streamStatus.outputId] ?? streaming.streamingStartedAt : streaming.streamingStartedAt,
     frameRate: program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30,
     recordingActive: recording.recordingStartedAt !== null, runtimeStats: runtimeStats.runtimeStats, now: clockNow,
   });
@@ -391,6 +401,8 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!}
+              sending={ndi.sending || streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
+                || (recording.recordingStartedAt !== null && recording.recordingPausedAt === null)}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}
               outgoingProject={runtimeOutgoingProject ?? undefined}
               outgoingScene={runtimeOutgoingProject?.scenes.find((scene) => scene.id === program.outgoingScene?.id)}

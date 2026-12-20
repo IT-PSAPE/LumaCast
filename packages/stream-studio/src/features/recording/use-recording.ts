@@ -4,18 +4,37 @@ import { validateRecordingFilenameFormat, createDefaultStreamRecordingPreference
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { MediaChunkQueue } from '../../output/media-chunk-queue';
+import { createProgramVideoCapture, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../output/program-video-capture';
 
 interface ActiveRecording {
   id: string;
-  channels: Array<{ track: RecordingTrackId; recorder: MediaRecorder; captureStream: MediaStream }>;
+  channels: Array<{ track: RecordingTrackId; recorder: MediaRecorder; captureStream: MediaStream; writes: MediaChunkQueue }>;
   startedAt: number;
   pausedAt: number | null;
   accumulatedPauseMs: number;
-  writeQueue: Promise<void>;
   failure: unknown;
+  abandoned: boolean;
   stoppedChannels: number;
   finished: Promise<Error | null>;
   complete: (error: Error | null) => void;
+}
+
+function stopRecordingSessionChannels(channels: ActiveRecording['channels']): void {
+  stopRecordingChannels(channels);
+  channels.forEach(({ captureStream }) => stopProgramCapture(captureStream));
+}
+
+const RECORDING_DRAIN_TIMEOUT_MS = 10_000;
+const RECORDING_ABORT_TIMEOUT_MS = 2_000;
+
+async function waitForRecordingTask<T>(task: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([task, new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error(message)), timeoutMs);
+    })]);
+  } finally { if (timeout) clearTimeout(timeout); }
 }
 
 export interface UseRecordingParams {
@@ -102,7 +121,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   }, [api]);
 
   useEffect(() => () => {
-    if (recording.current) stopRecordingChannels(recording.current.channels);
+    if (recording.current) stopRecordingSessionChannels(recording.current.channels);
   }, []);
 
   const persistRecordingFilenameFormat = async (filenameFormat: string) => {
@@ -181,12 +200,17 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       if (!videoMimeType) throw new Error('This system does not provide a supported WebM video encoder.');
       const audioMimeType = ['audio/webm;codecs=opus', 'audio/webm'].find((candidate) => MediaRecorder.isTypeSupported(candidate));
       if (project.output.recordingAudioTracks.length > 0 && !audioMimeType) throw new Error('This system does not provide a supported WebM audio encoder.');
-      const videoCapture = canvas.captureStream(project.output.frameRate);
+      const videoCapture = createProgramVideoCapture(canvas, project.output.frameRate, (error) => {
+        if (!activeSession) return;
+        activeSession.failure ??= error;
+        stopRecordingSessionChannels(activeSession.channels);
+      });
       captureStreams.push(videoCapture);
       const channels: ActiveRecording['channels'] = [{
         track: 0,
         recorder: new MediaRecorder(new MediaStream(videoCapture.getVideoTracks()), { mimeType: videoMimeType, videoBitsPerSecond: project.output.recordingVideoBitrateKbps * 1000 }),
         captureStream: videoCapture,
+        writes: new MediaChunkQueue(),
       }];
       for (const track of project.output.recordingAudioTracks) {
         const capture = new MediaStream(audioMixer.destinationFor(track).stream.getAudioTracks().map((audioTrack) => audioTrack.clone()));
@@ -195,14 +219,15 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           track,
           recorder: new MediaRecorder(capture, { mimeType: audioMimeType!, audioBitsPerSecond: project.output.recordingAudioBitrateKbps * 1000 }),
           captureStream: capture,
+          writes: new MediaChunkQueue(),
         });
       }
       let complete!: ActiveRecording['complete'];
       const finished = new Promise<Error | null>((resolve) => { complete = resolve; });
-      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, writeQueue: Promise.resolve(), failure: null, stoppedChannels: 0, finished, complete };
+      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, failure: null, abandoned: false, stoppedChannels: 0, finished, complete };
       activeSession = active;
       recording.current = active;
-      const stopAll = () => stopRecordingChannels(channels);
+      const stopAll = () => stopRecordingSessionChannels(channels);
       const finish = () => {
         active.stoppedChannels += 1;
         if (active.stoppedChannels !== channels.length) return;
@@ -210,7 +235,18 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         void (async () => {
           let failure: Error | null = null;
           try {
-            await active.writeQueue;
+            try {
+              await waitForRecordingTask(Promise.all(active.channels.map((channel) => channel.writes.drain())),
+                RECORDING_DRAIN_TIMEOUT_MS, 'Recording writes stopped responding.');
+            } catch (error) {
+              active.abandoned = true;
+              try {
+                await waitForRecordingTask(api.abortRecording(active.id, true), RECORDING_ABORT_TIMEOUT_MS, 'Recovery could not be confirmed.');
+              } catch (abortError) {
+                throw new Error(`${friendlyError(error)} ${friendlyError(abortError)}`, { cause: abortError });
+              }
+              throw new Error(`${friendlyError(error)} Captured tracks were retained for recovery.`, { cause: error });
+            }
             const name = await api.closeRecording(active.id);
             if (active.failure) {
               failure = new Error(`Saved partial recording ${name}. ${friendlyError(active.failure)}`);
@@ -224,7 +260,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
             failure = new Error(`Recording could not be completed: ${detail}${active.failure ? ` ${friendlyError(active.failure)}` : ''}`);
             fail(failure.message);
           } finally {
-            active.channels.forEach((channel) => channel.captureStream.getTracks().forEach((track) => track.stop()));
+            active.channels.forEach((channel) => stopProgramCapture(channel.captureStream));
             if (recording.current === active) recording.current = null;
             setRecordingStartedAt(null);
             setRecordingPausedAt(null);
@@ -237,9 +273,12 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       for (const channel of channels) {
         channel.recorder.addEventListener('dataavailable', (event) => {
           if (event.data.size === 0) return;
-          active.writeQueue = active.writeQueue.then(async () => {
-            await api.writeRecordingChunk(active.id, channel.track, await event.data.arrayBuffer());
-          }).catch((error) => {
+          channel.writes.enqueue(event.data, async (chunk) => {
+            if (active.abandoned) return;
+            const bytes = await chunk.arrayBuffer();
+            if (!active.abandoned) await api.writeRecordingChunk(active.id, channel.track, bytes);
+          }, (error) => {
+            if (active.abandoned) return;
             active.failure ??= error;
             fail(`Recording write failed: ${friendlyError(error)}`);
             stopAll();
@@ -249,7 +288,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           active.failure ??= new Error('A recording media encoder failed.');
           stopAll();
         });
-        channel.recorder.addEventListener('stop', finish, { once: true });
+        channel.recorder.addEventListener('stop', () => { stopProgramCapture(channel.captureStream); finish(); }, { once: true });
       }
       for (const { recorder } of channels) {
         recorder.start(1000);
@@ -262,7 +301,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       if (activeSession && startedChannels > 0) {
         activeSession.failure = error;
         activeSession.stoppedChannels += activeSession.channels.length - startedChannels;
-        activeSession.channels.slice(0, startedChannels).forEach(({ recorder }) => { if (recorder.state === 'recording') recorder.stop(); });
+        stopRecordingSessionChannels(activeSession.channels);
         setRecordingStartedAt(activeSession.startedAt);
         setRecordingPausedAt(null);
         setRecordingAccumulatedPauseMs(0);
@@ -270,7 +309,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         return;
       }
       if (activeSession && recording.current === activeSession) recording.current = null;
-      captureStreams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+      captureStreams.forEach(stopProgramCapture);
       if (file) {
         try { await api.abortRecording(file.id); }
         catch (abortError) {
@@ -294,7 +333,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
 
   const stopRecording = () => {
     const active = recording.current;
-    if (active) stopRecordingChannels(active.channels);
+    if (active) stopRecordingSessionChannels(active.channels);
   };
 
   const drainForShutdown = () => {
@@ -304,7 +343,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       await pendingStart.current;
       const active = recording.current ?? stopping;
       if (!active) return;
-      stopRecordingChannels(active.channels);
+      stopRecordingSessionChannels(active.channels);
       const failure = await active.finished;
       if (failure) throw failure;
     })();
@@ -358,6 +397,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       setActionError('Recording tracks could not be paused together.');
       return;
     }
+    active.channels.forEach(({ captureStream }) => pauseProgramCapture(captureStream));
     active.pausedAt = Date.now();
     setRecordingPausedAt(active.pausedAt);
   };
@@ -369,6 +409,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       setActionError('Recording tracks could not be resumed together.');
       return;
     }
+    active.channels.forEach(({ captureStream }) => resumeProgramCapture(captureStream));
     active.accumulatedPauseMs += Math.max(0, Date.now() - active.pausedAt);
     active.pausedAt = null;
     setRecordingAccumulatedPauseMs(active.accumulatedPauseMs);
