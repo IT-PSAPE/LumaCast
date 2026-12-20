@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OverlayStackProvider } from '@lumacast/ui';
 import { suiteApp } from '@lumacast/suite';
 import { App } from '../../../apps/cloud/renderer/App';
@@ -15,7 +15,7 @@ beforeAll(() => {
     addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia;
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 async function renderShell() {
   render(<OverlayStackProvider><App /></OverlayStackProvider>);
@@ -53,6 +53,26 @@ describe('LumaCloud shell', () => {
     expect(within(card('LumaCloud')).getByRole('button', { name: 'Check for Updates' })).toBeTruthy();
     expect(screen.queryByText(/Applications\//)).toBeNull();
     expect(screen.queryByText(/Not released for/)).toBeNull();
+  });
+
+  it('launches an installed app without a catalog result through the normal permission flow', async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    const cast = overview.apps.find((state) => state.app === 'cast')!;
+    Object.assign(cast, { status: 'unknown', latest: null, releases: [] });
+    vi.spyOn(api, 'overview').mockResolvedValue(overview);
+    const open = vi.spyOn(api, 'open');
+    const refresh = vi.spyOn(api, 'refresh');
+    vi.stubGlobal('lumacloud', api);
+    await renderShell();
+    fireEvent.click(within(card('LumaCast')).getByRole('button', { name: 'Open Application' }));
+    const permission = await screen.findByRole('dialog', { name: 'Allow LumaCloud to manage LumaCast?' });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(within(permission).getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith('cast'));
+    expect(refresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   });
 
   it('shows checkboxes only in select mode, and only released apps can be ticked', async () => {

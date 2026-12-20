@@ -37,8 +37,12 @@ describe('card button', () => {
     expect(primaryAction(app({ status: 'not-installed' }), []).label).toBe('Install');
     expect(primaryAction(app({ status: 'not-installed', latest: null, releases: [] }), [])).toEqual({ label: 'Coming Soon', action: 'none' });
     expect(primaryAction(app({ status: 'update-available' }), [])).toEqual({ label: 'Update to 0.1.27', action: 'update' });
-    expect(primaryAction(app(), [])).toEqual({ label: 'Check for Updates', action: 'check' });
-    expect(primaryAction(app(), [], undefined, true)).toEqual({ label: 'Checking for Updates…', action: 'none' });
+  });
+
+  it.each(['up-to-date', 'ahead', 'unknown'] as const)('opens an installed companion when its status is %s', (status) => {
+    const installed = { app: 'cast', version: '0.1.27', location: '/Applications/LumaCast.app', scope: 'user' } as const;
+    const state = app({ status, installed, latest: status === 'unknown' ? null : release('0.1.27') });
+    expect(primaryAction(state, [])).toEqual({ label: 'Open Application', action: 'open' });
   });
 
   it('gives an active operation the button until it finishes', () => {

@@ -122,8 +122,6 @@ interface AppsScreenProps {
   online?: boolean;
 }
 
-type CheckScope = "all" | SuiteAppId;
-
 export function AppsScreen({
   overview,
   operations,
@@ -134,7 +132,7 @@ export function AppsScreen({
   online = true,
 }: AppsScreenProps) {
   const [selectMode, setSelectMode] = useState(false);
-  const [checking, setChecking] = useState<CheckScope | null>(null);
+  const [checking, setChecking] = useState(false);
   const [versionsApp, setVersionsApp] = useState<SuiteAppId | null>(null);
   const [uninstallApp, setUninstallApp] = useState<SuiteAppId | null>(null);
   const [bulkReview, setBulkReview] = useState<BulkReview | null>(null);
@@ -182,14 +180,13 @@ export function AppsScreen({
     updatable.forEach((state) => managed.request({ kind: "install", app: state.app }, true));
   }
 
-  /** Check for Updates on a card, or Refresh in the header: one catalog check either way. */
-  async function check(scope: CheckScope): Promise<void> {
+  async function check(): Promise<void> {
     if (checking) return;
-    setChecking(scope);
+    setChecking(true);
     try {
       await refresh();
     } finally {
-      setChecking(null);
+      setChecking(false);
     }
   }
 
@@ -340,7 +337,7 @@ export function AppsScreen({
         <Label.sm tone="muted" aria-live="polite">
           {selectMode
             ? selectionSentence(selectedAppIds.length)
-            : checking === "all"
+            : checking
               ? "Checking for updates…"
               : `Last checked ${formatRelativeTime(overview.catalog.fetchedAt, Date.now())}`}
         </Label.sm>
@@ -377,7 +374,7 @@ export function AppsScreen({
             <CheckSquare aria-hidden="true" />
             Select
           </Button>
-          <Button size="md" disabled={checking !== null} onClick={() => void check("all")}>
+          <Button size="md" disabled={checking} onClick={() => void check()}>
             <ArrowsClockwise aria-hidden="true" />
             Refresh
           </Button>
@@ -399,7 +396,7 @@ export function AppsScreen({
       {overview.catalog.status === "error" ? (
         <Banner tone="error">
           <Banner.Icon /><Banner.Content>{overview.catalog.error ?? "Couldn't check for updates."}</Banner.Content>
-          <Banner.Actions><Button size="sm" disabled={checking !== null} onClick={() => void check("all")}>Retry</Button></Banner.Actions>
+          <Banner.Actions><Button size="sm" disabled={checking} onClick={() => void check()}>Retry</Button></Banner.Actions>
         </Banner>
       ) : null}
 
@@ -426,7 +423,6 @@ export function AppsScreen({
               activeOperation={activeOperation}
               platform={overview.host.platform}
               offline={!online}
-              checking={checking === state.app}
               selectMode={selectMode}
               selectable={isSelectable(state)}
               selected={selection.selectedIds.has(state.app)}
@@ -439,8 +435,8 @@ export function AppsScreen({
                   case "update":
                     runInstall(state.app);
                     break;
-                  case "check":
-                    void check(state.app);
+                  case "open":
+                    managed.request({ kind: "open", app: state.app });
                     break;
                   case "self-check":
                     void api.checkForSelfUpdate();
@@ -453,7 +449,6 @@ export function AppsScreen({
                     break;
                 }
               }}
-              onOpen={() => managed.request({ kind: "open", app: state.app })}
               onReveal={() => { void api.reveal(state.app); }}
               onVersions={() => setVersionsApp(state.app)}
               onUninstall={() => setUninstallApp(state.app)}

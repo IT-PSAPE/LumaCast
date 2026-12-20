@@ -38,8 +38,6 @@ interface AppCardProps {
   platform: HostPlatform;
   /** No connection: Install and Update are disabled (the window's offline banner says why). */
   offline?: boolean;
-  /** This card's Check for Updates is running. */
-  checking?: boolean;
   /** Select mode is on: the card shows a checkbox instead of More actions, and a click ticks it. */
   selectMode: boolean;
   /** Whether this app can be ticked at all (released or installed, and not LumaCloud). */
@@ -51,7 +49,6 @@ interface AppCardProps {
   onCollectionKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
   onToggleSelect: (modifiers: SelectionModifiers) => void;
   onPrimaryAction: (action: PrimaryActionKind) => void;
-  onOpen: () => void;
   onReveal: () => void;
   onVersions: () => void;
   onUninstall: () => void;
@@ -84,7 +81,6 @@ export function AppCard({
   activeOperation,
   platform,
   offline = false,
-  checking = false,
   selectMode,
   selectable,
   selected,
@@ -93,7 +89,6 @@ export function AppCard({
   onCollectionKeyDown,
   onToggleSelect,
   onPrimaryAction,
-  onOpen,
   onReveal,
   onVersions,
   onUninstall,
@@ -105,7 +100,7 @@ export function AppCard({
   onOpenLogs,
   onDismissOutcome,
 }: AppCardProps) {
-  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate, checking);
+  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate);
   const menu = usePointContextMenu();
   const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
   const canToggle = selectMode && selectable && !selectionDisabled;
@@ -115,7 +110,7 @@ export function AppCard({
   const menuEntries: MenuEntry[] = [
     ...(state.installed && !isSelf
       ? [
-          { id: "open", label: "Open", onSelect: onOpen },
+          { id: "open", label: "Open", onSelect: () => onPrimaryAction("open") },
           { id: "reveal", label: revealLabel(platform), onSelect: onReveal },
         ]
       : []),

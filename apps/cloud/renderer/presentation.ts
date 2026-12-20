@@ -58,7 +58,7 @@ const OPERATION_STATUS_WORDS: Record<OperationStatus, string> = {
 export type PrimaryActionKind =
   | "install"
   | "update"
-  | "check"
+  | "open"
   | "self-check"
   | "self-install"
   | "self-restart"
@@ -127,20 +127,11 @@ function selfPrimaryAction(
   }
 }
 
-/**
- * The card's one button, whose label carries the app's state: Install,
- * Update to 0.1.27, Check for Updates, or Coming Soon for an app with
- * nothing published yet. LumaCloud's own entry reads `selfUpdate` instead of
- * `state.status` (Cloud manages itself through its updater, never through
- * install/uninstall operations). For every other app, an active operation
- * takes over the button until it finishes. `checking` is true while this
- * card's Check for Updates is running.
- */
+/** Installed companions can launch without a catalog response. Cloud manages its own updater. */
 export function primaryAction(
   state: AppState,
   operations: readonly OperationSnapshot[],
   selfUpdate?: SelfUpdateState,
-  checking = false,
 ): PrimaryAction {
   if (state.app === "cloud") {
     return selfPrimaryAction(selfUpdate);
@@ -165,10 +156,7 @@ export function primaryAction(
     case "up-to-date":
     case "ahead":
     case "unknown":
-    default:
-      return checking
-        ? { label: "Checking for Updates…", action: "none" }
-        : { label: "Check for Updates", action: "check" };
+      return { label: "Open Application", action: "open" };
   }
 }
 
