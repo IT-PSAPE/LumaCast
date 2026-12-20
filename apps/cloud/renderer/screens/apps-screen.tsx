@@ -489,6 +489,7 @@ export function AppsScreen({
       />
 
       <UninstallDialog
+        key={uninstallApp}
         open={uninstallApp !== null}
         descriptor={uninstallApp ? suiteApp(uninstallApp) : null}
         installedVersion={uninstallState?.installed?.version ?? null}

@@ -84,6 +84,22 @@ describe('LumaCloud shell', () => {
     await within(status).findByText('CPU 4%');
     expect(within(status).getByText('Memory 1.1 GB')).toBeTruthy();
   });
+
+  it('requires a fresh choice to delete app data after cancelling an uninstall', async () => {
+    await renderShell();
+    const openRemoval = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for LumaCast' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Uninstall…' }));
+      const dialog = await screen.findByRole('alertdialog', { name: /Remove LumaCast/ });
+      return within(dialog).getByRole('checkbox', { name: 'Also delete its data' });
+    };
+    const checkbox = await openRemoval();
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(checkbox.getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect((await openRemoval()).getAttribute('aria-checked')).toBe('false');
+  });
 });
 
 describe('Versions dialog', () => {
