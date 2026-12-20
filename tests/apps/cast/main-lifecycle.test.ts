@@ -219,6 +219,8 @@ it('uses only the local build when packaged and shows even if readiness is never
 
 it('allows development navigation locally and delegates approved windows in priority order', async () => {
   const { win, app, stream, displays, shell, origin } = await start({ platform: 'linux', devServer: true });
+  expect(win.setMenuBarVisibility).toHaveBeenCalledWith(false);
+  expect(win.options.titleBarOverlay).toMatchObject({ height: 36 });
   expect(win.loadURL).toHaveBeenCalledWith(origin);
   expect(app.setAboutPanelOptions).toHaveBeenCalledWith(expect.objectContaining({ iconPath: expect.stringContaining('icon.png') }));
   const navigation = event();

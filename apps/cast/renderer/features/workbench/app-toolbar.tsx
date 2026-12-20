@@ -5,13 +5,10 @@ import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
 import { Button, Label, SegmentedControl, ToggleGroup, WindowChrome } from '@lumacast/ui';
-import { InlineMenuBar } from './inline-menu-bar';
+import { ApplicationMenuButton } from './application-menu-button';
 import { OverflowViewMenu } from './overflow-view-menu';
 import { MAIN_MODES } from './workbench-modes';
 import { castApi } from '@renderer/runtime/cast-gateway';
-
-const isMac = castApi?.platform === 'darwin';
-const hasNativeCaption = castApi?.platform === 'win32' || castApi?.platform === 'linux';
 
 interface PanelToggleProps {
   id: 'left' | 'right' | 'bottom';
@@ -31,6 +28,9 @@ interface AppToolbarProps {
 
 export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
+  const platform = castApi.platform;
+  const isMac = platform === 'darwin';
+  const hasNativeCaption = platform === 'win32' || platform === 'linux';
 
   function handleWorkbenchModeChange(nextValue: string | string[]) {
     if (Array.isArray(nextValue)) return;
@@ -45,11 +45,20 @@ export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppTool
   }
 
   return (
-    <WindowChrome data-ui-region="app-toolbar">
+    <WindowChrome
+      data-ui-region="app-toolbar"
+      platform={isMac || hasNativeCaption ? platform : undefined}
+      className={hasNativeCaption ? '@container/toolbar flex-wrap items-stretch gap-y-1 py-0.5 *:h-auto' : undefined}
+      style={hasNativeCaption ? { height: 'auto' } : undefined}
+    >
       <WindowChrome.Start>
-        <InlineMenuBar />
-        {hasNativeCaption ? <OverflowViewMenu compact value={workbenchMode} onSelect={handleWorkbenchModeChange} className="min-[760px]:hidden" /> : null}
-        <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className={hasNativeCaption ? 'max-[760px]:hidden' : undefined}>
+        {hasNativeCaption && (
+          <>
+            <ApplicationMenuButton />
+            <OverflowViewMenu compact value={workbenchMode} onSelect={handleWorkbenchModeChange} className="@min-[670px]/toolbar:hidden" />
+          </>
+        )}
+        <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className="@max-[670px]/toolbar:hidden">
           {MAIN_MODES.map(({ id, label, Icon }) => (
             <SegmentedControl.Label key={id} value={id} className="gap-1.5">
               <Icon className="size-icon-md" aria-hidden="true" />
@@ -60,24 +69,24 @@ export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppTool
         </SegmentedControl>
       </WindowChrome.Start>
 
-      <WindowChrome.Center>
-        <div className="min-w-0 max-w-md flex-1 [-webkit-app-region:no-drag]">
+      <WindowChrome.Center className={hasNativeCaption ? 'min-w-14 px-3' : undefined}>
+        <div className="@container/search min-w-0 max-w-md flex-1 max-[899px]:max-w-8">
           <Button
             size="md"
             fullWidth
             onClick={onOpenCommandPalette}
             label="Open command palette"
             title={`Search commands (${isMac ? '⌘' : 'Ctrl+'}K)`}
-            className="justify-start max-[899px]:mx-auto max-[899px]:max-w-8 max-[899px]:justify-center max-[899px]:px-1"
+            className="justify-start [-webkit-app-region:no-drag] @max-[190px]/search:mx-auto @max-[190px]/search:max-w-8 @max-[190px]/search:justify-center @max-[190px]/search:px-1"
           >
             <MagnifyingGlass className="size-icon-md shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-left max-[899px]:hidden">Search commands</span>
-            <Label.sm tone="muted" className="shrink-0 max-[899px]:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.sm>
+            <span className="min-w-0 flex-1 truncate text-left @max-[190px]/search:hidden">Search commands</span>
+            <Label.sm tone="muted" className="shrink-0 @max-[190px]/search:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.sm>
           </Button>
         </div>
       </WindowChrome.Center>
 
-      <WindowChrome.End>
+      <WindowChrome.End className={hasNativeCaption ? 'max-w-full flex-wrap justify-end pr-2' : undefined}>
         {outputs}
 
         <PanelVisibilityControls mode={workbenchMode} />

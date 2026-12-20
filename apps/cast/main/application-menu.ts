@@ -487,11 +487,13 @@ export function popupInlineWindowMenu(
   const popup = menuId === 'application-menu' ? menu : menu?.items.find((item) => item.id === menuId)?.submenu;
   if (!popup) return Promise.resolve();
 
+  // Renderer bounds are CSS pixels. Electron positions menus in window coordinates.
+  const zoom = browserWindow.webContents.getZoomFactor();
   return new Promise((resolve) => {
     popup.popup({
       window: browserWindow,
-      x: Math.round(bounds.x),
-      y: Math.round(bounds.y),
+      x: Math.round(bounds.x * zoom),
+      y: Math.round(bounds.y * zoom),
       callback: () => { resolve(); },
     });
   });

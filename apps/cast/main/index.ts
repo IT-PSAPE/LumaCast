@@ -259,8 +259,7 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     show: false,
     backgroundColor: '#121212',
     icon: getAppIcon(),
-    // Hidden title bar on every platform; win32/linux render the menus inline
-    // in the renderer (inline-menu-bar.tsx) since no native menu bar remains.
+    // Windows and Linux open the native application menu from the toolbar.
     ...windowChromeOptions(process.platform),
     // The preload is one bundled file that needs only contextBridge,
     // ipcRenderer, webUtils and process.platform, so the sandbox stays on.
