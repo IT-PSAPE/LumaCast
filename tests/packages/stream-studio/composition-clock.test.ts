@@ -144,6 +144,29 @@ describe('composition scheduling', () => {
     expect(paint).toHaveBeenCalledTimes(10);
     stop();
   });
+
+  it('does not repaint a stale frame in a burst when a timer wakes just before the next deadline', () => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const paint = vi.fn();
+    const stop = startCompositionClock(document.createElement('canvas'), 60, undefined, true, paint);
+    vi.advanceTimersToNextFrame();
+    // The 16.7 ms timer ran almost one frame late while the main thread was busy.
+    now = 32;
+    vi.advanceTimersByTime(17);
+    expect(paint).toHaveBeenCalledTimes(2);
+    now = 35;
+    vi.advanceTimersByTime(3);
+    expect(paint).toHaveBeenCalledTimes(2);
+    // Even without any fresh source frames, a transition must continue.
+    now = 38;
+    vi.advanceTimersByTime(3);
+    expect(paint).toHaveBeenCalledTimes(3);
+    expect(paint.mock.calls[2][0]).toBe(0);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('live frames', () => {
@@ -158,6 +181,36 @@ describe('live frames', () => {
   function frame(width = 1920) {
     return { displayWidth: width, displayHeight: 1080, close: vi.fn() } as unknown as VideoFrame;
   }
+  it('lets a fresh live picture win over a second timer paint after a renderer stall', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { streams } = installProcessor();
+    const { video } = capture();
+    const pictures: unknown[] = [];
+    const stop = startCompositionClock(document.createElement('canvas'), 60, undefined, true,
+      (_, live) => { pictures.push(live?.get(video)); });
+    vi.advanceTimersToNextFrame();
+    const first = frame();
+    now = 17;
+    streams[0].enqueue(first);
+    await Promise.resolve();
+    now = 49;
+    vi.advanceTimersByTime(25);
+    expect(pictures).toHaveLength(3);
+    expect(pictures.at(-1)).toBe(first);
+    now = 56;
+    vi.advanceTimersByTime(7);
+    const fresh = frame();
+    now = 57;
+    streams[0].enqueue(fresh);
+    await Promise.resolve();
+    expect(pictures).toHaveLength(4);
+    expect(pictures.at(-1)).toBe(fresh);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('shares a single latest sample across nested scenes and never stops the input', async () => {
     const { streams, cancel } = installProcessor();
     const { video, track } = capture();

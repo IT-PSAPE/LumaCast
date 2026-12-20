@@ -16,6 +16,7 @@ export function startCompositionClock(
   // Even a 60 fps output can be faster than the monitor hosting the workbench.
   const independent = () => !thumbnail && (sending || hasCanvasFrameSubscribers(canvas));
   const interval = 1000 / frameRate;
+  const minimumSpacing = interval / 3;
   let lastInput = -Infinity;
   let lastPaint = -Infinity;
   let frame = 0;
@@ -34,7 +35,7 @@ export function startCompositionClock(
       // Allow a live frame to arrive just before its deadline. Never replay a backlog.
       if (incoming) {
         lastInput = now;
-        if (now - lastPaint < interval / 3) return;
+        if (now - lastPaint < minimumSpacing) return;
         presentation.align(now);
       }
       const missed = presentation.advance(now, incoming ? interval * 0.7 : 0);
@@ -51,7 +52,12 @@ export function startCompositionClock(
       window.clearTimeout(timer);
       // Give the next input a bounded window to arrive. A stalled source must never stall a transition.
       const grace = now - lastInput < interval ? Math.min(8, interval * 0.75) : 0;
-      const wait = presentation.delay(performance.now()) + grace;
+      // A late timer can land just before the next deadline. While following
+      // a live source, let the next input paint first. After two quiet slots
+      // return to the original clock so timer rounding cannot accumulate.
+      const fallbackSpacing = now - lastInput < interval * 2 ? interval : minimumSpacing;
+      const afterPaint = performance.now();
+      const wait = Math.max(presentation.delay(afterPaint) + grace, lastPaint + fallbackSpacing - afterPaint);
       timer = window.setTimeout(() => tick(performance.now()), Math.ceil(wait));
     } else frame = requestAnimationFrame(onRefresh);
   };
