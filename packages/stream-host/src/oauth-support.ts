@@ -1,6 +1,7 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { writeSignInResult, type SignInBrand, type SignInProvider } from './sign-in-page';
 import type { SecureStorage } from './secure-storage';
 
 /** Pieces of the loopback PKCE sign-in that the YouTube and Zoom services share. */
@@ -11,7 +12,7 @@ export interface OAuthTokens {
   expiresAt: number;
 }
 
-export type AuthorizationResult = { code: string; redirectUri: string } | { error: Error };
+type AuthorizationResult = { code: string; redirectUri: string } | { error: Error };
 
 export function base64Url(value: Buffer): string {
   return value.toString('base64url');
@@ -22,34 +23,68 @@ export function createPkce(): { verifier: string; challenge: string } {
   return { verifier, challenge: base64Url(createHash('sha256').update(verifier, 'ascii').digest()) };
 }
 
-export function secureEquals(left: string, right: string): boolean {
+function secureEquals(left: string, right: string): boolean {
   const leftBytes = Buffer.from(left);
   const rightBytes = Buffer.from(right);
   return leftBytes.byteLength === rightBytes.byteLength && timingSafeEqual(leftBytes, rightBytes);
 }
 
-export function writeOAuthResponse(response: ServerResponse, statusCode: number, message: string): void {
-  response.writeHead(statusCode, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in</title></head><body><p>${message}</p><p>You can return to the app.</p></body></html>`);
-}
-
-/**
- * Runs a one-shot 127.0.0.1 callback server, opens the provider's authorization URL in the system browser and settles
- * with the code (or the error) the provider's `handleCallback` reports. Aborting `signal` closes the server.
- */
-export function receiveAuthorizationCode(options: {
-  provider: string;
+interface SignInOptions {
+  provider: SignInProvider;
+  brand: SignInBrand;
+  state: string;
   authorizationUrl: (redirectUri: string) => string;
   openExternal: (url: string) => Promise<void>;
-  handleCallback: (request: IncomingMessage, response: ServerResponse, complete: (result: AuthorizationResult) => void) => void;
   signal: AbortSignal;
-}): Promise<{ code: string; redirectUri: string; response: ServerResponse }> {
-  const { provider, signal } = options;
+}
+
+/** A valid callback is only the first step. Wait for the provider to verify and save the account. */
+export async function completeBrowserSignIn<T>(
+  options: SignInOptions,
+  connect: (code: string, redirectUri: string) => Promise<T>,
+): Promise<T> {
+  const { provider, brand, signal } = options;
+  const { code, redirectUri, response } = await receiveAuthorizationCode(options);
+  try {
+    signal.throwIfAborted();
+    const account = await connect(code, redirectUri);
+    signal.throwIfAborted();
+    writeSignInResult(response, provider, 'connected', brand);
+    return account;
+  } catch (error) {
+    writeSignInResult(response, provider, 'failed', brand);
+    throw error;
+  }
+}
+
+function receiveAuthorizationCode(options: SignInOptions): Promise<{ code: string; redirectUri: string; response: ServerResponse }> {
+  const { provider, brand, signal } = options;
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
       if (settled) { response.writeHead(410).end(); return; }
-      // A provider can defer the browser response until the account has actually been saved.
-      options.handleCallback(request, response, (result) => finish(result, response));
+      if (request.socket.remoteAddress !== '127.0.0.1') { writeSignInResult(response, provider, 'failed', brand); return; }
+      let callback: URL;
+      try { callback = new URL(request.url ?? '/', 'http://127.0.0.1'); }
+      catch { writeSignInResult(response, provider, 'failed', brand); return; }
+      if (request.method !== 'GET' || callback.pathname !== '/oauth2callback') {
+        response.writeHead(404, { 'cache-control': 'no-store' }).end('Not found.');
+        return;
+      }
+      const rejectCallback = (message: string, cancelled = false) => {
+        writeSignInResult(response, provider, cancelled ? 'cancelled' : 'failed', brand);
+        finish({ error: new Error(message) });
+      };
+      const invalid = `${provider} sign-in could not be verified. Try connecting again.`;
+      if (!secureEquals(callback.searchParams.get('state') ?? '', options.state)) return rejectCallback(invalid);
+      if (callback.searchParams.has('error')) {
+        const cancelled = callback.searchParams.get('error') === 'access_denied';
+        return rejectCallback(cancelled ? `${provider} sign-in was cancelled.` : invalid, cancelled);
+      }
+      const code = callback.searchParams.get('code');
+      if (!code) return rejectCallback(`${provider} did not return an authorization code.`);
+      const port = request.socket.localPort;
+      if (!port) return rejectCallback(`The ${provider} sign-in callback was invalid.`);
+      finish({ code, redirectUri: `http://127.0.0.1:${port}/oauth2callback` }, response);
     });
     let settled = false;
     function finish(result: AuthorizationResult, response?: ServerResponse): void {

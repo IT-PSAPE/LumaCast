@@ -1,10 +1,9 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { youtubeStreamProfile, youtubeStreamSettings, type StreamOutputSettings, type YouTubeAccount, type YouTubeBroadcast, type YouTubeBroadcastDraft, type YouTubeLiveDetails, type YouTubeLiveNotice } from '@lumacast/stream-model';
 import type { StreamOutput } from './stream-output';
-import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
-import { writeYouTubeResult, type SignInBrand } from './youtube-sign-in-page';
+import { EncryptedAuthFile, base64Url, createPkce, completeBrowserSignIn, type OAuthTokens } from './oauth-support';
+import type { SignInBrand } from './sign-in-page';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 const YOUTUBE_API = 'https://www.googleapis.com/youtube/v3';
@@ -510,8 +509,10 @@ export class YouTubeLiveService {
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so YouTube cannot be connected safely.');
     const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));
-    const { code, redirectUri, response: browser } = await receiveAuthorizationCode({
+    return completeBrowserSignIn({
       provider: 'YouTube',
+      brand: this.options,
+      state,
       signal,
       openExternal: this.openExternal,
       authorizationUrl: (redirectUri) => {
@@ -519,16 +520,7 @@ export class YouTubeLiveService {
         url.search = new URLSearchParams({ client_id: this.clientId, redirect_uri: redirectUri, response_type: 'code', scope: YOUTUBE_SCOPE, code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent' }).toString();
         return url.toString();
       },
-      handleCallback: (request, response, complete) => this.handleOAuthCallback(request, response, state, complete),
-    });
-    try {
-      const account = await abortable(this.connectChannel(code, redirectUri, verifier, signal, generation), signal);
-      writeYouTubeResult(browser, 'connected', this.options);
-      return account;
-    } catch (error) {
-      writeYouTubeResult(browser, 'failed', this.options);
-      throw error;
-    }
+    }, (code, redirectUri) => abortable(this.connectChannel(code, redirectUri, verifier, signal, generation), signal));
   }
 
   private async requestTokens(phase: 'exchange' | 'refresh', parameters: Record<string, string>, signal?: AbortSignal) {
@@ -567,36 +559,6 @@ export class YouTubeLiveService {
     });
     signal.throwIfAborted();
     return account;
-  }
-
-  private handleOAuthCallback(
-    request: IncomingMessage,
-    response: ServerResponse,
-    expectedState: string,
-    complete: (result: AuthorizationResult) => void,
-  ): void {
-    const host = request.headers.host ?? '';
-    let callbackUrl: URL;
-    try { callbackUrl = new URL(request.url ?? '/', `http://${host}`); } catch { writeYouTubeResult(response, 'failed', this.options); return; }
-    if (request.method !== 'GET' || callbackUrl.pathname !== '/oauth2callback') { writeOAuthResponse(response, 404, 'Not found.'); return; }
-    const state = callbackUrl.searchParams.get('state') ?? '';
-    const code = callbackUrl.searchParams.get('code') ?? '';
-    if (!secureEquals(state, expectedState)) {
-      writeYouTubeResult(response, 'failed', this.options);
-      complete({ error: new Error('YouTube sign-in could not be verified. Try connecting again.') });
-      return;
-    }
-    const address = request.socket.localAddress;
-    const port = request.socket.localPort;
-    if (!address || !port) { writeYouTubeResult(response, 'failed', this.options); complete({ error: new Error('The YouTube sign-in callback was invalid.') }); return; }
-    if (callbackUrl.searchParams.has('error')) {
-      const cancelled = callbackUrl.searchParams.get('error') === 'access_denied';
-      writeYouTubeResult(response, cancelled ? 'cancelled' : 'failed', this.options);
-      complete({ error: new Error(cancelled ? 'YouTube sign-in was cancelled.' : 'YouTube sign-in could not be verified. Try connecting again.') });
-      return;
-    }
-    if (!code) { writeYouTubeResult(response, 'failed', this.options); complete({ error: new Error('YouTube did not return an authorization code.') }); return; }
-    complete({ code, redirectUri: `http://127.0.0.1:${port}/oauth2callback` });
   }
 
   private async apiRequest<T>(pathOrUrl: string, init: RequestInit = {}, suppliedTokens?: OAuthTokens): Promise<T> {

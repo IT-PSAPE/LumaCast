@@ -1,8 +1,8 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { ZoomAccount, ZoomMeeting, ZoomMeetingDraft } from '@lumacast/stream-model';
-import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
+import { EncryptedAuthFile, base64Url, createPkce, completeBrowserSignIn, type OAuthTokens } from './oauth-support';
+import type { SignInBrand } from './sign-in-page';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 const ZOOM_AUTH = 'https://zoom.us/oauth/authorize';
@@ -98,6 +98,7 @@ export class ZoomLiveService {
     private readonly secureStorage: SecureStorage = electronSecureStorage,
     private readonly confidentialClientId = '',
     private readonly clientSecret = '',
+    private readonly brand: SignInBrand = {},
   ) {
     this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'zoom-auth.json'), secureStorage, (value) => Boolean(value.account?.userId), 'Zoom');
   }
@@ -193,8 +194,10 @@ export class ZoomLiveService {
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so Zoom cannot be connected safely.');
     const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));
-    const { code, redirectUri } = await receiveAuthorizationCode({
+    return completeBrowserSignIn({
       provider: 'Zoom',
+      brand: this.brand,
+      state,
       signal,
       openExternal: this.openExternal,
       authorizationUrl: (redirectUri) => {
@@ -210,8 +213,10 @@ export class ZoomLiveService {
         }).toString();
         return url.toString();
       },
-      handleCallback: (request, response, complete) => this.handleOAuthCallback(request, response, state, complete),
-    });
+    }, (code, redirectUri) => abortableZoomOperation(this.connectAccount(code, redirectUri, verifier, signal, generation), signal));
+  }
+
+  private async connectAccount(code: string, redirectUri: string, verifier: string, signal: AbortSignal, generation: number): Promise<ZoomAccount> {
     signal.throwIfAborted();
     const useConfidentialClient = Boolean(this.confidentialClientId && this.clientSecret);
     const tokenParameters = new URLSearchParams({
@@ -231,13 +236,15 @@ export class ZoomLiveService {
       requestSignal.throwIfAborted();
       const body = await this.readJson<{ access_token?: string; refresh_token?: string; expires_in?: number }>(response);
       requestSignal.throwIfAborted();
-      if (!response.ok || !body.access_token || !body.refresh_token) throw parseZoomError(body, response.status);
+      if (!response.ok || typeof body?.access_token !== 'string' || !body.access_token.trim()
+        || typeof body.refresh_token !== 'string' || !body.refresh_token.trim()
+        || (body.expires_in !== undefined && (!Number.isFinite(body.expires_in) || body.expires_in <= 0))) throw parseZoomError(body, response.status);
       const tokens: OAuthTokens = { accessToken: body.access_token, refreshToken: body.refresh_token, expiresAt: Date.now() + Math.max(60, body.expires_in ?? 3600) * 1000 };
       const user = await this.apiRequest<{ id?: string; display_name?: string; first_name?: string; last_name?: string; email?: string }>('users/me', requestSignal, {}, tokens);
       return { tokens, user };
     });
     signal.throwIfAborted();
-    if (!user.id) throw new Error('Zoom did not return a user ID for the connected account.');
+    if (typeof user?.id !== 'string' || !user.id.trim()) throw new Error('Zoom did not return a user ID for the connected account.');
     const account: ZoomAccount = {
       userId: user.id,
       displayName: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Zoom account',
@@ -250,41 +257,6 @@ export class ZoomLiveService {
     });
     signal.throwIfAborted();
     return account;
-  }
-
-  private handleOAuthCallback(
-    request: IncomingMessage,
-    response: ServerResponse,
-    expectedState: string,
-    complete: (result: AuthorizationResult) => void,
-  ): void {
-    const remoteAddress = request.socket.remoteAddress ?? '';
-    if (!remoteAddress.includes('127.0.0.1')) { writeOAuthResponse(response, 200, 'Invalid sign-in response.'); return; }
-    let callbackUrl: URL;
-    try { callbackUrl = new URL(request.url ?? '/', 'http://127.0.0.1'); }
-    catch { writeOAuthResponse(response, 200, 'Invalid sign-in response.'); return; }
-    if (request.method !== 'GET' || callbackUrl.pathname !== '/oauth2callback') { response.writeHead(404, { 'cache-control': 'no-store' }); response.end('Not found.'); return; }
-    const state = callbackUrl.searchParams.get('state') ?? '';
-    const code = callbackUrl.searchParams.get('code') ?? '';
-    if (!secureEquals(state, expectedState)) {
-      writeOAuthResponse(response, 200, 'Sign-in could not be verified. Return to the app and try again.');
-      complete({ error: new Error('Zoom sign-in could not be verified. Try connecting again.') });
-      return;
-    }
-    if (callbackUrl.searchParams.has('error')) {
-      writeOAuthResponse(response, 200, 'Zoom sign-in was cancelled.');
-      complete({ error: new Error('Zoom sign-in was cancelled.') });
-      return;
-    }
-    if (!code) {
-      writeOAuthResponse(response, 200, 'No authorization code was returned.');
-      complete({ error: new Error('Zoom did not return an authorization code.') });
-      return;
-    }
-    const port = request.socket.localPort;
-    if (!port) { writeOAuthResponse(response, 200, 'Invalid sign-in callback.'); complete({ error: new Error('The Zoom sign-in callback was invalid.') }); return; }
-    writeOAuthResponse(response, 200, 'Zoom is connected.');
-    complete({ code, redirectUri: `http://127.0.0.1:${port}/oauth2callback` });
   }
 
   private async apiRequest<T>(pathOrUrl: string, signal: AbortSignal, init: RequestInit = {}, suppliedTokens?: OAuthTokens, expectedUserId?: string): Promise<T> {

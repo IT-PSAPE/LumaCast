@@ -190,6 +190,7 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
   const recordingPreferences = new RecordingPreferencesStore(dataDirectory, options.appName);
   const mediaAssets = new MediaAssetStore(dataDirectory, getWindow);
   const streamOutput = new StreamOutput(() => getWindow()?.webContents ?? null);
+  const signInBrand = { appName: options.appName, icon: options.signInIcon };
   const zoomLive = new ZoomLiveService(
     dataDirectory,
     env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID ?? '',
@@ -198,6 +199,7 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     undefined,
     env.LUMASTREAM_ZOOM_CLIENT_ID ?? '',
     env.LUMASTREAM_ZOOM_CLIENT_SECRET ?? '',
+    signInBrand,
   );
   return {
     projectStore,
@@ -212,8 +214,7 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     streamOutput,
     youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal, fetch, undefined, {
       clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET,
-      appName: options.appName,
-      icon: options.signInIcon,
+      ...signInBrand,
     }),
     zoomLive,
     zoomStreaming: new ZoomSdkStreaming(zoomLive, () => getWindow()?.webContents ?? null, resources.zoomSdk),
