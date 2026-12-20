@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@lumacast/ui';
+import { useToast } from '@lumacast/ui';
 import { useCast } from '../contexts/app-context';
 import { useNavigationActions, useNavigationState } from '../contexts/navigation-context';
 import { useSlides } from '../contexts/slide-context';
@@ -11,7 +11,7 @@ type Phase = 'checking' | 'restoring' | 'idle';
 /**
  * Reports the live output to main so it survives a renderer crash, and after
  * an automatic reload restores that live slide and shows a non-blocking
- * banner. Reporting is held back until the recovery check has finished so a
+ * notification. Reporting is held back until the recovery check has finished so a
  * fresh renderer's empty state never overwrites what main is holding.
  */
 export function CrashRecoveryBridge() {
@@ -20,7 +20,7 @@ export function CrashRecoveryBridge() {
   const { setCurrentPlaylistId } = useNavigationActions();
   const { liveSlide, restoreLiveSlide } = useSlides();
   const [phase, setPhase] = useState<Phase>('checking');
-  const [bannerVisible, setBannerVisible] = useState(false);
+  const { toast } = useToast();
   const pendingRef = useRef<LiveRecoveryState | null>(null);
 
   useEffect(() => {
@@ -28,7 +28,9 @@ export function CrashRecoveryBridge() {
     requestRecoveryInfo()
       .then((info) => {
         if (cancelled) return;
-        setBannerVisible(info.recovered);
+        if (info.recovered) {
+          toast({ id: 'cast-display-recovered', title: 'Cast recovered from a display crash', duration: null });
+        }
         pendingRef.current = info.recovered ? info.liveState : null;
         setPhase(pendingRef.current ? 'restoring' : 'idle');
       })
@@ -36,7 +38,7 @@ export function CrashRecoveryBridge() {
         if (!cancelled) setPhase('idle');
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     const pending = pendingRef.current;
@@ -71,16 +73,5 @@ export function CrashRecoveryBridge() {
     }
   }, [phase, liveItemType, liveItemId, liveSlideId, currentOutputPlaylistEntryId]);
 
-  if (!bannerVisible) return null;
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-ui-region="crash-recovery-banner"
-      className="pointer-events-auto fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm text-primary shadow-lg"
-    >
-      <span>Cast recovered from a display crash</span>
-      <Button variant="ghost" size="md" onClick={() => setBannerVisible(false)}>Dismiss</Button>
-    </div>
-  );
+  return null;
 }

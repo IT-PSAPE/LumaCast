@@ -1,4 +1,4 @@
-import { Button, Tooltip, TooltipProvider } from '@lumacast/ui';
+import { Button, Toaster, Tooltip, TooltipProvider } from '@lumacast/ui';
 import { ArrowSquareOut, FilmSlate, GearSix, Broadcast } from '@phosphor-icons/react';
 import {
   LiveIndicator, AppStatusBar, MonitorStage, SettingsDialogContainer, StreamStudioProvider, WorkbenchDocks,
@@ -14,6 +14,7 @@ const appVersion = import.meta.env.PACKAGE_VERSION as string | undefined;
 export function App() {
   return (
     <TooltipProvider>
+      <Toaster position="bottom-right" className="mb-chrome-status" max={1} />
       <StreamStudioProvider api={window.streamApi} appVersion={appVersion}>
         <Shell />
       </StreamStudioProvider>

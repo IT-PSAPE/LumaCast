@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
 
 const appDir = path.resolve('apps/cast');
 const executablePath: string = createRequire(path.join(appDir, 'package.json'))('electron');
@@ -590,6 +591,45 @@ test('system shortcuts register before Studio, suspend while recording and work 
       await expect(page.getByLabel('Toggle Audience shortcut')).toHaveValue('Ctrl+Shift+F8');
       await expect(page.getByLabel('Start / stop recording shortcut')).toHaveValue('Ctrl+Shift+F7');
       await expect.poll(() => instance.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), chord)).toBe(true);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('the recovery notice shares one bottom-right stack above the status bar in Show and Stream', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-notifications-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      // Stream may finish flushing and close the window before Playwright acknowledges beforeunload.
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().waitFor();
+      await instance.evaluate(({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, () => ({ recovered: true, liveState: null }));
+      }, RECOVERY_CHANNELS.takeRecoveryInfo);
+      await page.reload();
+      const stack = page.getByRole('region', { name: 'Notifications' });
+      const notice = stack.getByText('Cast recovered from a display crash', { exact: true });
+      await expect(notice).toBeVisible();
+      const checkPlacement = async () => {
+        await expect(stack).toHaveCount(1);
+        await expect(notice).toBeVisible();
+        const gaps = await stack.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          const status = document.querySelector('[data-ui-region="status-bar"]')!.getBoundingClientRect();
+          return { right: window.innerWidth - rect.right, bottom: status.top - rect.bottom };
+        });
+        expect(gaps.right).toBeGreaterThan(0);
+        expect(gaps.right).toBeLessThan(32);
+        expect(gaps.bottom).toBeCloseTo(gaps.right, 0);
+      };
+      await checkPlacement();
+      await page.keyboard.press('ControlOrMeta+2');
+      await expect(page.locator('[data-stream-preview]')).toBeVisible();
+      await checkPlacement();
+      await stack.getByRole('status').filter({ hasText: 'Cast recovered' }).getByRole('button', { name: 'Dismiss' }).click();
+      await expect(notice).toHaveCount(0);
     });
   } finally {
     await rm(directory, { force: true, recursive: true });
