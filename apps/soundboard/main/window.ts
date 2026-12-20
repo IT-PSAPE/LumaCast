@@ -25,6 +25,8 @@ export function createMainWindow(): BrowserWindow {
     // Custom title bar (renderer/App.tsx, WindowChrome) replaces the native one
     // while keeping native window controls.
     chrome: windowChromeOptions(process.platform),
+    // The soundboard is dark only, so its window buttons stay dark whatever the OS uses.
+    fixedTheme: 'dark',
     webPreferences: createSecureWebPreferences(PRELOAD_PATH),
     rendererIndexPath: RENDERER_INDEX_PATH,
     devServerUrl,

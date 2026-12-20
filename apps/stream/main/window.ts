@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
 import { toStreamPlatform } from '@lumacast/stream-model';
 import type { StreamHost } from '@lumacast/stream-host';
@@ -35,13 +35,10 @@ export function createMainWindow(streamHost: StreamHost): BrowserWindow {
       backgroundThrottling: false,
     },
   } satisfies BrowserWindowConstructorOptions);
-  // Caption buttons follow the OS theme (no-op on macOS). Same pattern as
-  // createAppWindow in @lumacast/desktop. Projector popups are plain native
-  // frames with no overlay, so they are deliberately not included.
-  const syncOverlay = (): void => applyTitleBarOverlay(window, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
-  syncOverlay();
-  nativeTheme.on('updated', syncOverlay);
-  window.once('closed', () => nativeTheme.off('updated', syncOverlay));
+  // The interface is dark only, so the caption buttons stay dark whatever the
+  // OS uses (no-op on macOS). Projector popups are plain native frames with no
+  // overlay, so they are deliberately not included.
+  applyTitleBarOverlay(window, 'dark');
   const trusted = (url: string) => isTrustedRendererUrl(url, navigationOptions);
   window.once('ready-to-show', () => window.show());
   window.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault(); });
