@@ -43,18 +43,23 @@ export function receiveAuthorizationCode(options: {
   openExternal: (url: string) => Promise<void>;
   handleCallback: (request: IncomingMessage, response: ServerResponse, complete: (result: AuthorizationResult) => void) => void;
   signal: AbortSignal;
-}): Promise<{ code: string; redirectUri: string }> {
+}): Promise<{ code: string; redirectUri: string; response: ServerResponse }> {
   const { provider, signal } = options;
   return new Promise((resolve, reject) => {
-    const server = createServer((request, response) => options.handleCallback(request, response, finish));
+    const server = createServer((request, response) => {
+      if (settled) { response.writeHead(410).end(); return; }
+      // A provider can defer the browser response until the account has actually been saved.
+      options.handleCallback(request, response, (result) => finish(result, response));
+    });
     let settled = false;
-    function finish(result: AuthorizationResult): void {
+    function finish(result: AuthorizationResult, response?: ServerResponse): void {
       if (settled) return;
       settled = true;
       signal.removeEventListener('abort', onAbort);
       server.close();
       if ('error' in result) reject(result.error);
-      else resolve(result);
+      else if (response) resolve({ ...result, response });
+      else reject(new Error('Missing sign-in callback.'));
     }
     function onAbort(): void {
       finish({ error: signal.reason instanceof Error ? signal.reason : new Error(`${provider} sign-in was cancelled.`) });

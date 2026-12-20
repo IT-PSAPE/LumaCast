@@ -148,6 +148,12 @@ for a separate private repository, with read access to its release assets.
 Keep SDK archives private. Never publish the build-input draft or attach
 these ZIPs to a public release. Keep OAuth client secrets out of the build.
 
+For a Google desktop client that requires a secret, set `LUMASTREAM_GOOGLE_CLIENT_SECRET`
+in the local process environment for both sign-in and refresh. Development and preview
+also read it from the ignored root `.env.local`. An installer with only the public ID
+cannot sign in with that client unless the runtime supplies the credential.
+Verify a channel appears under Settings → Channels before testing a stream.
+
 For a manual preparation run, leave publishing unchecked.
 
 - Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from

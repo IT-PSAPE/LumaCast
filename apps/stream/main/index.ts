@@ -1,3 +1,4 @@
+import signInIcon from '../resources/icon.svg?raw';
 import { app, dialog, nativeImage, protocol, session, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import { STREAM_HOST_SCHEMES, ShutdownCoordinator, applyApplicationMenu, attachUnloadGate, createStreamHost, resolveStreamHostResources } from '@lumacast/stream-host';
@@ -31,9 +32,11 @@ const streamHost = createStreamHost({
   }),
   getWindow: () => mainWindow,
   isTrustedUrl,
+  signInIcon,
   // Literal `process.env.X` reads, so the build can replace the public client IDs.
   env: {
     LUMASTREAM_GOOGLE_CLIENT_ID: process.env.LUMASTREAM_GOOGLE_CLIENT_ID,
+    LUMASTREAM_GOOGLE_CLIENT_SECRET: process.env.LUMASTREAM_GOOGLE_CLIENT_SECRET,
     LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID,
     LUMASTREAM_ZOOM_CLIENT_ID: process.env.LUMASTREAM_ZOOM_CLIENT_ID,
     LUMASTREAM_ZOOM_CLIENT_SECRET: process.env.LUMASTREAM_ZOOM_CLIENT_SECRET,

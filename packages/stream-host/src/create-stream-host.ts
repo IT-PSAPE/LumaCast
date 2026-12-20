@@ -49,7 +49,7 @@ export interface StreamHostResources {
   rendererEntry: string;
 }
 
-/** Public client IDs and the confidential Zoom pair, keyed by the names LumaStream documents. */
+/** Public client IDs and runtime-only provider credentials, keyed by the names LumaStream documents. */
 export type StreamHostEnvironment = Readonly<Record<string, string | undefined>>;
 
 export interface StreamHostOptions {
@@ -69,6 +69,8 @@ export interface StreamHostOptions {
   mode?: 'standalone' | 'embedded';
   /** Icon for projector windows. */
   windowIcon?: string;
+  /** App SVG for the local browser sign-in result. */
+  signInIcon?: string;
   /** The name of the app hosting the studio. Prefixes the default recording filename and projector window titles. Default `LumaStream`. */
   appName?: string;
   /** Test seams. */
@@ -208,7 +210,11 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     recordings: new RecordingStore(getWindow, app.getPath('videos'), recordingPreferences, undefined, dataDirectory),
     recordingRemuxer: new RecordingRemuxer(getWindow),
     streamOutput,
-    youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal),
+    youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal, fetch, undefined, {
+      clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET,
+      appName: options.appName,
+      icon: options.signInIcon,
+    }),
     zoomLive,
     zoomStreaming: new ZoomSdkStreaming(zoomLive, () => getWindow()?.webContents ?? null, resources.zoomSdk),
     browserSources: new BrowserSourceManager(() => getWindow()?.webContents ?? null, (windowOptions: BrowserWindowConstructorOptions) => trackWindow(new BrowserWindow(windowOptions))),

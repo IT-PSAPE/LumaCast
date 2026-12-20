@@ -4,6 +4,7 @@ import path from 'node:path';
 import { youtubeStreamProfile, youtubeStreamSettings, type StreamOutputSettings, type YouTubeAccount, type YouTubeBroadcast, type YouTubeBroadcastDraft, type YouTubeLiveDetails, type YouTubeLiveNotice } from '@lumacast/stream-model';
 import type { StreamOutput } from './stream-output';
 import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
+import { writeYouTubeResult, type SignInBrand } from './youtube-sign-in-page';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 const YOUTUBE_API = 'https://www.googleapis.com/youtube/v3';
@@ -128,6 +129,32 @@ function emptyLiveDetails(): YouTubeLiveDetails {
   return { title: null, currentViewers: null, viewCount: null, health: 'waiting', notices: [] };
 }
 
+interface GoogleTokenResponse {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+// Google's token endpoint returns string errors, unlike the YouTube Data API.
+// Never echo the provider's free-form description, which can contain credentials.
+function googleTokenError(body: GoogleTokenResponse | null, status: number, phase: 'exchange' | 'refresh'): Error {
+  const reason = body?.error;
+  let detail: string;
+  if (reason === 'invalid_request' && /client_secret is missing/i.test(body?.error_description ?? '')) {
+    detail = 'missing client secret';
+  } else if (reason === 'invalid_client' || reason === 'unauthorized_client' || reason === 'invalid_grant'
+    || reason === 'invalid_request' || reason === 'redirect_uri_mismatch' || reason === 'access_denied') {
+    detail = reason;
+  } else if (status === 200 && body?.access_token) {
+    detail = 'missing refresh token';
+  } else {
+    detail = 'unexpected response';
+  }
+  return new Error(`Google token ${phase} failed (${status}, ${detail}).`);
+}
+
 function parseApiError(body: unknown, status: number): Error {
   const apiError = body && typeof body === 'object' ? (body as YouTubeApiErrorBody).error : undefined;
   const reason = apiError?.errors?.[0]?.reason;
@@ -235,6 +262,7 @@ export class YouTubeLiveService {
     private readonly openExternal: (url: string) => Promise<void>,
     private readonly fetcher: typeof fetch = fetch,
     private readonly secureStorage: SecureStorage = electronSecureStorage,
+    private readonly options: SignInBrand & { clientSecret?: string } = {},
   ) {
     this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'youtube-auth.json'), secureStorage, (value) => Boolean(value.account?.channelId), 'YouTube');
   }
@@ -482,7 +510,7 @@ export class YouTubeLiveService {
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so YouTube cannot be connected safely.');
     const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));
-    const { code, redirectUri } = await receiveAuthorizationCode({
+    const { code, redirectUri, response: browser } = await receiveAuthorizationCode({
       provider: 'YouTube',
       signal,
       openExternal: this.openExternal,
@@ -493,18 +521,40 @@ export class YouTubeLiveService {
       },
       handleCallback: (request, response, complete) => this.handleOAuthCallback(request, response, state, complete),
     });
-    signal.throwIfAborted();
+    try {
+      const account = await abortable(this.connectChannel(code, redirectUri, verifier, signal, generation), signal);
+      writeYouTubeResult(browser, 'connected', this.options);
+      return account;
+    } catch (error) {
+      writeYouTubeResult(browser, 'failed', this.options);
+      throw error;
+    }
+  }
+
+  private async requestTokens(phase: 'exchange' | 'refresh', parameters: Record<string, string>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const form = new URLSearchParams({ client_id: this.clientId, ...parameters });
+    if (this.options.clientSecret) form.set('client_secret', this.options.clientSecret);
     const response = await this.fetcher(GOOGLE_TOKEN, {
-      method: 'POST',
-      signal,
+      method: 'POST', signal, redirect: 'error',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: this.clientId, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri }),
+      body: form,
     });
-    signal.throwIfAborted();
-    const tokenBody = await this.readJson<{ access_token?: string; refresh_token?: string; expires_in?: number }>(response);
-    signal.throwIfAborted();
-    if (!response.ok || !tokenBody.access_token || !tokenBody.refresh_token) throw parseApiError(tokenBody, response.status);
-    const tokens: OAuthTokens = { accessToken: tokenBody.access_token, refreshToken: tokenBody.refresh_token, expiresAt: Date.now() + Math.max(60, tokenBody.expires_in ?? 3600) * 1000 };
+    signal?.throwIfAborted();
+    const body = await this.readJson<GoogleTokenResponse>(response);
+    signal?.throwIfAborted();
+    if (!response.ok || typeof body?.access_token !== 'string' || !body.access_token
+      || (phase === 'exchange' && (typeof body.refresh_token !== 'string' || !body.refresh_token))) {
+      throw googleTokenError(body, response.status, phase);
+    }
+    return { ...body, access_token: body.access_token };
+  }
+
+  private async connectChannel(code: string, redirectUri: string, verifier: string, signal: AbortSignal, generation: number): Promise<YouTubeAccount> {
+    const tokenBody = await this.requestTokens('exchange', {
+      code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri,
+    }, signal);
+    const tokens: OAuthTokens = { accessToken: tokenBody.access_token, refreshToken: tokenBody.refresh_token!, expiresAt: Date.now() + Math.max(60, tokenBody.expires_in ?? 3600) * 1000 };
     const channels = await this.apiRequest<{ items?: Array<{ id?: string; snippet?: { title?: string } }> }>('channels?part=id,snippet&mine=true', { signal }, tokens);
     signal.throwIfAborted();
     const channel = channels.items?.[0];
@@ -527,25 +577,25 @@ export class YouTubeLiveService {
   ): void {
     const host = request.headers.host ?? '';
     let callbackUrl: URL;
-    try { callbackUrl = new URL(request.url ?? '/', `http://${host}`); } catch { writeOAuthResponse(response, 400, 'Invalid sign-in response.'); return; }
+    try { callbackUrl = new URL(request.url ?? '/', `http://${host}`); } catch { writeYouTubeResult(response, 'failed', this.options); return; }
     if (request.method !== 'GET' || callbackUrl.pathname !== '/oauth2callback') { writeOAuthResponse(response, 404, 'Not found.'); return; }
     const state = callbackUrl.searchParams.get('state') ?? '';
     const code = callbackUrl.searchParams.get('code') ?? '';
     if (!secureEquals(state, expectedState)) {
-      writeOAuthResponse(response, 400, 'Sign-in could not be verified. Return to the app and try again.');
+      writeYouTubeResult(response, 'failed', this.options);
       complete({ error: new Error('YouTube sign-in could not be verified. Try connecting again.') });
       return;
     }
     const address = request.socket.localAddress;
     const port = request.socket.localPort;
-    if (!address || !port) { writeOAuthResponse(response, 400, 'Invalid sign-in callback.'); complete({ error: new Error('The YouTube sign-in callback was invalid.') }); return; }
+    if (!address || !port) { writeYouTubeResult(response, 'failed', this.options); complete({ error: new Error('The YouTube sign-in callback was invalid.') }); return; }
     if (callbackUrl.searchParams.has('error')) {
-      writeOAuthResponse(response, 200, 'YouTube sign-in was cancelled.');
-      complete({ error: new Error('YouTube sign-in was cancelled.') });
+      const cancelled = callbackUrl.searchParams.get('error') === 'access_denied';
+      writeYouTubeResult(response, cancelled ? 'cancelled' : 'failed', this.options);
+      complete({ error: new Error(cancelled ? 'YouTube sign-in was cancelled.' : 'YouTube sign-in could not be verified. Try connecting again.') });
       return;
     }
-    if (!code) { writeOAuthResponse(response, 400, 'No authorization code was returned.'); complete({ error: new Error('YouTube did not return an authorization code.') }); return; }
-    writeOAuthResponse(response, 200, 'YouTube is connected.');
+    if (!code) { writeYouTubeResult(response, 'failed', this.options); complete({ error: new Error('YouTube did not return an authorization code.') }); return; }
     complete({ code, redirectUri: `http://127.0.0.1:${port}/oauth2callback` });
   }
 
@@ -599,16 +649,7 @@ export class YouTubeLiveService {
   private async refreshTokens(current: StoredYouTubeAuth, generation: number, signal?: AbortSignal): Promise<StoredYouTubeAuth> {
     signal?.throwIfAborted();
     this.assertAuthGeneration(generation);
-    const response = await this.fetcher(GOOGLE_TOKEN, {
-      method: 'POST',
-      signal,
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: this.clientId, refresh_token: current.tokens.refreshToken, grant_type: 'refresh_token' }),
-    });
-    signal?.throwIfAborted();
-    const body = await this.readJson<{ access_token?: string; refresh_token?: string; expires_in?: number }>(response);
-    signal?.throwIfAborted();
-    if (!response.ok || !body.access_token) throw parseApiError(body, response.status);
+    const body = await this.requestTokens('refresh', { refresh_token: current.tokens.refreshToken, grant_type: 'refresh_token' }, signal);
     const next = { accessToken: body.access_token, refreshToken: body.refresh_token ?? current.tokens.refreshToken, expiresAt: Date.now() + Math.max(60, body.expires_in ?? 3600) * 1000 };
     return this.withAuthWrite(async () => {
       signal?.throwIfAborted();
