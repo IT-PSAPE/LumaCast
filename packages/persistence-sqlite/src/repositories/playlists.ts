@@ -32,13 +32,13 @@ const SQL = {
   insertPlaylistEntries2: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, order_index, created_at, updated_at)
     VALUES (?, ?, 'item', ?, ?, ?, ?, ?)`,
   selectIdAndOrderIndexFromPlaylistEntriesByPlaylistId: `SELECT id, order_index FROM playlist_entries WHERE playlist_id = ? ORDER BY order_index ASC, created_at ASC`,
-  selectPlaylists: `SELECT id, name, icon, order_index, created_at, updated_at FROM playlists ORDER BY order_index ASC, created_at ASC`,
+  selectPlaylists: `SELECT id, name, icon, order_index, created_at, updated_at FROM playlists ORDER BY order_index ASC, created_at ASC, id ASC`,
   selectPlaylistEntriesByPlaylistId: `SELECT id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at
     FROM playlist_entries WHERE playlist_id = ? ORDER BY order_index ASC`,
   selectPlaylistEntries: `SELECT pe.id, pe.playlist_id, pe.kind, pe.presentation_id, pe.lyric_id, pe.label, pe.color_key, pe.order_index, pe.created_at, pe.updated_at
     FROM playlist_entries pe
     JOIN playlists p ON p.id = pe.playlist_id
-    ORDER BY p.order_index ASC, p.created_at ASC, pe.order_index ASC`,
+    ORDER BY p.order_index ASC, p.created_at ASC, p.id ASC, pe.order_index ASC, pe.created_at ASC, pe.id ASC`,
   upsertPlaylists: upsertSql('playlists', ['id', 'name', 'icon', 'order_index', 'created_at', 'updated_at']),
   upsertPlaylistEntries: upsertSql('playlist_entries', ['id', 'playlist_id', 'kind', 'presentation_id', 'lyric_id', 'label', 'color_key', 'order_index', 'created_at', 'updated_at']),
 } as const;

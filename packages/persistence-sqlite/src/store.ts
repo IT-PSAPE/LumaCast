@@ -68,7 +68,10 @@ class CastRepositoryCore {
     // (and detect broken ones) against this process's actual library
     // directory — see media-source-utils.ts for the reference format.
     setMediaLibraryDirectory(path.join(options.userDataPath, 'media'));
-    migrateLegacyRecastDatabase(options.userDataPath, this.dbPath);
+    // A session copy lives in its own folder and must never claim the legacy library.
+    if (path.dirname(path.resolve(this.dbPath)) === path.resolve(options.userDataPath)) {
+      migrateLegacyRecastDatabase(options.userDataPath, this.dbPath);
+    }
     this.db = new SqliteDatabase(this.dbPath);
     applyConnectionTuning(this.db);
     runMigrations(this.db, this.dbPath, {

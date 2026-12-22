@@ -19,8 +19,10 @@ describe('media marker schedules', () => {
       };
       const video: MediaSyncSchedule = { ...base, id: 'video:' + videoAssetId, kind: 'video-sync', videoAssetId };
       const audio: MediaSyncSchedule = { ...base, id: 'audio:' + audioAssetId, kind: 'audio-sync', audioAssetId };
-      expect(repository.savePlaybackSchedule(audio).upserts.playbackSchedules).toEqual([audio]);
-      expect(repository.savePlaybackSchedule(video).upserts.playbackSchedules).toEqual([video]);
+      const stamps = { createdAt: expect.any(String) as string, updatedAt: expect.any(String) as string };
+      expect(repository.savePlaybackSchedule(audio).upserts.playbackSchedules).toEqual([{ ...audio, ...stamps }]);
+      expect(repository.savePlaybackSchedule(video).upserts.playbackSchedules).toEqual([{ ...video, ...stamps }]);
+      expect(repository.listPlaybackSchedules()).toEqual(expect.arrayContaining([video, audio]));
       for (const id of [audioAssetId, image, 'missing']) {
         expect(() => repository.savePlaybackSchedule({ ...video, id: 'video:' + id, videoAssetId: id })).toThrow(/video asset/);
       }
@@ -31,9 +33,10 @@ describe('media marker schedules', () => {
       expect(() => repository.savePlaybackSchedule({ ...video, markers: [foreign] })).toThrow(/does not belong/);
       const backup = repository.exportProjectBackup();
       repository.deletePlaybackSchedule(video.id);
-      expect(repository.getSnapshot().playbackSchedules).toEqual([audio]);
+      expect(repository.getSnapshot().playbackSchedules).toEqual([{ ...audio, ...stamps }]);
       repository.restoreProjectBackup(backup);
-      expect(repository.getSnapshot().playbackSchedules).toEqual(expect.arrayContaining([video, audio]));
+      expect(repository.getSnapshot().playbackSchedules).toHaveLength(2);
+      expect(repository.listPlaybackSchedules()).toEqual(expect.arrayContaining([video, audio]));
     } finally {
       close();
     }

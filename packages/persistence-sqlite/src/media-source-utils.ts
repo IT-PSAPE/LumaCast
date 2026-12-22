@@ -59,6 +59,13 @@ export function buildMediaLibraryReference(fileName: string): string {
   return `cast-media://${MEDIA_LIBRARY_PREFIX}${fileName}`;
 }
 
+/**
+ * Stands in, inside a multi-operator session, for a file that only the machine
+ * which added it can read. Main issues these (`session/project/wire-sources.ts`);
+ * here they only have to count as missing files.
+ */
+export const SESSION_SOURCE_PREFIX = 'session-source:';
+
 export function filePathFromFileUrl(src: string): string | null {
   try {
     return fileURLToPath(new URL(src));
@@ -135,6 +142,7 @@ export function toCastMediaSource(src: string): string | null {
 }
 
 export function isBrokenMediaSource(src: string): boolean {
+  if (src.startsWith(SESSION_SOURCE_PREFIX)) return true;
   const localPath = resolveLocalMediaSourcePath(src);
   // Includes the library case: with no library directory configured yet,
   // resolution returns null and this reports "not broken". That is the

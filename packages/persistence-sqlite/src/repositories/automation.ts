@@ -1,7 +1,7 @@
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import { decodeAutomationStepsJson, decodeCuePayloadJson, decodePlaybackSchedule, buildSlideTimingScheduleId, findDuplicateStepId } from '@lumacast/protocol';
-import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SnapshotPatch } from '@lumacast/protocol';
+import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, StoredPlaybackSchedule, TriggerBindingCreateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { ItemRef } from '@lumacast/composition';
 import { cueIdsInSteps, mediaSyncAssetId, mediaSyncScheduleId, normalizeWaitMs, removeCueFromSteps } from '@lumacast/automation';
 import type { AutomationStep, Cue, CueFailurePolicy, CueKind, Automation, OnScopeExit, PlaybackSchedule, ScopeLevel, TriggerBinding, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
@@ -49,7 +49,7 @@ const SQL = {
     FROM playback_schedules
     ORDER BY created_at ASC, id ASC`,
   selectCreatedAtFromPlaybackSchedulesById: `SELECT created_at FROM playback_schedules WHERE id = ?`,
-  upsertPlaybackSchedules: upsertSql('playback_schedules', ['id', 'item_ref_json', 'enabled', 'kind', 'steps_json', 'audio_asset_id', 'markers_json', 'created_at', 'updated_at'], { keepCreatedAt: true }),
+  upsertPlaybackSchedules: upsertSql('playback_schedules', ['id', 'item_ref_json', 'enabled', 'kind', 'steps_json', 'audio_asset_id', 'markers_json', 'created_at', 'updated_at']),
   deletePlaybackSchedulesById: `DELETE FROM playback_schedules WHERE id = ?`,
   selectPresentationIdAndLyricIdFromSlidesById: `SELECT presentation_id, lyric_id FROM slides WHERE id = ?`,
   selectIdAndItemRefJsonFromPlaybackSchedulesByKindAndEnabledAndId: `SELECT id, item_ref_json FROM playback_schedules
@@ -156,7 +156,10 @@ export interface AutomationApi {
 
 export interface AutomationInternals {
   readPlaybackScheduleRow(row: PlaybackScheduleRow, operation: string): PlaybackSchedule;
-  getPlaybackSchedulesByIds(ids: Id[]): PlaybackSchedule[];
+  /** The schedules with their timestamps, as snapshots and patches carry them. */
+  getStoredPlaybackSchedules(): StoredPlaybackSchedule[];
+  readStoredPlaybackScheduleRow(row: PlaybackScheduleRow, operation: string): StoredPlaybackSchedule;
+  getPlaybackSchedulesByIds(ids: Id[]): StoredPlaybackSchedule[];
   assertPlaybackScheduleSaveable(schedule: PlaybackSchedule): void;
   assertPlaybackScheduleItemExists(itemRef: ItemRef): void;
   assertPlaybackScheduleSlideOwned(slideId: Id, itemRef: ItemRef): void;
@@ -172,7 +175,7 @@ export interface AutomationInternals {
   upsertCueRows(rows: readonly Cue[] | undefined): void;
   upsertAutomationRows(rows: readonly Automation[] | undefined): void;
   upsertTriggerBindingRows(rows: readonly TriggerBinding[] | undefined): void;
-  upsertPlaybackScheduleRows(rows: readonly PlaybackSchedule[] | undefined): void;
+  upsertPlaybackScheduleRows(rows: readonly StoredPlaybackSchedule[] | undefined): void;
 }
 
 export const automationApi = defineMethods<AutomationApi>({
@@ -491,7 +494,16 @@ export const automationInternals = defineMethods<AutomationInternals>({
     return decodePlaybackSchedule(candidate, persistedContext(operation, `playback_schedules.${row.id}`));
   },
 
-  getPlaybackSchedulesByIds(ids: Id[]): PlaybackSchedule[] {
+  getStoredPlaybackSchedules(): StoredPlaybackSchedule[] {
+    return this.db.prepare(SQL.selectPlaybackSchedules).all<PlaybackScheduleRow>()
+      .map((row) => this.readStoredPlaybackScheduleRow(row, 'getSnapshot'));
+  },
+
+  readStoredPlaybackScheduleRow(row: PlaybackScheduleRow, operation: string): StoredPlaybackSchedule {
+    return { ...this.readPlaybackScheduleRow(row, operation), createdAt: row.created_at, updatedAt: row.updated_at };
+  },
+
+  getPlaybackSchedulesByIds(ids: Id[]): StoredPlaybackSchedule[] {
     if (ids.length === 0) return [];
     const rows = queryByIds<PlaybackScheduleRow>(this.db, ids, (placeholders) => `SELECT id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at
          FROM playback_schedules
@@ -500,7 +512,7 @@ export const automationInternals = defineMethods<AutomationInternals>({
       left.created_at.localeCompare(right.created_at)
       || left.id.localeCompare(right.id)
     );
-    return rows.map((row) => this.readPlaybackScheduleRow(row, 'getPlaybackSchedulesByIds'));
+    return rows.map((row) => this.readStoredPlaybackScheduleRow(row, 'getPlaybackSchedulesByIds'));
   },
 
   /**
@@ -791,12 +803,12 @@ export const automationInternals = defineMethods<AutomationInternals>({
     }
   },
 
-  upsertPlaybackScheduleRows(rows: readonly PlaybackSchedule[] | undefined): void {
+  upsertPlaybackScheduleRows(rows: readonly StoredPlaybackSchedule[] | undefined): void {
     if (!rows || rows.length === 0) return;
     // Undo/redo path: inserts verbatim with no reference checks, so a patch
     // that restores a schedule whose slides were since deleted still applies
-    // (it simply stops matching at runtime selection). Timestamps reuse the
-    // existing row's created_at when present.
+    // (it simply stops matching at runtime selection). A row from the renderer
+    // has no timestamps, so it keeps the existing row's created_at.
     const now = nowIso();
     const findCreatedAt = this.db.prepare(SQL.selectCreatedAtFromPlaybackSchedulesById);
     const upsert = this.db.prepare(
@@ -812,8 +824,8 @@ export const automationInternals = defineMethods<AutomationInternals>({
         row.kind === 'slide-timing' ? JSON.stringify(row.steps) : null,
         row.kind === 'slide-timing' ? null : mediaSyncAssetId(row),
         row.kind === 'slide-timing' ? null : JSON.stringify(row.markers),
-        created?.created_at ?? now,
-        now,
+        row.createdAt ?? created?.created_at ?? now,
+        row.updatedAt ?? now,
       );
     }
   },
