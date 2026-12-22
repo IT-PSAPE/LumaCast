@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { build as viteBuild, loadEnv, type Plugin } from 'vite';
 import { windowsFiguresPlugin } from './script/windows-figures';
+import { youtubeTokenEndpoint } from '../../tool/youtube-sign-in/endpoint.mjs';
 import { devCspPlugin } from './script/dev-csp';
 
 // Every path in this config is app-local: sources live in apps/cast/main and
@@ -145,6 +146,7 @@ export default defineConfig(({ mode }) => {
       buildUtilityHostBundlesPlugin()
     ],
     define: {
+      __CAST_YOUTUBE_TOKEN_ENDPOINT__: JSON.stringify(youtubeTokenEndpoint(appEnvironment.LUMACAST_YOUTUBE_TOKEN_ORIGIN)),
       'process.env.LUMASTREAM_GOOGLE_CLIENT_ID': publicIdDefine('LUMASTREAM_GOOGLE_CLIENT_ID'),
       'process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID': publicIdDefine('LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID'),
     },

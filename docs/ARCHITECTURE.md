@@ -109,6 +109,19 @@ main refuses calls from a window that has not yet confirmed the switch, and the
 renderer drops edits it was still holding. When two operators edit the same
 element, each save writes only the fields that operator changed.
 
+## YouTube sign-in
+
+Cast uses a system browser, loopback callback and PKCE. The current Google
+desktop client also requires a secret. Shipping it in an installer would
+expose it to every installation. A [separate token service](../tool/youtube-sign-in/api/token.ts)
+supplies it for code exchange and refresh. The service receives sensitive
+grants in transit and has no token store. Its HTTPS destination is fixed at
+build time. A machine with a runtime credential goes directly to Google.
+
+Channel lookup, broadcasts and revocation stay between the Electron main
+process and Google. The browser reports success after channel lookup and
+encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
+
 ## Video delivery
 
 Show display windows copy completed Konva paints. A Show feed routed

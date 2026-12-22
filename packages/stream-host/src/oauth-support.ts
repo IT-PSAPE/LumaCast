@@ -52,7 +52,7 @@ export async function completeBrowserSignIn<T>(
     writeSignInResult(response, provider, 'connected', brand);
     return account;
   } catch (error) {
-    writeSignInResult(response, provider, 'failed', brand);
+    writeSignInResult(response, provider, 'failed', brand, error);
     throw error;
   }
 }

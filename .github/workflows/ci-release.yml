@@ -223,6 +223,7 @@ jobs:
 
     env:
       APP: ${{ inputs.app }}
+      LUMACAST_YOUTUBE_TOKEN_ORIGIN: ${{ inputs.app == 'cast' && vars.LUMACAST_YOUTUBE_TOKEN_ORIGIN || '' }}
       LUMASTREAM_GOOGLE_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_GOOGLE_CLIENT_ID || '' }}
       LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID || '' }}
 
