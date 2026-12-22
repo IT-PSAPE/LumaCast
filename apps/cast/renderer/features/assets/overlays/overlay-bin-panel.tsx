@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Overlay } from '@lumacast/composition';
 import { useConfirm } from '@lumacast/ui';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { useSessionLock } from '../../../contexts/session/session-store';
 import { useOverlayEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { usePresentationOverlayLayer } from '../../../contexts/playback/playback-context';
 import { useMultiSelection } from '@lumacast/selection';
@@ -18,6 +19,7 @@ export function OverlayBinPanel() {
   const { overlays: allOverlays, setCurrentOverlayId, deleteOverlay, duplicateOverlay } = useOverlayEditor();
   const { activeOverlayIds, activateOverlay } = usePresentationOverlayLayer();
   const { state: { searchValue, viewMode, grid } } = useBinControls();
+  const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();
   const gridSize = grid?.value ?? 3;
 
@@ -67,6 +69,10 @@ export function OverlayBinPanel() {
     void runSelectionActions(selection.actionIds(clickedId), (id) => duplicateOverlay(id));
   }
 
+  function handleActivate(id: string) {
+    if (!showLocked) activateOverlay(id);
+  }
+
   return (
     <BinShell>
       <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([activeOverlayIds, [...selection.selectedIds]])} role="region" tabIndex={-1} aria-label="Overlays" onKeyDown={handleBinKeys}>
@@ -77,7 +83,7 @@ export function OverlayBinPanel() {
               overlay={overlay}
               isActive={activeOverlayIds.includes(overlay.id)}
               isResourceSelected={selection.selectedIds.has(overlay.id)}
-              onActivate={activateOverlay}
+              onActivate={handleActivate}
               onEdit={setCurrentOverlayId}
               setWorkbenchMode={setWorkbenchMode}
               onSelectionClick={handleSelectionClick}

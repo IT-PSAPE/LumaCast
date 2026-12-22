@@ -4,6 +4,7 @@ import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { useConfirm } from '@lumacast/ui';
 import { useElements } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
+import { useSessionLock } from '../../../contexts/session/session-store';
 import { usePresentationMediaLayer, useVideo } from '../../../contexts/playback/playback-context';
 import { useMultiSelection } from '@lumacast/selection';
 import { useMediaTypeBin, type MediaBinKind } from './use-media-type-bin';
@@ -21,6 +22,7 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
   const { armVideo } = useVideo();
   const { deleteMedia } = useElements();
   const { setStatusText } = useCast();
+  const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();
   const { state: { viewMode, grid } } = useBinControls();
   const gridSize = grid?.value ?? (binKind === 'image' ? 6 : 3);
@@ -77,6 +79,7 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
               asset={asset}
               isActive={mediaLayerAssetId === asset.id || videoLayerAssetId === asset.id}
               isResourceSelected={selection.selectedIds.has(asset.id)}
+              liveLocked={showLocked}
               mode={viewMode}
               onAssignLayer={setMediaLayerAsset}
               onArmVideo={armVideo}

@@ -5,6 +5,7 @@ import { useNavigation } from '../../contexts/navigation-context';
 import { useOverlayEditor, useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useAudio, usePresentationLayers, useStagePlayback } from '../../contexts/playback/playback-context';
 import { useWorkbench } from '../../contexts/workbench-context';
+import { admitLive, useSessionLock } from '../../contexts/session/session-store';
 import type { ResourceDrawerViewMode } from '../../types/ui';
 import { OverlayBinPanel } from '../../features/assets';
 import { StageBinPanel } from '../../features/assets';
@@ -17,6 +18,7 @@ import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, ty
 import { ProgramModeHeader } from '../../features/playback';
 import { SurfacesArea } from '../../features/playback';
 import { TimersPanel } from '../../features/playback';
+import { SessionLockLine } from '../../features/session';
 
 type BottomTab = 'overlays' | 'stage' | 'automations' | 'timers';
 
@@ -36,6 +38,8 @@ export function ProgramPanel() {
   const { actions: { setWorkbenchMode } } = useWorkbench();
   const [bottomTab, setBottomTab] = useState<BottomTab>('overlays');
   const { actions: { createAutomation, cancelActiveAutomations } } = useAutomation();
+  const showLocked = useSessionLock('show') !== null;
+  const automationLocked = useSessionLock('automation') !== null;
   const mediaActive = Boolean(mediaLayerAsset);
   const videoActive = Boolean(videoLayerAsset);
   const contentActive = contentLayerVisible && Boolean(currentOutputItemRef);
@@ -86,6 +90,7 @@ export function ProgramPanel() {
   // Only the operator clear buttons do this — the layer.clear/clearAll *cues*
   // call clearLayer directly and must not sweep, or an automation would cancel itself.
   function handleClearContent() {
+    if (!admitLive({ type: 'layer.clear', layer: 'content' })) return;
     clearLayer('content');
     dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: null });
   }
@@ -105,7 +110,7 @@ export function ProgramPanel() {
 
   function handleCreateStage() {
     void createStage().then((newStageId) => {
-      if (newStageId) setPlaybackStageId(newStageId);
+      if (newStageId && !showLocked) setPlaybackStageId(newStageId);
       setWorkbenchMode('stage-editor');
     });
   }
@@ -126,28 +131,29 @@ export function ProgramPanel() {
     <Panel divider="start">
       <ProgramModeHeader />
       <SurfacesArea />
+      <SessionLockLine controls="show" className="shrink-0 px-3 py-2" />
       <Toolbar label="Clear layers" size="sm" variant="surface" inset="flush" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
-        <Toolbar.Button icon variant="ghost" disabled={!canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
           <XCircle />
         </Toolbar.Button>
         <Toolbar.Separator />
-        <Toolbar.Button icon variant="ghost" disabled={!mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
           <Image />
         </Toolbar.Button>
         <Toolbar.Separator />
-        <Toolbar.Button icon variant="ghost" disabled={!videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
           <FilmStrip />
         </Toolbar.Button>
         <Toolbar.Separator />
-        <Toolbar.Button icon variant="ghost" disabled={!contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
           <TextAlignLeft />
         </Toolbar.Button>
         <Toolbar.Separator />
-        <Toolbar.Button icon variant="ghost" disabled={!overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
           <Stack />
         </Toolbar.Button>
         <Toolbar.Separator />
-        <Toolbar.Button icon variant="ghost" disabled={!audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
+        <Toolbar.Button icon variant="ghost" disabled={showLocked || !audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
           <SpeakerX />
         </Toolbar.Button>
       </Toolbar>
@@ -188,11 +194,12 @@ export function ProgramPanel() {
                     <DropdownMenu.Item
                       label="Allow multiple overlays"
                       checked={overlayMode === 'multiple'}
+                      disabled={showLocked}
                       onSelect={handleOverlayModeToggle}
                     />
                   )}
                   {bottomTab === 'automations' && (
-                    <DropdownMenu.Item label="Cancel active automations" icon={<Square />} onSelect={cancelActiveAutomations} />
+                    <DropdownMenu.Item label="Cancel active automations" icon={<Square />} disabled={automationLocked} onSelect={cancelActiveAutomations} />
                   )}
                   <DropdownMenu.Separator />
                   <BinControlsViewOptions />
@@ -212,6 +219,7 @@ export function ProgramPanel() {
           </Tabs.Panel>
           <Tabs.Panel value="automations" className="flex flex-1 min-h-0 w-full">
             <Panel.Body className="flex flex-col scrollbar-hidden">
+              <SessionLockLine controls="automation" className="shrink-0 px-3 py-2" />
               <AutomationBinPanel />
             </Panel.Body>
           </Tabs.Panel>

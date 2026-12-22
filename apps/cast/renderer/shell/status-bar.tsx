@@ -3,6 +3,7 @@ import { useStatusBarState } from '../contexts/app-context';
 import { useOutputChannels } from '../contexts/output-channels';
 import { ndiOutputStatusLabel } from '../utils/ndi-output-status';
 import { AgentChatTrigger } from '../features/agent';
+import { SessionTrigger } from '../features/session';
 import { useStatusFigures, useStreamSummary } from '../features/observability';
 import './status-bar.css';
 
@@ -118,6 +119,7 @@ export function StatusBar() {
       </UiStatusBar.End>
       {/* Outside End, whose figures give way in a narrow window. */}
       <UiStatusBar.Divider />
+      <SessionTrigger />
       <AgentChatTrigger />
     </UiStatusBar>
   );

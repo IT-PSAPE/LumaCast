@@ -12,6 +12,7 @@ import { MediaBinPanel } from '../../features/assets';
 import { ThemeBinPanel } from '../../features/assets';
 import { DeckBinPanel } from '../../features/items';
 import { AudioTransportControls, VideoTransportControls } from '../../features/playback';
+import { SessionLockLine } from '../../features/session';
 import {
   useAudioBinSort,
   useDeckBinSort,
@@ -359,6 +360,7 @@ function VideoBody() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="w-full shrink-0 border-b border-secondary bg-primary px-1">
+        <SessionLockLine controls="show" className="px-2 pt-2" />
         <VideoTransportControls />
       </div>
       <div className="flex min-h-0 flex-1">
@@ -372,6 +374,7 @@ function AudioBody() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="w-full shrink-0 border-b border-secondary bg-primary px-1">
+        <SessionLockLine controls="show" className="px-2 pt-2" />
         <AudioTransportControls />
       </div>
       <div className="flex min-h-0 flex-1">
@@ -391,8 +394,11 @@ function DeckBody() {
 
 function ImageBody() {
   return (
-    <div className="flex min-h-0 flex-1">
-      <MediaBinPanel binKind="image" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <SessionLockLine controls="show" className="shrink-0 px-3 py-2" />
+      <div className="flex min-h-0 flex-1">
+        <MediaBinPanel binKind="image" />
+      </div>
     </div>
   );
 }
