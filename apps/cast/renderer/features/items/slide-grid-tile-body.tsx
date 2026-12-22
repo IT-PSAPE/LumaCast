@@ -96,6 +96,7 @@ export function SlideGridTileBody({
         {...triggerHandlers}
         {...dragHandleProps}
         data-show-slide={overlay ? undefined : slideId}
+        aria-current={isLive && !overlay ? 'step' : undefined}
         onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;

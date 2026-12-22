@@ -83,10 +83,7 @@ export interface PresentationLayerActionsValue {
   clearAllLayers: () => void;
 }
 
-export interface AudioValue {
-  audioAssets: MediaAsset[];
-  currentAudioAsset: MediaAsset | null;
-  currentAudioAssetId: Id | null;
+export interface MediaTransportValue {
   currentTime: number;
   duration: number;
   isPlaying: boolean;
@@ -96,40 +93,31 @@ export interface AudioValue {
   setVolume: (volume: number) => void;
   getCurrentTime: () => number;
   isPlaybackRunning: () => boolean;
-  armAudio: (assetId: Id) => void;
-  clearAudio: () => void;
   pause: () => void;
   play: () => void;
   playNext: () => void;
   playPrevious: () => void;
   seekTo: (time: number) => void;
-  selectAudio: (assetId: Id) => void;
   toggleLoop: () => void;
   toggleMuted: () => void;
   togglePlayback: () => void;
 }
 
-export interface VideoValue {
+export interface AudioValue extends MediaTransportValue {
+  audioAssets: MediaAsset[];
+  currentAudioAsset: MediaAsset | null;
+  currentAudioAssetId: Id | null;
+  armAudio: (assetId: Id) => void;
+  clearAudio: () => void;
+  selectAudio: (assetId: Id) => void;
+}
+
+export interface VideoValue extends MediaTransportValue {
   videoAssets: MediaAsset[];
   currentVideoAsset: MediaAsset | null;
   currentVideoAssetId: Id | null;
-  currentTime: number;
-  duration: number;
-  isPlaying: boolean;
-  loopEnabled: boolean;
-  muted: boolean;
-  volume: number;
-  setVolume: (volume: number) => void;
   armVideo: (assetId: Id) => void;
   clearVideo: () => void;
-  pause: () => void;
-  play: () => void;
-  playNext: () => void;
-  playPrevious: () => void;
-  seekTo: (time: number) => void;
-  toggleLoop: () => void;
-  toggleMuted: () => void;
-  togglePlayback: () => void;
 }
 
 export interface StageValue {

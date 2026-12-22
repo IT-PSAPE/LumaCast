@@ -169,14 +169,15 @@ export function useSlideOutput(sel: SlideSelectionState) {
     else setCurrentSlideIndex(currentSlideIndex - 1);
   }, [activateSlide, currentSlideIndex, isOutputArmedOnCurrent, setCurrentSlideIndex]);
 
-  const activateScheduledSlide = useCallback((itemRef: ItemRef, slideId: Id) => {
+  const activateScheduledSlide = useCallback((itemRef: ItemRef, slideId: Id, source?: 'media') => {
     const contentSlides = slidesForItemRef(itemRef);
     const slideIndex = contentSlides.findIndex((s) => s.id === slideId);
     if (slideIndex < 0) return;
 
     // The same item may occur more than once: preserve the current matching
     // playlist row instead of always jumping to the first occurrence.
-    const matchingRows = currentPlaylistRows.filter((row) => {
+    // A media binding belongs to the deck itself, independent of playlist rows.
+    const matchingRows = source === 'media' ? [] : currentPlaylistRows.filter((row) => {
       if (row.kind !== 'item') return false;
       const rowRef = getPlaylistEntryItemRef(row);
       return rowRef.type === itemRef.type && rowRef.id === itemRef.id;

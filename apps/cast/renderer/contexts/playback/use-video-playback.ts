@@ -206,7 +206,21 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   const playPreviousVideo = useCallback(() => { playAdjacentVideo(-1); }, [playAdjacentVideo]);
   const playNextVideo = useCallback(() => { playAdjacentVideo(1); }, [playAdjacentVideo]);
 
+  // Read the retained element for marker timing. React's timeupdate mirror
+  // can trail the playhead and briefly belongs to the previous clip on arm.
+  const getElement = useCallback(() => videoLayerAsset ? getLayerVideoElement(videoLayerAsset.src) : null, [videoLayerAsset]);
+  const getCurrentTime = useCallback(() => {
+    const time = getElement()?.currentTime ?? 0;
+    return Number.isFinite(time) ? time : 0;
+  }, [getElement]);
+  const isPlaybackRunning = useCallback(() => {
+    const element = getElement();
+    return Boolean(videoRequestedPlay && element && !element.paused && !element.ended && element.readyState >= 2);
+  }, [getElement, videoRequestedPlay]);
+
   const video = useMemo<VideoValue>(() => ({
+    getCurrentTime,
+    isPlaybackRunning,
     videoAssets,
     currentVideoAsset: videoLayerAsset,
     currentVideoAssetId: videoLayerAsset?.id ?? null,
@@ -227,7 +241,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     toggleLoop: toggleVideoLoop,
     toggleMuted: toggleVideoMuted,
     togglePlayback: toggleVideoPlayback,
-  }), [armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
+  }), [getCurrentTime, isPlaybackRunning, armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
 
 
   return { video, videoLayerPlayback };

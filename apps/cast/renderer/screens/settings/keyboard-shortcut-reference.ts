@@ -88,7 +88,7 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
     { title: 'Media playback', scope: 'Focused audio or video transport', rows: [
       row('Play / pause', 'Space', true), row('Seek 5 seconds', 'Left Arrow / Right Arrow', true),
       row('Toggle loop', 'L', true), row('Toggle mute', 'U', true),
-      row('Add audio marker', 'M'),
+      row('Add marker in the transport or bin', 'M'),
     ] },
     { title: 'Timers', scope: 'Focused timer row', rows: [
       row('Start / pause eligible timer', 'Space', true), row('Rename timer', 'F2'),

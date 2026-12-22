@@ -35,7 +35,9 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
   return (
     <header className="flex h-toolbar-sm shrink-0 items-center gap-2 border-b border-secondary bg-surface-floating px-2">
         {/* Left: content info */}
-        {showPlaylistTabs && <PlaylistTabItem items={items} />}
+        {showPlaylistTabs
+          ? <PlaylistTabItem items={items} />
+          : <span className="min-w-0 truncate text-body-sm" title={currentItem?.title}>{currentItem?.title}</span>}
 
         {/* Right: toolbar controls */}
         <div className="ml-auto flex items-center gap-1.5">

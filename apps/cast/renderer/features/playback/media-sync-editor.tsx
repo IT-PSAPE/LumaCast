@@ -2,22 +2,15 @@ import { Link, MapPinPlus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, Slide } from '@lumacast/composition';
-import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
-import { Button, DotsThree, DropdownMenu, Select, type MenuEntry } from '@lumacast/ui';
+import { createMediaSlideMarker, mediaSyncScheduleId, roundToMs, type MediaSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
+import { Button, DotsThree, DropdownMenu, MenuEntries, Select, type MenuEntry } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
-import { useAudio } from '../../contexts/playback/playback-context';
+import type { MediaTransportValue } from '../../contexts/playback/playback-types';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { formatPlaybackTime } from './format-playback-time';
 
-// Audio sync records markers at the playhead into one stable schedule per
-// audio asset (`audio:<assetId>`). The schedule borrows content — an optional
-// bound lyric/presentation item whose slides the markers advance through — but
-// the record itself is independent and starts before any binding.
-
-export function buildAudioSyncScheduleId(assetId: Id): string {
-  return `audio:${assetId}`;
-}
+type MediaKind = 'audio' | 'video';
 
 /**
  * Assign unassigned markers by chronological position in the sorted list, so
@@ -26,9 +19,9 @@ export function buildAudioSyncScheduleId(assetId: Id): string {
  * Callers must pass markers sorted by `timeMs`.
  */
 export function assignUnassignedMarkers(
-  markers: readonly AudioSlideMarker[],
+  markers: readonly MediaSlideMarker[],
   slideIds: readonly Id[],
-): AudioSlideMarker[] {
+): MediaSlideMarker[] {
   if (slideIds.length === 0) return markers.map((marker) => ({ ...marker }));
   return markers.map((marker, index) => {
     if (marker.slideId !== null) return marker;
@@ -42,9 +35,9 @@ export function assignUnassignedMarkers(
  * so every marker is reassigned (explicit bindings included).
  */
 export function reassignMarkersForSlides(
-  markers: readonly AudioSlideMarker[],
+  markers: readonly MediaSlideMarker[],
   slideIds: readonly Id[],
-): AudioSlideMarker[] {
+): MediaSlideMarker[] {
   if (slideIds.length === 0) return markers.map((marker) => ({ ...marker, slideId: null }));
   return markers.map((marker, index) => ({
     ...marker,
@@ -52,63 +45,69 @@ export function reassignMarkersForSlides(
   }));
 }
 
-export interface AudioSyncDraft {
+export interface MediaSyncDraft {
   enabled: boolean;
   itemRef: ItemRef | null;
-  markers: AudioSlideMarker[];
+  markers: MediaSlideMarker[];
+}
+
+// Runtime blanks count in Show's slide numbers, but have no saved slide ID.
+function markerSlideIds(slides: readonly Slide[]): Id[] {
+  return slides.filter((slide) => !slide.runtimeBlank).map((slide) => slide.id);
 }
 
 /** Enabling requires a bound item, at least one marker, and every marker on a valid bound slide. */
-export function canEnableAudioSync(draft: AudioSyncDraft, boundSlides: readonly Slide[]): boolean {
+export function canEnableMediaSync(draft: MediaSyncDraft, boundSlides: readonly Slide[]): boolean {
   if (!draft.itemRef) return false;
   if (draft.markers.length === 0) return false;
   if (boundSlides.length === 0) return false;
-  const valid = new Set<Id>(boundSlides.map((slide) => slide.id));
+  const valid = new Set<Id>(markerSlideIds(boundSlides));
   return draft.markers.every((marker) => marker.slideId !== null && valid.has(marker.slideId));
 }
 
-const EMPTY_DRAFT: AudioSyncDraft = { enabled: false, itemRef: null, markers: [] };
+const EMPTY_DRAFT: MediaSyncDraft = { enabled: false, itemRef: null, markers: [] };
 
-function buildSchedule(assetId: Id, draft: AudioSyncDraft): PlaybackSchedule {
+function buildSchedule(kind: MediaKind, assetId: Id, draft: MediaSyncDraft): PlaybackSchedule {
   return {
-    id: buildAudioSyncScheduleId(assetId),
+    id: mediaSyncScheduleId(kind, assetId),
     itemRef: draft.itemRef,
     enabled: draft.enabled,
-    kind: 'audio-sync',
-    audioAssetId: assetId,
+    ...(kind === 'video'
+      ? { kind: 'video-sync' as const, videoAssetId: assetId }
+      : { kind: 'audio-sync' as const, audioAssetId: assetId }),
     markers: draft.markers,
   };
 }
 
-function byMarkerTime(left: AudioSlideMarker, right: AudioSlideMarker): number {
+function byMarkerTime(left: MediaSlideMarker, right: MediaSlideMarker): number {
   return left.timeMs - right.timeMs;
 }
 
 function toErrorMessage(cause: unknown): string {
-  const message = cause instanceof Error ? cause.message : 'Could not save audio sync.';
+  const message = cause instanceof Error ? cause.message : 'Could not save media sync.';
   if (message.includes('No handler registered') && message.includes('PlaybackSchedule')) {
-    return 'Restart LumaCast to finish updating audio sync. This change has not been saved.';
+    return 'Restart LumaCast to finish updating media sync. This change has not been saved.';
   }
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 }
 
-function draftSignature(draft: AudioSyncDraft): string {
+function draftSignature(draft: MediaSyncDraft): string {
   return JSON.stringify(draft);
 }
 
-export interface AudioSyncCandidateItem {
+export interface MediaSyncCandidateItem {
   itemRef: ItemRef;
   title: string;
 }
 
-export interface AudioSyncController {
+export interface MediaSyncController {
   assetId: Id | null;
   enabled: boolean;
   itemRef: ItemRef | null;
-  markers: AudioSlideMarker[];
+  markers: MediaSlideMarker[];
   error: string | null;
   syncSuspended: boolean;
-  candidateItems: AudioSyncCandidateItem[];
+  candidateItems: MediaSyncCandidateItem[];
   boundSlides: Slide[];
   hasSavedSchedule: boolean;
   record: () => void;
@@ -122,19 +121,20 @@ export interface AudioSyncController {
   resumeSync: () => void;
 }
 
-export function useAudioSync(): AudioSyncController {
-  const { currentAudioAsset, getCurrentTime, seekTo: seekAudio } = useAudio();
-  const { schedules, saveSchedule, deleteSchedule, syncSuspended, resumeSync } = usePlaybackSchedules();
+export function useMediaSync(
+  kind: MediaKind, assetId: Id | null, { getCurrentTime, seekTo }: Pick<MediaTransportValue, 'getCurrentTime' | 'seekTo'>,
+): MediaSyncController {
+  const { schedules, saveSchedule, deleteSchedule, syncSuspended, activeSyncKind, resumeSync } = usePlaybackSchedules();
+  const syncKind = kind === 'video' ? 'video-sync' : 'audio-sync';
   const { lyrics, presentations, slidesForItemRef } = useProjectContent();
 
-  const assetId = currentAudioAsset?.id ?? null;
   const assetIdRef = useRef<Id | null>(assetId);
   assetIdRef.current = assetId;
-  const [draft, setDraft] = useState<AudioSyncDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<MediaSyncDraft>(EMPTY_DRAFT);
   // Synchronous mirror of the draft: every mutation commits through this ref
   // first, so two records before a rerender both apply instead of the second
   // one clobbering the first via a stale `draft` closure.
-  const draftRef = useRef<AudioSyncDraft>(draft);
+  const draftRef = useRef<MediaSyncDraft>(draft);
   const [error, setError] = useState<string | null>(null);
   // Which asset a visible error belongs to; switching assets clears errors
   // queued for the previous asset.
@@ -147,10 +147,10 @@ export function useAudioSync(): AudioSyncController {
   // it captured at commit time, so interleaved records never drop markers.
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  const readPersistedDraft = useCallback((forAssetId: Id): AudioSyncDraft => {
-    const id = buildAudioSyncScheduleId(forAssetId);
-    const existing = schedules.find((schedule) => schedule.id === id && schedule.kind === 'audio-sync');
-    if (existing && existing.kind === 'audio-sync') {
+  const readPersistedDraft = useCallback((forAssetId: Id): MediaSyncDraft => {
+    const id = mediaSyncScheduleId(kind, forAssetId);
+    const existing = schedules.find((schedule) => schedule.id === id && schedule.kind === syncKind);
+    if (existing && existing.kind === syncKind) {
       return {
         enabled: existing.enabled,
         itemRef: existing.itemRef,
@@ -158,7 +158,7 @@ export function useAudioSync(): AudioSyncController {
       };
     }
     return { enabled: false, itemRef: null, markers: [] };
-  }, [schedules]);
+  }, [schedules, kind, syncKind]);
 
   // Load on asset switch, then follow external undo/redo/snapshot changes
   // only while no saves are pending. Saves capture their target asset id at
@@ -196,11 +196,12 @@ export function useAudioSync(): AudioSyncController {
     }
   }, [assetId, loadedForAssetId, readPersistedDraft]);
 
-  const enqueueSave = useCallback((target: Id, schedule: PlaybackSchedule) => {
+  const enqueueSave = useCallback((target: Id, schedule: PlaybackSchedule | null) => {
     pendingSavesRef.current += 1;
     saveChainRef.current = saveChainRef.current
       .then(async () => {
-        await saveSchedule(schedule);
+        if (schedule) await saveSchedule(schedule);
+        else await deleteSchedule(mediaSyncScheduleId(kind, target));
         pendingSavesRef.current -= 1;
         if (assetIdRef.current === target) {
           errorAssetRef.current = null;
@@ -214,27 +215,27 @@ export function useAudioSync(): AudioSyncController {
           setError(toErrorMessage(cause));
         }
       });
-  }, [saveSchedule]);
+  }, [saveSchedule, deleteSchedule, kind]);
 
   // Single commit path: derive the next draft from the synchronous ref,
   // publish it immediately, and persist the captured snapshot under the
   // asset that owned it at commit time.
-  const commit = useCallback((updater: (prev: AudioSyncDraft) => AudioSyncDraft) => {
+  const commit = useCallback((updater: (prev: MediaSyncDraft) => MediaSyncDraft) => {
     const target = assetIdRef.current;
     if (!target || loadedForAssetId !== target) return;
     const next = updater(draftRef.current);
     if (next === draftRef.current) {
-      if (errorAssetRef.current === target) enqueueSave(target, buildSchedule(target, next));
+      if (errorAssetRef.current === target) enqueueSave(target, buildSchedule(kind, target, next));
       return;
     }
     draftRef.current = next;
     setDraft(next);
-    enqueueSave(target, buildSchedule(target, next));
-  }, [enqueueSave, loadedForAssetId]);
+    enqueueSave(target, buildSchedule(kind, target, next));
+  }, [enqueueSave, kind, loadedForAssetId]);
 
   const record = useCallback(() => {
     if (!assetIdRef.current) return;
-    const recorded = createAudioSlideMarker(roundToMs(getCurrentTime()));
+    const recorded = createMediaSlideMarker(roundToMs(getCurrentTime()));
     commit((prev) => {
       if (prev.markers.some((marker) => marker.timeMs === recorded.timeMs)) return prev;
       const merged = [...prev.markers, recorded].sort(byMarkerTime);
@@ -242,7 +243,7 @@ export function useAudioSync(): AudioSyncController {
       if (prev.itemRef) {
         const slides = slidesForItemRef(prev.itemRef);
         if (slides.length > 0) {
-          markers = assignUnassignedMarkers(merged, slides.map((slide) => slide.id));
+          markers = assignUnassignedMarkers(merged, markerSlideIds(slides));
         }
       }
       return { ...prev, markers };
@@ -257,7 +258,7 @@ export function useAudioSync(): AudioSyncController {
     }
     const prev = draftRef.current;
     const slides = prev.itemRef ? slidesForItemRef(prev.itemRef) : [];
-    if (!canEnableAudioSync(prev, slides)) {
+    if (!canEnableMediaSync(prev, slides)) {
       errorAssetRef.current = assetIdRef.current;
       setError('Attach slides and give every marker a slide before syncing.');
       return;
@@ -274,7 +275,7 @@ export function useAudioSync(): AudioSyncController {
       return;
     }
     const slides = slidesForItemRef(next);
-    const slideIds = slides.map((slide) => slide.id);
+    const slideIds = markerSlideIds(slides);
     commit((prev) => {
       if (prev.itemRef?.id === next.id && prev.itemRef.type === next.type) return prev;
       const ordered = [...prev.markers].sort(byMarkerTime);
@@ -315,35 +316,18 @@ export function useAudioSync(): AudioSyncController {
   }, [commit]);
 
   const seekToMarker = useCallback((timeMs: number) => {
-    seekAudio(timeMs / 1000);
-  }, [seekAudio]);
+    seekTo(timeMs / 1000);
+  }, [seekTo]);
 
   const removeSchedule = useCallback(() => {
     const target = assetIdRef.current;
     if (!target) return;
-    const id = buildAudioSyncScheduleId(target);
     draftRef.current = EMPTY_DRAFT;
     setDraft(EMPTY_DRAFT);
-    pendingSavesRef.current += 1;
-    saveChainRef.current = saveChainRef.current
-      .then(async () => {
-        await deleteSchedule(id);
-        pendingSavesRef.current -= 1;
-        if (assetIdRef.current === target) {
-          errorAssetRef.current = null;
-          setError(null);
-        }
-      })
-      .catch((cause: unknown) => {
-        pendingSavesRef.current -= 1;
-        if (assetIdRef.current === target) {
-          errorAssetRef.current = target;
-          setError(toErrorMessage(cause));
-        }
-      });
-  }, [deleteSchedule]);
+    enqueueSave(target, null);
+  }, [enqueueSave]);
 
-  const candidateItems = useMemo<AudioSyncCandidateItem[]>(() => [
+  const candidateItems = useMemo<MediaSyncCandidateItem[]>(() => [
     ...lyrics.map((lyric) => ({ itemRef: { type: 'lyric' as const, id: lyric.id }, title: lyric.title })),
     ...presentations.map((presentation) => ({ itemRef: { type: 'presentation' as const, id: presentation.id }, title: presentation.title })),
   ], [lyrics, presentations]);
@@ -354,8 +338,8 @@ export function useAudioSync(): AudioSyncController {
   // deriving this from the draft would make a failed save still look saved.
   const hasSavedSchedule = useMemo(() => {
     if (!assetId) return false;
-    return schedules.some((schedule) => schedule.id === buildAudioSyncScheduleId(assetId) && schedule.kind === 'audio-sync');
-  }, [assetId, schedules]);
+    return schedules.some((schedule) => schedule.id === mediaSyncScheduleId(kind, assetId) && schedule.kind === syncKind);
+  }, [assetId, schedules, kind, syncKind]);
 
   return useMemo(() => ({
     assetId: loadedForAssetId === assetId ? assetId : null,
@@ -363,7 +347,7 @@ export function useAudioSync(): AudioSyncController {
     itemRef: draft.itemRef,
     markers: draft.markers,
     error,
-    syncSuspended,
+    syncSuspended: syncSuspended || Boolean(activeSyncKind && activeSyncKind !== syncKind),
     candidateItems,
     boundSlides,
     hasSavedSchedule,
@@ -375,8 +359,10 @@ export function useAudioSync(): AudioSyncController {
     removeMarker,
     seekToMarker,
     removeSchedule,
-    resumeSync,
+    resumeSync: () => resumeSync(syncKind),
   }), [
+    activeSyncKind,
+    syncKind,
     assetId,
     loadedForAssetId,
     boundSlides,
@@ -407,22 +393,22 @@ export type SyncButtonState = 'unavailable' | 'ready' | 'synced' | 'out-of-sync'
  * while markers turn the slides; out of sync once a manual take or clear has
  * suspended that.
  */
-export function syncButtonState(controller: AudioSyncController): SyncButtonState {
+export function syncButtonState(controller: MediaSyncController): SyncButtonState {
   if (!controller.assetId) return 'unavailable';
   if (controller.enabled) return controller.syncSuspended ? 'out-of-sync' : 'synced';
   const draft = { enabled: controller.enabled, itemRef: controller.itemRef, markers: controller.markers };
-  return canEnableAudioSync(draft, controller.boundSlides) ? 'ready' : 'unavailable';
+  return canEnableMediaSync(draft, controller.boundSlides) ? 'ready' : 'unavailable';
 }
 
 const SYNC_TITLES: Record<SyncButtonState, string> = {
   unavailable: 'Attach slides in More, then give every marker a slide',
   ready: 'Turn the slides with the markers',
   synced: 'Slides follow the markers. Press to stop',
-  'out-of-sync': 'A slide was taken by hand. Press to follow the markers again',
+  'out-of-sync': 'Press to follow this clip’s markers again',
 };
 
 /** One labelled button: Sync, Synced (on), or Sync in primary when out of sync. */
-export function SyncButton({ controller }: { controller: AudioSyncController }) {
+export function SyncButton({ controller }: { controller: MediaSyncController }) {
   const state = syncButtonState(controller);
   function handleClick() {
     if (state === 'ready') controller.setEnabled(true);
@@ -445,7 +431,7 @@ export function SyncButton({ controller }: { controller: AudioSyncController }) 
 }
 
 /** Add marker at the playhead (also M). */
-export function AddMarkerButton({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
+export function AddMarkerButton({ controller, disabled }: { controller: MediaSyncController; disabled: boolean }) {
   return (
     <Button.Icon size="md" label="Add marker" title="Add marker (M)" disabled={disabled || !controller.assetId} onClick={controller.record}>
       <MapPinPlus />
@@ -457,13 +443,8 @@ function sameItem(left: ItemRef | null, right: ItemRef): boolean {
   return left !== null && left.type === right.type && left.id === right.id;
 }
 
-/**
- * More: "Sync slides with" (lyrics and presentations by title, the attached
- * one checked, then Detach) and Delete markers. Detach unbinds and turns sync
- * off but keeps the markers; Delete markers removes every marker and the
- * attachment for this clip.
- */
-export function syncMenuEntries(controller: AudioSyncController): MenuEntry[] {
+export function SyncMoreMenu({ controller, disabled }: { controller: MediaSyncController; disabled: boolean }) {
+  const unavailable = disabled || !controller.assetId;
   const choices = (type: ItemRef['type'], heading: string): MenuEntry[] => {
     const items = controller.candidateItems.filter((candidate) => candidate.itemRef.type === type);
     if (items.length === 0) return [];
@@ -478,43 +459,39 @@ export function syncMenuEntries(controller: AudioSyncController): MenuEntry[] {
     ];
   };
   const items = [...choices('lyric', 'Lyrics'), ...choices('presentation', 'Presentations')];
-  return [
-    {
-      id: 'sync-with',
-      label: 'Sync slides with',
-      children: [
-        ...items,
-        ...(items.length > 0 ? [{ separator: true as const }] : []),
-        { id: 'detach', label: 'Detach', disabled: !controller.itemRef, onSelect: () => controller.setItemRef(null) },
-      ],
-    },
-    { separator: true },
-    { id: 'delete-markers', label: 'Delete markers', danger: true, disabled: !controller.hasSavedSchedule, onSelect: controller.removeSchedule },
-  ];
-}
-
-export function SyncMoreMenu({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
-  const unavailable = disabled || !controller.assetId;
   return (
     <DropdownMenu
       align="end"
       disabled={unavailable}
       trigger={<Button.Icon size="md" label="More" disabled={unavailable}><DotsThree /></Button.Icon>}
-      entries={syncMenuEntries(controller)}
-    />
+    >
+      <DropdownMenu.Submenu label="Sync slides with">
+        {items.length > 0 && (
+          <>
+            <div role="group" aria-label="Slide decks" className="max-h-[min(16rem,calc(var(--available-height,100vh)-4rem))] overflow-y-auto overscroll-contain">
+              <MenuEntries entries={items} />
+            </div>
+            <DropdownMenu.Separator />
+          </>
+        )}
+        <DropdownMenu.Item label="Detach" disabled={!controller.itemRef} onSelect={() => controller.setItemRef(null)} />
+      </DropdownMenu.Submenu>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item label="Delete markers" danger disabled={!controller.hasSavedSchedule} onSelect={controller.removeSchedule} />
+    </DropdownMenu>
   );
 }
 
 interface MarkerRowProps {
-  marker: AudioSlideMarker;
+  marker: MediaSlideMarker;
   index: number;
-  controller: AudioSyncController;
+  controller: MediaSyncController;
 }
 
 /** The marker popover: its number, time in seconds, timecode, slide, and Remove. Clicking the marker already seeks. */
 export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
   const seconds = marker.timeMs / 1000;
-  const hasSlides = Boolean(controller.itemRef) && controller.boundSlides.length > 0;
+  const hasSlides = Boolean(controller.itemRef) && controller.boundSlides.some((slide) => !slide.runtimeBlank);
   // Raw editable text: while typing the input shows exactly what the user
   // typed, so clearing the field or typing a decimal never snaps back to a
   // formatted zero mid-keystroke. Commits happen for valid values only.
@@ -568,7 +545,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         onValueChange={(slideId) => { if (slideId) controller.setMarkerSlide(marker.id, slideId); }}
         className="min-w-0 flex-1"
       >
-        {controller.boundSlides.map((slide, slideIndex) => (
+        {controller.boundSlides.map((slide, slideIndex) => slide.runtimeBlank ? null : (
           <Select.Option key={slide.id} value={slide.id}>{`Slide ${slideIndex + 1}`}</Select.Option>
         ))}
       </Select>

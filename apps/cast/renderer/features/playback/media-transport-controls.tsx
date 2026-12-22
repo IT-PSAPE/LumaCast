@@ -58,7 +58,7 @@ export interface MediaTransportProps {
   /** Filmstrip or waveform. */
   track: ReactNode;
   error?: string | null;
-  /** Shortcut scope for the whole player (audio opts into M). */
+  /** Shortcut scope shared with the corresponding media bin. */
   shortcutsScope?: string;
   shortcutsEnabled?: boolean;
 }
