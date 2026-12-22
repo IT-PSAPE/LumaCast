@@ -28,7 +28,7 @@ describe('direct display eligibility', () => {
     expect(canMirrorCapture([source, source], output)).toBe(false);
     expect(canMirrorCapture([source], { ...output, width: 1440 })).toBe(false);
     for (const edit of [
-      { kind: 'media' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
+      { kind: 'media' }, { kind: 'ndi' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
       { filters: { opacity: 20 } }, { chromaKey: { enabled: true } }, { transform: { ...source.transform, rotation: 30 } },
       { transform: { ...source.transform, x: 8 } }, { transform: { ...source.transform, height: 800 } },
     ]) expect(canMirrorCapture([{ ...source, ...edit } as StreamSource], output)).toBe(false);
