@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { TooltipProvider } from '@lumacast/ui';
 import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId } from '@lumacast/stream-studio';
 import '@lumacast/stream-studio/styles.css';
+import { useIsSessionHost, useSessionLock } from '../../contexts/session/session-store';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { streamSettingsTabFor } from '../../features/stream-settings';
 import { flattenSourceNodes, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { setStreamBindings, useNativeShortcuts } from '../../runtime/native-shortcuts';
 import type { createStreamShortcutRelay } from './stream-shortcut-relay';
 import { StreamScreen } from '../../screens/stream/page';
+import { SessionStreamBridge } from './session-stream-bridge';
 import { StreamBoundary } from './stream-boundary';
+import { STREAM_LOCK_NOTICE } from './stream-lock-notice';
 import { StreamOutputs, StreamOutputsFailure, useCastFeeds } from './stream-outputs';
 import { StreamPlace, type StreamPlacement } from './stream-place';
 import { StreamFiguresPublisher, StreamShortcutGate, StreamSummaryPublisher } from './stream-publishers';
@@ -37,6 +40,8 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
   const { actions: { setSettingsTab, setWorkbenchMode }, overlayStack } = useWorkbench();
   const channels = useChannelVisibility();
   const castFeeds = useCastFeeds();
+  const hosting = useIsSessionHost();
+  const lockedReason = useSessionLock('stream');
 
   const openSettings = useCallback((page: StreamSettingsPageId) => {
     setSettingsTab(streamSettingsTabFor(page));
@@ -75,11 +80,14 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"
         hostFeeds={castFeeds}
+        lockedReason={lockedReason}
+        lockNotice={STREAM_LOCK_NOTICE}
       >
         <StreamBindingPublisher relay={relay} />
         <StreamFiguresPublisher />
         <StreamSummaryPublisher />
         <StreamOutputs />
+        {hosting && <SessionStreamBridge />}
         <StreamShortcutGate active={placement === 'screen' && overlayStack.stack.length === 0} />
         <StreamPlace placement={placement}>
           <StreamBoundary fallback={(message, reset) => <StreamStartPanel failure={message} onRetry={reset} />}>

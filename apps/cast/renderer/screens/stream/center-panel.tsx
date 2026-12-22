@@ -16,7 +16,7 @@ function monitorView(view: StreamView, studioMode: boolean): MonitorView {
 
 /** The scene's name, Studio Mode and the Live | Edit switch, over the monitors and their transition and media bar. */
 export function CenterPanel({ view, onViewChange }: { view: StreamView; onViewChange: (view: StreamView) => void }) {
-  const { runtime, features: { scenes } } = useWorkbenchContext();
+  const { runtime, features: { scenes }, lockedReason } = useWorkbenchContext();
   const { studioMode } = runtime.project;
   const { fileDrop } = useStreamStudio();
   return (
@@ -24,7 +24,7 @@ export function CenterPanel({ view, onViewChange }: { view: StreamView; onViewCh
       <Panel.Header>
         <Panel.HeaderContent>{runtime.activeScene.name}</Panel.HeaderContent>
         <Panel.HeaderActions className="gap-2">
-          <Button size="md" variant="ghost" pressed={studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}>
+          <Button size="md" variant="ghost" pressed={studioMode} disabled={Boolean(lockedReason) || scenes.transition !== null} onClick={scenes.toggleStudioMode}>
             <SquareSplitHorizontal className="size-icon-md" aria-hidden="true" />
             Studio mode
           </Button>
