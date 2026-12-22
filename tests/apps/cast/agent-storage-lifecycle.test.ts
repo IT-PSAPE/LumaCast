@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDefaultAgentConfig, matrixForTier, type AgentModelInfo } from '@lumacast/protocol';
+import { blockedPermissions, createDefaultAgentConfig, type AgentModelInfo } from '@lumacast/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentConfigStore } from '../../../apps/cast/main/agent/agent-config-store';
 import { AgentCredentialStore, type AgentSafeStorage } from '../../../apps/cast/main/agent/credential-store';
@@ -50,11 +50,11 @@ describe('agent configuration persistence', () => {
     const store = new AgentConfigStore(directory);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw Object.assign(new Error('Access denied'), { code: 'EACCES' }); });
-    expect(store.load().inApp.matrix).toEqual(matrixForTier('off'));
+    expect(store.load().permissions).toEqual(blockedPermissions());
     read.mockRestore();
     fs.writeFileSync(path.join(directory, 'agent-config.json'), '{broken');
     const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('Disk full'); });
-    expect(store.load().inApp.matrix).toEqual(matrixForTier('off'));
+    expect(store.load().permissions).toEqual(blockedPermissions());
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Failed to back up'), expect.any(Error));
     write.mockRestore();
   });
@@ -73,10 +73,10 @@ describe('agent configuration persistence', () => {
     const store = new AgentConfigStore(directory);
     const file = path.join(directory, 'agent-config.json');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(store.load().inApp.matrix).toEqual(createDefaultAgentConfig().inApp.matrix);
-    for (const invalid of ['{broken', JSON.stringify({ ...createDefaultAgentConfig(), inApp: { matrix: { read: 'auto' } } })]) {
+    expect(store.load().permissions).toEqual(createDefaultAgentConfig().permissions);
+    for (const invalid of ['{broken', JSON.stringify({ ...createDefaultAgentConfig(), permissions: { chat: { 'slide.take': 'sometimes' }, apps: {} } })]) {
       fs.writeFileSync(file, invalid);
-      expect(store.load().inApp.matrix).toEqual(matrixForTier('off'));
+      expect(store.load().permissions).toEqual(blockedPermissions());
       expect(fs.readFileSync(file + '.bak', 'utf8')).toBe(invalid);
     }
   });
@@ -105,7 +105,7 @@ describe('agent credentials', () => {
       const raw = fs.readFileSync(path.join(directory, 'agent-credentials.json'), 'utf8');
       expect(raw).not.toContain(key);
       expect(store.status().find((entry) => entry.provider === 'openai')).toEqual({
-        provider: 'openai', hasKey: true, keyHint: '1234',
+        provider: 'openai', hasKey: true, keyHint: '1234', keyRejected: false,
       });
       expect(storage.decryptString).not.toHaveBeenCalled();
       expect(redactString(key)).not.toContain(key);
@@ -117,6 +117,28 @@ describe('agent credentials', () => {
     } finally {
       unregisterSecretForRedaction(key);
       unregisterSecretForRedaction('other-fictional-key-5678');
+    }
+  });
+
+  it('remembers a refused key until it works or is replaced', () => {
+    const store = new AgentCredentialStore(directory, fakeStorage() as AgentSafeStorage);
+    const rejected = () => new AgentCredentialStore(directory, fakeStorage() as AgentSafeStorage).status().find((entry) => entry.provider === 'openai')?.keyRejected;
+    const [first, second] = ['fictional-first-key', 'fictional-second-key'];
+    try {
+      store.setKey('openai', first);
+      store.setKeyRejected('openai', first, true);
+      expect(rejected()).toBe(true);
+      store.setKeyRejected('openai', first, false);
+      expect(rejected()).toBe(false);
+      store.setKeyRejected('openai', first, true);
+      store.setKey('openai', second);
+      expect(rejected()).toBe(false);
+      // A reply that started with the old key ends after the new one was saved.
+      store.setKeyRejected('openai', first, true);
+      expect(rejected()).toBe(false);
+    } finally {
+      unregisterSecretForRedaction(first);
+      unregisterSecretForRedaction(second);
     }
   });
 
@@ -163,6 +185,41 @@ describe('agent thread persistence', () => {
     store.delete(thread.id);
     expect(store.list()).toEqual([]);
     expect(() => store.rename(thread.id, 'gone')).toThrow('Thread not found');
+  });
+
+  it('brings a deleted conversation back until the next launch', () => {
+    const root = path.join(directory, 'agent', 'threads');
+    const store = new AgentThreadStore(directory);
+    const kept = store.create({ title: 'Kept', provider: null, model: null });
+    const thread = store.create({ title: 'Sunday', provider: null, model: null });
+    store.appendMessage(thread.id, { role: 'user', parts: [{ type: 'text', text: 'Hello' }], usage: null });
+    const before = store.get(thread.id);
+    store.delete(thread.id);
+    expect(store.get(thread.id)).toBeNull();
+    expect(store.list().map((entry) => entry.id)).toEqual([kept.id]);
+    expect(store.restore(thread.id)).toMatchObject({ id: thread.id, title: 'Sunday', messageCount: 1 });
+    expect(store.get(thread.id)).toEqual(before);
+    // A second Undo changes nothing, and one for a conversation that never existed says so.
+    expect(store.restore(thread.id).id).toBe(thread.id);
+    expect(() => store.restore('missing' as typeof thread.id)).toThrow('Thread not found');
+    expect(() => store.restore('../escape' as typeof thread.id)).toThrow(/thread id/i);
+
+    store.delete(thread.id);
+    expect(fs.readdirSync(root)).toHaveLength(2);
+    const relaunched = new AgentThreadStore(directory);
+    expect(fs.readdirSync(root)).toEqual([kept.id + '.json']);
+    expect(() => relaunched.restore(thread.id)).toThrow('Thread not found');
+  });
+
+  it('removes only what follows a message', () => {
+    const store = new AgentThreadStore(directory);
+    const thread = store.create({ provider: null, model: null });
+    const user = store.appendMessage(thread.id, { role: 'user', parts: [{ type: 'text', text: 'Hi' }], usage: null });
+    store.appendMessage(thread.id, { role: 'assistant', parts: [], usage: null });
+    store.removeMessagesAfter(thread.id, user.id);
+    store.removeMessagesAfter(thread.id, user.id);
+    expect(store.get(thread.id)).toMatchObject({ messageCount: 1, messages: [user] });
+    expect(() => store.removeMessagesAfter(thread.id, 'missing' as typeof user.id)).toThrow('Message not found');
   });
 
   it('distinguishes missing conversations from inaccessible storage and retries without losing history', () => {

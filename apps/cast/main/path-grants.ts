@@ -1,16 +1,17 @@
 /**
  * Allowlist of filesystem paths the renderer may hand back to main.
  *
- * Bundle import/export and relink replacement media take a path argument. The
- * renderer is untrusted, so main only honours paths it can attribute to a user
- * gesture: a result of a main-process dialog, or a file the user dropped
+ * Bundle import/export, relink replacement media and files attached to a chat
+ * message take a path argument. The renderer is untrusted, so main only
+ * honours paths it can attribute to a user gesture: a result of a
+ * main-process dialog, or a file the user dropped
  * (preload derives the path with `webUtils.getPathForFile`, which only works
  * on a real dropped `File`). Grants are remembered for a short list of recent
  * paths so the inspect-then-finalize import sequence can reuse one pick.
  */
 import path from 'node:path';
 
-export type PathGrantKind = 'bundle-export' | 'bundle-import' | 'replacement-media';
+export type PathGrantKind = 'bundle-export' | 'bundle-import' | 'replacement-media' | 'agent-attachment';
 
 const MAX_GRANTS_PER_KIND = 16;
 
@@ -30,6 +31,7 @@ export function createPathGrantRegistry(): PathGrantRegistry {
     'bundle-export': [],
     'bundle-import': [],
     'replacement-media': [],
+    'agent-attachment': [],
   };
   function add(kind: PathGrantKind, filePath: string): void {
     const normalized = normalize(filePath);
@@ -45,6 +47,7 @@ export function createPathGrantRegistry(): PathGrantRegistry {
       if (typeof filePath !== 'string' || filePath.length === 0 || !path.isAbsolute(filePath)) return;
       add('bundle-import', filePath);
       add('replacement-media', filePath);
+      add('agent-attachment', filePath);
     },
     isGranted(kind, filePath) {
       return typeof filePath === 'string' && filePath.length > 0 && grants[kind].includes(normalize(filePath));

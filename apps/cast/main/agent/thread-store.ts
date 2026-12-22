@@ -14,6 +14,7 @@ import { CodecError, decodeAgentThread, deriveThreadTitle, type CodecContext } f
 
 const THREADS_DIR = path.join('agent', 'threads');
 const DEFAULT_TITLE = 'New chat';
+const DELETED_SUFFIX = '.json.deleted';
 
 // IDs are both renderer inputs and on-disk names. Keep each one a single
 // portable filename component, including when scanning older conversations.
@@ -58,6 +59,9 @@ interface CacheEntry {
  * small, and every operation re-reads the affected thread from disk before
  * mutating it, so there is no in-memory state to keep consistent across
  * calls beyond the `list()` summary cache.
+ *
+ * A deleted thread is set aside as `<id>.json.deleted` so Undo can bring it
+ * back. The next launch removes what is left.
  */
 export class AgentThreadStore {
   private readonly rootPath: string;
@@ -65,6 +69,7 @@ export class AgentThreadStore {
 
   constructor(userDataPath: string) {
     this.rootPath = path.join(userDataPath, THREADS_DIR);
+    this.removeDeletedLeftovers();
   }
 
   list(): AgentThreadSummary[] {
@@ -148,9 +153,9 @@ export class AgentThreadStore {
 
     if (thread.title === DEFAULT_TITLE && fullMessage.role === 'user') {
       const textPart = fullMessage.parts.find((part) => part.type === 'text');
-      if (textPart && textPart.type === 'text') {
-        thread.title = deriveThreadTitle(textPart.text);
-      }
+      const attachment = fullMessage.parts.find((part) => part.type === 'attachment');
+      if (textPart?.type === 'text') thread.title = deriveThreadTitle(textPart.text);
+      else if (attachment?.type === 'attachment') thread.title = deriveThreadTitle(attachment.name);
     }
 
     this.writeThreadFile(thread);
@@ -168,6 +173,18 @@ export class AgentThreadStore {
 
     this.writeThreadFile(thread);
     return message;
+  }
+
+  /** Drops everything that came after one message, so its reply can be written again. */
+  removeMessagesAfter(threadId: Id, messageId: Id): void {
+    const thread = this.requireThread(threadId);
+    const index = thread.messages.findIndex((candidate) => candidate.id === messageId);
+    if (index < 0) throw new Error('Message not found');
+    if (index === thread.messages.length - 1) return;
+    thread.messages.length = index + 1;
+    thread.messageCount = thread.messages.length;
+    thread.updatedAt = nowIso();
+    this.writeThreadFile(thread);
   }
 
   rename(threadId: Id, title: string): AgentThreadSummary {
@@ -190,12 +207,36 @@ export class AgentThreadStore {
   delete(threadId: Id): void {
     this.cache.delete(threadId);
     // On a case-insensitive volume a different ID can resolve to the same
-    // file. Apply the same identity check as reads and updates before unlinking.
+    // file. Apply the same identity check as reads and updates before moving it.
     if (!this.readThreadFile(threadId)) return;
     try {
-      fs.unlinkSync(this.filePath(threadId));
+      fs.renameSync(this.filePath(threadId), this.deletedPath(threadId));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+
+  /** Puts a thread deleted since launch back. */
+  restore(threadId: Id): AgentThreadSummary {
+    if (!this.threadStat(threadId)) {
+      try {
+        fs.renameSync(this.deletedPath(threadId), this.filePath(threadId));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    return summaryOf(this.requireThread(threadId));
+  }
+
+  private removeDeletedLeftovers(): void {
+    try {
+      for (const entry of fs.readdirSync(this.rootPath)) {
+        if (entry.endsWith(DELETED_SUFFIX)) fs.unlinkSync(path.join(this.rootPath, entry));
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[AgentThreadStore] Could not remove deleted conversations:', error);
+      }
     }
   }
 
@@ -208,6 +249,10 @@ export class AgentThreadStore {
   private filePath(id: Id): string {
     if (!isThreadId(id)) throw new Error('Invalid thread id.');
     return path.join(this.rootPath, `${id}.json`);
+  }
+
+  private deletedPath(id: Id): string {
+    return this.filePath(id).replace(/\.json$/, DELETED_SUFFIX);
   }
 
   private threadStat(id: Id): fs.Stats | null {

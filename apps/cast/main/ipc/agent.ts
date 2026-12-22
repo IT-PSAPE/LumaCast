@@ -3,25 +3,25 @@ import { validateMediaSourceKind } from '../media-validation';
 import { AgentActionBroker } from '../agent/action-broker';
 import { AgentConfigStore } from '../agent/agent-config-store';
 import { AgentRuntime } from '../agent/agent-runtime';
+import { AgentAttachmentStore } from '../agent/attachment-store';
 import { AgentCredentialStore } from '../agent/credential-store';
-import { extractDocumentText } from '../agent/document-extraction';
+import { EXTRACTABLE_DOCUMENT_EXTENSIONS, extractDocumentText } from '../agent/document-extraction';
 import { ModelCatalogCache } from '../agent/model-catalog-cache';
 import { PathAuthorizer } from '../agent/path-authorization';
-import { SessionGrants, hashMcpToken } from '../agent/permission-policy';
-import { createProviderAdapter } from '../agent/providers';
+import { createProviderApps } from '../agent/provider-apps';
+import { ProviderConnections } from '../agent/provider-connections';
 import { AgentThreadStore } from '../agent/thread-store';
+import { McpKeyStore } from '../mcp/mcp-key-store';
 import { McpService } from '../mcp/mcp-service-proxy';
-import { getAgentActionBroker, getAgentMcpService, getAgentRuntime, setAgentActionBroker, setAgentMcpService, setAgentRuntime } from './agent-state';
+import { getAgentActionBroker, getAgentRuntime, setAgentActionBroker, setAgentMcpService, setAgentRuntime } from './agent-state';
 import { type IpcContext } from './context';
 import { defineHandlers, rpcContext } from './rpc';
-import { createId, nowIso } from '@lumacast/kernel';
-import { AGENT_EVENTS, type AgentActionResponse, type AgentConfig, type AgentSettingsUpdate, type AgentExtractDocumentInput, type AgentFilesystemRootInput, type AgentImportMediaInput, type AgentListModelsInput, type AgentMcpClient, type AgentMcpClientCreateInput, type AgentMcpClientCreated, type AgentMcpClientIdInput, type AgentMcpClientPermissionsInput, type AgentMcpEnabledInput, type AgentMcpStatus, type AgentProviderInput, type AgentRenameThreadInput, type AgentReplaceMediaSourceInput, type AgentSendMessageInput, type AgentSetCredentialInput, type AgentSetThreadModelInput, type AgentThreadCreateInput, type AgentThreadIdInput, type AgentValidateModelInput, agentProviderBaseUrl, decodeAgentActionResponse, decodeAgentConfigUpdate, decodeAgentExtractDocumentInput, decodeAgentFilesystemRootInput, decodeAgentImportMediaInput, decodeAgentListModelsInput, decodeAgentMcpClientCreateInput, decodeAgentMcpClientIdInput, decodeAgentMcpClientPermissionsInput, decodeAgentMcpEnabledInput, decodeAgentProviderInput, decodeAgentRenameThreadInput, decodeAgentReplaceMediaSourceInput, decodeAgentSendMessageInput, decodeAgentSetCredentialInput, decodeAgentSetThreadModelInput, decodeAgentThreadCreateInput, decodeAgentThreadIdInput, decodeAgentValidateModelInput, matrixForTier } from '@lumacast/protocol';
-import { app, safeStorage } from 'electron';
-import { randomBytes } from 'node:crypto';
+import { AGENT_EVENTS, type AgentActionResponse, type AgentAttachFilesInput, type AgentCopyMcpInstructionInput, type AgentSetPermissionsInput, type AgentSettingsUpdate, type AgentExtractDocumentInput, type AgentFilesystemRootInput, type AgentImportMediaInput, type AgentListModelsInput, type AgentMcpEnabledInput, type AgentProviderInput, type AgentRenameThreadInput, type AgentReplaceMediaSourceInput, type AgentSendMessageInput, type AgentSetCredentialInput, type AgentSetThreadModelInput, type AgentThreadCreateInput, type AgentThreadIdInput, type AgentUseProviderAppInput, type AgentValidateModelInput, decodeAgentActionResponse, decodeAgentAttachFilesInput, decodeAgentConfigUpdate, decodeAgentCopyMcpInstructionInput, decodeAgentSetPermissionsInput, decodeAgentExtractDocumentInput, decodeAgentFilesystemRootInput, decodeAgentImportMediaInput, decodeAgentListModelsInput, decodeAgentMcpEnabledInput, decodeAgentProviderInput, decodeAgentRenameThreadInput, decodeAgentReplaceMediaSourceInput, decodeAgentSendMessageInput, decodeAgentSetCredentialInput, decodeAgentSetThreadModelInput, decodeAgentThreadCreateInput, decodeAgentThreadIdInput, decodeAgentUseProviderAppInput, decodeAgentValidateModelInput } from '@lumacast/protocol';
+import { app, clipboard, safeStorage } from 'electron';
 import { basename, join } from 'node:path';
 
 export function createAgentHandlers(ctx: IpcContext) {
-  const { getMainWindow, mediaLibrary, mediaDerivatives, repo, showOpenDialogForEvent } = ctx;
+  const { getMainWindow, mediaLibrary, mediaDerivatives, pathGrants, repo, showOpenDialogForEvent } = ctx;
   const userData = app.getPath('userData');
   const broker = new AgentActionBroker(getMainWindow);
   setAgentActionBroker(broker);
@@ -29,33 +29,39 @@ export function createAgentHandlers(ctx: IpcContext) {
   // filesystem read live here in main. The renderer drives them over the
   // `agent:*` RPCs below and renders the event stream; it never sees a key.
   const agentConfigStore = new AgentConfigStore(userData);
-  const agentModelCatalogs = new ModelCatalogCache(userData);
-  const agentCredentialStore = new AgentCredentialStore(userData, safeStorage);
   const agentThreadStore = new AgentThreadStore(userData);
-  const agentGrants = new SessionGrants();
+  const agentAttachments = new AgentAttachmentStore();
   // Stored keys are deliberately NOT decrypted here: on macOS that blocks the
   // main process on a Keychain prompt before the window can appear. Each key is
   // decrypted (and registered with the log redactor) on first use via
   // `AgentCredentialStore.getKey`, which is the only way a key enters memory.
+  const connections = new ProviderConnections({
+    configStore: agentConfigStore,
+    credentialStore: new AgentCredentialStore(userData, safeStorage),
+    catalogs: new ModelCatalogCache(userData),
+    apps: createProviderApps(),
+  });
   const agentPathAuthorizer = new PathAuthorizer(() => agentConfigStore.load().filesystem.allowedRoots);
+  const mcp = new McpService({
+    configStore: agentConfigStore,
+    keyStore: new McpKeyStore(userData, safeStorage),
+    broker,
+    getWindow: getMainWindow,
+    getSnapshot: () => repo.getSnapshot(),
+    hostModulePath: join(__dirname, 'mcp-host.js'),
+  });
   const runtime = new AgentRuntime({
     configStore: agentConfigStore,
-    credentialStore: agentCredentialStore,
+    connections,
     threadStore: agentThreadStore,
+    attachments: agentAttachments,
     broker,
-    grants: agentGrants,
+    openChatSession: (handler) => mcp.openChatSession(handler),
     emit: (event) => {
       const window = getMainWindow();
       if (!window || window.isDestroyed()) return;
       window.webContents.send(AGENT_EVENTS.threadEvent, event);
     },
-  });
-  const mcp = new McpService({
-    configStore: agentConfigStore,
-    broker,
-    grants: agentGrants,
-    getWindow: getMainWindow,
-    hostModulePath: join(__dirname, 'mcp-host.js'),
   });
   mcp.onStatus((status) => {
     const window = getMainWindow();
@@ -75,48 +81,17 @@ export function createAgentHandlers(ctx: IpcContext) {
     return runtime;
   }
 
-  function mcpStatus(): AgentMcpStatus {
-    const service = getAgentMcpService();
-    if (!service) throw new Error('The MCP server is not available.');
-    return service.status();
-  }
-
-  /** The one place a provider adapter is built for a non-run call (model listing/validation). */
-  function agentAdapterFor(provider: AgentConfig['provider'], baseUrl: string | null | undefined) {
-    if (!provider) throw new Error('No provider selected.');
-    const apiKey = agentCredentialStore.getKey(provider);
-    if (!apiKey) throw new Error(`No API key is stored for ${provider}.`);
-    return createProviderAdapter(provider, { apiKey, baseUrl: baseUrl === undefined ? agentProviderBaseUrl(agentConfigStore.load(), provider) : baseUrl });
-  }
-
-  /**
-   * A ready-to-paste Claude Desktop entry. The token appears exactly once, in
-   * `env`, so the command line a user might paste into a terminal or a support
-   * thread does not carry it.
-   */
-  function mcpConfigSnippet(token: string, port: number | null): string {
-    const endpoint = `http://127.0.0.1:${port ?? 'PORT'}/mcp`;
-    return JSON.stringify(
-      {
-        mcpServers: {
-          lumacast: {
-            command: 'npx',
-            args: ['-y', 'mcp-remote', endpoint, '--header', 'Authorization:${AUTH_HEADER}'],
-            env: { AUTH_HEADER: `Bearer ${token}` },
-          },
-        },
-      },
-      null,
-      2,
-    );
-  }
-
-  /** Stops in-flight agent runs and the MCP host so nothing issues new writes during shutdown. */
+  /** Stops in-flight agent runs, provider apps and the MCP host so nothing issues new writes during shutdown. */
   async function dispose(): Promise<void> {
     try {
       runtime.stopAll();
     } catch (error) {
       console.error('[IPC dispose] stopping agent runs failed', error);
+    }
+    try {
+      connections.dispose();
+    } catch (error) {
+      console.error('[IPC dispose] stopping provider apps failed', error);
     }
     try {
       await mcp.stop();
@@ -140,13 +115,15 @@ export function createAgentHandlers(ctx: IpcContext) {
       agentThreadStore.get(decodeAgentThreadIdInput(input, rpcContext('agentGetThread')).id),
     agentCreateThread: (_event, input: AgentThreadCreateInput) =>
       agentThreadStore.create(decodeAgentThreadCreateInput(input, rpcContext('agentCreateThread'))),
-    agentDeleteThread: (_event, input: AgentThreadIdInput) => {
+    agentDeleteThread: async (_event, input: AgentThreadIdInput) => {
       const { id } = decodeAgentThreadIdInput(input, rpcContext('agentDeleteThread'));
-      // A thread whose run is still streaming would otherwise keep writing to
-      // a file that no longer exists.
-      getAgentRuntime()?.stopGeneration(id);
+      // A thread whose run is still streaming would otherwise lose the end of
+      // its reply, and come back without it if the person restores it.
+      await getAgentRuntime()?.stopAndSettle(id);
       agentThreadStore.delete(id);
     },
+    agentRestoreThread: (_event, input: AgentThreadIdInput) =>
+      agentThreadStore.restore(decodeAgentThreadIdInput(input, rpcContext('agentRestoreThread')).id),
     agentRenameThread: (_event, input: AgentRenameThreadInput) => {
       const { id, title } = decodeAgentRenameThreadInput(input, rpcContext('agentRenameThread'));
       return agentThreadStore.rename(id, title);
@@ -157,6 +134,21 @@ export function createAgentHandlers(ctx: IpcContext) {
     },
     agentSendMessage: (_event, input: AgentSendMessageInput) =>
       requireAgentRuntime().sendMessage(decodeAgentSendMessageInput(input, rpcContext('agentSendMessage'))),
+    agentRetryMessage: (_event, input: AgentThreadIdInput) =>
+      requireAgentRuntime().retryMessage(decodeAgentThreadIdInput(input, rpcContext('agentRetryMessage'))),
+    agentAttachFiles: async (event, input: AgentAttachFilesInput) => {
+      const { paths } = decodeAgentAttachFilesInput(input, rpcContext('agentAttachFiles'));
+      if (paths) {
+        for (const filePath of paths) pathGrants.assertGranted('agent-attachment', filePath);
+        return agentAttachments.attach(paths);
+      }
+      const result = await showOpenDialogForEvent(event, {
+        title: 'Attach Files',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Documents', extensions: Object.keys(EXTRACTABLE_DOCUMENT_EXTENSIONS).map((extension) => extension.slice(1)) }],
+      });
+      return agentAttachments.attach(result.canceled ? [] : result.filePaths);
+    },
     agentStopGeneration: (_event, input: AgentThreadIdInput) => {
       requireAgentRuntime().stopGeneration(decodeAgentThreadIdInput(input, rpcContext('agentStopGeneration')).id);
     },
@@ -165,42 +157,33 @@ export function createAgentHandlers(ctx: IpcContext) {
     agentGetConfig: () => agentConfigStore.load(),
     agentUpdateConfig: (_event, update: AgentSettingsUpdate) => {
       const patch = decodeAgentConfigUpdate(update, rpcContext('agentUpdateConfig'));
-      const config = agentConfigStore.update(patch);
-      if (patch.inApp) {
-        // Runs and pending prompts belong to the previous policy. A new
-        // explicit Ask must also override any earlier “Always allow”.
-        runtime.stopAll();
-        agentGrants.clear('in-app');
-      }
-      return config;
+      return agentConfigStore.update(patch);
     },
-    agentGetCredentialStatus: () => agentCredentialStore.status(),
+    // Runs read their rules for every action, so a change reaches the next
+    // step of a run that is already going.
+    agentSetPermissions: (_event, input: AgentSetPermissionsInput) => {
+      const { ruleSet, rules } = decodeAgentSetPermissionsInput(input, rpcContext('agentSetPermissions'));
+      return agentConfigStore.setPermissions(ruleSet, rules);
+    },
+    // Asked for by Settings and the chat as they open, which is when a person
+    // may just have installed or signed in to a provider's app.
+    agentGetCredentialStatus: () => connections.statuses(true),
     agentSetCredential: (_event, input: AgentSetCredentialInput) => {
       const { provider, apiKey } = decodeAgentSetCredentialInput(input, rpcContext('agentSetCredential'));
-      agentCredentialStore.setKey(provider, apiKey);
-      agentModelCatalogs.invalidate(provider);
-      return agentCredentialStore.status();
+      return connections.setKey(provider, apiKey);
     },
-    agentDeleteCredential: (_event, input: AgentProviderInput) => {
-      const { provider } = decodeAgentProviderInput(input, rpcContext('agentDeleteCredential'));
-      agentCredentialStore.deleteKey(provider);
-      agentModelCatalogs.invalidate(provider);
-      return agentCredentialStore.status();
+    agentDeleteCredential: (_event, input: AgentProviderInput) =>
+      connections.deleteKey(decodeAgentProviderInput(input, rpcContext('agentDeleteCredential')).provider),
+    agentUseProviderApp: (_event, input: AgentUseProviderAppInput) => {
+      const { provider, use } = decodeAgentUseProviderAppInput(input, rpcContext('agentUseProviderApp'));
+      return connections.useApp(provider, use);
     },
-    agentListModels: (_event, input: AgentListModelsInput) => {
-      const { provider, baseUrl, refresh } = decodeAgentListModelsInput(input, rpcContext('agentListModels'));
-      const effectiveBaseUrl = baseUrl === undefined ? agentProviderBaseUrl(agentConfigStore.load(), provider) : baseUrl;
-      const adapter = agentAdapterFor(provider, effectiveBaseUrl);
-      return agentModelCatalogs.list(provider, effectiveBaseUrl, () => adapter.listModels(), refresh);
-    },
-    agentValidateModel: (_event, input: AgentValidateModelInput) => {
-      const { provider, model, baseUrl } = decodeAgentValidateModelInput(input, rpcContext('agentValidateModel'));
-      if (provider === 'openrouter') {
-        const effectiveBaseUrl = baseUrl === undefined ? agentProviderBaseUrl(agentConfigStore.load(), provider) : baseUrl;
-        return agentModelCatalogs.validate(provider, effectiveBaseUrl, model, () => agentAdapterFor(provider, effectiveBaseUrl).listModels());
-      }
-      return agentAdapterFor(provider, baseUrl).validateModel(model);
-    },
+    agentSignInProviderApp: (_event, input: AgentProviderInput) =>
+      connections.signInApp(decodeAgentProviderInput(input, rpcContext('agentSignInProviderApp')).provider),
+    agentListModels: (_event, input: AgentListModelsInput) =>
+      connections.listModels(decodeAgentListModelsInput(input, rpcContext('agentListModels'))),
+    agentValidateModel: (_event, input: AgentValidateModelInput) =>
+      connections.validateModel(decodeAgentValidateModelInput(input, rpcContext('agentValidateModel'))),
 
     // --- Agent filesystem grants -------------------------------------------
     // A granted root is the standing equivalent of a file picker: it is what
@@ -274,65 +257,15 @@ export function createAgentHandlers(ctx: IpcContext) {
     },
 
     // --- MCP host ----------------------------------------------------------
-    // Client records are config, not transport, so they are maintained here
-    // rather than inside `AgentMcpServiceLike`: a user can add and revoke
-    // clients with the server switched off, and switching it on never has to
-    // reconcile two sources of truth.
-    agentGetMcpStatus: () => mcpStatus(),
-    agentSetMcpEnabled: async (_event, input: AgentMcpEnabledInput) => {
-      const { enabled } = decodeAgentMcpEnabledInput(input, rpcContext('agentSetMcpEnabled'));
-      agentConfigStore.update({ mcp: { enabled } });
-      if (enabled) await getAgentMcpService()?.start();
-      else await getAgentMcpService()?.stop();
-      return mcpStatus();
+    agentGetMcpStatus: () => mcp.status(),
+    agentSetMcpEnabled: (_event, input: AgentMcpEnabledInput) =>
+      mcp.setEnabled(decodeAgentMcpEnabledInput(input, rpcContext('agentSetMcpEnabled')).enabled),
+    // Main writes the clipboard itself: the instruction carries the key, and
+    // the renderer never needs to hold it.
+    agentCopyMcpInstruction: async (_event, input: AgentCopyMcpInstructionInput) => {
+      await clipboard.writeText(mcp.connectInstruction(decodeAgentCopyMcpInstructionInput(input, rpcContext('agentCopyMcpInstruction')).format));
     },
-    agentCreateMcpClient: (_event, input: AgentMcpClientCreateInput): AgentMcpClientCreated => {
-      const { name, tier } = decodeAgentMcpClientCreateInput(input, rpcContext('agentCreateMcpClient'));
-      // 32 bytes of CSPRNG output. Only its SHA-256 is stored; the token
-      // itself is returned once here and never again.
-      const token = randomBytes(32).toString('base64url');
-      const client: AgentMcpClient = {
-        id: createId(),
-        name,
-        createdAt: nowIso(),
-        lastSeenAt: null,
-        // Unrestricted unless the caller chose a tier; see createDefaultAgentConfig.
-        permissions: { matrix: matrixForTier(tier ?? 'unrestricted'), showSafetyInterlock: true },
-        tokenHash: hashMcpToken(token),
-      };
-      const current = agentConfigStore.load();
-      agentConfigStore.update({ mcp: { clients: [...current.mcp.clients, client] } });
-      getAgentMcpService()?.refreshClients?.();
-      return { client, token, configSnippet: mcpConfigSnippet(token, current.mcp.port) };
-    },
-    agentRevokeMcpClient: (_event, input: AgentMcpClientIdInput) => {
-      const { clientId } = decodeAgentMcpClientIdInput(input, rpcContext('agentRevokeMcpClient'));
-      const current = agentConfigStore.load();
-      agentConfigStore.update({ mcp: { clients: current.mcp.clients.filter((client) => client.id !== clientId) } });
-      // A revoked client's standing "always allow" answers die with it.
-      mcp.cancelClientCalls(clientId);
-      agentGrants.clear(`mcp:${clientId}`);
-      getAgentMcpService()?.refreshClients?.();
-      return mcpStatus();
-    },
-    agentUpdateMcpClientPermissions: (_event, input: AgentMcpClientPermissionsInput) => {
-      const { clientId, permissions } = decodeAgentMcpClientPermissionsInput(
-        input,
-        rpcContext('agentUpdateMcpClientPermissions'),
-      );
-      const current = agentConfigStore.load();
-      if (!current.mcp.clients.some((client) => client.id === clientId)) throw new Error('Unknown MCP client');
-      agentConfigStore.update({
-        mcp: {
-          clients: current.mcp.clients.map((client) => (client.id === clientId ? { ...client, permissions } : client)),
-        },
-      });
-      // Narrowing the matrix must not leave a wider session grant standing.
-      mcp.cancelClientCalls(clientId);
-      agentGrants.clear(`mcp:${clientId}`);
-      getAgentMcpService()?.refreshClients?.();
-      return mcpStatus();
-    },
+    agentResetMcpKey: () => mcp.resetKey(),
   });
   return { handlers, dispose };
 }
