@@ -9,9 +9,10 @@ import {
   type SnapshotPatch,
 } from '@lumacast/protocol';
 import type { AppStoreState } from '../../contexts/app-store';
+import { changeRows } from './change-rows';
 
-/** Only the affected ids are needed by an agent's follow-up actions. */
-function summarizePatch(patch: SnapshotPatch): AgentChangeSummary {
+/** The affected ids are for the agent's follow-up actions, the rows for the person reading the chat. */
+function summarizePatch(before: AppSnapshot, patch: SnapshotPatch): AgentChangeSummary {
   const changed: AgentChangeSummary['changed'] = {};
   for (const [table, rows] of Object.entries(patch.upserts)) {
     if (rows?.length) changed[table] = { upserted: rows.map((row) => row.id), deleted: [] };
@@ -19,7 +20,8 @@ function summarizePatch(patch: SnapshotPatch): AgentChangeSummary {
   for (const [table, ids] of Object.entries(patch.deletes)) {
     if (ids?.length) changed[table] = { upserted: changed[table]?.upserted ?? [], deleted: [...ids] };
   }
-  return { ok: true, changed };
+  const rows = changeRows(before, patch);
+  return { ok: true, changed, ...(rows.length > 0 ? { rows } : {}) };
 }
 
 /**
@@ -48,12 +50,12 @@ export function runAgentMutation(
 
     if (isRecord(result) && typeof result.itemId === 'string' && isSnapshotPatch(result.patch)) {
       return {
-        result: { ...summarizePatch(result.patch), itemId: result.itemId },
+        result: { ...summarizePatch(current, result.patch), itemId: result.itemId },
         change: { kind: 'patch', patch: result.patch },
       };
     }
     if (isSnapshotPatch(result)) {
-      return { result: summarizePatch(result), change: { kind: 'patch', patch: result } };
+      return { result: summarizePatch(current, result), change: { kind: 'patch', patch: result } };
     }
     // Non-project actions such as clipboard writes leave undo history alone.
     return { result };

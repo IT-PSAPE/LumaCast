@@ -1,13 +1,12 @@
 import { useAgentActionDispatcher } from './use-agent-action-dispatcher';
-import { AgentPermissionDialog } from '../../features/agent';
 
 /**
- * Mount point for the agent action dispatcher. Renders nothing of its own; it
- * exists because the dispatcher is a hook and the permission prompt it queues
- * needs somewhere in the tree to appear. Mounted once, in `App.tsx`, inside
- * every provider the executors reach.
+ * Mount point for the agent action dispatcher, which is a hook. Renders
+ * nothing: a request that needs an answer appears in the chat, under the step
+ * that asked. Mounted once, in `App.tsx`, inside every provider the executors
+ * reach.
  */
 export function AgentActionDispatcher() {
   useAgentActionDispatcher();
-  return <AgentPermissionDialog />;
+  return null;
 }

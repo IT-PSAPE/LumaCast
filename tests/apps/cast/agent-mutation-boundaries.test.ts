@@ -1,6 +1,7 @@
 import { decodeActionParams, SNAPSHOT_TABLE_KEYS, type AppSnapshot, type MainApi, type SnapshotPatch } from '@lumacast/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { runAgentMutation } from '../../../apps/cast/renderer/application/agent/agent-mutation';
+import { changeRows } from '../../../apps/cast/renderer/application/agent/change-rows';
 import { resolveAssetIdReferences, UnknownMediaAssetError } from '../../../apps/cast/renderer/application/agent/asset-id-resolution';
 import { invokeRpc } from '../../../apps/cast/renderer/application/agent/rpc-invokers';
 import type { AppStoreState } from '../../../apps/cast/renderer/contexts/app-store';
@@ -37,6 +38,7 @@ describe('agent mutation boundaries', () => {
     const invoke = vi.fn(async () => ({ itemId: 'item', patch }));
     expect(await runAgentMutation(s.cast, 'playlist.rename', 'turn', invoke)).toEqual({
       ok: true, itemId: 'item', changed: { playlists: { upserted: ['playlist'], deleted: ['old'] } },
+      rows: [{ label: 'Name', before: 'Current', after: 'Renamed' }],
     });
     expect(invoke).toHaveBeenCalledWith(s.current);
     expect(s.changes).toEqual([{ kind: 'patch', patch }]);
@@ -63,6 +65,46 @@ describe('agent mutation boundaries', () => {
     expect(await runAgentMutation(s.cast, 'clipboard.write', null, async () => ({ copied: true }))).toEqual({ copied: true });
     await expect(runAgentMutation(s.cast, 'playlist.rename', null, async () => { throw new Error('RPC failed'); })).rejects.toThrow('RPC failed');
     expect(s.changes).toEqual([undefined, undefined]);
+  });
+});
+
+describe('what a change looks like to a person', () => {
+  const before = {
+    ...snapshot('Sunday'),
+    lyrics: [{ id: 'song', title: 'Morning Light' }],
+    slides: [{ id: 's1', order: 0, lyricId: 'song' }, { id: 's2', order: 1, lyricId: 'song' }],
+    slideElements: [
+      { id: 'e1', slideId: 's1', type: 'text', payload: { text: 'First line\nTeh sun is rising' } },
+      { id: 'e2', slideId: 's2', type: 'text', payload: { text: 'Second' } },
+    ],
+  } as unknown as AppSnapshot;
+  const patch = (upserts: object, deletes: object = {}) => ({ version: 1, upserts, deletes }) as unknown as SnapshotPatch;
+  const element = (index: number, payload: object) => ({ ...before.slideElements[index], payload });
+
+  it('shows only the line that changed, in slide order, and skips what kept its text', () => {
+    expect(changeRows(before, patch({ slideElements: [
+      element(1, { text: 'Second verse' }), element(0, { text: 'First line\nThe sun is rising' }),
+    ] }))).toEqual([
+      { label: 'Slide 1', before: 'Teh sun is rising', after: 'The sun is rising' },
+      { label: 'Slide 2', before: 'Second', after: 'Second verse' },
+    ]);
+    expect(changeRows(before, patch({ slideElements: [element(1, { text: 'Second', visible: false })] }))).toEqual([]);
+  });
+
+  it('names what was created or deleted once, without the slides that came or went with it', () => {
+    expect(changeRows(before, patch({
+      lyrics: [{ id: 'new', title: 'New Song' }], slides: [{ id: 'n1', order: 0, lyricId: 'new' }, { id: 's3', order: 2, lyricId: 'song' }],
+    }))).toEqual([{ label: 'New Song' }, { label: 'Slide 3' }]);
+    expect(changeRows(before, patch({}, { lyrics: ['song'], slides: ['s1', 's2'] }))).toEqual([{ label: 'Morning Light' }]);
+    expect(changeRows(before, patch({}, { slides: ['s2'] }))).toEqual([{ label: 'Slide 2' }]);
+  });
+
+  it('stays small and never fails a change that has been made', () => {
+    const playlists = Array.from({ length: 30 }, (_, index) => ({ id: `p${index}`, name: 'x'.repeat(200) }));
+    const rows = changeRows(before, patch({ playlists }));
+    expect(rows).toHaveLength(12);
+    expect(rows[0].label).toHaveLength(80);
+    expect(changeRows(before, { version: 1 } as unknown as SnapshotPatch)).toEqual([]);
   });
 });
 

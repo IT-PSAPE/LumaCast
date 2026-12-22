@@ -83,7 +83,11 @@ describe('agent mutations in Cast history', () => {
     });
     await Promise.all([before, agent, after]);
     expect(events).toEqual(['first', 'First', 'Agent']);
-    expect(await agent).toEqual({ ok: true, changed: { playlists: { upserted: ['playlist'], deleted: [] } } });
+    expect(await agent).toEqual({
+      ok: true,
+      changed: { playlists: { upserted: ['playlist'], deleted: [] } },
+      rows: [{ label: 'Name', before: 'First', after: 'Agent' }],
+    });
     expect(name()).toBe('Last');
     await cast.undo();
     expect(name()).toBe('Agent');
@@ -123,12 +127,12 @@ describe('agent mutations in Cast history', () => {
     expect(name()).toBe('A');
   });
 
-  it('applies item results and returns their ids without echoing rows', async () => {
+  it('applies item results and returns their ids and names without echoing whole records', async () => {
     const { cast, state } = await setup();
     const item = { id: 'new', title: 'Deck', order: 0, createdAt: '', updatedAt: '' };
     const patch = { version: 2, upserts: { presentations: [item] }, deletes: {} };
     const result = await runAgentMutation(cast, 'item.create', null, async () => ({ itemId: 'new', patch }));
-    expect(result).toEqual({ ok: true, itemId: 'new', changed: { presentations: { upserted: ['new'], deleted: [] } } });
+    expect(result).toEqual({ ok: true, itemId: 'new', changed: { presentations: { upserted: ['new'], deleted: [] } }, rows: [{ label: 'Deck' }] });
     expect(state().snapshot?.presentations).toEqual([item]);
   });
 
