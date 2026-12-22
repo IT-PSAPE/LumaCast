@@ -5,6 +5,7 @@ import type { MediaDerivativeService } from '../media-derivatives';
 import type { MediaLibraryService } from '../media-library';
 import type { PathGrantRegistry } from '../path-grants';
 import type { RecoveryStateStore } from '../recovery-state';
+import type { SessionHostOptions } from '../session/project/start-sessions';
 import type { PersistenceServiceLike } from '../persistence/persistence-service-proxy';
 
 export interface IpcOptions {
@@ -19,6 +20,8 @@ export interface IpcOptions {
   pathGrants?: PathGrantRegistry;
   /** The folder the stream runtime records to, or null while it is not started. Lets the status bar show its free space. */
   getRecordingDirectory?: () => string | null;
+  /** What multi-operator sessions need from the app. Without it they are unavailable. */
+  session?: SessionHostOptions;
 }
 
 /** Shared services and helpers every domain module receives from `registerIpcHandlers`. */

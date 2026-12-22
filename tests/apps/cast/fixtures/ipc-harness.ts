@@ -48,6 +48,7 @@ export function createIpcWindow(url = 'http://127.0.0.1:5173/') {
     mainFrame: frame,
     getURL: () => url,
     isDestroyed: vi.fn(() => false),
+    on: vi.fn(),
     send: vi.fn(),
   };
   const window = { webContents: sender, isDestroyed: vi.fn(() => false) };

@@ -12,6 +12,11 @@ export const PATH_GRANT_CHANNELS = {
   grantDroppedPath: 'cast:path-grants:dropped',
 } as const;
 
+export const SESSION_CHANNELS = {
+  /** The window's answer to a session event that came with a number: another project is open now. */
+  projectChangeHeard: 'cast:session:project-change-heard',
+} as const;
+
 export const STREAM_CHANNELS = {
   /** Starts the stream runtime in main. Resolves once its IPC handlers exist. */
   start: 'cast:stream:start',

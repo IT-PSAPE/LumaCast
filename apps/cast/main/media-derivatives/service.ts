@@ -50,6 +50,15 @@ export class MediaDerivativeService {
     return attachDerivativesToResult(result, (asset) => this.attachToAsset(asset));
   }
 
+  /** Lets running work finish and drops the rest, so the repository beneath can change. */
+  pause(): Promise<void> {
+    return this.#scheduler.pause();
+  }
+
+  resume(): void {
+    this.#scheduler.resume();
+  }
+
   schedule(assetId: string): void {
     this.scheduleBatch([assetId]);
   }

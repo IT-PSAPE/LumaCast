@@ -7,7 +7,7 @@ import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol
 import { createApplicationMenu } from './application-menu';
 import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { createWorkbenchWebPreferences } from './web-preferences';
-import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
+import { disposeIpcHandlers, fetchSessionMedia, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
 import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
 import { createOutputDisplays } from './output-displays';
@@ -28,7 +28,7 @@ import {
   createForbiddenResponse,
   createNotFoundResponse,
   describeUrlSchemeForLogging,
-  fetchLocalFileResponse,
+  fetchMediaResponse,
   getDevServerUrl,
   isApprovedExternalUrl,
   isTrustedWebContentsUrl,
@@ -461,7 +461,7 @@ app.whenReady().then(() => {
       return createForbiddenResponse();
     }
 
-    return fetchLocalFileResponse(resolved.filePath, request).catch((error: unknown) => {
+    return fetchMediaResponse(resolved.filePath, request, fetchSessionMedia).catch((error: unknown) => {
       console.error('[cast-media] Failed to fetch local media', error);
       return createNotFoundResponse();
     });
@@ -531,6 +531,20 @@ app.whenReady().then(() => {
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
         saveNdiOutputConfigs: (configs) => ndiConfigStore.save(configs),
         getRecordingDirectory: () => streamHost.recordingDirectory(),
+        session: {
+          openDatabase: (dbPath, onFatal) => new PersistenceServiceProxy({
+            transport: forkPersistenceHost(path.join(__dirname, 'persistence-host.js')),
+            repositoryOptions: { dbPath, userDataPath, documentsPath: documentsDataDir, seed: false },
+            onFatal,
+          }),
+          isBroadcasting: () => {
+            const { streamOutputs, recordings } = streamHost.liveActivity();
+            return streamOutputs > 0 || recordings > 0;
+          },
+          onFollowHost: () => {
+            void streamHost.teardown().catch((error: unknown) => reportStreamTeardownError(error, true));
+          },
+        },
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy
             ? ndiService.createFrameTransport(name)

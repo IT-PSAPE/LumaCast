@@ -14,6 +14,7 @@ import {
   type ManagedMediaFailure,
   type ManagedMediaUse,
 } from './media-capability';
+import { mediaLibraryFileNameOfPath } from './media-source-path';
 
 /** The only remote entry the app may load, and only in an unpackaged build. */
 export function getDevServerUrl(): string | null {
@@ -288,11 +289,31 @@ function buildEntityTag(stats: fs.Stats): string {
   return `W/"${stats.size}-${Math.trunc(stats.mtimeMs)}"`;
 }
 
-function buildLocalFileHeaders(stats: fs.Stats, contentType: string) {
+const MEDIA_CACHE_HEADERS = {
+  'accept-ranges': 'bytes',
+  'cache-control': 'private, max-age=0, must-revalidate',
+} as const;
+
+interface MediaFileHeaders extends Record<string, string> {
+  'content-type': string;
+  etag: string;
+}
+
+/**
+ * A library file is named after its contents, so its name is its version. In a session the
+ * same file can come from the host first and from this disk a moment later: a player that
+ * asks for the next range must not take that for a different file, so neither answer has a date.
+ */
+function buildLibraryFileHeaders(fileName: string): MediaFileHeaders {
+  return { ...MEDIA_CACHE_HEADERS, 'content-type': guessContentType(fileName), etag: `"${fileName.slice(0, 64)}"` };
+}
+
+function buildLocalFileHeaders(filePath: string, stats: fs.Stats): MediaFileHeaders {
+  const libraryFile = mediaLibraryFileNameOfPath(filePath);
+  if (libraryFile) return buildLibraryFileHeaders(libraryFile);
   return {
-    'accept-ranges': 'bytes',
-    'cache-control': 'private, max-age=0, must-revalidate',
-    'content-type': contentType,
+    ...MEDIA_CACHE_HEADERS,
+    'content-type': guessContentType(filePath),
     etag: buildEntityTag(stats),
     'last-modified': stats.mtime.toUTCString(),
   };
@@ -307,11 +328,12 @@ function requestMatchesIfNoneMatch(request: CastMediaRequest | undefined, etag: 
     .some((value) => value === '*' || value === etag);
 }
 
-function requestAllowsRange(request: CastMediaRequest | undefined, etag: string, lastModified: string): boolean {
+function requestAllowsRange(request: CastMediaRequest | undefined, etag: string, lastModified: string | undefined): boolean {
   const ifRange = request ? readHeaderValue(request, 'if-range') : null;
   if (!ifRange) return true;
   if (ifRange.startsWith('W/')) return false;
   if (ifRange === etag || ifRange === lastModified) return true;
+  if (!lastModified) return false;
   const parsed = Date.parse(ifRange);
   if (Number.isNaN(parsed)) return false;
   return parsed >= Date.parse(lastModified);
@@ -321,8 +343,7 @@ export async function fetchLocalFileResponse(filePath: string, request?: CastMed
   const range = request ? readHeaderValue(request, 'range') : null;
   const method = request?.method ?? 'GET';
   const stats = await statLocalFile(filePath);
-  const contentType = guessContentType(filePath);
-  const baseHeaders = buildLocalFileHeaders(stats, contentType);
+  const baseHeaders = buildLocalFileHeaders(filePath, stats);
 
   if (requestMatchesIfNoneMatch(request, baseHeaders.etag)) {
     return withCorsHeaders(new Response(null, {
@@ -386,4 +407,38 @@ export async function fetchLocalFileResponse(filePath: string, request?: CastMed
     next.headers.set(name, value);
   }
   return next;
+}
+
+/** Gets a library file this machine does not have yet from another machine in the session. */
+export type FetchMissingMedia = (
+  fileName: string,
+  request: { method: 'GET' | 'HEAD'; range: string | null },
+) => Promise<Response | null>;
+
+/** Like `fetchLocalFileResponse`, but plays a library file that is still being copied straight from the host. */
+export async function fetchMediaResponse(filePath: string, request: CastMediaRequest, fetchMissing: FetchMissingMedia): Promise<Response> {
+  try {
+    return await fetchLocalFileResponse(filePath, request);
+  } catch (error) {
+    const fileName = mediaLibraryFileNameOfPath(filePath);
+    if (!fileName || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+
+    const headers = buildLibraryFileHeaders(fileName);
+    if (requestMatchesIfNoneMatch(request, headers.etag)) {
+      return withCorsHeaders(new Response(null, { status: 304, headers }));
+    }
+    const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+    const range = method === 'GET' && requestAllowsRange(request, headers.etag, undefined) ? readHeaderValue(request, 'range') : null;
+    const remote = await fetchMissing(fileName, { method, range });
+    if (!remote) throw error;
+    if (remote.status !== 200 && remote.status !== 206 && remote.status !== 416) {
+      await remote.body?.cancel().catch(() => {});
+      throw error;
+    }
+    for (const name of ['content-length', 'content-range']) {
+      const value = remote.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    return withCorsHeaders(new Response(method === 'HEAD' || remote.status === 416 ? null : remote.body, { status: remote.status, headers }));
+  }
 }

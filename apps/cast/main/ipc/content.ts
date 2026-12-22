@@ -10,7 +10,7 @@ const orderArg = { name: 'newOrder', kind: 'number' } as const;
 const directionArg = { name: 'direction', kind: 'enum', values: RPC_MOVE_DIRECTIONS } as const;
 const themeTypeArg = { name: 'themeType', kind: 'enum', values: THEME_OWNER_TYPES } as const;
 
-export function createContentHandlers(ctx: IpcContext) {
+export function createContentHandlers(ctx: Pick<IpcContext, 'repo'>) {
   const { repo } = ctx;
   return {
     ...repoHandlers(repo, {

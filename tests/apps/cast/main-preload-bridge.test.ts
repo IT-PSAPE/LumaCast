@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import {
   AGENT_ACTION_EVENTS, APP_MENU_EVENTS, IPC, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_AUDIO_TRANSPORT_VERSION,
   NDI_AUDIO_TRANSPORT_WINDOW_MESSAGE, NDI_FRAME_TRANSPORT_PORT_CHANNEL, NDI_FRAME_TRANSPORT_VERSION,
-  NDI_FRAME_TRANSPORT_WINDOW_MESSAGE, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, type MainApi,
+  NDI_FRAME_TRANSPORT_WINDOW_MESSAGE, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, SESSION_EVENTS, type MainApi,
 } from '@lumacast/protocol';
-import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS } from '../../../apps/cast/main/bridge-channels';
+import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS, STREAM_CHANNELS } from '../../../apps/cast/main/bridge-channels';
 import type { LiveRecoveryState, RecoveryInfo } from '../../../apps/cast/main/recovery-state';
 import type { OutputDisplay } from '../../../apps/cast/main/bridge-channels';
 
@@ -114,6 +114,25 @@ describe('cast preload bridge', () => {
         name: 'stage', buffer, width: 2, height: 1, telemetry: { attemptId: 'attempt', rendererSendAtMs: 1234 },
       });
     } finally { now.mockRestore(); }
+  });
+
+  it('answers a session event that comes with a number, before the page hears of it', () => {
+    const heard: string[] = [];
+    fake.send.mockImplementation(() => { heard.push('answer'); });
+    const stop = [api.onSessionProject(() => { heard.push('page'); }), api.onSessionState(() => { heard.push('page'); })];
+    try {
+      emit(SESSION_EVENTS.state, [], { phase: 'off' });
+      emit(SESSION_EVENTS.project, [], { kind: 'patch' });
+      expect(fake.send).not.toHaveBeenCalled();
+      heard.length = 0;
+      emit(SESSION_EVENTS.project, [], { kind: 'reset' }, 7);
+      emit(SESSION_EVENTS.state, [], { phase: 'off' }, 8);
+      expect(heard).toEqual(['answer', 'page', 'answer', 'page']);
+      expect(fake.send.mock.calls).toEqual([[SESSION_CHANNELS.projectChangeHeard, 7], [SESSION_CHANNELS.projectChangeHeard, 8]]);
+    } finally {
+      fake.send.mockReset();
+      for (const each of stop) each();
+    }
   });
 
   it('subscribes and unsubscribes events, including persistence registration', () => {

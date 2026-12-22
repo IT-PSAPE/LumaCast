@@ -1,8 +1,13 @@
+import { SESSION_CHANNELS } from '../bridge-channels';
 import { maskManagedMediaResult } from '../media-capability';
+import { MediaAdoption } from '../media-adoption';
 import { MediaDerivativeService } from '../media-derivatives';
 import { MediaLibraryService } from '../media-library';
 import { type PersistenceServiceLike } from '../persistence/persistence-service-proxy';
-import { assertTrustedIpcSender } from '../security';
+import { type FetchMissingMedia, assertTrustedIpcSender } from '../security';
+import { ProjectRouter } from '../session/project/project-router';
+import { type Sessions, startSessions } from '../session/project/start-sessions';
+import { WindowProjects } from '../session/project/window-projects';
 import { createAgentHandlers } from './agent';
 import { type IpcContext, type IpcOptions } from './context';
 import { createAutomationHandlers } from './automation';
@@ -10,6 +15,7 @@ import { createContentHandlers } from './content';
 import { createMediaHandlers } from './media';
 import { createNdiHandlers, registerNdiChannels } from './ndi';
 import { createProjectHandlers } from './project';
+import { createSessionHandlers } from './session';
 import { createShellHandlers } from './shell';
 import { registerRendererBridgeChannels } from './renderer-bridge';
 import { workbenchReloadHandlers } from '../stream/workbench-reload';
@@ -25,16 +31,29 @@ export { getAgentActionBroker, getAgentMcpService, getAgentRuntime, setAgentMcpS
 const SNAPSHOT_HEARTBEAT_INTERVAL_MS = 5_000;
 
 let disposeAgent: (() => Promise<void>) | null = null;
+let sessions: Sessions | null = null;
 
 /**
- * Stops producers of new writes (agent runs, MCP host). Called from the
- * `before-quit` path before persistence is drained and destroyed.
+ * Stops producers of new writes (agent runs, MCP host, other machines in a
+ * session). Called from the `before-quit` path before persistence is drained
+ * and destroyed; a session copy has its own database, which is closed here.
  */
 export async function disposeIpcHandlers(): Promise<void> {
   const dispose = disposeAgent;
+  const openSessions = sessions;
   disposeAgent = null;
-  await dispose?.();
+  sessions = null;
+  try {
+    await dispose?.();
+  } finally {
+    await openSessions?.dispose();
+  }
 }
+
+/** A library file that is not on this machine yet, from another machine in the session. */
+export const fetchSessionMedia: FetchMissingMedia = async (fileName, request) => (
+  sessions?.service.fetchMedia(fileName, request) ?? null
+);
 
 export const registerIpcHandlers = (
   repository: PersistenceServiceLike,
@@ -43,8 +62,10 @@ export const registerIpcHandlers = (
   options: IpcOptions = {},
 ): void => {
   const mediaLibrary = new MediaLibraryService(app.getPath('userData'));
-  const repo = mediaLibrary.coordinateRepository(repository);
-  const mediaDerivatives = new MediaDerivativeService(repo, app.getPath('userData'));
+  const router = new ProjectRouter(repository);
+  const repo = mediaLibrary.coordinateRepository(router.repository);
+  const backgroundRepo = mediaLibrary.coordinateRepository(router.background);
+  const mediaDerivatives = new MediaDerivativeService(backgroundRepo, app.getPath('userData'));
 
   function reportPersistenceProgress(progress: PersistenceProgress): void {
     try {
@@ -147,6 +168,17 @@ export const registerIpcHandlers = (
     return !window || window.isDestroyed();
   }
 
+  const adoption = new MediaAdoption({
+    mediaLibrary,
+    mediaDerivatives,
+    repo: backgroundRepo,
+    isWindowGone: isMainWindowGone,
+    onProgress: (progress) => {
+      const window = getMainWindow();
+      if (!window || window.isDestroyed()) return;
+      window.webContents.send(MEDIA_LIBRARY_EVENTS.progress, maskManagedMediaResult(progress));
+    },
+  });
   let mediaLibraryAdoptionStarted = false;
 
   ipcMain.on(PERSISTENCE_CHANNELS.subscribe, (event) => {
@@ -164,35 +196,7 @@ export const registerIpcHandlers = (
       // window subscribing (or a second subscribe call) must not restart it.
       if (!mediaLibraryAdoptionStarted) {
         mediaLibraryAdoptionStarted = true;
-        void (async () => {
-          try {
-            await mediaLibrary.adoptExistingAssets(repo, {
-              onProgress: (progress) => {
-                const window = getMainWindow();
-                if (!window || window.isDestroyed()) return;
-                window.webContents.send(MEDIA_LIBRARY_EVENTS.progress, maskManagedMediaResult(progress));
-              },
-              isCancelled: isMainWindowGone,
-            });
-          } catch (error) {
-            // A failed adoption pass must never take down the app; the assets
-            // it would have adopted simply stay on their original paths.
-            console.error('[MediaLibrary] Background adoption pass failed', error);
-          }
-
-          // Legacy projects and cleared caches have no derivative manifest.
-          // Queue every current asset after adoption so any repointed source
-          // is fingerprinted at its final managed-library location. The
-          // derivative service deduplicates work and admits at most three
-          // background jobs at a time.
-          if (isMainWindowGone()) return;
-          try {
-            const snapshot = await repo.getSnapshot();
-            mediaDerivatives.scheduleBatch(snapshot.mediaAssets.map((asset) => asset.id));
-          } catch (error) {
-            console.error('[MediaDerivatives] Background startup backfill failed', error);
-          }
-        })();
+        adoption.start();
       }
     } catch (error) {
       console.error(`[IPC ${PERSISTENCE_CHANNELS.subscribe}]`, error);
@@ -204,6 +208,18 @@ export const registerIpcHandlers = (
   // That assignment is where the compile-time completeness guarantee lives:
   // remove an entry, misspell one, or add one that isn't in the canonical
 
+  const windows = options.session ? new WindowProjects(router, getMainWindow) : null;
+  if (options.session && windows) {
+    sessions = startSessions({ ...options.session, userDataPath: app.getPath('userData'), router, windows, adoption, context: ctx });
+    ipcMain.on(SESSION_CHANNELS.projectChangeHeard, (event, change: unknown) => {
+      try {
+        assertTrustedIpcSender(event);
+        windows.answer(event.sender, change);
+      } catch (error) {
+        console.error(`[IPC ${SESSION_CHANNELS.projectChangeHeard}]`, error);
+      }
+    });
+  }
   const agent = createAgentHandlers(ctx);
   disposeAgent = agent.dispose;
   // Every operation is authored in exactly one domain module. Assigning the
@@ -217,6 +233,12 @@ export const registerIpcHandlers = (
     ...createMediaHandlers(ctx),
     ...createNdiHandlers(ctx),
     ...agent.handlers,
+    ...createSessionHandlers(sessions?.service ?? null),
   };
-  registerRpcHandlers(rpcHandlers, pathGrants, (result) => mediaDerivatives.attachToResult(result));
+  registerRpcHandlers(
+    rpcHandlers,
+    pathGrants,
+    (result) => mediaDerivatives.attachToResult(result),
+    windows ? (contents, operation, work) => windows.run(contents, operation, work) : undefined,
+  );
 };

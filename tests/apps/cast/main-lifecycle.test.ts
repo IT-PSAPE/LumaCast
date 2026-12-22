@@ -127,7 +127,9 @@ async function start(options: {
   vi.doMock('../../../apps/cast/main/application-menu', () => ({ createApplicationMenu: vi.fn() }));
   const register = vi.fn<typeof registerIpcHandlers>();
   const dispose = vi.fn(async () => {});
-  vi.doMock('../../../apps/cast/main/ipc', () => ({ registerIpcHandlers: register, disposeIpcHandlers: dispose }));
+  vi.doMock('../../../apps/cast/main/ipc', () => ({
+    registerIpcHandlers: register, disposeIpcHandlers: dispose, fetchSessionMedia: async () => null,
+  }));
   const ndi = {
     destroy: vi.fn(), setOutputEnabled: vi.fn(), getOutputState: () => ({ audience: true, stage: false }),
     createFrameTransport: vi.fn(), createAudioTransport: vi.fn(),

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
-import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type MainApi, type NdiFrameTelemetry, type NdiOutputName, type PersistenceProgress, type RpcSurface } from '@lumacast/protocol';
+import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SESSION_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type MainApi, type NdiFrameTelemetry, type NdiOutputName, type PersistenceProgress, type RpcSurface } from '@lumacast/protocol';
 import { createStreamApi, type StreamShortcutProfile } from '@lumacast/stream-model';
-import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
+import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 
 // Every request/response operation is forwarded by name to its `IPC` channel; `IPC` stays the explicit allow-list,
@@ -16,6 +16,14 @@ const subscribe = <T>(channel: string) => (callback: (payload: T) => void) => {
   ipcRenderer.on(channel, handler);
   return () => { ipcRenderer.removeListener(channel, handler); };
 };
+
+// Main refuses what the window sent before it heard that another project is open. The answer keeps its
+// place among the window's other messages, so main can tell them from what comes after.
+for (const channel of [SESSION_EVENTS.state, SESSION_EVENTS.project]) {
+  ipcRenderer.on(channel, (_event: IpcRendererEvent, _payload: unknown, change?: number) => {
+    if (change !== undefined) ipcRenderer.send(SESSION_CHANNELS.projectChangeHeard, change);
+  });
+}
 
 ipcRenderer.on(NDI_FRAME_TRANSPORT_PORT_CHANNEL, (event, announcement: unknown) => {
   const [port] = event.ports;
@@ -94,6 +102,13 @@ const api = {
   onAgentActionCancelled: subscribe(AGENT_ACTION_EVENTS.cancelled),
   onAgentThreadEvent: subscribe(AGENT_EVENTS.threadEvent),
   onAgentMcpStatus: subscribe(AGENT_EVENTS.mcpStatus),
+  onSessionState: subscribe(SESSION_EVENTS.state),
+  onSessionLive: subscribe(SESSION_EVENTS.live),
+  onSessionProject: subscribe(SESSION_EVENTS.project),
+  onSessionPerform: subscribe(SESSION_EVENTS.perform),
+  onSessionStream: subscribe(SESSION_EVENTS.stream),
+  onSessionStreamFrame: subscribe(SESSION_EVENTS.streamFrame),
+  onSessionStreamWatched: subscribe(SESSION_EVENTS.streamWatched),
 } satisfies MainApi;
 
 // Cast-local additions outside the shared MainApi contract.

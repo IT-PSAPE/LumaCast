@@ -31,6 +31,7 @@ import {
  */
 export class MediaLibraryService {
   private readonly directory: string;
+  private claims: MediaLibraryClaims | null = null;
   private ensured = false;
   private tempCounter = 0;
   private readonly access = new MediaLibraryAccess();
@@ -56,6 +57,56 @@ export class MediaLibraryService {
   /** Adopt and commit under one shared lease, using the supplied repository. */
   withRepository<T extends object, R>(repository: T, operation: (original: T) => Promise<R>): Promise<R> {
     return this.access.withRepository(repository, operation);
+  }
+
+  /** Nothing that uses the library or the repository overlaps `operation`. */
+  exclusively<R>(operation: () => Promise<R>): Promise<R> {
+    return this.access.exclusive(operation);
+  }
+
+  /** Lets something besides the open project keep files, or keep reclaiming off for now. */
+  claimFiles(claims: MediaLibraryClaims): void {
+    this.claims = claims;
+  }
+
+  /** Absolute path of a library file, or null when the name is not one or the file is not here. */
+  async file(fileName: string): Promise<string | null> {
+    if (!LIBRARY_FILE_NAME_PATTERN.test(fileName)) return null;
+    const target = path.join(this.directory, fileName);
+    const stats = await fs.promises.stat(target).catch(() => null);
+    return stats?.isFile() ? target : null;
+  }
+
+  /**
+   * Writes a library file that arrives from another machine. It only gets its
+   * name once its bytes are what the name says, so a broken transfer is never
+   * mistaken for the file.
+   */
+  async receive(fileName: string, body: AsyncIterable<Uint8Array>, limitBytes: number): Promise<void> {
+    if (!LIBRARY_FILE_NAME_PATTERN.test(fileName)) throw new Error('This is not a media library file.');
+    await this.ensureDirectory();
+    const target = path.join(this.directory, fileName);
+    const temporary = this.temporaryName(target);
+    const file = await fs.promises.open(temporary, 'wx');
+    try {
+      const hash = createHash('sha256');
+      let size = 0;
+      try {
+        for await (const chunk of body) {
+          size += chunk.byteLength;
+          if (size > limitBytes) throw new Error('This file is too large.');
+          hash.update(chunk);
+          await file.appendFile(chunk);
+        }
+      } finally {
+        await file.close();
+      }
+      if (hash.digest('hex') !== fileName.slice(0, 64)) throw new Error('The file did not arrive intact.');
+      await fs.promises.rename(temporary, target);
+    } catch (error) {
+      await fs.promises.rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
   /**
@@ -183,11 +234,16 @@ export class MediaLibraryService {
    * which the missing-media state then reports truthfully.
    */
   async reclaim(repo: MediaLibraryReclaimRepository): Promise<MediaLibraryReclaimResult> {
-    return this.access.exclusive(() => this.reclaimExclusive(this.access.originalRepository(repo)));
+    return this.access.exclusive(async () => {
+      const blocked = this.claims?.reclaimBlockedBy();
+      if (blocked) throw new Error(blocked);
+      return this.reclaimExclusive(this.access.originalRepository(repo));
+    });
   }
 
   private async reclaimExclusive(repo: MediaLibraryReclaimRepository): Promise<MediaLibraryReclaimResult> {
     const referenced = collectReferencedLibraryFiles(await repo.getSnapshot(), this.directory);
+    for (const fileName of await this.claims?.claimedFiles() ?? []) referenced.add(fileName);
     const entries = await fs.promises.readdir(this.directory, { withFileTypes: true }).catch(() => []);
     const result: MediaLibraryReclaimResult = { removedFiles: 0, freedBytes: 0, keptFiles: 0 };
 
@@ -221,6 +277,11 @@ export class MediaLibraryService {
     return result;
   }
 
+  private temporaryName(target: string): string {
+    this.tempCounter += 1;
+    return `${target}.${process.pid}.${this.tempCounter}${PART_SUFFIX}`;
+  }
+
   private async ensureDirectory(): Promise<void> {
     if (this.ensured) return;
     await fs.promises.mkdir(this.directory, { recursive: true });
@@ -234,8 +295,7 @@ export class MediaLibraryService {
    * proof the bytes are already there.
    */
   private async copyIntoLibrary(sourcePath: string, target: string): Promise<void> {
-    this.tempCounter += 1;
-    const temporary = `${target}.${process.pid}.${this.tempCounter}${PART_SUFFIX}`;
+    const temporary = this.temporaryName(target);
     try {
       // FICLONE makes this a copy-on-write clone on filesystems that support
       // it (APFS, Btrfs, XFS): instant, and no extra disk until one side is
@@ -265,6 +325,13 @@ export interface MediaLibraryAdoptionResult {
   unreadable: number;
   failed: number;
   cancelled: boolean;
+}
+
+export interface MediaLibraryClaims {
+  /** Why nothing may be reclaimed now, in words for the operator, or null. */
+  reclaimBlockedBy(): string | null;
+  /** Files needed by something other than the open project. */
+  claimedFiles(): Promise<Iterable<string>>;
 }
 
 export type MediaLibraryReclaimRepository = Pick<PersistenceServiceLike, 'getSnapshot'>;
