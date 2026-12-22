@@ -16,6 +16,7 @@ export * from './platform-capabilities';
 export * from './playlists';
 export * from './projector';
 export * from './recording-filename';
+export * from './remote-studio';
 export * from './scene-reference-graph';
 export * from './source-geometry';
 export * from './source-tree';

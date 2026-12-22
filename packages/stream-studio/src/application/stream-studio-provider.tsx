@@ -34,8 +34,10 @@ import { StreamStudioContext, type StreamStudioContextValue } from './stream-stu
 import { useAppCommands } from './use-app-commands';
 import { useEditorRuntimes } from './use-editor-runtimes';
 import { useNdi } from './use-ndi';
+import { useOperatorLock } from './operator-lock';
 import { useProviderOperations } from './use-provider-operations';
-import { WorkbenchProvider, type WorkbenchContextValue } from './workbench-context';
+import { WorkbenchProvider, type WorkbenchContextValue, type WorkbenchDockFeatures } from './workbench-context';
+import { RemoteStudioSourceContext, type RemoteStudioSourceValue } from '../remote/remote-studio-source';
 
 const NO_HOST_FEEDS: readonly HostFeed[] = [];
 
@@ -57,6 +59,13 @@ export interface StreamStudioProviderProps {
   runtimeStatsPolling?: 'always' | 'on-demand';
   /** The host app's own pictures, offered as sources under its name. */
   hostFeeds?: readonly HostFeed[];
+  /**
+   * Who controls this studio when it is not the operator at this machine, for example `Alex controls Stream`. While
+   * set, everything that would change what is live is refused with this text; viewing stays open.
+   */
+  lockedReason?: string | null;
+  /** Shows `lockedReason` above the controls it disables. */
+  lockNotice?: ReactNode;
   children: ReactNode;
 }
 
@@ -70,7 +79,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -141,7 +150,9 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       streaming.setStreamDialogOpen(false);
     },
   });
-  const { project, setProjectValue, allSources, projectRef } = workspace;
+  const { project, allSources, projectRef } = workspace;
+  const lock = useOperatorLock({ reason: lockedReason, setProjectValue: workspace.setProjectValue, setActionError });
+  const { setProjectValue } = lock;
   const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
 
   const playlists = usePlaylists({ project, setProjectValue });
@@ -195,14 +206,15 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
     closeSourceMenu: () => sources.setSourceMenuOpen(false),
     addToActiveScene: (source) => sources.addToActiveScene(source),
-    updateSource: (sourceId, update) => {
+    // Capture keeps the project in step with the devices it holds, whoever controls the studio.
+    updateSource: (sourceId, update) => lock.runInternal(() => {
       const originId = runtimeSourcesRef.current.find((source) => source.id === sourceId)?.originSourceId ?? sourceId;
       sources.updateSource(originId, (current) => {
         const updated = { ...update(current) } as typeof current & { originSourceId?: string };
         delete updated.originSourceId;
         return { ...updated, id: originId };
       });
-    },
+    }),
   });
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
@@ -228,7 +240,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const { isDragActive, ...fileDropHandlers } = useFileDrop({
     target: activeScene ? { sceneId: activeScene.id, workspaceKey } : null,
     onDropFiles: sources.addDroppedFiles,
-    disabled: working,
+    disabled: working || (lock.reason !== null && project?.studioMode === false),
   });
   const availableSlideSources = useMemo(() => slideControlSources(project, program.programProject, program.programSceneId),
     [project, program.programProject, program.programSceneId]);
@@ -246,7 +258,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const multiview = useMultiview({
     project, projectRef, programSceneId: program.programSceneId, programFrameRate: program.programProject?.output.frameRate ?? null,
-    previewOutputCanvasRef, programCanvasRef, chooseScene: scenes.chooseScene, transitionToScene: scenes.transitionToScene, setActionError,
+    previewOutputCanvasRef, programCanvasRef, chooseScene: lock.reason === null ? scenes.chooseScene : lock.refuse, transitionToScene: lock.reason === null ? scenes.transitionToScene : lock.refuse, setActionError,
     multiviewWindowOpen, setMultiviewWindowOpen, appName,
   });
 
@@ -279,6 +291,12 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   };
   const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
 
+  const ownFeatures: WorkbenchDockFeatures = {
+    workspace: { ...workspace, setProjectValue }, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists,
+  };
+  const features = lock.protect(ownFeatures, project?.studioMode !== false);
+  const startOperatorDestinations = lock.reason === null ? startSelectedDestinations : lock.refuse;
+
   const openSettings = (opener?: HTMLButtonElement | null) => {
     if (opener) settingsOpenerRef.current = opener;
     if (onOpenSettings) onOpenSettings(); else setSettingsOpen(true);
@@ -294,16 +312,15 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   };
 
   const { hotkeys, appMenus } = useAppCommands({
-    api, appName, platform, workbench, multiviewWindowOpen, setActionError, openSettings: () => openSettings(), startSelectedDestinations,
+    api, appName, platform, workbench, multiviewWindowOpen, setActionError, openSettings: () => openSettings(), startSelectedDestinations: startOperatorDestinations,
     setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled, working, hostOwnsSettings: Boolean(onOpenSettings),
-    features: { workspace, sources, scenes, multiview, recording, streaming, replayBuffer },
+    features,
   });
 
   const loaded = project && activeScene && liveScene ? { project, activeScene, liveScene } : null;
   const ready = loaded !== null;
   const workbenchContext: WorkbenchContextValue | null = loaded ? {
-    api, platform, working, workbench,
-    features: { workspace, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists },
+    api, platform, working, workbench, features, lockedReason: lock.reason, lockNotice,
     runtime: {
       project: loaded.project,
       activeScene: loaded.activeScene,
@@ -331,12 +348,12 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       openSettings: (event) => openSettings(event.currentTarget),
       hostFeeds: { label: appName, feeds: hostFeeds, onAdd: (id) => {
         const feed = hostFeeds.find((candidate) => candidate.id === id);
-        if (feed) sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
+        if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },
       openNdiInput: () => setNdiDialog('input'),
       openNdiOutput: () => setNdiDialog('output'),
       openSourceProperties,
-      startSelectedDestinations,
+      startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
       hasProviderOperations: providerOperations.hasOperations,
       setActionError,
@@ -346,6 +363,11 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       stopPreviewPlayback: previewAudition.stop,
     },
   } : null;
+
+  const remoteSource: RemoteStudioSourceValue | null = workbenchContext && {
+    ...workbenchContext, features: ownFeatures, programCanvasRef, runInternal: lock.runInternal,
+    ndiAvailable: Boolean(api.ndi), defaultNdiName: `${appName} Program`,
+  };
 
   const studio: StreamStudioContextValue = {
     api, appName, platform, ready, loadingError: workspace.loadingError, retryLoad: workspace.retryLoad,
@@ -424,7 +446,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
         <LiveFiguresProvider api={api} programCanvasRef={programCanvasRef} recording={recording} streaming={streaming}
           statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}
           frameRate={program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30}>
-          {children}
+          <RemoteStudioSourceContext.Provider value={remoteSource}>{children}</RemoteStudioSourceContext.Provider>
         </LiveFiguresProvider>
       </WorkbenchProvider>
     </StreamStudioContext.Provider>

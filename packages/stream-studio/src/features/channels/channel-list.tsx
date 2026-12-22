@@ -9,12 +9,11 @@ import { CHANNEL_ICONS } from './channel-icons';
 import { CHANNEL_LABELS, useChannelVisibility, type ChannelKind } from './channel-visibility';
 import { CustomServerChannelCard, NdiChannelCard, RecordingChannelCard, ReplayBufferChannelCard } from './local-channel-cards';
 import type { StreamSettingsPageId } from './settings-page-id';
-import { useRememberedText } from './use-remembered-text';
+import { NDI_NAME_STORAGE_KEY, useRememberedText } from './use-remembered-text';
 import { YouTubeChannelCard } from './youtube-channel-card';
 import { ZoomChannelCard } from './zoom-channel-card';
 
 const STOPPED: StreamRuntimeStatus = { state: 'stopped' };
-const NDI_NAME_STORAGE_KEY = 'lumastream.ndi-sender-name';
 
 export interface ChannelListProps {
   /** Opens the app's Settings on this page. Connect buttons open `channels`. */

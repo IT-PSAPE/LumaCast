@@ -56,7 +56,7 @@ function useMonitorModel(): MonitorModel {
  * snap guides and browser interaction they share. Put `PreviewMonitor` and/or `ProgramMonitor` inside.
  */
 export function MonitorFrame({ view, centered = false, children }: { view?: MonitorView; centered?: boolean; children: ReactNode }) {
-  const { api, features, runtime, actions } = useWorkbenchContext();
+  const { api, features, runtime, actions, lockedReason } = useWorkbenchContext();
   const monitor = useMonitorSources();
   const { sources, workspace } = features;
   const { project, activeScene, runtimeDraftProject, imageElements } = runtime;
@@ -125,7 +125,8 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   );
   const activeSceneVisibleSourceIds = getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]);
   const selectedSource = sources.selectedSource;
-  const browserInteractionSourceId = selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
+  // Clicks and keys go to the page itself, which Program can be showing.
+  const browserInteractionSourceId = !lockedReason && selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
     ? getSourceRuntimeId(selectedSource, { width: project.output.baseWidth, height: project.output.baseHeight }) : null;
   const browserInteractionControl = browserInteractionSourceId && <Tooltip content="Interact with browser · Esc to exit"><Button.Icon ref={browserInteractionButtonRef} variant="ghost" size="sm"
     label="Interact with browser" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><Cursor /></Button.Icon></Tooltip>;
@@ -133,7 +134,7 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
     setBrowserInteract(false);
     browserInteractionButtonRef.current?.focus();
   };
-  const interactionOverlay = (scene: RuntimeProject['scenes'][number]) => browserInteract && <BrowserInteractionOverlay scene={scene} output={project.output} selectedSourceId={browserInteractionSourceId}
+  const interactionOverlay = (scene: RuntimeProject['scenes'][number]) => browserInteract && !lockedReason && <BrowserInteractionOverlay scene={scene} output={project.output} selectedSourceId={browserInteractionSourceId}
     imageElements={imageElements} sendBrowserSourceInput={api.sendBrowserSourceInput} onExit={exitBrowserInteraction}
     onError={(error) => setActionError(`Browser interaction failed: ${friendlyError(error)}`)} />;
   const selection = <SelectionFrames frames={selectedSourceFrames} output={project.output} canResize={canResizeSelectedSource} primarySourceId={sources.selectedSourceId} modifierLabel={monitor.modifierLabel} />;

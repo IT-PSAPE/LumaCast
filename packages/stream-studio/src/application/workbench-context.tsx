@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent as ReactMouseEvent } from 'react';
+import { createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
 import type { MeterLevels } from '../audio/meter-levels';
 import type { RuntimeProject } from '../source/source-runtime';
@@ -80,6 +80,9 @@ export interface WorkbenchContextValue {
   api: StreamAPI;
   platform: StreamPlatform;
   working: boolean;
+  /** Who controls the studio while the operator at this machine does not; see the provider's `lockedReason`. */
+  lockedReason?: string | null;
+  lockNotice?: ReactNode;
   workbench: UseWorkbenchLayoutResult;
   features: WorkbenchDockFeatures;
   runtime: WorkbenchDockRuntime;

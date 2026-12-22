@@ -47,7 +47,8 @@ export interface ProgramControlsProps {
 
 /** Transition controls on the left and the selected source transport on the right. */
 export function ProgramControls({ studioMode, transition, media, slides }: ProgramControlsProps) {
-  const { runtime, actions } = useWorkbenchContext();
+  const { runtime, actions, lockedReason, lockNotice } = useWorkbenchContext();
+  const locked = Boolean(lockedReason);
   const previewSources = useMemo(() => runtime.visibleEditorSources.filter((source) => {
     const runtimeId = getSourceRuntimeId(source);
     return media.previewSourceIds.has(runtimeId) && runtime.previewOriginSourceIds.has(getOriginSourceId(source));
@@ -56,6 +57,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
   return (
     <>
     <Separator />
+    {locked && lockNotice}
     <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar" className="min-w-0">
       <Toolbar.Group label="Transition" className="shrink-0">
         <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
@@ -64,6 +66,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
             <Select<SceneTransitionType>
               size="sm"
               className="w-28"
+              disabled={locked}
               value={transition.type}
               onValueChange={transition.setType}
             >
@@ -78,6 +81,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
               <ColorField
                 size="sm"
                 className="w-28"
+                disabled={locked}
                 allowAlpha={false}
                 value={transition.color}
                 onValueChange={transition.setColor}
@@ -90,6 +94,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
           <NumberField
             size="sm"
             className="w-24"
+            disabled={locked}
             commitOn="change"
             min={50}
             max={5000}
@@ -100,7 +105,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
             <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">ms</span>
           </NumberField>
         </Field>
-        {studioMode && <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-md" /></Toolbar.Button>}
+        {studioMode && <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene" title="Transition scene" disabled={locked || !transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-md" /></Toolbar.Button>}
       </Toolbar.Group>
       <Toolbar.Spacer />
       <MediaControls
@@ -119,6 +124,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
         onStopPreview={actions.stopPreviewPlayback}
         resourceStatuses={media.resourceStatuses}
         onError={media.onError}
+        programLocked={locked}
         slides={slides}
       />
     </Toolbar>
