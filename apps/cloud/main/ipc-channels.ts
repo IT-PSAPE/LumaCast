@@ -22,6 +22,7 @@ export const IPC_CHANNELS = {
   checkForSelfUpdate: 'cloud-check-for-update',
   installSelfUpdate: 'cloud-install-update',
   systemFigures: 'cloud-system-figures',
+  showApplicationMenu: 'cloud-show-application-menu',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

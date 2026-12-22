@@ -45,8 +45,8 @@ export interface StreamApiPort {
 
 /**
  * Builds the `window.streamApi` object. The preload (or any host with the same channels) calls this with its
- * own `ipcRenderer`, exposes the result through `contextBridge`, and nothing else is needed: the Zoom media
- * port forwarding is registered here too.
+ * own `ipcRenderer`, exposes the result through `contextBridge`, and nothing else is needed: the Zoom and
+ * NDI media port forwarding is registered here too.
  */
 export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWindowMessage }: StreamApiPort): StreamAPI {
   const applicationAudioRelay = new ApplicationAudioRelay(ipcRenderer);
@@ -104,20 +104,20 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
     ndi: {
       discover: () => ipcRenderer.invoke(IPC_CHANNELS.ndiDiscover),
       startReceive: (source: NdiSource, includeAudio?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio),
-      readFrame: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ndiReadFrame, id),
       stopReceive: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ndiStopReceive, id),
       startSend: (settings: NdiSendSettings) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartSend, settings),
-      sendVideo: (id, frame) => ipcRenderer.invoke(IPC_CHANNELS.ndiSendVideo, id, frame),
       sendAudio: (id, frame) => ipcRenderer.invoke(IPC_CHANNELS.ndiSendAudio, id, frame),
       stopSend: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ndiStopSend, id),
     },
   };
 
-  ipcRenderer.on(IPC_CHANNELS.zoomMediaPort, (event, sessionId: string) => {
+  const forwardPort = (channel: string, type: string) => ipcRenderer.on(channel, (event, sessionId: string) => {
     const port = event.ports[0];
     if (!port || typeof sessionId !== 'string') return;
-    post({ source: 'lumastream-main', type: 'zoom-media-port', sessionId }, '*', [port]);
+    post({ source: 'lumastream-main', type, sessionId }, '*', [port]);
   });
+  forwardPort(IPC_CHANNELS.zoomMediaPort, 'zoom-media-port');
+  forwardPort(IPC_CHANNELS.ndiMediaPort, 'ndi-media-port');
 
   return api;
 }

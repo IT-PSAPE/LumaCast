@@ -1,6 +1,6 @@
-import { createContext, useContext, type MouseEvent as ReactMouseEvent } from 'react';
+import { createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
-import type { StereoLevel } from '../audio/audio-meter-model';
+import type { MeterLevels } from '../audio/meter-levels';
 import type { RuntimeProject } from '../source/source-runtime';
 import type { AddSourceMenuActions } from '../docks/sources-dock-model';
 import type { UseCaptureResult } from '../features/capture';
@@ -43,7 +43,7 @@ export interface WorkbenchDockRuntime {
   programSourceIds: ReadonlySet<string>;
   editorRuntimes: ReadonlyMap<string, MediaStream>;
   editorMediaElements: ReadonlyMap<string, HTMLMediaElement>;
-  editorMeterLevels: Record<string, StereoLevel>;
+  editorMeterLevels: MeterLevels;
   editorMediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   /** Runtime-keyed silent Preview audition decoders, overlaid only on Preview. */
   previewVideoElements: ReadonlyMap<string, HTMLVideoElement>;
@@ -55,8 +55,6 @@ export interface WorkbenchDockRuntime {
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
-  clockNow: number;
-  recordingDuration: string;
   providerOperationCount: number;
   onThumbnailVisibilityChange: (sceneId: string, visible: boolean) => void;
 }
@@ -82,6 +80,9 @@ export interface WorkbenchContextValue {
   api: StreamAPI;
   platform: StreamPlatform;
   working: boolean;
+  /** Who controls the studio while the operator at this machine does not; see the provider's `lockedReason`. */
+  lockedReason?: string | null;
+  lockNotice?: ReactNode;
   workbench: UseWorkbenchLayoutResult;
   features: WorkbenchDockFeatures;
   runtime: WorkbenchDockRuntime;

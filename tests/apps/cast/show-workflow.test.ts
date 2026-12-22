@@ -21,6 +21,7 @@ const fixture = vi.hoisted(() => ({
   status: vi.fn(),
 }));
 
+vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({ useWorkbench: () => ({ state: { workbenchMode: 'show' } }) }));
 vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
   useNavigation: () => fixture.navigation,
 }));
@@ -36,6 +37,7 @@ vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => ({
   useAudio: () => fixture.audio,
+  useVideo: () => ({ currentVideoAssetId: null }),
 }));
 vi.mock('../../../apps/cast/renderer/screens/item-editor/screen-context', () => ({
   useItemEditorScreen: () => ({
@@ -111,6 +113,10 @@ beforeEach(() => {
   fixture.navigation = {
     currentItemRef: presentation, currentPlaylistItemRef: presentation, currentPlaylistEntryId: 'first',
     currentOutputPlaylistEntryId: null, currentOutputItemRef: null, currentPlaylistRows: [row('first'), row('repeat')],
+    browseItem: vi.fn((ref: typeof presentation) => {
+      fixture.navigation.currentItemRef = ref;
+      fixture.navigation.isDetachedDeckBrowser = true;
+    }),
     isDetachedDeckBrowser: false, selectPlaylistEntry: vi.fn(), selectPlaylistItem: vi.fn(),
     armOutputPlaylistEntry: vi.fn((id: string) => {
       fixture.navigation.currentOutputPlaylistEntryId = id;
@@ -428,6 +434,36 @@ describe('show slide workflow', () => {
     act(() => currentShow().activateSlide(0));
     act(() => vi.advanceTimersByTime(1100));
     expect(currentShow().liveSlide?.id).toBe('three');
+  });
+
+  it('opens a synced deck directly, follows its live cursor and leaves playlist browsing intact', () => {
+    vi.useFakeTimers();
+    let time = 0;
+    fixture.navigation.currentItemRef = null;
+    fixture.audio = { currentAudioAssetId: 'audio', isPlaying: true, isPlaybackRunning: () => true, getCurrentTime: () => time };
+    fixture.snapshot = { playbackSchedules: [{
+      id: 'audio:audio', kind: 'audio-sync', enabled: true, itemRef: presentation, audioAssetId: 'audio',
+      markers: [{ id: 'a', timeMs: 500, slideId: 'one' }, { id: 'b', timeMs: 1000, slideId: 'two' }],
+    }] };
+    const { rerender } = renderHook(() => usePlaybackSchedules(), { wrapper: ScheduledShow });
+    expect(fixture.navigation.browseItem).toHaveBeenCalledWith(presentation);
+    act(() => vi.advanceTimersByTime(20));
+    expect(currentShow().liveSlide).toBeNull();
+    time = 0.6;
+    act(() => vi.advanceTimersByTime(20));
+    expect(currentShow().browsedLiveSlideId).toBe('one');
+    time = 1.2;
+    act(() => vi.advanceTimersByTime(20));
+    expect(currentShow().currentSlideIndex).toBe(1);
+    expect(currentShow().browsedLiveSlideId).toBe('two');
+    expect(currentShow().isOutputArmedOnCurrent).toBe(true);
+    fixture.audio.isPlaying = false;
+    rerender();
+    fixture.audio.isPlaying = true;
+    rerender();
+    expect(fixture.navigation.browseItem).toHaveBeenCalledTimes(1);
+    expect(fixture.navigation.armOutputPlaylistEntry).not.toHaveBeenCalled();
+    expect(fixture.navigation.currentPlaylistEntryId).toBe('first');
   });
 
   it('suspends audio sync after deleting the live slide, including when markers disappear and return', () => {

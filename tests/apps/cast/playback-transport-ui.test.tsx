@@ -3,8 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackSchedule } from '@lumacast/automation';
 import type { ItemRef, Slide } from '@lumacast/composition';
-import { AudioTransportControls } from '../../../apps/cast/renderer/features/playback/audio-transport-controls';
-import { VideoTransportControls } from '../../../apps/cast/renderer/features/playback/video-transport-controls';
+import { AudioTransportControls, VideoTransportControls } from '../../../apps/cast/renderer/features/playback/bin-transport-controls';
 
 const fixture = vi.hoisted(() => ({
   audioArmed: true, videoArmed: true, playing: true, muted: false, loop: false,
@@ -33,7 +32,7 @@ vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => 
   useVideo: () => ({
     ...fixture.video, currentVideoAsset: fixture.videoArmed ? { id: 'video', name: 'Video clip', src: 'video:ui' } : null,
     isPlaying: fixture.playing, muted: fixture.muted, loopEnabled: fixture.loop,
-    duration: fixture.duration, currentTime: fixture.time, volume: 0.65,
+    duration: fixture.duration, currentTime: fixture.time, volume: 0.65, getCurrentTime: () => fixture.time + 0.125,
   }),
   usePresentationLayerActions: () => ({ clearLayer: fixture.clearLayer }),
 }));
@@ -244,6 +243,35 @@ describe('playback transport controls', () => {
     expect(screen.getByLabelText('Marker 1 time in seconds')).toBeTruthy();
     unmount();
     expect(fireEvent.keyDown(window, { key: 'm' })).toBe(true);
+  });
+
+  it('records at the video playhead from the bin, edits the filmstrip marker and keeps audio independent', async () => {
+    const { rerender } = render(<><div data-shortcuts-scope="video-focus"><button>Clip</button></div><VideoTransportControls /></>);
+    const track = screen.getByText('Clip');
+    expect(fireEvent.keyDown(track, { key: 'm', shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(track, { key: 'm', repeat: true })).toBe(true);
+    expect(fixture.save).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(track, { key: 'm' }); });
+    expect(fixture.save).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'video:video', kind: 'video-sync', videoAssetId: 'video',
+      markers: [expect.objectContaining({ timeMs: 3125, slideId: null })],
+    }));
+    await openMore();
+    await act(async () => { fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Song title' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sync' })); });
+    const saved = fixture.save.mock.calls.at(-1)![0];
+    expect(saved).toMatchObject({ enabled: true, itemRef: { type: 'lyric', id: 'song' } });
+    fixture.schedules = [saved];
+    rerender(<AudioTransportControls />);
+    expect(screen.queryByRole('button', { name: /^Marker 1/ })).toBeNull();
+    rerender(<VideoTransportControls />);
+    fireEvent.click(screen.getByRole('button', { name: /Marker 1, .*Slide 1/ }));
+    expect(fixture.video.seekTo).toHaveBeenCalledWith(3.125);
+    expect(fixture.audio.seekTo).not.toHaveBeenCalled();
+    await chooseSlide('Marker 1 slide', 'Slide 2');
+    expect(fixture.save.mock.calls.at(-1)![0]).toMatchObject({ markers: [{ slideId: 'slide-2' }] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove marker' })); });
+    expect(fixture.save.mock.calls.at(-1)![0]).toMatchObject({ enabled: false, markers: [] });
   });
 
   it('drives video controls and handles missing or invalid duration', () => {

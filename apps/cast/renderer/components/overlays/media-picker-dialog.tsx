@@ -13,7 +13,8 @@ interface MediaPickerDialogProps {
   kind: MediaPickerAssetKind;
   onConfirm: (selected: MediaAsset[]) => void;
   onClose: () => void;
-  onImportAssets: (files: FileList, kind?: MediaPickerAssetKind) => Promise<void>;
+  /** Resolves with the ids of what was imported. */
+  onImportAssets: (files: FileList, kind?: MediaPickerAssetKind) => Promise<Id[] | undefined>;
 }
 
 function isAssetAllowed(kind: MediaPickerAssetKind, asset: MediaAsset): boolean {
@@ -24,7 +25,6 @@ function isAssetAllowed(kind: MediaPickerAssetKind, asset: MediaAsset): boolean 
 export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAssets }: MediaPickerDialogProps) {
   const [selectedIds, setSelectedIds] = useState<Set<Id>>(new Set());
   const [showUploadDialog, setShowUploadDialog] = useState(false);
-  const [preUploadAssetIds, setPreUploadAssetIds] = useState<Set<Id> | null>(null);
 
   const filteredAssets = useMemo(
     () => assets.filter((asset) => isAssetAllowed(kind, asset)),
@@ -43,19 +43,6 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
     });
   }, [filteredAssets]);
 
-  useEffect(() => {
-    if (!preUploadAssetIds) return;
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      for (const asset of filteredAssets) {
-        if (preUploadAssetIds.has(asset.id)) continue;
-        next.add(asset.id);
-      }
-      return next;
-    });
-    setPreUploadAssetIds(null);
-  }, [filteredAssets, preUploadAssetIds]);
-
   function toggleAsset(id: Id) {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -70,15 +57,9 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
     if (selected.length > 0) onConfirm(selected);
   }
 
-  // Newly uploaded assets are identified by *id*, not by source string (issue
-  // #159): a media source that reaches the renderer is an opaque managed media
-  // id minted by main, so it can no longer be predicted here from the selected
-  // file's path. Record what the bin held before the upload; whatever is new
-  // once the import resolves is what the upload produced.
   async function handleImport(files: FileList) {
-    const knownAssetIds = new Set(filteredAssets.map((asset) => asset.id));
-    await onImportAssets(files, kind);
-    setPreUploadAssetIds(knownAssetIds);
+    const importedIds = await onImportAssets(files, kind);
+    if (importedIds) setSelectedIds((current) => new Set([...current, ...importedIds]));
     setShowUploadDialog(false);
   }
 

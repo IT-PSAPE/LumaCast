@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ClockCounterClockwise, GearSix } from '@phosphor-icons/react';
 import {
+  ApplicationMenuButton,
   Banner,
   Button,
   EmptyState,
@@ -78,6 +79,7 @@ export function App() {
   const chrome = (
     <WindowChrome>
       <WindowChrome.Start draggable>
+        <ApplicationMenuButton onOpen={(x, y) => api.showApplicationMenu(x, y)} />
         <WindowChrome.Title>LumaCloud</WindowChrome.Title>
       </WindowChrome.Start>
       {overview ? (

@@ -6,6 +6,8 @@ export interface MediaItemProps {
   asset: MediaAsset;
   isActive: boolean;
   isResourceSelected?: boolean;
+  /** Another operator controls Show: a click selects and does not put it on the output. */
+  liveLocked?: boolean;
   onAssignLayer: (id: Id) => void;
   onArmVideo: (id: Id) => void;
   onSelectionClick?: (id: Id, modifiers: SelectionModifiers) => boolean;

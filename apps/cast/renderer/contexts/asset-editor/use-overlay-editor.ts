@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { Overlay } from '@lumacast/composition';
+import type { Overlay, SlideElement } from '@lumacast/composition';
 import type { OverlayCreateInput, OverlayUpdateInput } from '@lumacast/protocol';
-import { cloneElements } from '../../utils/staged-editor-utils';
+import { cloneElements, rebaseElements } from '../../utils/staged-editor-utils';
 import { getOverlayDefaults } from '../../utils/slides';
 import { createId } from '../../utils/create-id';
 import { useWorkbench } from '../workbench-context';
@@ -39,12 +39,12 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
   const overlays = list.items;
 
   const actions = useStableActions({
-    updateOverlayDraft: (input: OverlayUpdateInput) => {
+    updateOverlayDraft: (input: OverlayUpdateInput, from?: SlideElement[]) => {
       listActions.updateItem(input.id, (overlay) => ({
         ...overlay,
         name: input.name ?? overlay.name,
         background: input.background === undefined ? overlay.background : input.background,
-        elements: typeof input.elements === 'undefined' ? overlay.elements : cloneElements(input.elements),
+        elements: typeof input.elements === 'undefined' ? overlay.elements : rebaseElements(input.elements, from ?? overlay.elements, overlay.elements),
         animation: input.animation ?? overlay.animation,
         updatedAt: new Date().toISOString(),
       }));

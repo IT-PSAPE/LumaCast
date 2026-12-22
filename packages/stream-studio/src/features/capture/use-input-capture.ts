@@ -225,6 +225,10 @@ export function useInputCapture(params: UseInputCaptureParams) {
       if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
       await attachRuntime(nextSource, stream);
       if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
+      // While the old stream was open the camera could only offer its current mode, so a larger size waits for its release.
+      const video = inputCaptureConstraints('camera', source.deviceId, nextSource).video;
+      if (typeof video === 'object') await stream.getVideoTracks()[0]?.applyConstraints(video).catch(() => undefined);
+      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
       updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
       if (audioError) reportCameraAudioFailure(toRuntimeSource(nextSource).id, audioError);
     } catch (error) {

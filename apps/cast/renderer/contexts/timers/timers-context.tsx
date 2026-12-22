@@ -28,6 +28,9 @@ import {
 import type { TimerCreateInput } from '@lumacast/protocol';
 import { useCast } from '../app-context';
 import { useProjectContent } from '../use-project-content';
+import { admitLive, admitLiveAll, useFollowsHost, useSessionStore } from '../session/session-store';
+import { PERFORMED, performRefused, useLivePort, type LivePort } from '../session/live-ports';
+import { useLatest } from '../../hooks/use-latest';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 const READING_TICK_MS = 250;
@@ -52,6 +55,12 @@ export interface TimersContextValue {
   resetAll(): void;
 }
 
+type TimerCommand = 'start' | 'pause' | 'reset';
+const TIMER_COMMANDS: Record<TimerCommand, (state: TimerRunState, nowMs: number) => TimerRunState> = {
+  start: startTimerRun, pause: pauseTimerRun, reset: resetTimerRun,
+};
+const TIMER_INTENTS = { 'timer.start': 'start', 'timer.pause': 'pause', 'timer.reset': 'reset' } as const;
+
 const TimersContext = createContext<TimersContextValue | null>(null);
 
 /** Whether a timer's reading can still change without any run-state action. */
@@ -71,12 +80,14 @@ function computeReadings(
   runStates: Readonly<Record<Id, TimerRunState>>,
   nowMs: number,
   prev: Readonly<Record<Id, TimerReading>>,
+  hostClockOffsetMs: number,
 ): Readonly<Record<Id, TimerReading>> {
   let changed = Object.keys(prev).length !== timers.length;
   const next: Record<Id, TimerReading> = {};
   for (const timer of timers) {
     const state = runStates[timer.id] ?? IDLE_TIMER_RUN_STATE;
-    const reading = resolveTimerReading(timer, state, nowMs);
+    // Run states are already on this machine's clock. A time of day is not: everyone counts to the host's.
+    const reading = resolveTimerReading(timer, state, timer.kind === 'countdown-to-time' ? nowMs + hostClockOffsetMs : nowMs);
     const prevReading = prev[timer.id];
     if (prevReading && prevReading.text === reading.text && prevReading.phase === reading.phase && prevReading.color === reading.color) {
       next[timer.id] = prevReading;
@@ -94,9 +105,13 @@ export function TimersProvider({ children }: { children: ReactNode }) {
   const [runStates, setRunStates] = useState<Readonly<Record<Id, TimerRunState>>>({});
   const [readings, setReadings] = useState<Readonly<Record<Id, TimerReading>>>({});
 
+  const follows = useFollowsHost();
+  const hostClockOffsetMs = useSessionStore(({ session }) => (session.phase === 'active' ? session.clockOffsetMs : 0));
+
   // Deleting a timer (or it disappearing from the snapshot for any reason)
   // drops its run state — nothing else references it by then.
   useEffect(() => {
+    if (follows) return;
     setRunStates((prev) => {
       const staleIds = Object.keys(prev).filter((id) => !timersById.has(id as Id));
       if (staleIds.length === 0) return prev;
@@ -104,7 +119,7 @@ export function TimersProvider({ children }: { children: ReactNode }) {
       for (const id of staleIds) delete next[id];
       return next;
     });
-  }, [timersById]);
+  }, [follows, timersById]);
 
   const shouldTick = useMemo(
     () => timers.some((timer) => tickingTimer(timer, runStates)),
@@ -116,13 +131,13 @@ export function TimersProvider({ children }: { children: ReactNode }) {
     // running must apply right away), plus a 250ms tick while anything is
     // still moving. A single `nowMs` per tick keeps every timer's reading
     // computed against the same instant.
-    setReadings((prev) => computeReadings(timers, runStates, Date.now(), prev));
+    setReadings((prev) => computeReadings(timers, runStates, Date.now(), prev, hostClockOffsetMs));
     if (!shouldTick) return undefined;
     const intervalId = window.setInterval(() => {
-      setReadings((prev) => computeReadings(timers, runStates, Date.now(), prev));
+      setReadings((prev) => computeReadings(timers, runStates, Date.now(), prev, hostClockOffsetMs));
     }, READING_TICK_MS);
     return () => window.clearInterval(intervalId);
-  }, [timers, runStates, shouldTick]);
+  }, [timers, runStates, shouldTick, hostClockOffsetMs]);
 
   const createTimerRow = useCallback(async (input: TimerCreateInput): Promise<Timer | null> => {
     let created: Timer | null = null;
@@ -167,52 +182,49 @@ export function TimersProvider({ children }: { children: ReactNode }) {
     });
   }, [createTimerRow, timersById]);
 
-  const start = useCallback((id: Id) => {
-    setRunStates((prev) => ({ ...prev, [id]: startTimerRun(prev[id] ?? IDLE_TIMER_RUN_STATE, Date.now()) }));
+  /** Every timer in `ids` moves at one instant, so timers started together stay together. */
+  const run = useCallback((command: TimerCommand, ids: readonly Id[]) => {
+    const now = Date.now();
+    setRunStates((prev) => {
+      const next = { ...prev };
+      for (const id of ids) next[id] = TIMER_COMMANDS[command](prev[id] ?? IDLE_TIMER_RUN_STATE, now);
+      return next;
+    });
   }, []);
 
-  const pause = useCallback((id: Id) => {
-    setRunStates((prev) => ({ ...prev, [id]: pauseTimerRun(prev[id] ?? IDLE_TIMER_RUN_STATE, Date.now()) }));
-  }, []);
+  const operate = useCallback((command: TimerCommand, id: Id) => {
+    if (admitLive({ type: `timer.${command}`, timerId: id })) run(command, [id]);
+  }, [run]);
+  const operateAll = useCallback((command: TimerCommand) => {
+    const ids = timers.map((timer) => timer.id);
+    if (admitLiveAll(ids.map((timerId) => ({ type: `timer.${command}`, timerId })))) run(command, ids);
+  }, [run, timers]);
 
+  const start = useCallback((id: Id) => operate('start', id), [operate]);
+  const pause = useCallback((id: Id) => operate('pause', id), [operate]);
+  const reset = useCallback((id: Id) => operate('reset', id), [operate]);
+  const runStatesRef = useLatest(runStates);
   const toggle = useCallback((id: Id) => {
-    const now = Date.now();
-    setRunStates((prev) => {
-      const state = prev[id] ?? IDLE_TIMER_RUN_STATE;
-      const next = state.status === 'running' ? pauseTimerRun(state, now) : startTimerRun(state, now);
-      return { ...prev, [id]: next };
-    });
-  }, []);
+    operate(runStatesRef.current[id]?.status === 'running' ? 'pause' : 'start', id);
+  }, [operate, runStatesRef]);
+  const startAll = useCallback(() => operateAll('start'), [operateAll]);
+  const pauseAll = useCallback(() => operateAll('pause'), [operateAll]);
+  const resetAll = useCallback(() => operateAll('reset'), [operateAll]);
 
-  const reset = useCallback((id: Id) => {
-    setRunStates((prev) => ({ ...prev, [id]: resetTimerRun() }));
-  }, []);
-
-  const startAll = useCallback(() => {
-    const now = Date.now();
-    setRunStates((prev) => {
-      const next = { ...prev };
-      for (const timer of timers) next[timer.id] = startTimerRun(prev[timer.id] ?? IDLE_TIMER_RUN_STATE, now);
-      return next;
-    });
-  }, [timers]);
-
-  const pauseAll = useCallback(() => {
-    const now = Date.now();
-    setRunStates((prev) => {
-      const next = { ...prev };
-      for (const timer of timers) next[timer.id] = pauseTimerRun(prev[timer.id] ?? IDLE_TIMER_RUN_STATE, now);
-      return next;
-    });
-  }, [timers]);
-
-  const resetAll = useCallback(() => {
-    setRunStates((prev) => {
-      const next = { ...prev };
-      for (const timer of timers) next[timer.id] = resetTimerRun();
-      return next;
-    });
-  }, [timers]);
+  useLivePort('timers', useMemo<LivePort>(() => ({
+    read: () => ({ timers: runStates }),
+    apply(state, toLocal) {
+      setRunStates(Object.fromEntries(Object.entries(state.timers).map(([id, runState]) => [
+        id, { ...runState, startedAtMs: runState.startedAtMs === null ? null : toLocal(runState.startedAtMs) },
+      ])));
+    },
+    perform(intent) {
+      if (intent.type !== 'timer.start' && intent.type !== 'timer.pause' && intent.type !== 'timer.reset') return undefined;
+      if (!timersById.has(intent.timerId)) return performRefused('That timer is no longer in the project');
+      run(TIMER_INTENTS[intent.type], [intent.timerId]);
+      return PERFORMED;
+    },
+  }), [run, runStates, timersById]));
 
   const value = useMemo<TimersContextValue>(() => ({
     timers,

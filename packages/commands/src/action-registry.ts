@@ -37,17 +37,11 @@ export const ACTION_METADATA: Readonly<Record<ActionId, ActionMetadata>> = {
   ...EDITOR_ACTION_METADATA,
 };
 
-// These edits can change live playback later without a further operator
-// action. They require both permission to edit and permission to broadcast.
-export function isPlaybackAutomationEdit(actionId: ActionId): boolean {
-  return actionId === 'triggerBinding.create' || actionId === 'cue.update'
-    || actionId === 'automation.update' || actionId === 'schedule.save';
-}
-
 export const ACTION_IDS: readonly ActionId[] = Object.keys(ACTION_METADATA) as ActionId[];
 
 // `ShortcutActionId` predates this registry (see the package-level TODO this
-// file resolves). F6 focus cycling has no agent-meaningful action. Two pairs of
+// file resolves). F6 focus cycling and opening the assistant's own chat have no
+// agent-meaningful action. Two pairs of
 // dual-purpose shortcuts collapse to the branch judged canonical:
 //   - `nudgeOrGoNext`/`nudgeOrGoPrev` -> `slide.next`/`slide.previous`: both
 //     only nudge an element when editing WITH a selection; their `always`
@@ -66,6 +60,7 @@ export const SHORTCUT_ACTION_TO_ACTION_ID: Readonly<Record<ShortcutActionId, Act
   openSettings: 'workbench.openSettings',
   openShortcuts: 'workbench.openSettings',
   switchWorkbenchMode: 'workbench.setMode',
+  toggleAssistant: null,
   focusNextPanel: null,
   setSlideBrowserMode: 'workbench.setSlideBrowserMode',
   takeSlide: 'slide.take',

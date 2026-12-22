@@ -145,13 +145,15 @@ describe('editor creation commands', () => {
   });
 });
 
+const imported = { upserts: { mediaAssets: [{ id: 'imported' }] } };
+
 describe('media import and replacement', () => {
   it('keeps the picker open on total failure and closes after a successful retry', async () => {
     enablePickerDom();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result, setStatusText } = setup(source('item-editor'));
     fixture.api.getPathForFile.mockReturnValue('/media/photo.png');
-    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error('Disk full')).mockResolvedValueOnce(undefined);
+    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error('Disk full')).mockResolvedValueOnce(imported);
     render(<MediaPickerDialog assets={[]} kind="image" onConfirm={vi.fn()} onClose={vi.fn()}
       onImportAssets={(files, kind) => result.current.importMedia(files, kind, { rejectOnNoImports: true })} />);
     const picker = await screen.findByRole('dialog', { name: 'Add Image Element' });
@@ -177,7 +179,7 @@ describe('media import and replacement', () => {
       if (f.name === 'unavailable.png') throw new Error('Path unavailable');
       return '/media/' + f.name;
     });
-    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error('Unreadable')).mockResolvedValueOnce(undefined);
+    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error('Unreadable')).mockResolvedValueOnce(imported);
     render(<MediaPickerDialog assets={[]} kind="image" onConfirm={vi.fn()} onClose={vi.fn()}
       onImportAssets={(files, kind) => result.current.importMedia(files, kind, { rejectOnNoImports: true })} />);
     const picker = await screen.findByRole('dialog', { name: 'Add Image Element' });
@@ -209,7 +211,7 @@ describe('media import and replacement', () => {
     const { result, setStatusText } = setup(source('item-editor'));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     fixture.api.getPathForFile.mockImplementation((f: File) => f.name === 'missing.png' ? '' : '/media/' + f.name);
-    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error("Error invoking remote method 'media': Error: Disk full")).mockResolvedValue(undefined);
+    fixture.api.createMediaAsset.mockRejectedValueOnce(new Error("Error invoking remote method 'media': Error: Disk full")).mockResolvedValue(imported);
     await act(async () => { await result.current.importMedia([
       file('bad.png', 'image/png'), file('good.png', 'image/png'), file('missing.png', 'image/png'), file('notes.txt', 'text/plain'),
     ]); });
@@ -224,7 +226,8 @@ describe('media import and replacement', () => {
     const { result, setStatusText } = setup(source('item-editor'));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     fixture.api.getPathForFile.mockReturnValue('/media/file');
-    await act(async () => { await result.current.importMedia([file('song.mp3', 'audio/mpeg')]); });
+    fixture.api.createMediaAsset.mockResolvedValueOnce(imported);
+    await act(async () => { expect(await result.current.importMedia([file('song.mp3', 'audio/mpeg')])).toEqual(['imported']); });
     expect(setStatusText).toHaveBeenLastCalledWith('Media imported');
     await act(async () => { await result.current.importMedia([file('file.txt', 'text/plain')], 'image'); });
     expect(setStatusText).toHaveBeenLastCalledWith(expect.stringContaining('supported image'));

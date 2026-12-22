@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useState } from 'react';
 import { cn, InlineRenameInput } from '@lumacast/ui';
+import { RenameInput } from './rename-input';
 
 type RenameFieldProps = {
   value: string;
@@ -7,6 +8,8 @@ type RenameFieldProps = {
   enabled?: boolean;
   className?: string;
   label?: string;
+  /** False for names kept outside the project, such as outputs and chats. */
+  inProject?: boolean;
 };
 
 export type RenameFieldHandle = {
@@ -15,10 +18,11 @@ export type RenameFieldHandle = {
 };
 
 export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(function RenameField(
-  { value, onValueChange, enabled = true, className, label = 'Name' },
+  { value, onValueChange, enabled = true, className, label = 'Name', inProject = true },
   forwardedRef,
 ) {
   const [isEditing, setIsEditing] = useState(false);
+  const Input = inProject ? RenameInput : InlineRenameInput;
 
   useImperativeHandle(forwardedRef, () => ({
     startEditing: () => { if (enabled) setIsEditing(true); },
@@ -38,7 +42,7 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
       }}
     >
       {isEditing ? (
-        <InlineRenameInput
+        <Input
           value={value}
           label={label}
           onCommit={(next) => {

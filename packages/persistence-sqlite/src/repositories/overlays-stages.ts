@@ -322,7 +322,7 @@ export const overlaysStagesInternals = defineMethods<OverlaysStagesInternals>({
 
   getStages(): Stage[] {
     const rows = this.db
-      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM stages ORDER BY order_index ASC, created_at ASC`)
+      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM stages ORDER BY order_index ASC, created_at ASC, id ASC`)
       .all<SizedContainerRow>();
     return this.withContainerSlides(rows, 'getStages', toSizedContainer);
   },

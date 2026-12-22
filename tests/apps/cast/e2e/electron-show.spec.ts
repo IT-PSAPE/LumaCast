@@ -358,6 +358,125 @@ test('slide view shortcuts work from a focused slide and appear in Settings', as
   }
 });
 
+test('video markers follow a deck outside the playlist and keep Detach visible while scrolling', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-sync-'));
+  try {
+    await withCast(directory, async (page) => {
+      const videos = page.getByRole('tab', { name: 'Videos', exact: true });
+      await expect(videos).toBeVisible();
+      await page.evaluate(async () => {
+        const { itemId } = await window.castApi.createItem({ type: 'presentation', title: 'Linked deck' });
+        await window.castApi.createSlide({ presentationId: itemId, lyricId: null });
+        for (let index = 0; index < 20; index++) {
+          await window.castApi.createItem({ type: 'presentation', title: 'Other deck ' + index });
+        }
+      });
+      await page.reload();
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
+      await videos.click();
+      await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/sync-playback.webm'));
+      const clip = page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'sync-playback.webm' });
+      await clip.click();
+      const transport = page.getByRole('region', { name: 'Video transport' });
+      const button = (name: string) => transport.getByRole('button', { name, exact: true });
+      await button('Pause').click();
+      const slider = transport.getByRole('slider', { name: 'Video scrubber' });
+      await expect(slider).toBeEnabled();
+      await slider.press('Home');
+      await clip.press('Shift+m');
+      await expect(transport.getByRole('button', { name: /^Marker/ })).toHaveCount(0);
+      await clip.press('m');
+      await expect(transport.getByRole('button', { name: /^Marker 1/ })).toBeVisible();
+      await slider.press('End');
+      await button('Add marker').click();
+      await transport.getByRole('button', { name: /^Marker 2/ }).click();
+      const seconds = page.getByRole('spinbutton', { name: 'Marker 2 time in seconds' });
+      await seconds.fill('1');
+      await seconds.press('Enter');
+      await page.keyboard.press('Escape');
+      await slider.press('Home');
+
+      const syncMenu = page.getByRole('menuitem', { name: 'Sync slides with' });
+      await button('More').click();
+      await syncMenu.hover();
+      const choices = page.getByRole('group', { name: 'Slide decks' });
+      const detach = page.getByRole('menuitem', { name: 'Detach' });
+      await expect(detach).toBeVisible();
+      const before = await detach.boundingBox();
+      await choices.evaluate((list) => { list.scrollTop = list.scrollHeight; });
+      expect(await choices.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+      await expect(detach).toBeInViewport();
+      expect(await detach.boundingBox()).toEqual(before);
+      await page.getByRole('menuitemcheckbox', { name: 'Linked deck' }).click();
+      await button('Sync').click();
+      await expect(button('Synced')).toBeVisible();
+      await button('Play').click();
+      const browser = page.locator('[data-shortcut-panel="slide-browser"]');
+      await expect(browser.getByText('Linked deck', { exact: true })).toBeVisible();
+      await expect(browser.locator('[data-show-slide]')).toHaveCount(2);
+      await expect(videos).toHaveAttribute('aria-selected', 'true');
+      const status = page.getByRole('status', { name: 'Status', exact: true });
+      await expect(browser.locator('[data-show-slide][aria-current="step"]')).toHaveText('1');
+      await expect(browser.locator('[data-show-slide][aria-current="step"]')).toHaveText('2');
+      await button('Pause').click();
+      await slider.press('Home');
+      await expect(status).toHaveText('Live slide 1 of 2');
+      await browser.locator('[data-show-slide]').nth(1).click();
+      await expect(button('Sync')).toBeEnabled();
+      await expect(browser.locator('[data-show-slide][aria-current="step"]')).toHaveText('2');
+      await button('Sync').click();
+      await expect(browser.locator('[data-show-slide][aria-current="step"]')).toHaveText('1');
+      await button('More').click();
+      await syncMenu.press('ArrowRight');
+      await detach.click();
+      await expect(button('Sync')).toBeDisabled();
+      await expect(transport.getByRole('button', { name: /^Marker/ })).toHaveCount(2);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('audio sync reopens the linked lyric deck and skips generated blank slides', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-lyric-sync-'));
+  try {
+    await withCast(directory, async (page) => {
+      const audio = page.getByRole('tab', { name: 'Audio', exact: true });
+      await expect(audio).toBeVisible();
+      await page.evaluate(() => window.castApi.createItem({ type: 'lyric', title: 'Linked song', blankSlideMode: 'both' }));
+      await page.reload();
+      await audio.click();
+      await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/audio-only.webm'));
+      await page.getByRole('button', { name: 'audio-only.webm', exact: true }).click();
+      const transport = page.getByRole('region', { name: 'Audio transport' });
+      const button = (name: string) => transport.getByRole('button', { name, exact: true });
+      const slider = transport.getByRole('slider', { name: 'Audio scrubber' });
+      await expect(slider).toBeEnabled();
+      await button('Pause').click();
+      await slider.press('Home');
+      await button('Add marker').click();
+      await button('More').click();
+      await page.getByRole('menuitem', { name: 'Sync slides with' }).click();
+      await page.getByRole('menuitemcheckbox', { name: 'Linked song' }).click();
+      await expect(button('Marker 1, 0:00, Slide 2')).toBeVisible();
+      await button('Sync').click();
+      await expect.poll(() => page.evaluate(async () =>
+        (await window.castApi.getSnapshot()).playbackSchedules?.some((s) => s.kind === 'audio-sync' && s.enabled),
+      )).toBe(true);
+    });
+    await withCast(directory, async (page) => {
+      await page.getByRole('tab', { name: 'Audio', exact: true }).click();
+      await page.getByRole('button', { name: 'audio-only.webm', exact: true }).click();
+      const browser = page.locator('[data-shortcut-panel="slide-browser"]');
+      await expect(browser.getByText('Linked song', { exact: true })).toBeVisible();
+      await expect(browser.locator('[data-show-slide]')).toHaveCount(3);
+      await expect(browser.locator('[data-show-slide][aria-current="step"]')).toHaveText('2');
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('audio marker and play/pause shortcuts require the complete gesture', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-audio-shortcut-'));
   try {
@@ -484,12 +603,12 @@ test('conversation history reports inaccessible storage and recovers on Retry', 
     await writeFile(threadsPath, 'Temporarily unavailable');
     await withCast(directory, async (page) => {
       await page.getByRole('button', { name: 'Assistant', exact: true }).click();
-      await page.getByRole('button', { name: 'Threads', exact: true }).click();
-      await expect(page.getByText('Couldn’t load conversations.')).toBeVisible();
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      await expect(page.getByText('Couldn’t load your chats.')).toBeVisible();
       await rm(threadsPath);
       await mkdir(threadsPath);
       await page.getByRole('button', { name: 'Retry', exact: true }).click();
-      await expect(page.getByText('No conversations yet')).toBeVisible();
+      await expect(page.getByText('No chats yet')).toBeVisible();
     });
   } finally {
     await rm(directory, { recursive: true, force: true });

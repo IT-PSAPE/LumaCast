@@ -29,7 +29,7 @@ On Windows and Linux, open **Application menu** at the top left for File, Edit, 
 
 | Keys | Action |
 | --- | --- |
-| Mod+, · Mod+/ · Mod+K | Settings · Shortcuts · Command palette |
+| Mod+, · Mod+/ · Mod+K · Mod+J | Settings · Shortcuts · Command palette · Assistant |
 | Mod+1 through Mod+7 | Show · Stream · Edit · Themes · Overlay · Stage · Automations |
 | F6 / Shift+F6 | Next / previous visible panel |
 | Tab / Shift+Tab | Next / previous control |
@@ -52,7 +52,7 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | Slide selection | Mod+A select all · Mod+D duplicate · Delete / Backspace request deletion |
 | Bins | Mod+F search where available · Mod+I import into Images, Videos or Audio |
 | Audio or video transport | Space play/pause · ← / → seek 5 seconds · L loop · U mute |
-| Audio bin or transport | M add a marker while playing or paused |
+| Audio and video bins and transports | M add a marker while playing or paused |
 | Timer row | Space start/pause, except for countdowns to a clock time |
 
 **Files in Show and Cast editors** — Mod+O reviews a LumaCast file. Mod+N creates a presentation. Use Mod+Shift with L for a lyric, P for a playlist, S for a separator or N for a slide. Mod+E exports the current item or Deck selection. Mod+Shift+E opens workspace export.
@@ -97,4 +97,4 @@ Source copy and paste stay within Stream. Cut is limited to reversible Preview s
 - **Dividers** — Axis arrows resize. Shift moves faster. Home / End jump to limits. Enter toggles collapsible panes.
 - **Automations** — When idle, A adds a step, T focuses the trigger, F fits the flow, Mod+D duplicates and Delete / Backspace removes eligible steps or paths. Run is explicit.
 - **Palette** — ↑ / ↓ choose, Enter opens and Esc closes. Use Play, Apply or Run for live effects.
-- **Assistant** — Enter sends, Shift+Enter adds a line and Esc stops generation or denies a pending request. Focus Allow and activate it separately to grant permission.
+- **Assistant** — Mod+J opens and closes the chat, also while typing in it. Enter sends, Shift+Enter adds a line and Esc stops the reply. A request waits under its step for Block, Always Allow or Allow Once; focus one and press it to answer.

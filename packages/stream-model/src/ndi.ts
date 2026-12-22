@@ -28,14 +28,35 @@ export interface NdiSendSettings {
   frameRateD: number;
 }
 
+export interface NdiProgramFrame {
+  width: number;
+  height: number;
+  /** Tightly packed RGBA. */
+  data: Uint8Array;
+}
+
+/**
+ * Frames travel on a port between the renderer and the NDI process, so neither
+ * the main process nor the context bridge copies them. The window receives the
+ * port in an `ndi-media-port` message carrying the session ID.
+ */
+export type NdiReceivePortMessage = { type: 'frame'; frame: NdiFrame } | { type: 'error'; message: string };
+/** Acknowledges one video frame. The NDI process holds only the newest picture until then. */
+export type NdiReceivePortReply = { type: 'video-received' };
+export type NdiSendPortMessage = { type: 'video'; frame: NdiProgramFrame };
+export type NdiSendPortReply = { type: 'video-sent' } | { type: 'error'; message: string };
+
+/** Received pictures that may await acknowledgement. */
+export const NDI_MAX_RECEIVE_IN_FLIGHT = 2;
+/** A sent picture takes about two 60 fps frames to read back and convert, so a third keeps the rate. */
+export const NDI_MAX_SEND_IN_FLIGHT = 3;
+
 /** Optional native feature. Camera and streaming functions do not depend on NDI. */
 export interface StreamNdiAPI {
   discover(): Promise<NdiSource[]>;
   startReceive(source: NdiSource, includeAudio?: boolean): Promise<string>;
-  readFrame(id: string): Promise<NdiFrame | null>;
   stopReceive(id: string): Promise<void>;
   startSend(settings: NdiSendSettings): Promise<string>;
-  sendVideo(id: string, frame: { width: number; height: number; data: Uint8Array }): Promise<void>;
   sendAudio(id: string, frame: { data: Float32Array; sampleRate: number; channels: number; samplesPerChannel: number }): Promise<void>;
   stopSend(id: string): Promise<void>;
 }

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { ItemType } from '@lumacast/composition';
 import { CreateItemDialog } from './create-item-dialog';
+import { useOpenProject } from '../../contexts/use-project-switch';
 import { useLyricEditor } from './lyric-editor';
 
 interface CreateItemContextValue {
@@ -20,6 +21,7 @@ export function useCreateItem(): CreateItemContextValue {
 export function CreateItemProvider({ children }: { children: ReactNode }) {
   const { openNew: openNewLyric } = useLyricEditor();
   const [isOpen, setIsOpen] = useState(false);
+  const project = useOpenProject();
 
   const open = useCallback((type: ItemType) => {
     if (type === 'lyric') openNewLyric();
@@ -32,7 +34,7 @@ export function CreateItemProvider({ children }: { children: ReactNode }) {
   return (
     <CreateItemContext.Provider value={value}>
       {children}
-      <CreateItemDialog isOpen={isOpen} onClose={close} />
+      <CreateItemDialog key={project} isOpen={isOpen} onClose={close} />
     </CreateItemContext.Provider>
   );
 }

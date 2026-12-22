@@ -60,6 +60,7 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
         {...triggerHandlers}
         {...dragHandleProps}
         data-show-slide={overlay ? undefined : row.slide.id}
+        aria-current={row.state === 'live' && !overlay ? 'step' : undefined}
         onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;

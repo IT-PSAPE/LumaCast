@@ -2,6 +2,7 @@ import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ElementCreateInput, ElementUpdateInput } from '@lumacast/protocol';
 import { sameElementState } from '../../utils/element-context-utils';
+import { changedElementFields } from '../../utils/staged-editor-utils';
 
 interface SnapshotDiff {
   creates: ElementCreateInput[];
@@ -46,19 +47,7 @@ export function buildSnapshotDiff(current: SlideElement[], target: SlideElement[
     }
 
     if (!sameElementState(existing, targetElement)) {
-      updates.push({
-        id: targetElement.id,
-        x: targetElement.x,
-        y: targetElement.y,
-        width: targetElement.width,
-        height: targetElement.height,
-        rotation: targetElement.rotation,
-        opacity: targetElement.opacity,
-        zIndex: targetElement.zIndex,
-        layer: targetElement.layer,
-        payload: targetElement.payload,
-        themeOverrideKeys: targetElement.themeOverrideKeys ?? null,
-      });
+      updates.push(changedElementFields(existing, targetElement));
     }
   }
 

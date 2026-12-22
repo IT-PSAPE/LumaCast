@@ -2,10 +2,10 @@ import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
 import type { AddSourceMenuActions } from '../docks/sources-dock-model';
 import { canReferenceScene, flattenSourceLeaves, flattenSourceNodes, getVisibleSourceIdsForScenes, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
-import type { StereoLevel } from '../audio/audio-meter-model';
+import { useMeteredSourceIds, type MeterLevels } from '../audio/meter-levels';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
 import { getSourceRuntimeId, toRuntimeSource } from '../source/source-runtime';
-import { projectRuntimeRecord } from '../canvas/runtime-projection';
+import { createRuntimeProjector, projectRuntimeRecord } from '../canvas/runtime-projection';
 import { mergeSourceStatuses, type SourceStatus } from '../source/source-availability';
 import { dockGridColumn } from '../layout/workbench-layout';
 import type { UseCaptureResult } from '../features/capture';
@@ -43,7 +43,7 @@ export interface SourcesDockRuntimeView {
     videoElements: Map<string, HTMLVideoElement>;
     imageElements: Map<string, HTMLImageElement>;
   };
-  meterLevels: Record<string, StereoLevel>;
+  meterLevels: MeterLevels;
   mediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   captureStatuses: Readonly<Record<string, SourceStatus>>;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
@@ -94,7 +94,7 @@ export function createSourcesDockProps({
     : null);
   const referenceableScenes = project.scenes.filter((scene) => canReferenceScene(project.scenes, activeScene.id, scene.id));
   const ndiStatuses = Object.fromEntries(Object.entries(ndi.sourceErrors).map(([id, message]) => [id, { state: 'unavailable' as const, message }]));
-  const sourceStatuses = projectRuntimeRecord(runtime.visibleEditorSources,
+  const sourceStatuses = projectRuntimeRecord(createRuntimeProjector(runtime.visibleEditorSources),
     mergeSourceStatuses(runtime.visibleEditorSources, runtime.captureStatuses, { ...runtime.resourceStatuses, ...ndiStatuses }));
   const visibleDockIds = workbench.visibleDockIds;
   const lastDockId = visibleDockIds[visibleDockIds.length - 1];
@@ -191,7 +191,7 @@ export function createSourcesDockProps({
       filters: selectedFilters,
       crop: selectedCrop,
       chromaKey: selectedChromaKey,
-      hasAudioMeter: selectedSource !== null && runtime.meterLevels[selectedSource.id] !== undefined,
+      hasAudioMeter: selectedSource !== null && runtime.meterLevels.get()[selectedSource.id] !== undefined,
       // Removing a selection is scoped to the active scene.
       onRemove: sourceFeature.selectedSource ? sourceFeature.removeSelectedSource : undefined,
       onUpdateSource: sourceFeature.updateSource,
@@ -227,6 +227,8 @@ export function createSourcesDockProps({
 }
 
 export function SourcesDockContainer(props: SourcesDockContainerProps) {
+  // `hasAudioMeter` is read while building the props; render again when a source gains or loses its meter.
+  useMeteredSourceIds(props.runtime.meterLevels);
   return <SourcesDock {...createSourcesDockProps(props)} />;
 }
 

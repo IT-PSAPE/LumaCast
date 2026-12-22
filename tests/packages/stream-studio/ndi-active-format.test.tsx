@@ -7,6 +7,10 @@ import { NdiDialog } from '../../../packages/stream-studio/src/dialogs/ndi-dialo
 import { NdiChannelCard } from '../../../packages/stream-studio/src/features/channels/local-channel-cards';
 import { ndiOutputFormat } from '../../../packages/stream-studio/src/output/ndi-media';
 
+vi.mock('../../../packages/stream-studio/src/output/ndi-media-port', () => ({
+  waitForNdiMediaPort: async () => new MessageChannel().port1, discardNdiMediaPort: vi.fn(),
+}));
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('keeps the running format until NDI is restarted after a Program take', async () => {
@@ -26,7 +30,7 @@ it('keeps the running format until NDI is restarted after a Program take', async
     connect() {}
     disconnect() {}
   });
-  const api = { startSend: vi.fn().mockResolvedValue('sender'), sendVideo: vi.fn().mockResolvedValue(undefined),
+  const api = { startSend: vi.fn().mockResolvedValue('sender'),
     sendAudio: vi.fn().mockResolvedValue(undefined), stopSend: vi.fn().mockResolvedValue(undefined) };
   const capture = { ensureMixer: () => ({ destinationFor: () => ({ stream: {} }) }) };
   const canvas = { current: document.createElement('canvas') };

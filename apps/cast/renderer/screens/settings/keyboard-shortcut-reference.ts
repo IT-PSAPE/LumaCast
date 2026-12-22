@@ -30,7 +30,8 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
   return [
     { title: 'Navigation', scope: 'Anywhere in LumaCast', rows: [
       command('openSettings', 'Open Settings'), command('openShortcuts', 'Open Shortcuts'),
-      command('openCommandPalette', 'Open command palette'), command('focusNextPanel', 'Cycle panel focus'),
+      command('openCommandPalette', 'Open command palette'), command('toggleAssistant', 'Open or close Assistant'),
+      command('focusNextPanel', 'Cycle panel focus'),
       row('Move between controls', 'Tab / Shift+Tab'),
       ...['Show', 'Stream', 'Edit', 'Themes', 'Overlay', 'Stage', 'Automations'].map((page, index) =>
         row(`Open ${page}`, `Mod+${index + 1}`)),
@@ -88,7 +89,7 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
     { title: 'Media playback', scope: 'Focused audio or video transport', rows: [
       row('Play / pause', 'Space', true), row('Seek 5 seconds', 'Left Arrow / Right Arrow', true),
       row('Toggle loop', 'L', true), row('Toggle mute', 'U', true),
-      row('Add audio marker', 'M'),
+      row('Add marker in the transport or bin', 'M'),
     ] },
     { title: 'Timers', scope: 'Focused timer row', rows: [
       row('Start / pause eligible timer', 'Space', true), row('Rename timer', 'F2'),

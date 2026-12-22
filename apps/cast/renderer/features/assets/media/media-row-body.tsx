@@ -32,6 +32,7 @@ export function MediaRowBody(props: MediaItemProps) {
       event.stopPropagation();
       return;
     }
+    if (props.liveLocked) return;
     if ((asset.type === 'video') && programMode === 'single' && programSingleSurface !== 'program') {
       setProgramSingleSurface('program');
     }

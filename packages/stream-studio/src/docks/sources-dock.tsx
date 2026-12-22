@@ -12,7 +12,8 @@ import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
 import { DOCK_BODY_VIEWPORT } from './dock-header';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
-import { loudestSide, type StereoLevel } from '../audio/audio-meter-model';
+import { loudestSide } from '../audio/audio-meter-model';
+import { useMeterLevel, type MeterLevels } from '../audio/meter-levels';
 import { InlineRenameInput } from '../library/inline-rename-input';
 import type { StreamSource } from '@lumacast/stream-model';
 import { sourceAvailabilityDescription, type SourceStatus } from '../source/source-availability';
@@ -25,6 +26,11 @@ const SOURCE_LEVEL_ZONES: MeterZone[] = [
   { from: 0.85, tone: 'error' },
 ];
 
+function SourceLevelMeter({ source, levels }: { source: StreamSource; levels: MeterLevels }) {
+  const level = useMeterLevel(levels, source.id);
+  return level && <AudioMeter className="w-8" size="sm" fill="banded" min={0} max={1} zones={SOURCE_LEVEL_ZONES} value={loudestSide(level)} label={`${source.name} level`} />;
+}
+
 export interface SourcesDockProps {
   style?: CSSProperties;
   /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
@@ -36,7 +42,7 @@ export interface SourcesDockProps {
   selectedSourceIds: string[];
   collapsedGroupIds: string[];
   setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
-  meterLevels: Record<string, StereoLevel>;
+  meterLevels: MeterLevels;
   /** Current capture/media readiness, keyed by stable source ID. Ready entries are not shown. */
   sourceStatuses?: Readonly<Record<string, SourceStatus>>;
   onSelectSourceRow: (event: SelectionModifiers & { type?: string }, sourceId: string) => void;
@@ -361,7 +367,7 @@ export function SourcesDock({
                 </Label.sm>
               </ListRow.Content>
               <ListRow.Trailing>
-                {meterLevels[source.id] !== undefined && <AudioMeter className="w-8" size="sm" fill="banded" min={0} max={1} zones={SOURCE_LEVEL_ZONES} value={loudestSide(meterLevels[source.id])} label={`${source.name} level`} />}
+                <SourceLevelMeter source={source} levels={meterLevels} />
                 {statusDescription && sourceStatus && (sourceStatus.state === 'warning' || sourceStatus.state === 'unavailable')
                   ? <span
                     id={`source-status-${source.id}`}

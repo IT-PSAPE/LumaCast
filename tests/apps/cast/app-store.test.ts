@@ -83,7 +83,11 @@ describe('agent mutations in Cast history', () => {
     });
     await Promise.all([before, agent, after]);
     expect(events).toEqual(['first', 'First', 'Agent']);
-    expect(await agent).toEqual({ ok: true, changed: { playlists: { upserted: ['playlist'], deleted: [] } } });
+    expect(await agent).toEqual({
+      ok: true,
+      changed: { playlists: { upserted: ['playlist'], deleted: [] } },
+      rows: [{ label: 'Name', before: 'First', after: 'Agent' }],
+    });
     expect(name()).toBe('Last');
     await cast.undo();
     expect(name()).toBe('Agent');
@@ -123,23 +127,25 @@ describe('agent mutations in Cast history', () => {
     expect(name()).toBe('A');
   });
 
-  it('applies item results and returns their ids without echoing rows', async () => {
+  it('applies item results and returns their ids and names without echoing whole records', async () => {
     const { cast, state } = await setup();
     const item = { id: 'new', title: 'Deck', order: 0, createdAt: '', updatedAt: '' };
     const patch = { version: 2, upserts: { presentations: [item] }, deletes: {} };
     const result = await runAgentMutation(cast, 'item.create', null, async () => ({ itemId: 'new', patch }));
-    expect(result).toEqual({ ok: true, itemId: 'new', changed: { presentations: { upserted: ['new'], deleted: [] } } });
+    expect(result).toEqual({ ok: true, itemId: 'new', changed: { presentations: { upserted: ['new'], deleted: [] } }, rows: [{ label: 'Deck' }] });
     expect(state().snapshot?.presentations).toEqual([item]);
   });
 
-  it('publishes an imported snapshot and allows undo and redo', async () => {
+  it('publishes an import and undoes and redoes only what it changed', async () => {
     const { cast, api, name } = await setup();
-    const imported = project('Imported');
-    const result = await runAgentMutation(cast, 'project.importBundle', null, async () => imported);
-    expect(result).toEqual(projectSummary);
+    const result = await runAgentMutation(cast, 'project.importBundle', null, async () => (
+      { snapshot: project('Imported'), patch: rename('Imported'), pending: [] }
+    ));
+    expect(result).toEqual({ ...projectSummary, pending: [] });
     expect(name()).toBe('Imported');
     await cast.undo();
-    expect(api.restoreFromSnapshot).toHaveBeenCalledWith(project('Original'));
+    expect(api.applySnapshotPatch).toHaveBeenCalledWith(rename('Original'));
+    expect(api.restoreFromSnapshot).not.toHaveBeenCalled();
     expect(name()).toBe('Original');
     await cast.redo();
     expect(name()).toBe('Imported');
@@ -176,6 +182,52 @@ describe('agent mutations in Cast history', () => {
     await runAgentMutation(cast, 'project.restoreBackup', 'turn', async () => null);
     await runAgentMutation(cast, 'clipboard.write', 'turn', async () => undefined);
     expect(state().canUndo).toBe(false);
+  });
+});
+
+describe('history limited to what was edited', () => {
+  const row = (id: string, name: string) => ({ ...project(name).playlists[0], id });
+  const put = (id: string, name: string): SnapshotPatch => ({ version: 1, upserts: { playlists: [row(id, name)] }, deletes: {} });
+
+  it('undoes and redoes a batch through only the rows it changed', async () => {
+    const { cast, api, state } = await setup();
+    const batch = { batchId: 'batch' };
+    await cast.mutatePatch(async () => put('playlist', 'First'), batch);
+    await cast.mutatePatch(async () => put('added', 'Added'), batch);
+    await cast.mutatePatch(async () => put('playlist', 'Second'), batch);
+    await cast.undo();
+    expect(api.restoreFromSnapshot).not.toHaveBeenCalled();
+    expect(api.applySnapshotPatch).toHaveBeenLastCalledWith(expect.objectContaining({
+      upserts: { playlists: [row('playlist', 'Original')] }, deletes: { playlists: ['added'] },
+    }));
+    expect(state().snapshot).toMatchObject(project('Original'));
+    expect(state().canUndo).toBe(false);
+    await cast.redo();
+    expect(state().snapshot?.playlists).toEqual([row('playlist', 'Second'), row('added', 'Added')]);
+  });
+
+  it('restores a row that a batch changed and then deleted', async () => {
+    const { cast, state } = await setup();
+    await cast.mutatePatch(async () => put('playlist', 'Changed'), { batchId: 'batch' });
+    await cast.mutatePatch(async () => ({ version: 2, upserts: {}, deletes: { playlists: ['playlist'] } }), { batchId: 'batch' });
+    await cast.undo();
+    expect(state().snapshot).toMatchObject(project('Original'));
+    await cast.redo();
+    expect(state().snapshot?.playlists).toEqual([]);
+  });
+
+  it('drops a step the database refuses, and the one below it still works', async () => {
+    const { cast, api, state, name } = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await cast.mutatePatch(async () => rename('First'));
+    await cast.mutatePatch(async () => rename('Second'));
+    api.applySnapshotPatch.mockRejectedValueOnce(new Error("Error invoking remote method 'cast:applySnapshotPatch': Error: FOREIGN KEY constraint failed"));
+    await cast.undo();
+    expect(state()).toMatchObject({ canUndo: true, canRedo: false, statusText: 'Undo skipped, the project has changed since' });
+    expect(name()).toBe('Second');
+    await cast.undo();
+    expect(name()).toBe('Original');
+    vi.restoreAllMocks();
   });
 });
 

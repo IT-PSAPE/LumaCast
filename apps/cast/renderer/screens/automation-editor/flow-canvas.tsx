@@ -13,6 +13,7 @@ import {
 import { EmptyState, Plus, PointContextMenu, Popover, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
+import { SessionLockLine } from '@renderer/features/session';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import {
   FLOW_CARD_WIDTH,
@@ -219,45 +220,48 @@ function FlowCanvas({ automation }: { automation: Automation }) {
   });
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable flow panel owns shortcuts for its cards.
-    <div className="@container relative size-full min-h-0 overflow-hidden"
-      data-ui-region="automation-flow" data-shortcut-panel="flow" tabIndex={-1} role="group" aria-label="Automation flow"
-      onKeyDown={handleFlowKeyDown}>
-      <ScrollArea orientation="both" aria-label={`${automation.name} steps`} className="size-full" viewportRef={viewportRef} viewportClassName="*:min-h-full *:min-w-full *:flex">
-        {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- clicking the empty canvas clears the selection, and Escape does the same */}
-        <div
-          className="flex min-w-max flex-1 justify-center pt-7 @max-[50rem]:pt-16 bg-[radial-gradient(circle,var(--border-color-secondary)_1px,transparent_1px)]"
-          style={{ backgroundSize: `${DOTS * zoom}px ${DOTS * zoom}px`, paddingInline: SIDE, paddingBottom: BOTTOM }}
-          onClick={(event) => {
-            // Menus opened from here live elsewhere on the page but still bubble through React.
-            const target = event.target as Element;
-            if (event.currentTarget.contains(target) && !target.closest('button')) select(null);
-          }}
-        >
-          <div className="relative shrink-0" style={{ width: layout.width * zoom, height: layout.height * zoom }}>
-            <div className="absolute left-0 top-0 origin-top-left" style={{ width: layout.width, height: layout.height, transform: zoom === 1 ? undefined : `scale(${zoom})` }}>
-              <FlowLines layout={layout} marks={marks} isRunning={isRunning} />
-              {layout.nodes.map((node) => (
-                <FlowPart key={node.key} node={node} automationBindings={bindings.filter((binding) => binding.targetType === 'automation' && binding.targetId === automation.id)} button={buttonProps(node)} />
-              ))}
-              {!isRunning && layout.slots.map((slot) => (
-                <div key={slot.key} ref={(element) => {
-                  if (element) slotRefs.current.set(slot.key, element);
-                  else slotRefs.current.delete(slot.key);
-                }} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: slot.x, top: slot.y }}>
-                  <AddStepMenu alwaysShown={slot.open} open={openSlot === slot.key}
-                    onOpenChange={(open) => setOpenSlot((current) => open ? slot.key : current === slot.key ? null : current)}
-                    onAdd={(step) => addStep(slot.list, slot.index, step)} />
-                </div>
-              ))}
+    <div className="flex size-full min-h-0 flex-col">
+      <SessionLockLine controls="automation" className="shrink-0 border-b border-primary px-4 py-2" />
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable flow panel owns shortcuts for its cards. */}
+      <div className="@container relative min-h-0 flex-1 overflow-hidden"
+        data-ui-region="automation-flow" data-shortcut-panel="flow" tabIndex={-1} role="group" aria-label="Automation flow"
+        onKeyDown={handleFlowKeyDown}>
+        <ScrollArea orientation="both" aria-label={`${automation.name} steps`} className="size-full" viewportRef={viewportRef} viewportClassName="*:min-h-full *:min-w-full *:flex">
+          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- clicking the empty canvas clears the selection, and Escape does the same */}
+          <div
+            className="flex min-w-max flex-1 justify-center pt-7 @max-[50rem]:pt-16 bg-[radial-gradient(circle,var(--border-color-secondary)_1px,transparent_1px)]"
+            style={{ backgroundSize: `${DOTS * zoom}px ${DOTS * zoom}px`, paddingInline: SIDE, paddingBottom: BOTTOM }}
+            onClick={(event) => {
+              // Menus opened from here live elsewhere on the page but still bubble through React.
+              const target = event.target as Element;
+              if (event.currentTarget.contains(target) && !target.closest('button')) select(null);
+            }}
+          >
+            <div className="relative shrink-0" style={{ width: layout.width * zoom, height: layout.height * zoom }}>
+              <div className="absolute left-0 top-0 origin-top-left" style={{ width: layout.width, height: layout.height, transform: zoom === 1 ? undefined : `scale(${zoom})` }}>
+                <FlowLines layout={layout} marks={marks} isRunning={isRunning} />
+                {layout.nodes.map((node) => (
+                  <FlowPart key={node.key} node={node} automationBindings={bindings.filter((binding) => binding.targetType === 'automation' && binding.targetId === automation.id)} button={buttonProps(node)} />
+                ))}
+                {!isRunning && layout.slots.map((slot) => (
+                  <div key={slot.key} ref={(element) => {
+                    if (element) slotRefs.current.set(slot.key, element);
+                    else slotRefs.current.delete(slot.key);
+                  }} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: slot.x, top: slot.y }}>
+                    <AddStepMenu alwaysShown={slot.open} open={openSlot === slot.key}
+                      onOpenChange={(open) => setOpenSlot((current) => open ? slot.key : current === slot.key ? null : current)}
+                      onAdd={(step) => addStep(slot.list, slot.index, step)} />
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </ScrollArea>
-      <RunControls />
-      <FlowZoom zoom={zoom} onZoom={setZoom} onFit={fit} />
-      <PointContextMenu open={menu.open} position={menu.position} entries={menuNode ? menuEntries(menuNode) : []} label="Step" onClose={menu.close} />
-      {editingKey && editedLabel && <LabelPopover key={editingKey} labelKey={editingKey} anchor={editedLabel} node={layout.nodes.find((node) => node.key === editingKey)} />}
+        </ScrollArea>
+        <RunControls />
+        <FlowZoom zoom={zoom} onZoom={setZoom} onFit={fit} />
+        <PointContextMenu open={menu.open} position={menu.position} entries={menuNode ? menuEntries(menuNode) : []} label="Step" onClose={menu.close} />
+        {editingKey && editedLabel && <LabelPopover key={editingKey} labelKey={editingKey} anchor={editedLabel} node={layout.nodes.find((node) => node.key === editingKey)} />}
+      </div>
     </div>
   );
 }

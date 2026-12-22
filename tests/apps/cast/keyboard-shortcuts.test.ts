@@ -23,6 +23,9 @@ const fixture = vi.hoisted(() => ({
   setWorkbenchMode: vi.fn(),
   setSettingsTab: vi.fn(),
   mode: 'show',
+  overlay: [] as string[],
+  assistantOpen: false,
+  toggleAssistant: vi.fn(),
 }));
 
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
@@ -44,6 +47,9 @@ vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
     undo: vi.fn(), redo: vi.fn(),
   }),
 }));
+vi.mock('../../../apps/cast/renderer/features/agent', () => ({
+  useAgentChat: () => ({ state: { open: fixture.assistantOpen }, actions: { toggle: fixture.toggleAssistant } }),
+}));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({
   useDeckBrowser: () => ({ setSlideBrowserMode: vi.fn() }),
 }));
@@ -54,7 +60,7 @@ vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({
   useCommandPalette: () => ({ open: fixture.palette }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
-  useWorkbench: () => ({ state: { workbenchMode: fixture.mode }, actions: { setWorkbenchMode: fixture.setWorkbenchMode, setSettingsTab: fixture.setSettingsTab }, overlayStack: { stack: [] } }),
+  useWorkbench: () => ({ state: { workbenchMode: fixture.mode }, actions: { setWorkbenchMode: fixture.setWorkbenchMode, setSettingsTab: fixture.setSettingsTab }, overlayStack: { stack: fixture.overlay } }),
 }));
 vi.mock('../../../apps/cast/renderer/runtime/cast-gateway', () => ({ castApi: {} }));
 
@@ -74,6 +80,8 @@ function press(target: HTMLElement, key: string, options: KeyboardEventInit = {}
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.mode = 'show';
+  fixture.overlay = [];
+  fixture.assistantOpen = false;
   menuCommandClaimRegistry.reset();
   resetMenuCommandKeydownHistory();
   window.addEventListener('keydown', noteMenuCommandKeydown, true);
@@ -371,4 +379,36 @@ it('matches only the exact list selection chords', () => {
   press(list, 'Escape');
   expect(selectAll).toHaveBeenCalledOnce();
   expect(clearSelection).toHaveBeenCalledOnce();
+});
+
+it.each(['show', 'stream', 'settings', 'automation-editor'])('opens and closes the assistant with Mod+J from %s, also while typing', (mode) => {
+  cleanup();
+  fixture.mode = mode;
+  const view = renderHook(useKeyboardShortcuts);
+  expect(press(document.body, 'j', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(press(addTarget('textarea'), 'j', { ctrlKey: true }).defaultPrevented).toBe(true);
+  expect(fixture.toggleAssistant).toHaveBeenCalledTimes(2);
+
+  // The open chat is itself the top overlay, and its text field has focus.
+  fixture.assistantOpen = true;
+  fixture.overlay = ['agent-chat'];
+  view.rerender();
+  press(addTarget('textarea'), 'j', { ctrlKey: true });
+  expect(fixture.toggleAssistant).toHaveBeenCalledTimes(3);
+});
+
+it('leaves Mod+J alone behind a dialog, while held, and with other modifiers', () => {
+  press(document.body, 'j', { ctrlKey: true, repeat: true });
+  press(document.body, 'j', { ctrlKey: true, shiftKey: true });
+  press(document.body, 'j', { ctrlKey: true, altKey: true });
+  press(document.body, 'j');
+  cleanup();
+  fixture.overlay = ['dialog'];
+  const view = renderHook(useKeyboardShortcuts);
+  press(document.body, 'j', { ctrlKey: true });
+  fixture.assistantOpen = true;
+  fixture.overlay = ['agent-chat', 'dialog'];
+  view.rerender();
+  press(document.body, 'j', { ctrlKey: true });
+  expect(fixture.toggleAssistant).not.toHaveBeenCalled();
 });

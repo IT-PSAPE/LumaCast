@@ -16,6 +16,7 @@
  */
 import type { MainApi } from '@lumacast/protocol';
 import type { StreamShortcutProfile } from '@lumacast/stream-model';
+import { wasErrorShown } from './readable-error';
 
 /** Renderer-side view of the cast-local crash-recovery bridge exposed by the preload. */
 export interface LiveRecoveryState {
@@ -115,6 +116,7 @@ export function errorMessage(error: unknown): string {
 /** Logs the failure and hands it to the registered reporter (the toast layer). */
 export function reportCastError(label: string, error: unknown): void {
   console.error(`[castApi] ${label} failed`, error);
+  if (wasErrorShown(error)) return;
   reporter?.({ label, message: errorMessage(error), error });
 }
 

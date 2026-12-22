@@ -2,6 +2,24 @@ import { VideoFrameClock } from '../output/video-frame-clock';
 import { hasCanvasFrameSubscribers } from './canvas-frames';
 import { LiveFrames } from './live-frames';
 
+/** Enough to keep a parked Program current for the moment a monitor shows it again. */
+const PARKED_FRAME_RATE = 10;
+
+/** How many thumbnails share each step of the thumbnail interval; six steps are one per refresh at 60 Hz and 10 fps. */
+const thumbnailPhases = [0, 0, 0, 0, 0, 0];
+
+/** Scenes mount together, so their thumbnails would otherwise all draw full-size video in the same refresh. */
+function claimThumbnailPhase(): number {
+  const phase = thumbnailPhases.indexOf(Math.min(...thumbnailPhases));
+  thumbnailPhases[phase] += 1;
+  return phase;
+}
+
+/** Program stays mounted off screen while its monitor is elsewhere. */
+export function isParked(canvas: HTMLCanvasElement): boolean {
+  return canvas.closest('.program-offscreen') !== null;
+}
+
 /** Keep idle previews on the monitor clock. An active high-rate output follows incoming
  * frames, with a deadline for static scenes, stalled sources and animated transitions. */
 export function startCompositionClock(
@@ -13,6 +31,10 @@ export function startCompositionClock(
 ): () => void {
   const presentation = new VideoFrameClock(frameRate);
   const thumbnail = maxFrameRate && maxFrameRate > 0 ? new VideoFrameClock(maxFrameRate) : null;
+  const phase = thumbnail ? claimThumbnailPhase() : 0;
+  // The first paint is immediate; pretending it came earlier moves only the ones after it.
+  let phaseOffset = maxFrameRate ? (1000 / maxFrameRate) * (phase / thumbnailPhases.length) : 0;
+  const parked = new VideoFrameClock(PARKED_FRAME_RATE);
   // Even a 60 fps output can be faster than the monitor hosting the workbench.
   const independent = () => !thumbnail && (sending || hasCanvasFrameSubscribers(canvas));
   const interval = 1000 / frameRate;
@@ -31,7 +53,9 @@ export function startCompositionClock(
       live.finishPaint(true);
       live = undefined;
     }
-    if (thumbnail?.advance(now) !== null) {
+    const due = thumbnail?.advance(now - phaseOffset) !== null;
+    phaseOffset = 0;
+    if (due) {
       // Allow a live frame to arrive just before its deadline. Never replay a backlog.
       if (incoming) {
         lastInput = now;
@@ -41,7 +65,9 @@ export function startCompositionClock(
       const missed = presentation.advance(now, incoming ? interval * 0.7 : 0);
       if (incoming && missed === null) return;
       if (active && !live) live = new LiveFrames(() => tick(performance.now(), true), frameRate);
-      if (!active || missed !== null) {
+      // Off screen with no output reading it, the canvas only has to stay recent. An output shows as `active`.
+      const resting = !active && !thumbnail && isParked(canvas) && parked.advance(now) === null;
+      if (!resting && (!active || missed !== null)) {
         lastPaint = now;
         paint(missed, live);
         live?.finishPaint();
@@ -68,5 +94,6 @@ export function startCompositionClock(
     cancelAnimationFrame(frame);
     window.clearTimeout(timer);
     live?.finishPaint(true);
+    if (thumbnail) thumbnailPhases[phase] -= 1;
   };
 }

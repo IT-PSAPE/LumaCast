@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SILENT_LEVEL, type StereoLevel } from '../../audio/audio-meter-model';
+import { createMeterLevels } from '../../audio/meter-levels';
 import { AudioMixerEngine } from '../../audio/audio-mixer';
 import { audioOutputDeviceOptions, type AudioOutputDeviceOption } from '../../audio/audio-output-devices';
 import { createDefaultStreamAudioSettings, type StreamAPI, type StreamAudioSettings } from '@lumacast/stream-model';
@@ -14,7 +15,7 @@ export function useAudioMixer(api: StreamAPI) {
   const [audioSettings, setAudioSettings] = useState<StreamAudioSettings>(createDefaultStreamAudioSettings);
   const [audioOutputDevices, setAudioOutputDevices] = useState<AudioOutputDeviceOption[]>([]);
   const [audioSettingsError, setAudioSettingsError] = useState('');
-  const [meterLevels, setMeterLevels] = useState<Record<string, StereoLevel>>({});
+  const [meterLevels] = useState(() => createMeterLevels());
   const mixer = useRef<AudioMixerEngine | null>(null);
   const audioSettingsRef = useRef(audioSettings);
   audioSettingsRef.current = audioSettings;
@@ -112,22 +113,26 @@ export function useAudioMixer(api: StreamAPI) {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      const next: Record<string, StereoLevel> = {};
-      for (const sourceId of mixer.current?.sourceIds() ?? []) next[sourceId] = mixer.current?.level(sourceId) ?? SILENT_LEVEL;
-      setMeterLevels((current) => {
+      if (!meterLevels.observed()) return;
+      meterLevels.update((current) => {
+        const next: Record<string, StereoLevel> = {};
+        for (const sourceId of mixer.current?.sourceIds() ?? []) {
+          const level = mixer.current?.level(sourceId) ?? SILENT_LEVEL;
+          const previous = current[sourceId];
+          // An unchanged channel keeps its object, so its meter does not render.
+          next[sourceId] = previous?.left === level.left && previous.right === level.right ? previous : level;
+        }
         const ids = Object.keys(next);
-        if (ids.length === Object.keys(current).length && ids.every((id) =>
-          current[id]?.left === next[id]!.left && current[id]?.right === next[id]!.right)) return current;
-        return next;
+        return ids.length === Object.keys(current).length && ids.every((id) => current[id] === next[id]) ? current : next;
       });
     }, 80);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [meterLevels]);
 
   return {
     mixer, ensureMixer, releaseMixer,
     audioSettings, audioOutputDevices, audioSettingsError,
     updateMonitoringDevice, refreshAudioOutputDevices,
-    meterLevels, setMeterLevels,
+    meterLevels,
   };
 }

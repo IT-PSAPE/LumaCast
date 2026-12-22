@@ -41,7 +41,7 @@ export function createProgramSnapshot(project: StreamProject, sceneId = project.
 }
 
 /** What the mixer sets. A fader acts on what is heard now, so these are never held back for a Transition. */
-const MIXER_FIELDS = ['volume', 'muted', 'balance', 'audioMonitoring', 'audioTracks'] as const satisfies readonly (keyof StreamSource)[];
+export const MIXER_FIELDS = ['volume', 'muted', 'balance', 'audioMonitoring', 'audioTracks'] as const satisfies readonly (keyof StreamSource)[];
 
 /**
  * Carries the draft's mixer settings onto the same sources in Program. Returns the snapshot it was given when nothing

@@ -103,7 +103,7 @@ function assertProjectBackupRow(
       const common = { id: record.id, itemRef, enabled: record.enabled === 1, kind: record.kind };
       const schedule = record.kind === 'slide-timing'
         ? { ...common, steps: record.steps_json === null ? null : JSON.parse(record.steps_json as string) }
-        : { ...common, audioAssetId: record.audio_asset_id, markers: record.markers_json === null ? null : JSON.parse(record.markers_json as string) };
+        : { ...common, [record.kind === 'video-sync' ? 'videoAssetId' : 'audioAssetId']: record.audio_asset_id, markers: record.markers_json === null ? null : JSON.parse(record.markers_json as string) };
       if (record.kind === 'slide-timing' ? record.audio_asset_id !== null || record.markers_json !== null : record.steps_json !== null) {
         throw new Error('columns do not match schedule kind');
       }

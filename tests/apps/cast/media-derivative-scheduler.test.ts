@@ -17,6 +17,42 @@ async function drain() {
 }
 
 describe('derivative scheduling', () => {
+  it('pauses once running work is done, drops the rest, and holds new work until it resumes', async () => {
+    const jobs = new Map<string, ReturnType<typeof deferredResult>>();
+    const scheduler = new DerivativeScheduler((id) => {
+      const job = deferredResult(id);
+      jobs.set(id, job);
+      return job.promise;
+    });
+    const progress: MediaDerivativeProgress[] = [];
+    scheduler.onProgress((event) => progress.push(event));
+    scheduler.scheduleBatch(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+    const asked = scheduler.enqueueEnsure('h', 'interactive');
+    let paused = false;
+    const pausing = scheduler.pause().then(() => { paused = true; });
+    await expect(asked).resolves.toEqual({ assetId: 'h', status: 'failed' });
+    jobs.get('a')!.ready();
+    jobs.get('b')!.fail();
+    await drain();
+    expect(paused).toBe(false);
+    jobs.get('c')!.ready();
+    await pausing;
+    expect([...jobs.keys()]).toEqual(['a', 'b', 'c']);
+    expect(progress.at(-1)).toMatchObject({ active: 0, queued: 0, statusText: null });
+
+    scheduler.scheduleBatch(['d']);
+    const later = scheduler.enqueueEnsure('i', 'interactive');
+    await drain();
+    expect(jobs.has('d') || jobs.has('i')).toBe(false);
+    scheduler.resume();
+    await drain();
+    expect(jobs.has('d') && jobs.has('i')).toBe(true);
+    jobs.get('d')!.ready();
+    jobs.get('i')!.ready();
+    await expect(later).resolves.toMatchObject({ status: 'ready' });
+    await expect(scheduler.pause()).resolves.toBeUndefined();
+  });
+
   it('deduplicates work, promotes queued background jobs and preserves priority', async () => {
     const jobs = new Map<string, ReturnType<typeof deferredResult>>();
     const started: string[] = [];

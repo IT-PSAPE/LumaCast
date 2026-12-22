@@ -4,8 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type AppSnapshot, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SNAPSHOT_TABLE_KEYS } from '@lumacast/protocol';
-import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS } from '../../../apps/cast/main/bridge-channels';
-import { disposeIpcHandlers, registerIpcHandlers } from '../../../apps/cast/main/ipc';
+import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS } from '../../../apps/cast/main/bridge-channels';
+import { disposeIpcHandlers, fetchSessionMedia, registerIpcHandlers } from '../../../apps/cast/main/ipc';
+import { WindowProjects } from '../../../apps/cast/main/session/project/window-projects';
 import { workbenchReloadHandlers } from '../../../apps/cast/main/stream/workbench-reload';
 
 const services = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const services = vi.hoisted(() => ({
   adopt: vi.fn(async (_repo: unknown, _options: { onProgress: (p: unknown) => void; isCancelled: () => boolean }) => {}),
   schedule: vi.fn(),
   attach: vi.fn((result: unknown) => result),
+  startSessions: vi.fn(),
   derivativeProgress: null as ((p: unknown) => void) | null,
 }));
 vi.mock('../../../apps/cast/main/media-library', () => ({
@@ -33,6 +35,7 @@ vi.mock('../../../apps/cast/main/media-derivatives', async () => ({
 vi.mock('../../../apps/cast/main/agent/agent-runtime', () => ({
   AgentRuntime: class { stopAll = vi.fn(); },
 }));
+vi.mock('../../../apps/cast/main/session/project/start-sessions', () => ({ startSessions: services.startSessions }));
 vi.mock('../../../apps/cast/main/mcp/mcp-service-proxy', () => ({
   McpService: class {
     onStatus = vi.fn();
@@ -88,6 +91,39 @@ describe('IPC registration and lifecycle', () => {
     await expect(pending).resolves.toEqual(snapshot);
     expect(progress).toHaveBeenLastCalledWith({ operation: 'getSnapshot', phase: 'complete', completed: 1, total: 1 });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('serves sessions and files from other machines until the app closes', async () => {
+    const answer = new Response('bytes');
+    const service = { getState: vi.fn(() => ({ phase: 'active' })), replay: vi.fn(), fetchMedia: vi.fn(async () => answer) };
+    const dispose = vi.fn(async () => {});
+    services.startSessions.mockReturnValue({ service, dispose });
+    const ask = { method: 'GET', range: null } as const;
+    await expect(fetchSessionMedia('file', ask)).resolves.toBeNull();
+    const session = { openDatabase: vi.fn(), isBroadcasting: () => false, onFollowHost: vi.fn() };
+    const { event } = setup({ session });
+    expect(services.startSessions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...session, userDataPath: directory }));
+    await expect(invokeIpc(IPC.sessionGetState, event)).resolves.toEqual({ phase: 'active' });
+    await expect(fetchSessionMedia('file', ask)).resolves.toBe(answer);
+    await disposeIpcHandlers();
+    expect(dispose).toHaveBeenCalledOnce();
+    await expect(fetchSessionMedia('file', ask)).resolves.toBeNull();
+  });
+
+  it('takes the answer to a change of project only from its own window', async () => {
+    const answer = vi.spyOn(WindowProjects.prototype, 'answer');
+    setup();
+    expect(() => sendIpc(SESSION_CHANNELS.projectChangeHeard, {}, 1)).toThrow('Missing listener');
+    await disposeIpcHandlers();
+    resetIpcHarness();
+
+    services.startSessions.mockReturnValue({ service: { fetchMedia: vi.fn() }, dispose: vi.fn(async () => {}) });
+    const { event, sender } = setup({ session: { openDatabase: vi.fn(), isBroadcasting: () => false, onFollowHost: vi.fn() } });
+    sendIpc(SESSION_CHANNELS.projectChangeHeard, { sender, senderFrame: { url: 'http://127.0.0.1:5173/' } }, 1);
+    sendIpc(SESSION_CHANNELS.projectChangeHeard, createIpcWindow('https://example.com/').event, 1);
+    expect(answer).not.toHaveBeenCalled();
+    sendIpc(SESSION_CHANNELS.projectChangeHeard, event, 1);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(sender, 1);
   });
 
   it('clears heartbeat on failure and isolates progress callback errors', async () => {

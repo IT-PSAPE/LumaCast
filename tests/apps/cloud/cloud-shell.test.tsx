@@ -15,7 +15,7 @@ beforeAll(() => {
     addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia;
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function renderShell() {
   render(<OverlayStackProvider><App /></OverlayStackProvider>);
@@ -119,6 +119,16 @@ describe('LumaCloud shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect((await openRemoval()).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('has a menu button in the title bar on Windows, and none on macOS', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    await renderShell();
+    expect(screen.getByRole('button', { name: 'Application menu' }).closest('header')?.dataset.platform).toBe('win32');
+    cleanup();
+    platform.mockReturnValue('MacIntel');
+    await renderShell();
+    expect(screen.queryByRole('button', { name: 'Application menu' })).toBeNull();
   });
 });
 

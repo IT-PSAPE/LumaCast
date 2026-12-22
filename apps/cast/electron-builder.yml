@@ -75,8 +75,10 @@ mac:
   # Cameras, microphones and Core Audio taps for Stream's capture sources, with the JIT entitlements Electron needs.
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # Usage strings macOS shows when Stream first asks for each capture permission. Show and Edit never ask.
+  # Usage strings macOS shows when Stream first asks for each capture permission, or when the Session dialog
+  # first looks for other machines. Show and Edit never ask.
   extendInfo:
+    NSLocalNetworkUsageDescription: LumaCast finds and joins sessions on other computers on your network.
     NSCameraUsageDescription: LumaCast uses the camera for Stream's Video Capture Device sources.
     NSMicrophoneUsageDescription: LumaCast uses the microphone for Stream's Audio Input Capture sources.
     NSAudioCaptureUsageDescription: LumaCast records application and system audio for Stream's Audio Output Capture and Application Audio Capture sources.

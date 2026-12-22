@@ -2,7 +2,7 @@ import { maskManagedMediaResult, resolveManagedMediaArgs } from '../media-capabi
 import type { PathGrantRegistry } from '../path-grants';
 import { assertTrustedIpcSender } from '../security';
 import { type CodecContext, IPC, type PrimitiveArgSpec, RPC_CHANNEL_NAMES, type RpcOperations, expectRpcPrimitiveArgs } from '@lumacast/protocol';
-import { type IpcMainInvokeEvent, ipcMain } from 'electron';
+import { type IpcMainInvokeEvent, type WebContents, ipcMain } from 'electron';
 
 export function safeHandle<Args extends unknown[], R>(
   channel: string,
@@ -84,6 +84,7 @@ export function registerRpcHandlers(
   handlers: RpcHandlerMap,
   pathGrants: PathGrantRegistry,
   transformResult: (result: unknown) => unknown = (result) => result,
+  run: (contents: WebContents, operation: RpcChannelName, work: () => unknown) => unknown = (_contents, _operation, work) => work(),
 ): void {
   for (const operation of RPC_CHANNEL_NAMES) {
     const handler = handlers[operation] as AnyRpcHandler;
@@ -91,7 +92,7 @@ export function registerRpcHandlers(
 
     safeHandle(IPC[operation], async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const resolvedArgs = resolvesOwnMedia ? args : resolveManagedMediaArgs(args, operation, pathGrants);
-      const result = await handler(event, ...(resolvedArgs as never[]));
+      const result = await run(event.sender, operation, () => handler(event, ...(resolvedArgs as never[])));
       return maskManagedMediaResult(transformResult(result));
     });
   }

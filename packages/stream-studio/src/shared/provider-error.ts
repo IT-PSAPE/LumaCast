@@ -1,3 +1,5 @@
+import { youtubeClientErrorMessage } from '@lumacast/stream-model';
+
 export type StreamProvider = 'YouTube' | 'Zoom';
 
 function errorText(error: unknown): string {
@@ -56,7 +58,6 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
     );
   } else {
     canonicalMessages.push(
-      'YouTube sign-in needs a valid Google client configuration. Contact your administrator.',
       'Google rejected the sign-in code. Start a new YouTube connection and try again.',
       'Your YouTube session expired. Reconnect your account.',
       'Google did not grant offline access. Reconnect YouTube and allow access.',
@@ -133,10 +134,9 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
       return 'Zoom output could not start. Check the selected meeting and output settings, then try again.';
     }
   } else {
+    const configurationError = youtubeClientErrorMessage(message);
+    if (configurationError) return configurationError;
     if (/^Google token (exchange|refresh) failed/i.test(message)) {
-      if (/missing client secret|invalid_client|unauthorized_client|redirect_uri_mismatch/i.test(message)) {
-        return 'YouTube sign-in needs a valid Google client configuration. Contact your administrator.';
-      }
       if (/missing refresh token/i.test(message)) return 'Google did not grant offline access. Reconnect YouTube and allow access.';
       if (/invalid_grant/i.test(message)) {
         return /token refresh/i.test(message) ? 'Your YouTube session expired. Reconnect your account.'

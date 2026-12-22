@@ -1,11 +1,11 @@
+import { AGENT_ACTION_IDS, type ActionId } from '@lumacast/commands';
 import type { Id } from '@lumacast/kernel';
 import {
   createDefaultAgentConfig, toolNameForAction,
-  type AgentActionResponse, type AgentMessage, type AgentThread, type AgentThreadEvent,
+  type AgentActionResponse, type AgentMessage, type AgentPermissionRules, type AgentThread, type AgentThreadEvent,
 } from '@lumacast/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRuntime, type AgentRuntimeDeps } from '../../../apps/cast/main/agent/agent-runtime';
-import { SessionGrants } from '../../../apps/cast/main/agent/permission-policy';
 import type { ProviderChatRequest, ProviderStreamEvent } from '../../../apps/cast/main/agent/providers/types';
 
 type BrokerRequest = Parameters<AgentRuntimeDeps['broker']['request']>[0];
@@ -25,7 +25,10 @@ function setup() {
     provider: null, model: null, messages: [],
   };
   const events: AgentThreadEvent[] = [];
-  const grants = new SessionGrants();
+  const setPermissions = vi.fn((ruleSet: 'chat' | 'apps', rules: AgentPermissionRules) => {
+    Object.assign(config.permissions[ruleSet], rules);
+    return config;
+  });
   let complete: (() => void) | undefined;
   let reply: BrokerReply = async () => ({ requestId: 'request', outcome: 'succeeded', result: { title: secret } });
   const request = vi.fn((input: BrokerRequest, options: BrokerOptions) => reply(input, options));
@@ -40,8 +43,10 @@ function setup() {
     return full;
   });
   const runtime = new AgentRuntime({
-    configStore: { load: () => config },
-    credentialStore: { getKey: () => 'test-key' },
+    configStore: { load: () => config, setPermissions },
+    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {} },
+    attachments: { get: () => [], discard: () => {} },
+    openChatSession: async () => { throw new Error('Not used with a key'); },
     threadStore: {
       get: () => thread,
       appendMessage,
@@ -50,10 +55,10 @@ function setup() {
         Object.assign(message, patch);
         return message;
       },
+      removeMessagesAfter: () => {},
     },
     broker: { request, beginBatch: () => 'batch', endBatch: () => {} },
     createAdapter: () => ({ id: 'openai', listModels: async () => [], validateModel: async () => 'unknown', chat }),
-    grants,
     emit: (event) => {
       events.push(event);
       if (event.type === 'run_finished') complete?.();
@@ -69,69 +74,114 @@ function setup() {
     await finished;
     await vi.waitFor(() => expect(runtime.isRunning(threadId)).toBe(false));
   };
+  /** One turn that calls these actions, then a finished reply. */
+  const callThenFinish = (...actionIds: ActionId[]) => {
+    const calls = actionIds.map((actionId, index) => ({
+      type: 'tool_call' as const, id: `call-${index}`, name: toolNameForAction(actionId), arguments: {}, rawArguments: '{}', parseError: null,
+    }));
+    let turn = 0;
+    stream = async function* () {
+      if (turn++ > 0) {
+        yield { type: 'done', stopReason: 'end_turn', assistant: [{ type: 'text', text: 'Done' }] };
+        return;
+      }
+      for (const call of calls) yield { ...call, type: 'tool_call_end' };
+      yield { type: 'done', stopReason: 'tool_use', assistant: calls };
+    };
+  };
   return {
-    config, thread, events, grants, request, chat, appendMessage, runtime, start, run,
+    callThenFinish,
+    config, thread, events, setPermissions, request, chat, appendMessage, runtime, start, run,
     setReply: (next: BrokerReply) => { reply = next; },
     setStream: (next: () => AsyncIterable<ProviderStreamEvent>) => { stream = next; },
   };
 }
 
 describe('agent runtime permissions', () => {
-  it('includes the overview only when reads are allowed and forwards the interlock setting', async () => {
+  it('includes the overview when reading it runs without asking', async () => {
     const f = setup();
     await f.run();
     expect(f.request).toHaveBeenCalledWith(expect.objectContaining({
-      actionId: 'project.getOverview', decision: 'auto', interlockEnabled: true, batchId: null,
+      actionId: 'project.getOverview', decision: 'auto', batchId: null,
     }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(f.chat.mock.calls[0]![0].system).toContain(secret);
     expect(f.chat.mock.calls[0]![0].system).toContain('Use short replies');
   });
 
-  it('never requests or sends the overview when reads are denied, even with a session grant', async () => {
+  it.each(['ask', 'deny'] as const)('never requests or sends the overview when its rule is %s', async (rule) => {
     const f = setup();
-    f.config.inApp.matrix.read = 'deny';
-    f.grants.grant('in-app', 'read');
+    f.config.permissions.chat['project.getOverview'] = rule;
     await f.run();
     expect(f.request).not.toHaveBeenCalled();
     expect(f.chat.mock.calls[0]![0].system).not.toContain(secret);
   });
 
-  it('omits the overview when the user denies the prompt or the read fails', async () => {
+  it('omits the overview when reading it fails', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'ask';
-    f.config.inApp.showSafetyInterlock = false;
-    f.setReply(async () => ({ requestId: 'request', outcome: 'denied', reason: 'user' }));
-    await f.run();
-    expect(f.request).toHaveBeenCalledWith(expect.objectContaining({ decision: 'ask', interlockEnabled: false }), expect.anything());
-    expect(f.chat.mock.calls[0]![0].system).not.toContain(secret);
     f.setReply(async () => ({ requestId: 'request', outcome: 'failed', error: 'Unavailable' }));
     await f.run();
-    expect(f.chat.mock.calls[1]![0].system).not.toContain(secret);
+    expect(f.chat.mock.calls[0]![0].system).not.toContain(secret);
   });
 
-  it('honours an always-allow answer for the same risk on later reads', async () => {
+  it('refuses to start only when every action is blocked', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'ask';
-    f.setReply(async () => ({ requestId: 'request', outcome: 'succeeded', result: secret, alwaysAllow: 'read' }));
+    f.config.permissions.chat = Object.fromEntries(AGENT_ACTION_IDS.map((id) => [id, 'deny'])) as AgentPermissionRules;
+    await expect(f.start().sent).rejects.toThrow('turned off');
+    delete f.config.permissions.chat['slide.take'];
     await f.run();
-    expect(f.request.mock.calls[0]![0].decision).toBe('ask');
-    expect(f.chat.mock.calls[0]![0].system).toContain(secret);
-    await f.run();
-    expect(f.request.mock.calls[1]![0].decision).toBe('auto');
+    expect(f.chat).toHaveBeenCalledOnce();
   });
 
-  it('does not grant an unrelated risk class from an overview response', async () => {
+  it('asks by the rule in force for each call, and saves Always Allow for that action only', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'ask';
-    f.setReply(async () => ({ requestId: 'request', outcome: 'succeeded', result: secret, alwaysAllow: 'broadcast' }));
+    f.callThenFinish('slide.take', 'slide.take', 'overlay.clearAll');
+    f.setReply(async ({ actionId }) => ({ requestId: 'request', outcome: 'succeeded', result: null, ...(actionId === 'slide.take' ? { alwaysAllow: true } : {}) }));
     await f.run();
-    expect(f.grants.has('in-app', 'broadcast')).toBe(false);
-    expect(f.grants.has('in-app', 'read')).toBe(false);
+    expect(f.request.mock.calls.slice(1).map(([input]) => [input.actionId, input.decision])).toEqual([
+      ['slide.take', 'ask'], ['slide.take', 'auto'], ['overlay.clearAll', 'ask'],
+    ]);
+    expect(f.setPermissions.mock.calls).toEqual([['chat', { 'slide.take': 'auto' }]]);
   });
 
-  it('stops without calling the provider when an overview prompt is cancelled', async () => {
+  it('follows a rule changed in Settings while the reply is running', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'ask';
+    f.callThenFinish('slide.take', 'slide.take');
+    f.setReply(async ({ actionId }) => {
+      if (actionId === 'slide.take') f.config.permissions.chat['slide.take'] = 'deny';
+      return { requestId: 'request', outcome: 'succeeded', result: null };
+    });
+    await f.run();
+    expect(f.request).toHaveBeenCalledTimes(2);
+    expect(f.thread.messages.at(-1)?.parts).toMatchObject([{ status: 'succeeded' }, { status: 'denied' }]);
+  });
+
+  it('keeps the result of an action whose Always Allow could not be saved', async () => {
+    const f = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    f.setPermissions.mockImplementation(() => { throw new Error('Disk full'); });
+    f.callThenFinish('slide.take');
+    f.setReply(async () => ({ requestId: 'request', outcome: 'succeeded', result: 'taken', alwaysAllow: true }));
+    await f.run();
+    expect(f.thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'succeeded', result: 'taken' });
+  });
+
+  it.each([
+    ['a rule', 'Blocked in Settings › Assistant.'],
+    ['the person', 'You didn’t allow this.'],
+  ])('tells the model that %s blocked an action', async (by, shown) => {
+    const f = setup();
+    if (by === 'a rule') f.config.permissions.chat['slide.take'] = 'deny';
+    f.setReply(async () => ({ requestId: 'request', outcome: 'denied', reason: 'user' }));
+    f.callThenFinish('slide.take');
+    await f.run();
+    expect(f.thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'denied', error: shown });
+    expect(f.chat.mock.calls[1]![0].messages.at(-1)).toMatchObject({
+      role: 'tool_results', results: [{ isError: true, content: expect.stringContaining('The user has blocked this') }],
+    });
+  });
+
+  it('stops without calling the provider when reading the overview is cancelled', async () => {
+    const f = setup();
     f.setReply((_request, options) => new Promise((resolve) => {
       options?.signal?.addEventListener('abort', () => resolve({ requestId: 'request', outcome: 'cancelled' }), { once: true });
     }));
@@ -145,7 +195,6 @@ describe('agent runtime permissions', () => {
 
   it('stops a pending tool call and does not execute later calls in its batch', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'ask';
     const name = toolNameForAction('project.getOverview');
     const calls = ['first', 'second'].map((id) => ({
       type: 'tool_call' as const, id, name, arguments: {}, rawArguments: '{}', parseError: null,
@@ -179,7 +228,7 @@ describe('agent runtime permissions', () => {
 
   it('denies a provider-requested read without contacting the broker', async () => {
     const f = setup();
-    f.config.inApp.matrix.read = 'deny';
+    f.config.permissions.chat['project.getOverview'] = 'deny';
     const call = { type: 'tool_call' as const, id: 'call', name: toolNameForAction('project.getOverview'),
       arguments: {}, rawArguments: '{}', parseError: null };
     let turn = 0;
@@ -216,7 +265,7 @@ describe('agent runtime permissions', () => {
     expect(f.events.at(-1)).toMatchObject({ type: 'run_finished', reason: 'stopped' });
   });
 
-  it('refuses excluded tools even if a provider calls one directly', async () => {
+  it('refuses withheld tools even if a provider calls one directly', async () => {
     const f = setup();
     const call = { type: 'tool_call' as const, id: 'call', name: toolNameForAction('clipboard.read'),
       arguments: {}, rawArguments: '{}', parseError: null };
@@ -231,7 +280,7 @@ describe('agent runtime permissions', () => {
     });
     await f.run();
     expect(f.request).toHaveBeenCalledTimes(1);
-    expect(f.thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'denied', actionId: 'clipboard.read' });
+    expect(f.thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'failed', actionId: 'clipboard.read' });
   });
 
   it('rejects the send if the initial user message cannot be saved', async () => {

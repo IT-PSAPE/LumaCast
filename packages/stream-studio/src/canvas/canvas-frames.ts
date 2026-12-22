@@ -23,7 +23,9 @@ export function hasCanvasFrameSubscribers(canvas: HTMLCanvasElement): boolean {
 export function canMirrorCapture(sources: readonly StreamSource[], output: Pick<StreamOutputConfiguration, 'baseWidth' | 'baseHeight' | 'width' | 'height'>): boolean {
   if (sources.length !== 1 || output.width * output.baseHeight !== output.height * output.baseWidth) return false;
   const { kind, crop, transform, filters, chromaKey } = sources[0];
-  return (kind === 'display' || kind === 'window' || kind === 'camera' || kind === 'host-feed' || kind === 'ndi')
+  // NDI tracks are generated. A copy of one reports a measured rate that drifts across the output rate, which would
+  // keep switching the display between the track and the composition.
+  return (kind === 'display' || kind === 'window' || kind === 'camera' || kind === 'host-feed')
     && transform.x === 0 && transform.y === 0 && !transform.rotation
     && transform.width === output.baseWidth && transform.height === output.baseHeight
     && !crop?.left && !crop?.top && !crop?.right && !crop?.bottom && !chromaKey?.enabled

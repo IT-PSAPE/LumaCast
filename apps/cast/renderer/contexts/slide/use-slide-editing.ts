@@ -18,11 +18,16 @@ export function useSlideEditing(sel: SlideSelectionState) {
   const createSlide = useCallback(async () => {
     if (!currentItemRef) return;
     await runOperation('Creating slide...', async () => {
-      const previousSlideIds = new Set(slides.map((slide) => slide.id));
-      const nextSnapshot = await mutatePatch(() => castApi.createSlide({
-        presentationId: currentItemRef.type === 'presentation' ? currentItemRef.id : null,
-        lyricId: currentItemRef.type === 'lyric' ? currentItemRef.id : null,
-      }));
+      let createdId: Id | undefined;
+      const nextSnapshot = await mutatePatch(async () => {
+        const patch = await castApi.createSlide({
+          presentationId: currentItemRef.type === 'presentation' ? currentItemRef.id : null,
+          lyricId: currentItemRef.type === 'lyric' ? currentItemRef.id : null,
+        });
+        createdId = patch.upserts.slides?.[0]?.id;
+        return patch;
+      });
+      const previousSlideIds = new Set(nextSnapshot.slides.map((slide) => slide.id).filter((id) => id !== createdId));
       const persistedCreatedIndex = findCreatedSlideIndex(nextSnapshot, currentItemRef, previousSlideIds);
       const createdSlideIndex = persistedCreatedIndex === null
         ? null

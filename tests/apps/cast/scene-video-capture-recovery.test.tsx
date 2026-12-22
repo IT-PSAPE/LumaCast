@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
+import { useContext } from 'react';
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RenderScene, ResolvedMediaState } from '@lumacast/composition';
+import { SESSION_OFF, type SessionState } from '@lumacast/protocol';
+import { SceneVideoSilenceContext } from '@lumacast/canvas';
+import { useSessionStore } from '../../../apps/cast/renderer/contexts/session/session-store';
 import { ProgramVideoBoundary } from '../../../apps/cast/renderer/features/playback/program-video-boundary';
 import { buildRenderScene } from '../../../apps/cast/renderer/rendering/build-render-scene';
 import { renderingElement, renderingSlide } from './fixtures/rendering-scenes';
@@ -102,4 +106,37 @@ it('restores native muting on capture loss and ignores callbacks from released l
   expect(second.muted).toBe(false);
   view.unmount();
   expect(replacement.release).toHaveBeenCalledOnce();
+});
+
+describe('in a session', () => {
+  const machine = (hostId: string): SessionState => ({
+    phase: 'active', sessionId: 'session', sessionName: 'Sunday', epoch: 1, selfId: 'ben', connection: 'connected',
+    joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+    roster: { hostId, members: [], owners: { show: 'ana', stream: 'ana', automation: 'ana' } },
+  });
+  const become = (session: SessionState) => act(() => { useSessionStore.setState({ session }); });
+  afterEach(() => { useSessionStore.setState({ session: SESSION_OFF }); });
+
+  function OverlayProbe() { return <output>{String(useContext(SceneVideoSilenceContext))}</output>; }
+
+  it('silences slide videos on a client even while capture is connected, until it takes over', () => {
+    const video = decoder();
+    fixture.workbench.workbenchMode = 'show';
+    fixture.scene = buildRenderScene(renderingSlide('slide'), [
+      renderingElement('video', 'video', { src: 'clip', autoplay: false, loop: false, muted: false, playbackRate: 1 }),
+    ]);
+    fixture.media = { status: 'loaded', resource: video };
+    const view = render(<ProgramVideoBoundary><OverlayProbe /></ProgramVideoBoundary>);
+    const overlays = () => view.container.querySelector('output')!.textContent;
+    act(() => fixture.leases[0].connected());
+    expect([video.muted, overlays()]).toEqual([false, 'false']);
+    become(machine('ana'));
+    expect([video.muted, overlays()]).toEqual([true, 'true']);
+    act(() => fixture.leases[0].disconnected());
+    expect(video.muted).toBe(true);
+    act(() => fixture.leases[0].connected());
+    become(machine('ben'));
+    expect([video.muted, overlays()]).toEqual([false, 'false']);
+    expect(fixture.leases).toHaveLength(1);
+  });
 });

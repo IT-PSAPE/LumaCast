@@ -33,6 +33,7 @@ const api: CloudDesktopAPI = {
   installSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.installSelfUpdate),
 
   systemFigures: () => ipcRenderer.invoke(IPC_CHANNELS.systemFigures),
+  showApplicationMenu: (x, y) => ipcRenderer.invoke(IPC_CHANNELS.showApplicationMenu, x, y),
 
   onOverview: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, overview: Parameters<typeof callback>[0]) =>

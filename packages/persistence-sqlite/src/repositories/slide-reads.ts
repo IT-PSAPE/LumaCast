@@ -17,7 +17,7 @@ const SQL = {
     LEFT JOIN presentations p ON p.id = s.presentation_id
     LEFT JOIN lyrics l ON l.id = s.lyric_id
     WHERE s.presentation_id IS NOT NULL OR s.lyric_id IS NOT NULL
-    ORDER BY content_order ASC, s.order_index ASC`,
+    ORDER BY content_order ASC, s.order_index ASC, s.id ASC`,
 
   selectSlideElementsByPresentationIdAndLyricId: `SELECT se.id, se.slide_id, se.type, se.x, se.y, se.width, se.height, se.rotation, se.opacity, se.z_index, se.layer, se.payload_json, se.source_theme_element_id, se.theme_override_keys_json, se.created_at, se.updated_at
     FROM slide_elements se
@@ -25,14 +25,14 @@ const SQL = {
     LEFT JOIN presentations p ON p.id = s.presentation_id
     LEFT JOIN lyrics l ON l.id = s.lyric_id
     WHERE s.presentation_id IS NOT NULL OR s.lyric_id IS NOT NULL
-    ORDER BY COALESCE(p.order_index, l.order_index) ASC, s.order_index ASC, se.layer ASC, se.z_index ASC`,
+    ORDER BY COALESCE(p.order_index, l.order_index) ASC, s.order_index ASC, s.id ASC, se.layer ASC, se.z_index ASC, se.rowid ASC`,
 
   selectBackgroundJsonFromSlidesById: `SELECT background_json FROM slides WHERE id = ?`,
 
   selectSlideElementsBySlideId2: `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
     FROM slide_elements
     WHERE slide_id = ?
-    ORDER BY layer ASC, z_index ASC, created_at ASC`,
+    ORDER BY layer ASC, z_index ASC, created_at ASC, rowid ASC`,
 
   selectSlidesById3: `SELECT presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id FROM slides WHERE id = ?`,
 } as const;
@@ -238,9 +238,11 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
 
   getSlideElementsByIds(ids: Id[]): SlideElement[] {
     if (ids.length === 0) return [];
-    const rows = queryByIds<SlideElementRow>(this.db, ids, (placeholders) => `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
+    // In the order they were first written. Equal layers and z-indexes are drawn in
+    // that order, so a session copy that applies this patch has to insert them so too.
+    const rows = queryByIds<SlideElementRow & { position: number }>(this.db, ids, (placeholders) => `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at, rowid AS position
            FROM slide_elements
-           WHERE id IN (${placeholders})`);
+           WHERE id IN (${placeholders})`).sort((left, right) => left.position - right.position);
     return rows.map((row) => mapSlideElementRow(row, 'getSlideElementsByIds'));
   },
 
@@ -300,7 +302,7 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
     const rows = queryByIds<SlideElementRow>(this.db, slideIds, (placeholders) => `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
            FROM slide_elements
            WHERE slide_id IN (${placeholders})
-           ORDER BY slide_id ASC, layer ASC, z_index ASC, created_at ASC`);
+           ORDER BY slide_id ASC, layer ASC, z_index ASC, created_at ASC, rowid ASC`);
 
     for (const row of rows) {
       const slideElements = elementsBySlideId.get(row.slide_id) ?? [];

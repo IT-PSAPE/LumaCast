@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 /** Coordinates library reclamation with persistence and copies awaiting a commit. */
 export class MediaLibraryAccess {
   private readers = 0;
@@ -41,6 +43,8 @@ export class MediaLibraryAccess {
   }
 
   private acquire<R>(exclusive: boolean, operation: () => Promise<R>): Promise<R> {
+    // Whoever releases the gate starts what waits for it, but the work belongs to whoever asked.
+    const work = AsyncLocalStorage.bind(operation);
     return new Promise<R>((resolve, reject) => {
       this.queue.push({
         exclusive,
@@ -52,7 +56,7 @@ export class MediaLibraryAccess {
             else this.readers -= 1;
             this.drain();
           };
-          Promise.resolve().then(operation).then(
+          Promise.resolve().then(work).then(
             (result) => { release(); resolve(result); },
             (error: unknown) => { release(); reject(error); },
           );

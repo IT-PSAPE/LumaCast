@@ -2,11 +2,11 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ItemRef, Slide } from '@lumacast/composition';
-import type { AudioSlideMarker, PlaybackSchedule } from '@lumacast/automation';
+import { mediaSyncScheduleId, type MediaSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
 import {
-  assignUnassignedMarkers, buildAudioSyncScheduleId, canEnableAudioSync,
-  reassignMarkersForSlides, useAudioSync,
-} from '../../../apps/cast/renderer/features/playback/audio-sync-editor';
+  assignUnassignedMarkers, canEnableMediaSync,
+  reassignMarkersForSlides, useMediaSync,
+} from '../../../apps/cast/renderer/features/playback/media-sync-editor';
 
 const fixture = vi.hoisted(() => ({
   asset: 'audio-a' as string | null,
@@ -26,12 +26,10 @@ const slidesForItemRef = (item: ItemRef) => item.id === lyric.id ? slides : item
 const lyrics = [{ id: lyric.id, title: 'Song' }];
 const presentations = [{ id: presentation.id, title: 'Deck' }];
 
-vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => ({
-  useAudio: () => ({
-    currentAudioAsset: fixture.asset ? { id: fixture.asset } : null,
-    getCurrentTime: () => fixture.time, seekTo: fixture.seek,
-  }),
-}));
+function useAudioSync() {
+  return useMediaSync('audio', fixture.asset, { getCurrentTime: () => fixture.time, seekTo: fixture.seek });
+}
+
 vi.mock('../../../apps/cast/renderer/contexts/playback-schedules-context', () => ({
   usePlaybackSchedules: () => ({
     schedules: fixture.schedules, saveSchedule: fixture.save, deleteSchedule: fixture.remove,
@@ -43,11 +41,11 @@ vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: {} }));
 
-function marker(id: string, timeMs: number, slideId: string | null = null): AudioSlideMarker {
+function marker(id: string, timeMs: number, slideId: string | null = null): MediaSlideMarker {
   return { id, timeMs, slideId };
 }
-function schedule(markers: AudioSlideMarker[], itemRef: ItemRef | null = lyric, enabled = false, asset = 'audio-a'): PlaybackSchedule {
-  return { id: buildAudioSyncScheduleId(asset), kind: 'audio-sync', audioAssetId: asset, itemRef, enabled, markers };
+function schedule(markers: MediaSlideMarker[], itemRef: ItemRef | null = lyric, enabled = false, asset = 'audio-a'): PlaybackSchedule {
+  return { id: mediaSyncScheduleId('audio', asset), kind: 'audio-sync', audioAssetId: asset, itemRef, enabled, markers };
 }
 function flush() { return act(async () => { await Promise.resolve(); }); }
 
@@ -77,11 +75,11 @@ describe('audio sync marker assignments', () => {
       marker('a', 100, 'new'), marker('b', 200, 'new'), marker('c', 300, 'new'),
     ]);
     expect(reassignMarkersForSlides(markers, [])).toEqual(markers.map((entry) => ({ ...entry, slideId: null })));
-    expect(canEnableAudioSync({ enabled: false, itemRef: null, markers }, slides)).toBe(false);
-    expect(canEnableAudioSync({ enabled: false, itemRef: lyric, markers: [] }, slides)).toBe(false);
-    expect(canEnableAudioSync({ enabled: false, itemRef: lyric, markers }, [])).toBe(false);
-    expect(canEnableAudioSync({ enabled: false, itemRef: lyric, markers }, slides)).toBe(false);
-    expect(canEnableAudioSync({ enabled: false, itemRef: lyric, markers: [marker('a', 100, 'slide-1')] }, slides)).toBe(true);
+    expect(canEnableMediaSync({ enabled: false, itemRef: null, markers }, slides)).toBe(false);
+    expect(canEnableMediaSync({ enabled: false, itemRef: lyric, markers: [] }, slides)).toBe(false);
+    expect(canEnableMediaSync({ enabled: false, itemRef: lyric, markers }, [])).toBe(false);
+    expect(canEnableMediaSync({ enabled: false, itemRef: lyric, markers }, slides)).toBe(false);
+    expect(canEnableMediaSync({ enabled: false, itemRef: lyric, markers: [marker('a', 100, 'slide-1')] }, slides)).toBe(true);
     expect(markers[1].slideId).toBe('explicit');
   });
 });
@@ -197,7 +195,7 @@ describe('audio sync controller', () => {
     fixture.save.mockRejectedValueOnce('failure');
     act(() => result.current.record());
     await flush();
-    expect(result.current.error).toBe('Could not save audio sync.');
+    expect(result.current.error).toBe('Could not save media sync.');
   });
 
   it('assigns new markers to bound slides and handles missing items and no-op bindings', async () => {

@@ -199,6 +199,9 @@ export interface CloudDesktopAPI {
   /** One reading of LumaCloud's CPU and memory; the status bar polls it while the window is visible. */
   systemFigures: () => Promise<SystemFigures>;
 
+  /** Pops up the native application menu at a point in the window; the title bar's menu button uses it on Windows and Linux. */
+  showApplicationMenu: (x: number, y: number) => Promise<void>;
+
   onOverview: (callback: (overview: SuiteOverview) => void) => () => void;
   onOperation: (callback: (operation: OperationSnapshot) => void) => () => void;
   /** Settings… in the application menu, and any later menu command that opens renderer UI. */

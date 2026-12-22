@@ -23,8 +23,9 @@ your normal Documents folder. The CI launch check sets both paths.
 npm run dev --workspace apps/cast -- --user-data-dir=/tmp/cast-profile
 ```
 
-The assistant's saved key uses Electron safeStorage. On macOS, decrypting it
-can prompt for Keychain access. A scratch profile avoids loading that key.
+The assistant's provider keys, and the key other apps connect with, use
+Electron safeStorage. On macOS, decrypting them can prompt for Keychain
+access. A scratch profile avoids loading them.
 
 On Windows, the Cast build uses node-gyp and the Visual C++ build tools for
 the status bar sampler. CPU shows the application's share of all logical
@@ -42,6 +43,14 @@ Program. Left and Right advance Program while you are on the live slide.
 Browsing another slide leaves Program alone. Reordering keeps the same slide
 live. Removing the live slide clears that selection until you take another.
 
+In **Audio** or **Videos**, use **Add marker** or **M** at each cue. Choose
+**More → Sync slides with**, pick a lyric or presentation, then press **Sync**.
+Click a marker to change its time or slide. **Detach** keeps the markers.
+
+Playback opens the linked deck in Show and follows the live slide without
+changing playlists. If two synced clips play, the last one started leads.
+Taking a slide manually or clearing Program pauses sync until you press **Sync** again.
+
 A LumaCast file (.cst) carries presentations, lyrics, themes, overlays, stages
 and automations, with the slide triggers and cues they use. With Include media
 files on, it carries the media too. Playlists, devices and settings stay on the
@@ -50,10 +59,28 @@ already exists (by name and kind) or needs connecting; Settings › Import &
 Export lists what is still to connect. Older files open without their
 playlists. Files from this version need an updated copy of Cast.
 
-Changes to assistant permissions cancel running requests and clear previous
-session approvals. Editing playback schedules, trigger bindings or existing
-cues and automations requires both write and broadcast permission. A damaged
-configuration disables the assistant until you choose permissions again.
+## Assistant
+
+Open the assistant from the button at the right of the status bar, or with
+Mod+J. Set it up in **Settings › Assistant**.
+
+Connect a provider with an API key. OpenAI can also run on a ChatGPT plan
+through the Codex app-server when Codex is installed on this computer.
+LumaCast starts Codex without its shell, file and web tools and without the
+person's own Codex setup, so it can only use LumaCast's actions. See
+[codex-lockdown.ts](main/agent/provider-apps/codex-lockdown.ts).
+
+Each action is set to **Allow**, **Ask** or **Block**, separately for the chat
+and for other apps. A changed rule applies from the next action, also in a
+reply that is already running. **Always Allow** in a request changes the rule.
+If the configuration file is damaged, every action is blocked until you
+choose permissions again.
+
+Other apps on this computer can use LumaCast's actions over MCP. This is off
+until you turn it on. **Copy Instruction** copies text to paste into the other
+app. All apps share one key, and resetting it disconnects them. An action set
+to Ask is approved in the app that asked for it. An app that can't ask is
+refused.
 
 If the assistant can't confirm delivery, refresh the conversation before
 restoring the draft. Restoring a draft leaves it unsent.
@@ -61,6 +88,30 @@ restoring the draft. Restoring a draft leaves it unsent.
 Slide review accepts up to 256 slides per contact sheet. Slide images and
 contact sheets are limited to 8192 pixels per axis and 16,777,216 pixels
 in total. Split large requests into smaller groups.
+
+## Sessions
+
+Several operators can run one show from their own computers on the same local
+network. Open **Session** in the status bar. One person starts the session, and
+the others pick it from the list and join. Check that both screens show the
+same code before allowing someone in.
+
+Show, Stream and Automation each have one operator. Everyone can browse,
+prepare and edit. Ask for a role with **Request**; its operator accepts or
+declines, and the host can move a role at any time.
+
+Guests work on the host's project and media. Their own library is untouched and
+comes back when they leave. Displays and NDI outputs stay each computer's own.
+
+If the host drops out, another operator takes over with the show still on. A
+stream or recording on the lost computer does not carry on. Leaving as the host
+ends the session for everyone.
+
+Media is not encrypted between computers, so use a network you trust. The
+system may ask to allow local network access the first time.
+
+`npm run build:cast && npx playwright test tests/apps/cast/e2e/sessions.spec.ts`
+runs two copies with separate profiles.
 
 ## Outputs
 
@@ -97,7 +148,8 @@ Restart Stream NDI after changing the active output format.
 The status bar distinguishes frames missed by a display, a Program
 capture or the Stream NDI sender from frames dropped or repeated by an
 encoder. Repeats can occur when a source is slower than its destination.
-The FPS figure measures the workbench refresh rate. For individual NDI
+The FPS figure counts new video pictures in Stream Program, from its
+fastest video. It is hidden when Program shows no video. For individual NDI
 senders, check **Settings → Observability** for audio queue drops.
 
 Stream mode starts its host on first use and stores its data under

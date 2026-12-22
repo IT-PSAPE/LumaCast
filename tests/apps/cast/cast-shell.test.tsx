@@ -21,14 +21,14 @@ vi.mock('../../../apps/cast/renderer/application/output-shortcuts', () => ({ Out
 vi.mock('../../../apps/cast/renderer/application/use-app-menu', () => ({ useAppMenu: () => fixture.menu() }));
 vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({ open: fixture.palette }) }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({
-  AgentChatTrigger: () => <span>Assistant</span>,
+  AgentChatTrigger: () => <button>Assistant</button>,
   useAgentChat: () => ({ actions: { setDraft: () => {}, open: () => {} } }),
 }));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({ BundleTransferHost: () => null }));
 vi.mock('../../../apps/cast/renderer/features/outputs', () => ({ OutputToggles: () => <span>Outputs</span> }));
 vi.mock('../../../apps/cast/renderer/features/workbench', () => ({
-  AppToolbar: ({ onOpenCommandPalette, outputs, assistant }: { onOpenCommandPalette: () => void; outputs: React.ReactNode; assistant: React.ReactNode }) =>
-    <header><button onClick={onOpenCommandPalette}>Commands</button>{outputs}{assistant}</header>,
+  AppToolbar: ({ onOpenCommandPalette, outputs }: { onOpenCommandPalette: () => void; outputs: React.ReactNode }) =>
+    <header><button onClick={onOpenCommandPalette}>Commands</button>{outputs}</header>,
 }));
 vi.mock('../../../apps/cast/renderer/workbench-screen-router', () => ({
   WorkbenchScreenRouter: () => <div>Workbench</div>,
@@ -79,6 +79,20 @@ describe('cast application shell', () => {
     view.unmount();
     expect(fixture.unmounted).toHaveBeenCalledOnce();
     expect(fixture.menu).toHaveBeenCalled();
+  });
+
+  it('keeps the assistant button last in the status bar, before and after a project loads', () => {
+    const view = render(<AppLayoutContent />);
+    const isLast = () => {
+      const button = screen.getByRole('button', { name: 'Assistant' });
+      expect(screen.getByRole('contentinfo').contains(button)).toBe(true);
+      expect([...screen.getByRole('contentinfo').querySelectorAll('button')].at(-1)).toBe(button);
+    };
+    isLast();
+    fixture.snapshot = {};
+    fixture.loading = false;
+    view.rerender(<AppLayoutContent />);
+    isLast();
   });
 
   it('separates display and NDI misses from frames repeated by the encoder', () => {

@@ -261,7 +261,7 @@ export class YouTubeLiveService {
     private readonly openExternal: (url: string) => Promise<void>,
     private readonly fetcher: typeof fetch = fetch,
     private readonly secureStorage: SecureStorage = electronSecureStorage,
-    private readonly options: SignInBrand & { clientSecret?: string } = {},
+    private readonly options: SignInBrand & { clientSecret?: string; tokenEndpoint?: string } = {},
   ) {
     this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'youtube-auth.json'), secureStorage, (value) => Boolean(value.account?.channelId), 'YouTube');
   }
@@ -526,8 +526,11 @@ export class YouTubeLiveService {
   private async requestTokens(phase: 'exchange' | 'refresh', parameters: Record<string, string>, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const form = new URLSearchParams({ client_id: this.clientId, ...parameters });
-    if (this.options.clientSecret) form.set('client_secret', this.options.clientSecret);
-    const response = await this.fetcher(GOOGLE_TOKEN, {
+    // A machine with its own credential talks directly to Google. Never
+    // forward that credential to a hosted endpoint, even if both are set.
+    const { clientSecret, tokenEndpoint } = this.options;
+    if (clientSecret) form.set('client_secret', clientSecret);
+    const response = await this.fetcher(clientSecret || !tokenEndpoint ? GOOGLE_TOKEN : tokenEndpoint, {
       method: 'POST', signal, redirect: 'error',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form,

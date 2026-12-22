@@ -131,6 +131,7 @@ export { InspectorSection, InspectorSections, type InspectorSectionRootProps, ty
 export { InspectorHeading, type InspectorHeadingProps } from './inspector-heading';
 export { InspectorField, FieldPrefix, FieldSuffix } from './inspector-field';
 export { ResizeHandle, type ResizeHandleProps, type ResizeSource } from './resize-handle';
+export { ApplicationMenuButton, type ApplicationMenuButtonProps } from './application-menu-button';
 export {
   WindowChrome,
   detectWindowChromePlatform,

@@ -5,6 +5,7 @@ import { Toolbar, useConfirm } from '@lumacast/ui';
 import { useStagePlayback } from '../../../contexts/playback/playback-context';
 import { useStageEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { useSessionLock } from '../../../contexts/session/session-store';
 import { useProjectContent } from '../../../contexts/use-project-content';
 import { useMultiSelection } from '@lumacast/selection';
 import { filterByText } from '../../../utils/filter-by-text';
@@ -21,6 +22,7 @@ export function StageBinPanel() {
   const { setCurrentStageId: setEditorStageId, deleteStage, duplicateStage } = useStageEditor();
   const { actions: { setWorkbenchMode } } = useWorkbench();
   const { state: { searchValue, viewMode, grid } } = useBinControls();
+  const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();
   const gridSize = grid?.value ?? 3;
 
@@ -70,13 +72,17 @@ export function StageBinPanel() {
     void runSelectionActions(selection.actionIds(clickedId), (id) => duplicateStage(id));
   }
 
+  function handleActivate(id: string | null) {
+    if (!showLocked) setCurrentStageId(id);
+  }
+
   return (
     <BinShell>
       <Toolbar label="Stage" size="sm" variant="surface" inset="flush" className="justify-center">
         <Toolbar.Button
           icon
           variant="ghost"
-          disabled={!currentStageId}
+          disabled={showLocked || !currentStageId}
           label="Clear stage"
           title="Clear stage"
           onClick={() => setCurrentStageId(null)}
@@ -92,14 +98,14 @@ export function StageBinPanel() {
               stage={stage}
               isActive={stage.id === currentStageId}
               isResourceSelected={selection.selectedIds.has(stage.id)}
-              onActivate={setCurrentStageId}
+              onActivate={handleActivate}
               onSelectionClick={handleSelectionClick}
               onContextMenuTarget={handleContextMenuTarget}
               onDeleteResource={handleDeleteResource}
               onDuplicateResource={handleDuplicateResource}
               onEdit={(id) => {
                 setEditorStageId(id);
-                setCurrentStageId(id);
+                handleActivate(id);
                 setWorkbenchMode('stage-editor');
               }}
             />

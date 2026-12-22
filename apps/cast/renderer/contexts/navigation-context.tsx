@@ -1,15 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { getSlideItemRef } from '@lumacast/composition';
+import { getPlaylistEntryItemRef, getSlideItemRef } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, PlaylistRow } from '@lumacast/composition';
 import type { LyricSaveInput } from '@lumacast/protocol';
 import { useCast } from './app-context';
+import { commitPatch } from './committed-patch';
 import { itemRefKey, useProjectContent } from './use-project-content';
 import { useStableActions } from './use-stable-actions';
+import { useFollowsHost } from './session/session-store';
+import { useLivePort, type LivePort } from './session/live-ports';
 import { useThemeEditor } from './asset-editor/asset-editor-context';
 import type { ItemCreateOptions, NavigationActionsValue, NavigationContextValue, NavigationStateValue } from '../types/navigation-context-types';
 import {
-  findCreatedId,
   findFirstPlaylistRowByItemRef,
   findPlaylistRowById,
   itemRefsEqual,
@@ -113,8 +115,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   // Program belongs to the item and its original row, independent of the
   // playlist being browsed. Removing that row leaves the item live as a
   // direct output; deleting the item itself clears Program.
+  // On a session client only the host decides that something stopped being live.
+  const follows = useFollowsHost();
   useEffect(() => {
-    if (!snapshot) return;
+    if (!snapshot || follows) return;
     if (!currentOutputItemRef || !itemExists(currentOutputItemRef)) {
       if (currentOutputItemRef) setCurrentOutputItemRef(null);
       if (currentOutputPlaylistEntryId) setCurrentOutputPlaylistEntryId(null);
@@ -126,7 +130,16 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
         setCurrentOutputPlaylistEntryId(null);
       }
     }
-  }, [snapshot, itemExists, currentOutputItemRef, currentOutputPlaylistEntryId]);
+  }, [snapshot, itemExists, currentOutputItemRef, currentOutputPlaylistEntryId, follows]);
+
+  // `outputArmVersion` stays as it is: mirroring the host is not a new take.
+  useLivePort('navigation', useMemo<LivePort>(() => ({
+    apply({ slide }) {
+      const itemRef = slide?.itemRef ?? null;
+      setCurrentOutputPlaylistEntryId(slide?.playlistEntryId ?? null);
+      setCurrentOutputItemRef((current) => (itemRefsEqual(current, itemRef) ? current : itemRef));
+    },
+  }), []));
 
   const currentItemRef = useMemo(() => (
     deckBrowseSource === 'project' ? currentDrawerItemRef : currentPlaylistItemRef
@@ -192,7 +205,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
 
   const armOutputPlaylistEntry = (rowId: Id) => {
-    const found = findPlaylistRowById(currentPlaylistRows, rowId);
+    // Another operator may take a row of a playlist this machine is not browsing.
+    const found = findPlaylistRowById(snapshot?.playlistEntries ?? [], rowId);
     if (!found) return;
     setCurrentOutputPlaylistEntryId(found.rowId);
     setCurrentOutputItemRef(found.itemRef);
@@ -205,10 +219,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
 
   const createPlaylist = async () => {
-    const previousIds = new Set(snapshot?.playlists.map((playlist) => playlist.id) ?? []);
-    const next = await mutatePatch(() => castApi.createPlaylist('New Playlist'));
+    const { upserts } = await commitPatch(mutatePatch, () => castApi.createPlaylist('New Playlist'));
     setStatusText('Created playlist');
-    const createdId = findCreatedId(previousIds, next.playlists.map((playlist) => playlist.id));
+    const createdId = upserts.playlists?.[0]?.id;
     if (createdId) {
       setCurrentPlaylistId(createdId);
       setRecentlyCreatedId(createdId);
@@ -293,13 +306,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
   const createSeparator = async () => {
     if (!currentPlaylistId) return;
-    const previousIds = new Set(currentPlaylistRows.filter((row) => row.kind === 'separator').map((row) => row.id));
-    const next = await mutatePatch(() => castApi.createSeparator(currentPlaylistId, 'New Separator'));
+    const { upserts } = await commitPatch(mutatePatch, () => castApi.createSeparator(currentPlaylistId, 'New Separator'));
     setStatusText('Created separator');
-    const nextIds = next.playlistEntries
-      .filter((row) => row.playlistId === currentPlaylistId && row.kind === 'separator')
-      .map((row) => row.id);
-    const createdId = findCreatedId(previousIds, nextIds);
+    const createdId = upserts.playlistEntries?.[0]?.id;
     if (createdId) setRecentlyCreatedId(createdId);
   };
 
@@ -314,12 +323,11 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
 
   const addItemToPlaylist = async (playlistId: Id, itemRef: ItemRef, position?: number): Promise<Id | null> => {
-    const previousIds = new Set(
-      snapshot?.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id) ?? [],
-    );
-    const next = await mutatePatch(() => castApi.addItemToPlaylist(playlistId, itemRef, position));
-    const nextIds = next.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id);
-    const createdId = findCreatedId(previousIds, nextIds);
+    const { upserts } = await commitPatch(mutatePatch, () => castApi.addItemToPlaylist(playlistId, itemRef, position));
+    // Main answers with the whole playlist, where the same item may appear more than once.
+    const createdId = upserts.playlistEntries
+      ?.filter((row) => row.kind !== 'separator' && itemRefsEqual(getPlaylistEntryItemRef(row), itemRef))
+      .reduce<PlaylistRow | null>((newest, row) => (newest && newest.createdAt > row.createdAt ? newest : row), null)?.id ?? null;
     setStatusText('Added item to playlist');
     if (createdId && playlistId === currentPlaylistId) {
       setCurrentPlaylistEntryId(createdId);

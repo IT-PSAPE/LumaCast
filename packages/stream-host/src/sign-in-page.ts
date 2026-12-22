@@ -1,3 +1,4 @@
+import { youtubeClientErrorMessage } from '@lumacast/stream-model';
 import type { ServerResponse } from 'node:http';
 
 export interface SignInBrand {
@@ -14,10 +15,11 @@ const logos = {
 type Outcome = 'connected' | 'failed' | 'cancelled';
 
 /** This page runs on the loopback callback. Only render fixed copy and app artwork, never callback or account data. */
-export function writeSignInResult(response: ServerResponse, provider: SignInProvider, outcome: Outcome, brand: SignInBrand): void {
+export function writeSignInResult(response: ServerResponse, provider: SignInProvider, outcome: Outcome, brand: SignInBrand, error?: unknown): void {
   if (response.destroyed || response.writableEnded) return;
   const app = brand.appName === 'LumaCast' ? 'LumaCast' : 'LumaStream';
   const logo = logos[provider];
+  const clientError = provider === 'YouTube' && error instanceof Error ? youtubeClientErrorMessage(error.message) : undefined;
   const icon = brand.icon ? `<img alt="" width="56" height="56" src="data:image/svg+xml;base64,${Buffer.from(brand.icon).toString('base64')}">` : '';
   const { title, detail, color, glyph } = {
     connected: {
@@ -29,7 +31,7 @@ export function writeSignInResult(response: ServerResponse, provider: SignInProv
     },
     failed: {
       title: `Couldn’t connect ${provider}`,
-      detail: `Return to ${app} to see what went wrong and how to reconnect.`,
+      detail: clientError ?? `Return to ${app} to see what went wrong and how to reconnect.`,
       color: '#fd5f6a', glyph: '<path d="M12 7.5v5M12 16h.01"/>',
     },
     cancelled: {

@@ -16,6 +16,9 @@ export interface DraftHistory {
   withHistoryBatch: <T>(batchId: string | undefined, action: () => T) => T;
 }
 
+// Where elements are replaced, `from` is what the new ones were built from. An
+// element missing from both was added by someone else, not removed here.
+
 export type ThemeApplyTarget =
   | { type: 'item'; itemRef: ItemRef }
   | { type: 'overlay'; overlayId: Id };
@@ -33,8 +36,8 @@ export interface ThemeEditorValue extends DraftHistory {
   nameFocusRequest: number;
   setCurrentThemeId: (themeId: Id | null) => void;
   openThemeEditor: (themeType: ThemeOwnerType, themeId: Id) => void;
-  updateThemeDraft: (input: ThemeDraftInput) => void;
-  replaceThemeElements: (elements: SlideElement[]) => void;
+  updateThemeDraft: (input: ThemeDraftInput, from?: SlideElement[]) => void;
+  replaceThemeElements: (elements: SlideElement[], from: SlideElement[]) => void;
   createTheme: (themeType: ThemeOwnerType) => void;
   applyThemeToTarget: (themeId: Id, target: ThemeApplyTarget) => Promise<void>;
   resolveThemeIdForMutation: (themeId: Id) => Promise<Id>;
@@ -66,7 +69,7 @@ export interface OverlayEditorValue extends DraftHistory {
   isPushingChanges: boolean;
   nameFocusRequest: number;
   setCurrentOverlayId: (overlayId: Id | null) => void;
-  updateOverlayDraft: (input: OverlayUpdateInput) => void;
+  updateOverlayDraft: (input: OverlayUpdateInput, from?: SlideElement[]) => void;
   createOverlay: () => Promise<void>;
   duplicateOverlay: (overlayId: Id) => void;
   deleteCurrentOverlay: () => Promise<void>;
@@ -81,7 +84,7 @@ export interface DeckEditorValue extends DraftHistory {
   hasPendingChanges: boolean;
   isPushingChanges: boolean;
   getSlideElements: (slideId: Id) => SlideElement[];
-  replaceSlideElements: (slideId: Id, elements: SlideElement[]) => void;
+  replaceSlideElements: (slideId: Id, elements: SlideElement[], from: SlideElement[]) => void;
   pushChanges: () => Promise<void>;
 }
 
@@ -95,8 +98,8 @@ export interface StageEditorValue extends DraftHistory {
   isPushingChanges: boolean;
   nameFocusRequest: number;
   setCurrentStageId: (stageId: Id | null) => void;
-  updateStageDraft: (input: StageDraftInput) => void;
-  replaceStageElements: (elements: SlideElement[]) => void;
+  updateStageDraft: (input: StageDraftInput, from?: SlideElement[]) => void;
+  replaceStageElements: (elements: SlideElement[], from: SlideElement[]) => void;
   createStage: () => Promise<Id | null>;
   duplicateStage: (stageId: Id) => void;
   deleteCurrentStage: () => Promise<void>;

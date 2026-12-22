@@ -134,7 +134,10 @@ Configure these repository variables before releasing Cast.
   contain HTTPS ZIP URLs.
 - `CAST_WINDOWS_BUNDLE_SHA256`, `CAST_MACOS_BUNDLE_SHA256`,
   `CAST_LINUX_BUNDLE_SHA256` contain the corresponding 64-character digests.
-- `LUMASTREAM_GOOGLE_CLIENT_ID` is the public Google OAuth client ID.
+- `LUMASTREAM_GOOGLE_CLIENT_ID` is the public Google Desktop app client ID.
+- `LUMACAST_YOUTUBE_TOKEN_ORIGIN` is the trusted HTTPS origin of the YouTube
+  token service, without a path, credentials, query or fragment. Cast CI
+  checks this value on all three platforms before downloading build inputs.
 - `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
   Windows and macOS builds.
 
@@ -148,11 +151,38 @@ for a separate private repository, with read access to its release assets.
 Keep SDK archives private. Never publish the build-input draft or attach
 these ZIPs to a public release. Keep OAuth client secrets out of the build.
 
-For a Google desktop client that requires a secret, set `LUMASTREAM_GOOGLE_CLIENT_SECRET`
-in the local process environment for both sign-in and refresh. Development and preview
-also read it from the ignored root `.env.local`. An installer with only the public ID
-cannot sign in with that client unless the runtime supplies the credential.
-Verify a channel appears under Settings → Channels before testing a stream.
+### YouTube sign-in
+
+The current Google client requires a credential for code exchange and refresh.
+Deploy [the token handler](../tool/youtube-sign-in/api/token.ts) separately on a
+Luma-controlled HTTPS origin with a Fetch-compatible runtime. Bind
+`LUMASTREAM_GOOGLE_CLIENT_ID` to the same public ID as the installer and
+`LUMASTREAM_GOOGLE_CLIENT_SECRET` to its matching server secret. Route
+`POST /youtube/token` directly to the handler. Disable request and response
+body logging and caching, and rate-limit the route. It handles authorization
+codes, PKCE verifiers, access tokens and refresh tokens.
+
+For Vercel, deploy only `tool/youtube-sign-in` as a separate project with
+the two bindings marked sensitive in Production. The included rewrite serves
+the handler at `/youtube/token`. Limit POST requests to 60 per IP per minute
+in the project firewall. Never deploy the workspace or upload a local env file.
+
+Set the public origin in GitHub Actions before building Cast. Changing the
+origin requires a new build. For direct local sign-in, set the matching ID and
+secret in the ignored root `.env.local` for development or preview. A runtime
+credential takes precedence and is sent only to Google.
+
+To check a packaged build, set the same public client ID and origin and run
+`node tool/ci/packaged-youtube.mjs <path-to-executable>`. This sends a deliberately
+invalid code to the service, then uses local fixtures to test channel lookup,
+encrypted storage, token refresh and scheduled streams in a temporary profile.
+
+Check Settings → Channels after connecting a test account. Confirm the channel
+appears, then verify scheduled streams still load after token refresh. Opening
+DevTools can prompt a blocked local workspace discovery request. The callback
+page needs no network access.
+
+### Manual preparation
 
 For a manual preparation run, leave publishing unchecked.
 

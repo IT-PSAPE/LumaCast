@@ -15,8 +15,7 @@
 // The response crosses back into main from the renderer, which is the
 // untrusted side of the IPC boundary — hence `decodeAgentActionResponse`.
 // Requests travel main → renderer and need no such decode.
-import type { ActionId, ActionRiskClass } from '@lumacast/commands';
-import { ACTION_RISK_CLASSES } from '@lumacast/commands';
+import type { ActionId } from '@lumacast/commands';
 import { fail, isRecord, expectString, expectEnum, rejectUnknownKeys, type CodecContext } from './codecs';
 
 // ---------------------------------------------------------------------------
@@ -26,16 +25,11 @@ import { fail, isRecord, expectString, expectEnum, rejectUnknownKeys, type Codec
 /**
  * Who is asking. `in-app` is the assistant panel inside this window, scoped to
  * one chat thread; `mcp` is an external client connected to this app's MCP
- * server, identified by the id it was granted and the name it announced.
+ * server, identified by the name it announced.
  */
 export type AgentPrincipal =
   | { kind: 'in-app'; threadId: string }
-  | { kind: 'mcp'; clientId: string; clientName: string };
-
-/** Display name for a principal — what the permission prompt names as the asker. */
-export function describeAgentPrincipal(principal: AgentPrincipal): string {
-  return principal.kind === 'in-app' ? 'Assistant' : principal.clientName;
-}
+  | { kind: 'mcp'; appName: string };
 
 // ---------------------------------------------------------------------------
 // Request / response
@@ -49,22 +43,20 @@ export interface AgentActionRequest {
   /** The action's parameter object. Shape is per-action; the renderer validates it. */
   params: unknown;
   /**
-   * The permission decision main already resolved from the principal's
-   * matrix. `deny` never reaches the renderer — main refuses those itself —
-   * so only `auto` (run it) and `ask` (prompt first) cross this boundary.
+   * The permission decision main already resolved from the person's rules.
+   * `deny` never reaches the renderer — main refuses those itself — and an
+   * outside app's `ask` is answered in that app, so its requests always
+   * arrive as `auto`.
    */
   decision: 'auto' | 'ask';
-  /** Whether the principal's show-safety interlock is on (see `AgentPrincipalPermissions`). */
-  interlockEnabled: boolean;
   /** The batch this request belongs to, or `null` for a standalone action. */
   batchId: string | null;
 }
 
-export type AgentActionDenialReason = 'user' | 'interlock' | 'invalid-params' | 'unknown-action';
+export type AgentActionDenialReason = 'user' | 'invalid-params' | 'unknown-action';
 
 export const AGENT_ACTION_DENIAL_REASONS: readonly AgentActionDenialReason[] = [
   'user',
-  'interlock',
   'invalid-params',
   'unknown-action',
 ];
@@ -79,13 +71,12 @@ export type AgentActionResponse =
       outcome: 'succeeded';
       result: unknown;
       /**
-       * Set when the user answered "Always allow" at the prompt. Main records
-       * a session grant for this risk class so the same principal stops being
-       * asked; it is deliberately not persisted to the config file here.
+       * Set when the user answered "Always Allow". Main saves it as this
+       * action's rule, which stands until it is changed in Settings.
        */
-      alwaysAllow?: ActionRiskClass;
+      alwaysAllow?: true;
     }
-  | { requestId: string; outcome: 'failed'; error: string; alwaysAllow?: ActionRiskClass }
+  | { requestId: string; outcome: 'failed'; error: string; alwaysAllow?: true }
   | { requestId: string; outcome: 'denied'; reason: AgentActionDenialReason }
   | { requestId: string; outcome: 'cancelled' };
 
@@ -118,6 +109,15 @@ export interface AgentActionCancelledEvent {
 export interface AgentChangeSummary {
   ok: true;
   changed: Record<string, { upserted: string[]; deleted: string[] }>;
+  /** What the change looks like to a person, for the chat's step results. Capped by the renderer. */
+  rows?: AgentChangeRow[];
+}
+
+/** One line under a step: "Slide 2", "Lift it uo" → "Lift it up". */
+export interface AgentChangeRow {
+  label: string;
+  before?: string;
+  after?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -136,17 +136,14 @@ export function decodeAgentPrincipal(value: unknown, context: CodecContext): Age
     rejectUnknownKeys(value, context, ['kind', 'threadId']);
     return { kind, threadId: expectString(value.threadId, context, 'threadId') };
   }
-  rejectUnknownKeys(value, context, ['kind', 'clientId', 'clientName']);
-  return {
-    kind,
-    clientId: expectString(value.clientId, context, 'clientId'),
-    clientName: expectString(value.clientName, context, 'clientName'),
-  };
+  rejectUnknownKeys(value, context, ['kind', 'appName']);
+  return { kind, appName: expectString(value.appName, context, 'appName') };
 }
 
-function decodeAlwaysAllow(value: Record<string, unknown>, context: CodecContext): ActionRiskClass | undefined {
+function decodeAlwaysAllow(value: Record<string, unknown>, context: CodecContext): true | undefined {
   if (value.alwaysAllow === undefined) return undefined;
-  return expectEnum(value.alwaysAllow, context, 'alwaysAllow', ACTION_RISK_CLASSES);
+  if (value.alwaysAllow !== true) fail(child(context, 'alwaysAllow'), 'must be true when present');
+  return true;
 }
 
 /**
@@ -194,10 +191,7 @@ export function decodeAgentActionResponse(value: unknown, context: CodecContext)
  */
 export function decodeAgentActionRequest(value: unknown, context: CodecContext): AgentActionRequest {
   if (!isRecord(value)) fail(context, 'agent action request must be an object');
-  rejectUnknownKeys(value, context, ['requestId', 'principal', 'actionId', 'params', 'decision', 'interlockEnabled', 'batchId']);
-  if (typeof value.interlockEnabled !== 'boolean') {
-    fail(child(context, 'interlockEnabled'), `must be a boolean, got ${String(value.interlockEnabled)}`);
-  }
+  rejectUnknownKeys(value, context, ['requestId', 'principal', 'actionId', 'params', 'decision', 'batchId']);
   if (value.batchId !== null && typeof value.batchId !== 'string') {
     fail(child(context, 'batchId'), `must be a string or null, got ${String(value.batchId)}`);
   }
@@ -207,7 +201,6 @@ export function decodeAgentActionRequest(value: unknown, context: CodecContext):
     actionId: expectString(value.actionId, context, 'actionId') as ActionId,
     params: value.params,
     decision: expectEnum(value.decision, context, 'decision', ['auto', 'ask'] as const),
-    interlockEnabled: value.interlockEnabled,
     batchId: value.batchId,
   };
 }

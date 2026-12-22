@@ -58,6 +58,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe.each([['list', ItemBinRow], ['tile', ItemBinTile]] as const)('%s item actions', (_mode, Item) => {
+  it('leaves nothing unhandled when a delete is refused', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    state.remove.mockRejectedValueOnce(new Error('This lyric is live. Only the Show operator can remove it.'));
+    render(<Item {...props} />);
+    fireEvent.contextMenu(screen.getByText('Morning song'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith(itemRef));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
   it('opens, renames and exports the typed item on drag', () => {
     const view = render(<Item {...props} />);
     const surface = screen.getByText('Morning song').closest('[role="button"]')!;

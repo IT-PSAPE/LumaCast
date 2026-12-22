@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentActionBroker } from '../../../apps/cast/main/agent/action-broker';
 
 const principal = { kind: 'in-app', threadId: 'thread' } as const;
-const input = { principal, actionId: 'slide.take', params: {}, decision: 'auto', interlockEnabled: true, batchId: null } as const;
+const input = { principal, actionId: 'slide.take', params: {}, decision: 'auto', batchId: null } as const;
 
 describe('agent broker unavailable windows', () => {
   it('settles pre-aborted and unavailable requests without opening a prompt', async () => {

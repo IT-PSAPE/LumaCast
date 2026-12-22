@@ -29,6 +29,7 @@ import type {
   Timer,
 } from '@lumacast/composition';
 import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { SnapshotPatch } from './snapshot-patch';
 
 // ---------------------------------------------------------------------------
 // RPC query/result shapes (issue #154, parent #116): the return-value side of
@@ -39,6 +40,12 @@ import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacas
 // operations) and from `deck-bundle-manifest.ts` (the on-disk file format
 // these inspection shapes summarize, not reuse).
 // ---------------------------------------------------------------------------
+
+/**
+ * A schedule as the database returns it. The timestamps let a session copy keep
+ * the same rows in the same order; the renderer never receives them.
+ */
+export type StoredPlaybackSchedule = PlaybackSchedule & { createdAt?: string; updatedAt?: string };
 
 /**
  * Full application state (issue #151). This type is genuinely dual-natured
@@ -79,7 +86,7 @@ export interface AppSnapshot {
   cues: Cue[];
   automations: Automation[];
   triggerBindings: TriggerBinding[];
-  playbackSchedules?: PlaybackSchedule[];
+  playbackSchedules?: StoredPlaybackSchedule[];
   slideTags?: SlideTag[];
   timers?: Timer[];
 }
@@ -151,6 +158,8 @@ export interface BundlePendingConnection extends BundleImportConnection {
 
 export interface BundleImportResult {
   snapshot: AppSnapshot;
+  /** Every row the import wrote or removed. */
+  patch: SnapshotPatch;
   pending: BundlePendingConnection[];
 }
 

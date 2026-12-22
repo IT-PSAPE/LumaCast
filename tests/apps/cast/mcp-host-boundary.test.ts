@@ -178,7 +178,8 @@ interface TransportPort {
 }
 
 const token = 'test-only-token';
-const client = { id: 'client', name: 'Test client', tokenHash: createHash('sha256').update(token).digest('hex') };
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const credential = { kind: 'apps' as const, tokenHash: sha256(token) };
 const authorization = { authorization: `Bearer ${token}` };
 const initialize = JSON.stringify({
   jsonrpc: '2.0', id: 1, method: 'initialize',
@@ -192,10 +193,20 @@ let servers: HttpPort[];
 function command(data: McpHostCommand) { parent.emit('message', { data }); }
 function start(port: number | null = null) {
   command({
-    type: 'start', port, clients: [client],
-    tools: [{ name: 'project_getOverview', actionId: 'project.getOverview', description: 'Overview', inputSchema: { type: 'object' } }],
+    type: 'start', port, credentials: [credential],
+    tools: [{
+      name: 'project_getOverview', description: 'Overview', inputSchema: { type: 'object' },
+      annotations: { readOnlyHint: true, destructiveHint: false },
+    }],
     resources: [{ uri: 'lumacast://playlists', name: 'Playlists', mimeType: 'application/json' }],
   });
+}
+/** The call the host forwarded for a tool name or resource URI. */
+function callFor(named: string): Extract<McpHostEvent, { type: 'call' }> {
+  for (const event of events) {
+    if (event.type === 'call' && (event.target.kind === 'tool' ? event.target.toolName : event.target.uri) === named) return event;
+  }
+  throw new Error(`No call was forwarded for ${named}`);
 }
 function rpc(id: string | number, method: string, params?: unknown) {
   return JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
@@ -247,13 +258,12 @@ describe('MCP utility host HTTP boundary', () => {
     expect((await server.request({ headers: {} })).status).toBe(401);
     expect((await server.request({ headers: { authorization: 'bearer test-only-token' } })).headers['WWW-Authenticate']).toBe('Bearer');
     expect((await server.request({ headers: { authorization: 'Bearer wrong' } })).status).toBe(401);
-    command({ type: 'update-clients', clients: [{ ...client, tokenHash: 'bad hash' }] });
+    command({ type: 'set-credentials', credentials: [{ ...credential, tokenHash: 'bad hash' }] });
     expect((await server.request({ headers: authorization })).status).toBe(401);
-    command({ type: 'update-clients', clients: [client] });
+    command({ type: 'set-credentials', credentials: [credential] });
     expect((await server.request({ method: 'GET', headers: authorization })).status).toBe(404);
     expect((await server.request({ headers: { ...authorization, origin: 'http://localhost:32100' }, body: '{}' })).status).toBe(400);
-    expect(events.filter((event) => event.type === 'client-seen')).toHaveLength(1);
-    command({ type: 'update-clients', clients: [] });
+    command({ type: 'set-credentials', credentials: [] });
     expect((await server.request({ headers: authorization, body: initialize })).status).toBe(401);
     command({ type: 'stop' });
     await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));
@@ -283,7 +293,7 @@ describe('MCP utility host HTTP boundary', () => {
     await vi.waitFor(() => expect(transport.messages).toContainEqual(expect.objectContaining({ id: 1, result: expect.any(Object) })));
     const sessionHeaders = { ...authorization, 'mcp-session-id': transport.sessionId! };
     expect((await server.request({ headers: { ...authorization, 'mcp-session-id': 'missing' }, body: '{}' })).status).toBe(404);
-    command({ type: 'update-clients', clients: [client, { id: 'other', name: 'Other', tokenHash: createHash('sha256').update('other').digest('hex') }] });
+    command({ type: 'set-credentials', credentials: [credential, { kind: 'chat', tokenHash: sha256('other') }] });
     expect((await server.request({
       headers: { authorization: 'Bearer other', 'mcp-session-id': transport.sessionId! }, body: rpc(2, 'tools/list'),
     })).status).toBe(404);
@@ -291,15 +301,19 @@ describe('MCP utility host HTTP boundary', () => {
     await send(rpc(2, 'tools/list'));
     await send(rpc(3, 'resources/list'));
     await vi.waitFor(() => expect(transport.messages).toContainEqual(expect.objectContaining({
-      id: 2, result: { tools: [{ name: 'project_getOverview', description: 'Overview', inputSchema: { type: 'object' } }] },
+      id: 2, result: { tools: [{
+        name: 'project_getOverview', description: 'Overview', inputSchema: { type: 'object' },
+        annotations: { readOnlyHint: true, destructiveHint: false },
+      }] },
     })));
     await vi.waitFor(() => expect(transport.messages).toContainEqual(expect.objectContaining({
       id: 3, result: { resources: [{ uri: 'lumacast://playlists', name: 'Playlists', mimeType: 'application/json' }] },
     })));
     await send(rpc(4, 'tools/call', { name: 'project_getOverview' }));
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', kind: 'tool', actionId: 'project_getOverview', params: {}, clientId: 'client' })));
-    const toolCall = events.find((event) => event.type === 'call' && event.kind === 'tool')!;
-    if (toolCall.type !== 'call') throw new Error('Expected a tool call');
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({
+      type: 'call', sessionId: transport.sessionId, target: { kind: 'tool', toolName: 'project_getOverview', params: {} },
+    })));
+    const toolCall = callFor('project_getOverview');
     command({ type: 'call-result', requestId: 'unknown', result: { ok: false, error: 'ignored' } });
     command({ type: 'call-result', requestId: toolCall.requestId, result: { ok: true, content: [
       { type: 'text', text: 'summary' }, { type: 'image', data: 'YWJj', mimeType: 'image/png' },
@@ -308,17 +322,15 @@ describe('MCP utility host HTTP boundary', () => {
       id: 4, result: { content: [{ type: 'text', text: 'summary' }, { type: 'image', data: 'YWJj', mimeType: 'image/png' }], isError: false },
     })));
     await send(rpc(5, 'tools/call', { name: 'bad', arguments: { value: 1 } }));
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', actionId: 'bad', params: { value: 1 } })));
-    const failedCall = events.find((event) => event.type === 'call' && event.actionId === 'bad')!;
-    if (failedCall.type !== 'call') throw new Error('Expected a tool call');
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', target: { kind: 'tool', toolName: 'bad', params: { value: 1 } } })));
+    const failedCall = callFor('bad');
     command({ type: 'call-result', requestId: failedCall.requestId, result: { ok: false, error: 'denied' } });
     await vi.waitFor(() => expect(transport.messages).toContainEqual(expect.objectContaining({
       id: 5, result: { content: [{ type: 'text', text: 'denied' }], isError: true },
     })));
     await send(rpc(6, 'resources/read', { uri: 'lumacast://playlists' }));
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', kind: 'resource', uri: 'lumacast://playlists' })));
-    const resource = events.find((event) => event.type === 'call' && event.kind === 'resource')!;
-    if (resource.type !== 'call') throw new Error('Expected a resource call');
+    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', target: { kind: 'resource', uri: 'lumacast://playlists' } })));
+    const resource = callFor('lumacast://playlists');
     command({ type: 'call-result', requestId: resource.requestId, result: { ok: true, content: [
       { type: 'text', text: '[]' }, { type: 'image', data: 'YWJj', mimeType: 'image/png' },
     ] } });
@@ -329,9 +341,7 @@ describe('MCP utility host HTTP boundary', () => {
       ] },
     })));
     await send(rpc(7, 'resources/read', { uri: 'lumacast://missing' }));
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', uri: 'lumacast://missing' })));
-    const missing = events.find((event) => event.type === 'call' && event.uri === 'lumacast://missing')!;
-    if (missing.type !== 'call') throw new Error('Expected a resource call');
+    const missing = await vi.waitFor(() => callFor('lumacast://missing'));
     command({ type: 'call-result', requestId: missing.requestId, result: { ok: false, error: 'not found' } });
     await vi.waitFor(() => expect(transport.messages).toContainEqual(expect.objectContaining({
       id: 7, error: expect.objectContaining({ message: expect.stringContaining('not found') }),
@@ -360,6 +370,105 @@ describe('MCP utility host HTTP boundary', () => {
     await vi.waitFor(() => expect(servers[2]!.closed).toBe(true));
   });
 
+  it('closes only the sessions whose token is withdrawn', async () => {
+    start();
+    const chatToken = { kind: 'chat' as const, tokenHash: sha256('chat') };
+    command({ type: 'set-credentials', credentials: [credential, chatToken] });
+    const server = servers[0]!;
+    await server.request({ headers: authorization, body: initialize });
+    await server.request({ headers: { authorization: 'Bearer chat' }, body: initialize });
+    const [outside, chat] = state.transports as TransportPort[];
+    const headers = { ...authorization, 'mcp-session-id': outside!.sessionId! };
+    await server.request({ headers, body: rpc(2, 'tools/call', { name: 'some_tool' }) });
+    const call = await vi.waitFor(() => callFor('some_tool'));
+    command({ type: 'set-credentials', credentials: [chatToken] });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'cancel-call', requestId: call.requestId }));
+    expect(events).toContainEqual({ type: 'session-closed', sessionId: outside!.sessionId });
+    expect(outside!.closed).toBe(true);
+    expect(chat!.closed).toBe(false);
+    expect((await server.request({ headers, body: rpc(3, 'tools/list') })).status).toBe(401);
+    command({ type: 'stop' });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));
+  });
+
+  it('does not open a session for a token withdrawn while it was being opened', async () => {
+    let resume!: () => void;
+    state.startGate = new Promise<void>((resolve) => { resume = resolve; });
+    start();
+    const { done } = servers[0]!.open({ headers: authorization, body: initialize });
+    await vi.waitFor(() => expect(state.transports).toHaveLength(1));
+    command({ type: 'set-credentials', credentials: [] });
+    resume();
+    await done;
+    await vi.waitFor(() => expect((state.transports[0] as TransportPort).closed).toBe(true));
+    expect(events.some((event) => event.type === 'session-opened')).toBe(false);
+    command({ type: 'stop' });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));
+  });
+
+  it('reports an app as gone once it goes quiet, and later drops its session', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      start();
+      const server = servers[0]!;
+      await server.request({ headers: authorization, body: initialize });
+      const { sessionId } = state.transports[0] as TransportPort;
+      const headers = { ...authorization, 'mcp-session-id': sessionId! };
+      expect(events).toContainEqual({ type: 'session-opened', sessionId, tokenHash: credential.tokenHash, appName: 'test', canAsk: false });
+      const states = () => events.filter((event) => event.type === 'session-connected').map((event) => event.connected);
+      vi.advanceTimersByTime(60_000);
+      expect(states()).toEqual([]);
+      vi.advanceTimersByTime(90_000);
+      expect(states()).toEqual([false]);
+      await server.request({ headers, body: rpc(2, 'tools/list') });
+      expect(states()).toEqual([false, true]);
+      vi.advanceTimersByTime(61 * 60_000);
+      expect(events).toContainEqual({ type: 'session-closed', sessionId });
+      expect((await server.request({ headers, body: rpc(3, 'tools/list') })).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+      command({ type: 'stop' });
+      await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));
+    }
+  });
+
+  it('gives a person minutes to answer, then takes silence as a no', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      start();
+      const server = servers[0]!;
+      const askable = JSON.parse(initialize) as { params: { capabilities: unknown } };
+      askable.params.capabilities = { elicitation: {} };
+      await server.request({ headers: authorization, body: JSON.stringify(askable) });
+      const transport = state.transports[0] as TransportPort;
+      const headers = { ...authorization, 'mcp-session-id': transport.sessionId! };
+      const question = (id: number) => vi.waitFor(() => {
+        const message = transport.messages.find((entry) => 'method' in entry && entry.method === 'elicitation/create' && entry.id === id);
+        if (!message) throw new Error('Not asked yet');
+      });
+      for (const name of ['answered', 'ignored']) await server.request({ headers, body: rpc(name, 'tools/call', { name }) });
+      const answered = await vi.waitFor(() => callFor('answered'));
+      const ignored = await vi.waitFor(() => callFor('ignored'));
+
+      command({ type: 'ask', requestId: answered.requestId, message: 'Allow it?' });
+      await question(0);
+      command({ type: 'ask', requestId: ignored.requestId, message: 'Allow it?' });
+      await question(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(events.some((event) => event.type === 'ask-result')).toBe(false);
+      await server.request({
+        headers, body: JSON.stringify({ jsonrpc: '2.0', id: 0, result: { action: 'accept', content: { answer: 'Allow once' } } }),
+      });
+      await vi.waitFor(() => expect(events).toContainEqual({ type: 'ask-result', requestId: answered.requestId, answer: 'once' }));
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      await vi.waitFor(() => expect(events).toContainEqual({ type: 'ask-result', requestId: ignored.requestId, answer: 'no' }));
+    } finally {
+      vi.useRealTimers();
+      command({ type: 'stop' });
+      await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));
+    }
+  });
+
   it('closes a session if the initialization response is abandoned during connection', async () => {
     let resume!: () => void;
     state.startGate = new Promise<void>((resolve) => { resume = resolve; });
@@ -386,9 +495,8 @@ describe('MCP utility host HTTP boundary', () => {
     await server.request({ headers, body: rpc(2, 'tools/call', { name: 'some_tool', arguments: {} }) });
     await server.request({ headers, body: rpc(3, 'resources/read', { uri: 'lumacast://playlists' }) });
     await vi.waitFor(() => expect(events.filter((event) => event.type === 'call')).toHaveLength(2));
-    const calls = events.filter((event): event is Extract<McpHostEvent, { type: 'call' }> => event.type === 'call');
-    const tool = calls.find((event) => event.kind === 'tool')!;
-    const resource = calls.find((event) => event.kind === 'resource')!;
+    const tool = callFor('some_tool');
+    const resource = callFor('lumacast://playlists');
     await server.request({
       headers,
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 2 } }),
@@ -419,9 +527,8 @@ describe('MCP utility host HTTP boundary', () => {
       const other = server.open({ headers: firstHeaders, body: rpc(1, 'tools/call', { name: 'other' }) });
       const separate = server.open({ headers: secondHeaders, body: rpc(0, 'tools/call', { name: 'separate' }) });
       await vi.waitFor(() => expect(events.filter((event) => event.type === 'call')).toHaveLength(4));
-      const calls = events.filter((event): event is Extract<McpHostEvent, { type: 'call' }> => event.type === 'call');
-      const zeroCall = calls.find((event) => event.actionId === 'zero')!;
-      const emptyCall = calls.find((event) => event.uri === 'lumacast://empty')!;
+      const zeroCall = callFor('zero');
+      const emptyCall = callFor('lumacast://empty');
       const cancel = async (requestId: string | number) => server.request({
         headers: firstHeaders, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } }),
       });
@@ -437,7 +544,7 @@ describe('MCP utility host HTTP boundary', () => {
       expect(events).toContainEqual({ type: 'cancel-call', requestId: emptyCall.requestId });
       expect(other.res.writableFinished).toBe(false);
       expect(separate.res.writableFinished).toBe(false);
-      for (const call of calls.filter((event) => event.actionId === 'other' || event.actionId === 'separate')) {
+      for (const call of [callFor('other'), callFor('separate')]) {
         command({ type: 'call-result', requestId: call.requestId, result: { ok: true, content: [{ type: 'text', text: 'done' }] } });
       }
       await vi.waitFor(() => {
@@ -481,7 +588,7 @@ describe('MCP utility host HTTP boundary', () => {
       const controller = new AbortController();
       const pending = sdk.callTool({ name: 'slow' }, undefined, { signal: controller.signal });
       const rejected = expect(pending).rejects.toThrow();
-      await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', actionId: 'slow' })));
+      await vi.waitFor(() => callFor('slow'));
       controller.abort();
       await rejected;
       await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'cancel-call' })));
@@ -521,8 +628,7 @@ describe('MCP utility host HTTP boundary', () => {
       }
       await vi.waitFor(() => expect(events.filter((event) => event.type === 'cancel-call')).toHaveLength(2));
       expect(batch.res.writableFinished).toBe(false);
-      const finish = events.find((event) => event.type === 'call' && event.actionId === 'finish')!;
-      if (finish.type !== 'call') throw new Error('Expected a tool call');
+      const finish = callFor('finish');
       command({ type: 'call-result', requestId: finish.requestId, result: { ok: true, content: [{ type: 'text', text: 'done' }] } });
       await vi.waitFor(() => expect(batch.res.writableFinished).toBe(true));
       expect(batch.res.body).toContain('"id":4');
@@ -546,9 +652,7 @@ describe('MCP utility host HTTP boundary', () => {
       headers: { ...authorization, 'mcp-session-id': transport.sessionId! },
       body: rpc(2, 'tools/call', { name: 'some_tool' }),
     });
-    await vi.waitFor(() => expect(events).toContainEqual(expect.objectContaining({ type: 'call', kind: 'tool' })));
-    const call = events.find((event) => event.type === 'call')!;
-    if (call.type !== 'call') throw new Error('Expected a tool call');
+    const call = await vi.waitFor(() => callFor('some_tool'));
     state.closeError = true;
     command({ type: 'stop' });
     await vi.waitFor(() => expect(events).toContainEqual({ type: 'stopped' }));

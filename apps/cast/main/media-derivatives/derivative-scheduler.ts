@@ -19,6 +19,8 @@ export function uploadJobKey(generationToken: string): string {
 export class DerivativeScheduler {
   #runEnsure: (assetId: string) => Promise<EnsureMediaDerivativeResult>;
   #activeCount = 0;
+  #paused = false;
+  #idleWaiters: Array<() => void> = [];
   #interactiveQueue: DerivativeJob[] = [];
   #backgroundJobQueue: DerivativeJob[] = [];
   #jobsByKey = new Map<string, Promise<EnsureMediaDerivativeResult>>();
@@ -41,6 +43,32 @@ export class DerivativeScheduler {
     return () => {
       this.#progressListeners.delete(listener);
     };
+  }
+
+  /**
+   * Resolves once nothing is running. Work still queued is dropped, because it
+   * belongs to a project that is being closed; work asked for from now on waits
+   * for `resume`.
+   */
+  pause(): Promise<void> {
+    this.#paused = true;
+    const dropped = [...this.#interactiveQueue.splice(0), ...this.#backgroundJobQueue.splice(0)];
+    const waitingIds = this.#backgroundQueue.splice(0);
+    this.#backgroundQueuedIds.clear();
+    for (const assetId of waitingIds) this.completeBackgroundAsset(assetId, 'failed');
+    for (const job of dropped) {
+      this.completeBackgroundAsset(job.assetId, 'failed');
+      job.resolve({ assetId: job.assetId, status: 'failed' });
+    }
+    this.emitProgress();
+    if (this.#activeCount === 0) return Promise.resolve();
+    return new Promise((resolve) => this.#idleWaiters.push(resolve));
+  }
+
+  resume(): void {
+    this.#paused = false;
+    this.pumpWorkQueue();
+    this.pumpBackgroundAdmissions();
   }
 
   scheduleBatch(assetIds: readonly string[]): void {
@@ -178,7 +206,7 @@ export class DerivativeScheduler {
   }
 
   private pumpWorkQueue(): void {
-    while (this.#activeCount < MAX_CONCURRENT_DERIVATIVES) {
+    while (!this.#paused && this.#activeCount < MAX_CONCURRENT_DERIVATIVES) {
       const next = this.#interactiveQueue.shift() ?? this.#backgroundJobQueue.shift();
       if (!next) return;
       this.#activeCount += 1;
@@ -196,6 +224,7 @@ export class DerivativeScheduler {
         })
         .finally(() => {
           this.#activeCount = Math.max(0, this.#activeCount - 1);
+          if (this.#activeCount === 0) for (const resolve of this.#idleWaiters.splice(0)) resolve();
           this.emitProgress();
           this.pumpWorkQueue();
           this.pumpBackgroundAdmissions();
@@ -204,7 +233,7 @@ export class DerivativeScheduler {
   }
 
   private pumpBackgroundAdmissions(): void {
-    while (this.#backgroundEnsureJobKeys.size < MAX_BACKGROUND_ADMISSIONS) {
+    while (!this.#paused && this.#backgroundEnsureJobKeys.size < MAX_BACKGROUND_ADMISSIONS) {
       const assetId = this.#backgroundQueue.shift();
       if (!assetId) return;
       this.#backgroundQueuedIds.delete(assetId);

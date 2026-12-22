@@ -7,6 +7,7 @@ import { ContextMenu, MenuEntries, useContextMenuTrigger } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
 import { Thumbnail } from '../../components/display/thumbnail';
 import type { SelectionModifiers } from '@lumacast/selection';
+import { useSessionLock } from '../../contexts/session/session-store';
 import { FlowThumbnail } from './flow-thumbnail';
 
 export interface AutomationCardProps {
@@ -26,6 +27,7 @@ export interface AutomationCardProps {
 }
 
 export function AutomationCardBody({ automation, isSelected, isResourceSelected, runsOnStartup, onSelect, onSelectionClick, onContextMenuTarget, onOpen, onRunAutomation, onDeleteAutomation, onDuplicateAutomation, onToggleRunOnStartup, onRename }: AutomationCardProps) {
+  const locked = useSessionLock('automation') !== null;
   const renameRef = useRef<RenameFieldHandle>(null);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
 
@@ -79,7 +81,7 @@ export function AutomationCardBody({ automation, isSelected, isResourceSelected,
           <ContextMenu.Item onSelect={() => onOpen(automation.id)}>Edit</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => { void onDuplicateAutomation(automation.id); }}>Duplicate</ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => { void onRunAutomation(automation.id); }}>
+          <ContextMenu.Item disabled={locked} onSelect={() => { void onRunAutomation(automation.id); }}>
             <span className="inline-flex items-center gap-1.5">
               <Play className="size-icon-md" />Run now
             </span>

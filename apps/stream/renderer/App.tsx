@@ -2,7 +2,7 @@ import { Button, Toaster, Tooltip, TooltipProvider } from '@lumacast/ui';
 import { ArrowSquareOut, FilmSlate, GearSix, Broadcast } from '@phosphor-icons/react';
 import {
   LiveIndicator, AppStatusBar, MonitorStage, SettingsDialogContainer, StreamStudioProvider, WorkbenchDocks,
-  workbenchRowsTemplate, FileDropOverlay, useStreamApplicationMenu, useStreamShortcuts, useStreamStudio, useWorkbenchContext,
+  workbenchRowsTemplate, FileDropOverlay, useLiveFigures, useStreamApplicationMenu, useStreamShortcuts, useStreamStudio, useWorkbenchContext,
 } from '@lumacast/stream-studio';
 import { TitleBar } from './chrome/title-bar';
 
@@ -48,6 +48,7 @@ function Shell() {
 
 function StudioWindow() {
   const studio = useStreamStudio();
+  const live = useLiveFigures();
   const { working, workbench, features, runtime } = useWorkbenchContext();
   const { scenes, multiview, recording, streaming } = features;
   const { project, activeScene } = runtime;
@@ -56,9 +57,9 @@ function StudioWindow() {
   return (
     <main className="app-shell" {...studio.fileDrop.handlers}>
       <TitleBar platform={studio.platform} menuMode={studio.platform === 'darwin' ? 'native' : 'hamburger'} title="LumaStream" menus={studio.appMenus}>
-        <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={studio.streamDuration} reconnectCount={streaming.reconnectCount}
+        <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={live.streamDuration} reconnectCount={streaming.reconnectCount}
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
-          recordingDuration={runtime.recordingDuration} />
+          recordingDuration={live.recordingDuration} />
         <Button variant="ghost" size="md" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><FilmSlate className="size-icon-md" />Studio Mode</Button>
         <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="md" label="Open program projector" onClick={() => multiview.openProjector('program')}><ArrowSquareOut /></Button.Icon></Tooltip>
         <Tooltip content="Settings"><Button.Icon variant="ghost" size="md" label="Open settings" onClick={(event) => studio.openSettings(event.currentTarget)}><GearSix /></Button.Icon></Tooltip>
@@ -87,9 +88,9 @@ function StudioWindow() {
       </section>
       {studio.fileDrop.isDragActive && <FileDropOverlay sceneName={activeScene.name} />}
 
-      <AppStatusBar output={project.output} working={working} streamStatus={streaming.streamStatus} streamDuration={studio.streamDuration}
-        reconnectCount={streaming.reconnectCount} runtimeStats={studio.runtimeStats} figures={studio.figures} streamHealth={streaming.streamHealth}
-        recording={{ startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing, duration: runtime.recordingDuration }} />
+      <AppStatusBar output={project.output} working={working} streamStatus={streaming.streamStatus} streamDuration={live.streamDuration}
+        reconnectCount={streaming.reconnectCount} runtimeStats={live.runtimeStats} figures={live.figures} streamHealth={streaming.streamHealth}
+        recording={{ startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing, duration: live.recordingDuration }} />
     </main>
   );
 }

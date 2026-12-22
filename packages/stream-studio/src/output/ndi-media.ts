@@ -93,13 +93,14 @@ export function ndiOutputFormat(output: { width: number; height: number; frameRa
 }
 
 /** Fit the current Program inside the active sender's fixed frame size. */
-export function drawNdiProgramFrame(drawing: CanvasRenderingContext2D, program: HTMLCanvasElement, output: VideoSize): boolean {
-  if (program.width < 1 || program.height < 1 || output.width < 1 || output.height < 1) return false;
-  if (program.width * output.height === program.height * output.width) {
+export function drawNdiProgramFrame(drawing: CanvasRenderingContext2D, program: HTMLCanvasElement | VideoFrame, output: VideoSize): boolean {
+  const size = 'displayWidth' in program ? { width: program.displayWidth, height: program.displayHeight } : program;
+  if (size.width < 1 || size.height < 1 || output.width < 1 || output.height < 1) return false;
+  if (size.width * output.height === size.height * output.width) {
     drawing.drawImage(program, 0, 0, output.width, output.height);
     return true;
   }
-  const viewport = fitCanvasToOutput(program, output);
+  const viewport = fitCanvasToOutput(size, output);
   drawing.fillStyle = '#000000';
   drawing.fillRect(0, 0, output.width, output.height);
   drawing.drawImage(program, viewport.x, viewport.y, viewport.width, viewport.height);

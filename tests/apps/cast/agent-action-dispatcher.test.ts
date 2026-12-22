@@ -5,16 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvalidActionParamsError } from '../../../apps/cast/renderer/application/agent/renderer-action-executors';
 import { useAgentActionDispatcher } from '../../../apps/cast/renderer/application/agent/use-agent-action-dispatcher';
 import {
-  denyAllAgentPermissionPrompts, getQueue, popAgentPermission,
+  answerAgentPermission, denyAllAgentPermissionPrompts, getQueue,
 } from '../../../apps/cast/renderer/features/agent/permission-queue';
 
 const fixture = vi.hoisted(() => ({
-  channels: [{ id: 'audience', input: 'show-program', destination: { kind: 'display' } }] as Array<{
-    id: string; input: string; destination: { kind: string; sender?: string };
-  }>,
-  activeIds: new Set<string>(),
   mediaAssets: [] as Array<{ id: string; src: string }>,
-  ndiOutputState: { audience: false },
   onRequest: null as null | ((request: AgentActionRequest) => void),
   onCancel: null as null | ((event: { requestId: string }) => void),
   onBatch: null as null | ((event: { batchId: string; phase: 'begin' | 'end' }) => void),
@@ -50,11 +45,7 @@ vi.mock('@renderer/runtime/cast-gateway', () => ({
   },
 }));
 vi.mock('../../../apps/cast/renderer/contexts/output-channels', () => ({
-  useOutputChannelsStore: { getState: () => ({ channels: fixture.channels, activeIds: fixture.activeIds }) },
   setOutputChannelEnabled: fixture.setOutput,
-}));
-vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({
-  useAppStore: { getState: () => ({ ndiOutputState: fixture.ndiOutputState }) },
 }));
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({
@@ -98,7 +89,7 @@ function request(
 ): AgentActionRequest {
   return {
     requestId, principal: { kind: 'in-app', threadId: 'thread' }, actionId: 'slide.next',
-    params: {}, decision: 'ask', interlockEnabled: true, batchId: null, ...overrides,
+    params: {}, decision: 'ask', batchId: null, ...overrides,
   };
 }
 
@@ -107,7 +98,7 @@ function send(action: AgentActionRequest) {
 }
 
 function answer(value: 'allow-once' | 'always-allow' | 'deny') {
-  act(() => { popAgentPermission(value); });
+  act(() => { answerAgentPermission(getQueue()[0]!.prompt.requestId, value); });
 }
 
 function deferred() {
@@ -120,12 +111,9 @@ let unmountDispatcher: () => void;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fixture.activeIds = new Set();
   fixture.mediaAssets = [];
-  fixture.ndiOutputState = { audience: false };
   fixture.storeGate = null;
   fixture.mutationBatches = [];
-  fixture.channels = [{ id: 'audience', input: 'show-program', destination: { kind: 'display' } }];
   unmountDispatcher = renderHook(useAgentActionDispatcher).unmount;
 });
 
@@ -134,69 +122,42 @@ afterEach(() => {
   denyAllAgentPermissionPrompts();
 });
 
-describe('agent action dispatcher show safety', () => {
-  it('replaces an ordinary Ask with an interlocked Ask if an output starts before approval', async () => {
-    send(request('first'));
-    expect(getQueue()[0]?.prompt.interlock).toBe(false);
-    const displayed = getQueue()[0]!.prompt;
-
-    // No React rerender has occurred since the output store changed.
-    fixture.activeIds.add('audience');
-    answer('always-allow');
-    await waitFor(() => expect(getQueue()[0]?.prompt.interlock).toBe(true));
+describe('agent action dispatcher approvals and queue', () => {
+  it('runs an action only after it is allowed, and reports an Always Allow', async () => {
+    send(request('once'));
+    expect(getQueue()[0]?.prompt).toEqual({
+      requestId: 'once', actionId: 'slide.next', params: {}, principal: { kind: 'in-app', threadId: 'thread' },
+    });
     expect(fixture.execute).not.toHaveBeenCalled();
-    // A second click from the old dialog must not answer the new prompt.
-    act(() => { popAgentPermission('allow-once', displayed); });
-    expect(getQueue()[0]?.prompt.interlock).toBe(true);
     answer('allow-once');
-
     await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'first', outcome: 'succeeded', result: { ok: true },
+      requestId: 'once', outcome: 'succeeded', result: { ok: true },
     }));
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
-  });
 
-  it('interlocks an auto action from an external client when a native output is enabled', async () => {
-    fixture.channels = [{ id: 'audience', input: 'show-program', destination: { kind: 'ndi', sender: 'audience' } }];
-    fixture.ndiOutputState.audience = true;
-    send(request('mcp', {
-      principal: { kind: 'mcp', clientId: 'client', clientName: 'Client' }, decision: 'auto',
-    }));
-    expect(getQueue()[0]?.prompt.interlock).toBe(true);
-    answer('deny');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'mcp', outcome: 'denied', reason: 'interlock',
-    }));
-    expect(fixture.execute).not.toHaveBeenCalled();
-  });
-
-  it('retains ordinary grants when the interlock is disabled', async () => {
-    fixture.activeIds.add('audience');
-    send(request('disabled', { interlockEnabled: false }));
-    expect(getQueue()[0]?.prompt.interlock).toBe(false);
+    send(request('always'));
     answer('always-allow');
     await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'disabled', outcome: 'succeeded', result: { ok: true }, alwaysAllow: 'broadcast',
+      requestId: 'always', outcome: 'succeeded', result: { ok: true }, alwaysAllow: true,
     }));
   });
 
-  it('cancels an upgraded prompt and drains the next assistant command', async () => {
+  it('keeps an Always Allow when the action itself then fails', async () => {
+    fixture.execute.mockRejectedValueOnce(new Error('No slide'));
     send(request('first'));
-    send(request('second', { actionId: 'slide.previous', decision: 'auto' }));
-    fixture.activeIds.add('audience');
-    answer('allow-once');
-    await waitFor(() => expect(getQueue()[0]?.prompt.interlock).toBe(true));
-
-    act(() => { fixture.onCancel?.({ requestId: 'first' }); });
-    await waitFor(() => expect(getQueue()[0]?.prompt.requestId).toBe('second'));
-    expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'first', outcome: 'cancelled' });
-    expect(fixture.execute).not.toHaveBeenCalled();
-    answer('allow-once');
+    answer('always-allow');
     await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'second', outcome: 'succeeded', result: { ok: true },
+      requestId: 'first', outcome: 'failed', error: 'No slide', alwaysAllow: true,
     }));
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
-    expect(fixture.execute.mock.calls[0]?.[0]).toBe('slide.previous');
+  });
+
+  it('never runs an action whose request was cancelled before the answer arrived', async () => {
+    send(request('stale'));
+    act(() => {
+      answerAgentPermission('stale', 'allow-once');
+      fixture.onCancel?.({ requestId: 'stale' });
+    });
+    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'stale', outcome: 'cancelled' }));
+    expect(fixture.execute).not.toHaveBeenCalled();
   });
 
   it('removes cancelled queued commands without dispatching them', async () => {
@@ -211,73 +172,19 @@ describe('agent action dispatcher show safety', () => {
     expect(fixture.execute).not.toHaveBeenCalled();
   });
 
-  it('does not accept a standing grant from an interlocked prompt', async () => {
-    fixture.activeIds.add('audience');
-    send(request('live', { decision: 'auto' }));
-    answer('always-allow');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'live', outcome: 'denied', reason: 'interlock',
-    }));
-    expect(fixture.execute).not.toHaveBeenCalled();
-  });
-
-  it('rechecks live output after flushing edits for a playback edit', async () => {
-    const flush = deferred();
-    fixture.flush.mockImplementationOnce(() => flush.promise);
-    send(request('edit', { actionId: 'cue.update', decision: 'auto' }));
-    expect(fixture.flush).toHaveBeenCalledTimes(1);
-    fixture.activeIds.add('audience');
-    await act(async () => { flush.resolve(); });
-    await waitFor(() => expect(getQueue()[0]?.prompt.interlock).toBe(true));
-    expect(fixture.rpc).not.toHaveBeenCalled();
-    answer('allow-once');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'edit', outcome: 'succeeded', result: null,
-    }));
-    expect(fixture.flush).toHaveBeenCalledTimes(2);
-    expect(fixture.rpc).toHaveBeenCalledTimes(1);
-  });
-
-  it('rechecks live output when a queued mutation reaches the store', async () => {
-    const store = deferred();
-    fixture.storeGate = store.promise;
-    send(request('queued', { actionId: 'schedule.save', decision: 'auto' }));
-    await waitFor(() => expect(fixture.mutationBatches).toHaveLength(1));
-    fixture.activeIds.add('audience');
-    await act(async () => { store.resolve(); });
-    await waitFor(() => expect(getQueue()[0]?.prompt.interlock).toBe(true));
-    expect(fixture.rpc).not.toHaveBeenCalled();
-    answer('deny');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'queued', outcome: 'denied', reason: 'interlock',
-    }));
-    expect(fixture.rpc).not.toHaveBeenCalled();
-  });
-
-  it('does not offer a standing grant for a combined playback edit', async () => {
-    send(request('edit', { actionId: 'automation.update' }));
-    expect(getQueue()[0]?.prompt).toMatchObject({ interlock: false, allowAlways: false });
-    answer('always-allow');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'edit', outcome: 'denied', reason: 'user',
-    }));
-    expect(fixture.rpc).not.toHaveBeenCalled();
-  });
-
-  it('cancels a mutation waiting on the store and keeps the next command safe', async () => {
+  it('cancels a mutation waiting on the store and runs the next command', async () => {
     const store = deferred();
     fixture.storeGate = store.promise;
     send(request('queued', { actionId: 'playlist.create', decision: 'auto' }));
     send(request('next', { decision: 'auto' }));
     await waitFor(() => expect(fixture.mutationBatches).toHaveLength(1));
     act(() => { fixture.onCancel?.({ requestId: 'queued' }); });
-    fixture.activeIds.add('audience');
     await act(async () => { store.resolve(); });
-    await waitFor(() => expect(getQueue()[0]?.prompt.requestId).toBe('next'));
-    expect(getQueue()[0]?.prompt.interlock).toBe(true);
-    expect(fixture.rpc).not.toHaveBeenCalled();
+    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
+      requestId: 'next', outcome: 'succeeded', result: { ok: true },
+    }));
     expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'queued', outcome: 'cancelled' });
-    answer('deny');
+    expect(fixture.rpc).not.toHaveBeenCalled();
   });
 
   it('tracks logical batches without holding a global history batch during approval', async () => {
@@ -306,32 +213,12 @@ describe('agent action dispatcher show safety', () => {
     expect(fixture.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('switches an output directly after interlocked approval', async () => {
-    fixture.activeIds.add('audience');
-    send(request('output', { actionId: 'output.setEnabled', decision: 'auto', params: { name: 'audience', enabled: false } }));
-    expect(getQueue()[0]?.prompt.interlock).toBe(true);
+  it('switches an output directly after approval', async () => {
+    send(request('output', { actionId: 'output.setEnabled', params: { name: 'audience', enabled: false } }));
     answer('allow-once');
     await waitFor(() => expect(fixture.setOutput).toHaveBeenCalledWith('audience', false, expect.any(Function)));
     expect(fixture.flush).not.toHaveBeenCalled();
     expect(fixture.mutationBatches).toHaveLength(0);
-  });
-
-  it('reopens the interlock after an output switch waits in the channel queue', async () => {
-    const channel = deferred();
-    fixture.setOutput.mockImplementationOnce(async (_id, _enabled, canSwitch) => {
-      await channel.promise;
-      return canSwitch() ? { audience: true } : null;
-    });
-    send(request('output', { actionId: 'output.setEnabled', decision: 'auto', params: { name: 'audience', enabled: true } }));
-    fixture.activeIds.add('audience');
-    await act(async () => { channel.resolve(); });
-    await waitFor(() => expect(getQueue()[0]?.prompt.interlock).toBe(true));
-    expect(fixture.respond).not.toHaveBeenCalled();
-    answer('allow-once');
-    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({
-      requestId: 'output', outcome: 'succeeded', result: {},
-    }));
-    expect(fixture.setOutput).toHaveBeenCalledTimes(2);
   });
 
   it('cancels an output switch waiting in the channel queue', async () => {
@@ -342,7 +229,6 @@ describe('agent action dispatcher show safety', () => {
     });
     send(request('output', { actionId: 'output.setEnabled', decision: 'auto', params: { name: 'audience', enabled: true } }));
     act(() => { fixture.onCancel?.({ requestId: 'output' }); });
-    fixture.activeIds.add('audience');
     await act(async () => { channel.resolve(); });
     await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'output', outcome: 'cancelled' }));
     expect(getQueue()).toHaveLength(0);
@@ -364,7 +250,6 @@ describe('agent action dispatcher show safety', () => {
     fixture.flush.mockImplementationOnce(() => flush.promise);
     send(request('pending', { actionId: 'cue.update', decision: 'auto' }));
     send(request('queued', { decision: 'auto' }));
-    fixture.activeIds.add('audience');
     act(() => { unmountDispatcher(); });
     await act(async () => { flush.resolve(); });
     await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({

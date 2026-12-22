@@ -362,6 +362,8 @@ export function createMockApi(): CloudDesktopAPI {
 
     async openLogs() {},
 
+    async showApplicationMenu() {},
+
     async releases(app) {
       return RELEASES_BY_APP[app].map((entry) => ({ ...entry }));
     },

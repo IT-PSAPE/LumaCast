@@ -3,6 +3,7 @@
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { SlideBackgroundSource, SlideElement, SlideElementType, SlideKind, TimerFormat, TimerKind } from '@lumacast/composition';
 import type { CueFailurePolicy, CueKind, OnScopeExit, ScopeLevel, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
+import { PLAYBACK_SCHEDULE_KINDS } from './codecs-automation';
 import type { ProjectBackupTables } from './project-backup';
 
 
@@ -85,7 +86,7 @@ export const TRIGGER_TYPES: readonly TriggerType[] = ['slide.take', 'slide.activ
 export const TRIGGER_TARGET_TYPES: readonly TriggerBindingTargetType[] = ['cue', 'automation'];
 /** What `target_type` held before migration v38 renamed macro bindings to automation. */
 export const LEGACY_TRIGGER_TARGET_TYPES = ['cue', 'macro'] as const;
-const PLAYBACK_SCHEDULE_KINDS = ['slide-timing', 'audio-sync'] as const;
+
 const TIMER_KINDS: readonly TimerKind[] = ['countdown', 'countdown-to-time', 'elapsed'];
 const TIMER_FORMATS: readonly TimerFormat[] = ['mm:ss', 'hh:mm:ss'];
 

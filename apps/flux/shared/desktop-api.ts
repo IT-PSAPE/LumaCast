@@ -36,6 +36,8 @@ export interface DesktopAPI {
   pathsForFiles: (files: File[]) => string[];
   onChange: (callback: () => void) => () => void;
   onMenuCommand: (callback: (command: AppCommand) => void) => () => void;
+  /** Pops up the native application menu at a point in the window; the title bar's menu button uses it on Windows and Linux. */
+  showApplicationMenu: (x: number, y: number) => Promise<void>;
   settings: () => Promise<AgentSettings>;
   updateSettings: (enabled: boolean, roots: string[]) => Promise<AgentSettings>;
   /** Resolves the restore notice once (null thereafter, or if no restore happened). */

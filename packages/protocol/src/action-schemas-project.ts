@@ -1,5 +1,6 @@
 // Search, bundle, project backup, NDI output, clipboard and log parameter schemas.
 
+import { PLAYBACK_SCHEDULE_KINDS } from './codecs-automation';
 import type { SlideElementType, SlideBackgroundSource, SlideKind } from '@lumacast/composition';
 import { s } from './schema';
 import type { Schema } from './schema';
@@ -253,7 +254,7 @@ const projectBackupPlaybackScheduleRowSchema = s.object({
   id: idSchema,
   item_ref_json: s.nullable(s.string()),
   enabled: s.number().describe('0 or 1'),
-  kind: s.enum(['slide-timing', 'audio-sync'] as const),
+  kind: s.enum(PLAYBACK_SCHEDULE_KINDS),
   steps_json: s.nullable(s.string()),
   audio_asset_id: s.nullable(idSchema),
   markers_json: s.nullable(s.string()),

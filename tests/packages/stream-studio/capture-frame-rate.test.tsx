@@ -6,27 +6,41 @@ import { decodeSource } from '../../../packages/stream-host/src/source-decoder';
 import { cameraCaptureConstraints } from '../../../packages/stream-studio/src/features/capture/camera-capture-settings';
 import { acquireDesktopStream } from '../../../packages/stream-studio/src/features/capture/desktop-capture-steps';
 import { createDesktopFrameRateController, desktopFrameRateForSource, rememberDesktopFrameRate } from '../../../packages/stream-studio/src/features/capture/desktop-frame-rate';
+import { inputCaptureConstraints } from '../../../packages/stream-studio/src/features/capture/helpers';
+import { useInputCapture, type UseInputCaptureParams } from '../../../packages/stream-studio/src/features/capture/use-input-capture';
 import { requestDesktopRestoreStream } from '../../../packages/stream-studio/src/features/capture/desktop-restore-stream';
 import { browserFrameRateForSource } from '../../../packages/stream-studio/src/features/capture/browser-frame-rate';
 import { useDesktopFrameRate } from '../../../packages/stream-studio/src/features/capture/use-desktop-frame-rate';
 import { useBrowserSessions } from '../../../packages/stream-studio/src/features/capture/use-browser-sessions';
-import type { StreamAPI } from '@lumacast/stream-model';
+import type { StreamAPI, StreamSource } from '@lumacast/stream-model';
 import type { RuntimeSource } from '../../../packages/stream-studio/src/source/source-runtime';
 import type { CaptureCore } from '../../../packages/stream-studio/src/features/capture/capture-core';
 import type { UseCaptureParams } from '../../../packages/stream-studio/src/features/capture/use-capture';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it('requests the selected camera rate and preserves device defaults and saved presets', () => {
+it('requests the selected camera rate and preserves saved presets', () => {
   expect(CAMERA_FRAME_RATE_OPTIONS).toContain(120);
   expect(cameraCaptureConstraints('camera', '1920x1080', 120)).toEqual({ audio: false, video: {
     deviceId: { exact: 'camera' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 120 },
   } });
-  expect(cameraCaptureConstraints()).toEqual({ audio: false, video: {} });
   const source = { id: 'camera', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
     transform: { x: 0, y: 0, width: 100, height: 100 }, cameraFrameRate: 120 };
   expect(decodeSource(source).cameraFrameRate).toBe(120);
   expect(() => decodeSource({ ...source, cameraFrameRate: 90 })).toThrow();
+});
+
+it('asks Device Default for an uncropped 1080p picture at a usable rate without refusing any camera', () => {
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none' };
+  expect(inputCaptureConstraints('camera')).toEqual({ audio: false, video: { ...size, advanced: [{ frameRate: { min: 23 } }] } });
+  // A restored camera passes its saved source. Older projects have no resolution.
+  expect(inputCaptureConstraints('camera', 'saved', { cameraResolution: undefined, cameraFrameRate: undefined }))
+    .toEqual(inputCaptureConstraints('camera', 'saved', { cameraResolution: 'device-default' }));
+  // A chosen rate ranks before size and still admits 59.94. The fallback never raises a rate chosen below it.
+  expect(cameraCaptureConstraints('saved', 'device-default', 60).video).toEqual({
+    deviceId: { exact: 'saved' }, ...size, frameRate: { ideal: 60 }, advanced: [{ frameRate: { min: 59.4 } }, { frameRate: { min: 23 } }],
+  });
+  expect(cameraCaptureConstraints('saved', 'device-default', 15).video).toMatchObject({ frameRate: { ideal: 15 }, advanced: [{ frameRate: { min: 14.85 } }] });
 });
 
 it('requests the selected desktop rate, using 1 FPS for an audio-only picker', async () => {
@@ -218,4 +232,27 @@ it('falls back to fractional and lower supported rates for an active track', asy
   await createDesktopFrameRateController()(track, 120, 'never', () => true, onError);
   expect(applyConstraints.mock.calls.map(([constraints]) => constraints.frameRate.min)).toEqual([120, 119.88, 60]);
   expect(onError).not.toHaveBeenCalled();
+});
+
+it('asks for a new camera size again once the old stream no longer holds the camera', async () => {
+  const order: string[] = [];
+  const applyConstraints = vi.fn(async () => { order.push('apply'); });
+  const stream = { getVideoTracks: () => [{ applyConstraints }], getTracks: () => [] } as unknown as MediaStream;
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream) } });
+  const camera = { id: 'camera', kind: 'camera', deviceId: 'saved', cameraResolution: '1280x720' } as StreamSource;
+  const updateSource = vi.fn();
+  const setActionError = vi.fn();
+  const { result } = renderHook(() => useInputCapture({
+    working: false, setWorking: vi.fn(), setActionError, updateSource,
+    captureSessionGeneration: { current: 0 }, runtimes: { current: { has: () => true } }, isVisibleInDraft: () => true,
+    attachRuntime: async () => { order.push('attach'); },
+  } as unknown as UseInputCaptureParams));
+  await act(async () => { await result.current.updateCameraCaptureSettings(camera, { cameraResolution: '1920x1080' }); });
+  expect(order).toEqual(['attach', 'apply']);
+  expect(applyConstraints).toHaveBeenCalledWith(cameraCaptureConstraints('saved', '1920x1080').video);
+
+  applyConstraints.mockRejectedValueOnce(new Error('Unsupported'));
+  await act(async () => { await result.current.updateCameraCaptureSettings(camera, { cameraResolution: '1920x1080' }); });
+  expect(updateSource).toHaveBeenCalledTimes(2);
+  expect(setActionError).not.toHaveBeenCalledWith(expect.stringContaining('Could not change'));
 });

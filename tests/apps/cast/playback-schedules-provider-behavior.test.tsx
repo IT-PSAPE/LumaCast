@@ -12,10 +12,14 @@ vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: backend }));
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({ useCast: () => ({
   snapshot: state.snapshot, mutatePatch: (operation: () => Promise<unknown>) => operation(),
 }) }));
-vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({ useNavigation: () => ({ currentOutputItemRef: state.output }) }));
+vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({ useWorkbench: () => ({ state: { workbenchMode: state.mode } }) }));
+vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({ useNavigation: () => ({ currentOutputItemRef: state.output, browseItem: state.browse }) }));
 vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({ useSlides: () => ({ liveSlide: state.liveSlide, activateScheduledSlide }) }));
 vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => ({ useAudio: () => ({
-  currentAudioAssetId: state.audioId, isPlaybackRunning: () => state.playing, getCurrentTime: () => state.time,
+  currentAudioAssetId: state.audioId, isPlaying: state.playing, isPlaybackRunning: () => state.playing, getCurrentTime: () => state.time,
+}), useVideo: () => ({
+  currentVideoAssetId: state.videoId, requestedPlay: state.videoPlaying, isPlaying: state.videoPlaying,
+  isPlaybackRunning: () => state.videoPlaying, getCurrentTime: () => state.videoTime,
 }) }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({
   presentationsById: state.presentations, lyricsById: state.lyrics, mediaAssetsById: state.assets,
@@ -31,12 +35,17 @@ const audio: PlaybackSchedule = {
   id: 'sync', kind: 'audio-sync', enabled: true, itemRef: deck, audioAssetId: 'track',
   markers: [{ id: 'a', timeMs: 0, slideId: 'one' }, { id: 'b', timeMs: 1000, slideId: 'two' }, { id: 'c', timeMs: 2000, slideId: 'deleted' }],
 };
+const video: PlaybackSchedule = {
+  id: 'video:clip', kind: 'video-sync', enabled: true, itemRef: deck, videoAssetId: 'clip',
+  markers: [{ id: 'intro', timeMs: 0, slideId: 'one' }, { id: 'end', timeMs: 1000, slideId: 'two' }],
+};
 const state = {
-  snapshot: { playbackSchedules: [timing, audio] },
+  videoId: null as string | null, videoPlaying: false, videoTime: 0, mode: 'show', browse: vi.fn(),
+  snapshot: { playbackSchedules: [timing, audio] as PlaybackSchedule[] },
   output: deck as ItemRef | null, liveSlide: { id: 'one' } as { id: string } | null,
   audioId: null as string | null, playing: false, time: 0,
   slides: [{ id: 'one' }, { id: 'two' }, { id: 'three' }],
-  presentations: new Map([['deck', {}]]), lyrics: new Map(), assets: new Map([['track', {}], ['other', {}]]),
+  presentations: new Map([['deck', {}]]), lyrics: new Map(), assets: new Map([['track', {}], ['other', {}], ['clip', {}]]),
 };
 const activateScheduledSlide = vi.fn((_ref: ItemRef, slideId: string) => {
   // Scheduled activation emits the same event as an operator action.
@@ -51,6 +60,10 @@ beforeEach(() => {
   state.output = deck;
   state.liveSlide = { id: 'one' };
   state.audioId = null;
+  state.mode = 'show';
+  state.videoId = null;
+  state.videoTime = 0;
+  state.videoPlaying = false;
   state.playing = false;
   state.time = 0;
   state.slides = [{ id: 'one' }, { id: 'two' }, { id: 'three' }];
@@ -75,12 +88,70 @@ describe('playback schedules provider', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('follows the video clock through pauses, seeks, loops and manual overrides without switching editors', () => {
+    state.snapshot = { playbackSchedules: [timing, video] };
+    state.mode = 'item-editor';
+    state.videoId = 'clip';
+    const view = renderHook(usePlaybackSchedules, { wrapper });
+    act(() => vi.advanceTimersByTime(200));
+    expect(activateScheduledSlide).not.toHaveBeenCalled();
+    state.videoPlaying = true;
+    view.rerender();
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
+    expect(state.browse).not.toHaveBeenCalled();
+    state.mode = 'show';
+    view.rerender();
+    expect(state.browse).toHaveBeenCalledWith(deck);
+    state.videoPlaying = false;
+    view.rerender();
+    state.videoTime = 1.1;
+    act(() => vi.advanceTimersByTime(200));
+    expect(activateScheduledSlide).toHaveBeenCalledTimes(2);
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two', 'media');
+    state.videoPlaying = true;
+    view.rerender();
+    state.videoTime = 0;
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
+    act(() => dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: 'three' }));
+    state.videoTime = 1.1;
+    act(() => vi.advanceTimersByTime(200));
+    expect(activateScheduledSlide).toHaveBeenCalledTimes(3);
+    act(() => view.result.current.resumeSync('video-sync'));
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two', 'media');
+  });
+
+  it('lets the last started linked clip lead and keeps its clock while paused', () => {
+    state.snapshot = { playbackSchedules: [audio, video] };
+    state.audioId = 'track';
+    state.videoId = 'clip';
+    state.playing = true;
+    state.time = 1.2;
+    const view = renderHook(usePlaybackSchedules, { wrapper });
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two', 'media');
+    state.videoPlaying = true;
+    view.rerender();
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
+    state.videoPlaying = false;
+    view.rerender();
+    act(() => vi.advanceTimersByTime(200));
+    expect(view.result.current.activeSyncKind).toBe('video-sync');
+    expect(activateScheduledSlide).toHaveBeenCalledTimes(2);
+    act(() => view.result.current.resumeSync('audio-sync'));
+    act(() => vi.advanceTimersByTime(20));
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two', 'media');
+  });
+
   it('suspends audio sync on manual takes and clear, resumes at the playhead, and ignores its own activation', () => {
     state.audioId = 'track';
     state.playing = true;
     const view = renderHook(usePlaybackSchedules, { wrapper });
     act(() => vi.advanceTimersByTime(20));
-    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one');
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
     expect(view.result.current.syncSuspended).toBe(false);
     act(() => dispatchAutomationTriggerEvent({ triggerType: 'slide.exit', sourceId: 'one' }));
     expect(view.result.current.syncSuspended).toBe(false);
@@ -92,7 +163,7 @@ describe('playback schedules provider', () => {
     act(() => view.result.current.resumeSync());
     expect(view.result.current.syncSuspended).toBe(false);
     act(() => vi.advanceTimersByTime(20));
-    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two');
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'two', 'media');
     state.output = null;
     view.rerender();
     expect(view.result.current.syncSuspended).toBe(true);
@@ -121,12 +192,45 @@ describe('playback schedules provider', () => {
     view.rerender();
     expect(view.result.current.syncSuspended).toBe(false);
     act(() => vi.advanceTimersByTime(20));
-    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one');
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
     state.audioId = null;
     state.snapshot = { playbackSchedules: [] };
     view.rerender();
     act(() => view.result.current.resumeSync());
     expect(view.result.current.syncSuspended).toBe(false);
+  });
+
+  it('does not suspend a new clip when the prior output clears during a switch', () => {
+    state.snapshot = { playbackSchedules: [audio, video] };
+    state.audioId = 'track';
+    state.playing = true;
+    const view = renderHook(usePlaybackSchedules, { wrapper });
+    state.output = null;
+    state.audioId = null;
+    state.videoId = 'clip';
+    state.videoPlaying = true;
+    view.rerender();
+    act(() => vi.advanceTimersByTime(20));
+    expect(view.result.current.syncSuspended).toBe(false);
+    expect(activateScheduledSlide).toHaveBeenLastCalledWith(deck, 'one', 'media');
+  });
+
+  it('holds a cleared video if its only target is removed and restored', () => {
+    state.snapshot = { playbackSchedules: [video] };
+    state.videoId = 'clip';
+    state.videoPlaying = true;
+    state.slides = [{ id: 'one' }];
+    const view = renderHook(usePlaybackSchedules, { wrapper });
+    act(() => vi.advanceTimersByTime(20));
+    state.slides = [];
+    view.rerender();
+    state.output = null;
+    view.rerender();
+    state.slides = [{ id: 'one' }];
+    view.rerender();
+    act(() => vi.advanceTimersByTime(20));
+    expect(view.result.current.syncSuspended).toBe(true);
+    expect(activateScheduledSlide).toHaveBeenCalledTimes(1);
   });
 
   it('persists schedules through the patch gateway and propagates failures', async () => {

@@ -112,10 +112,10 @@ export const byListOrder = (
 
 /**
  * `INSERT ... ON CONFLICT(id) DO UPDATE` for `table`: every column after `id`
- * is overwritten from the incoming row, except `created_at` with `keepCreatedAt`.
+ * is overwritten from the incoming row.
  */
-export function upsertSql(table: string, columns: readonly string[], options: { keepCreatedAt?: boolean } = {}): string {
-  const updated = columns.filter((column) => column !== 'id' && !(options.keepCreatedAt && column === 'created_at'));
+export function upsertSql(table: string, columns: readonly string[]): string {
+  const updated = columns.filter((column) => column !== 'id');
   return `INSERT INTO ${table} (${columns.join(', ')})
     VALUES (${columns.map(() => '?').join(', ')})
     ON CONFLICT(id) DO UPDATE SET

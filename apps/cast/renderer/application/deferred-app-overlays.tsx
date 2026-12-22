@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { AgentChatPopupGate } from '../features/agent';
+import { SessionDialogGate, SessionNotices } from '../features/session';
 
 const LazyCommandPalette = lazy(() =>
   import('./command-palette').then((module) => ({ default: module.CommandPalette })),
@@ -17,6 +18,8 @@ export function DeferredAppOverlays() {
           <LazyCommandPalette />
         </Suspense>
       ) : null}
+      <SessionDialogGate />
+      <SessionNotices />
       <AgentChatPopupGate />
     </>
   );

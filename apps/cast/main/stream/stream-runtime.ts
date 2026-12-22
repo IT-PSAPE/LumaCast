@@ -6,6 +6,8 @@ import { toStreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-m
 import { STREAM_CHANNELS } from '../bridge-channels';
 import { assertTrustedIpcSender, isTrustedWebContentsUrl } from '../security';
 
+declare const __CAST_YOUTUBE_TOKEN_ENDPOINT__: string;
+
 export interface CastStreamHostOptions {
   /** Cast's `userData`. The stream runtime keeps its data in `<userData>/stream`, apart from everything else. */
   userDataPath: string;
@@ -35,6 +37,7 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
     getWindow,
     isTrustedUrl: isTrustedWebContentsUrl,
     signInIcon,
+    youtubeTokenEndpoint: typeof __CAST_YOUTUBE_TOKEN_ENDPOINT__ === 'string' ? __CAST_YOUTUBE_TOKEN_ENDPOINT__ : undefined,
     // Literal `process.env.X` reads, so the build can replace the public client IDs.
     env: {
       LUMASTREAM_GOOGLE_CLIENT_ID: process.env.LUMASTREAM_GOOGLE_CLIENT_ID,

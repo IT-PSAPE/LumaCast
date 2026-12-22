@@ -32,7 +32,7 @@ export interface SlideActionsValue {
   goPrev: () => void;
   selectPlaylistEntry: (entryId: Id) => void;
   selectPlaylistItem: (itemRef: ItemRef) => void;
-  activateScheduledSlide: (itemRef: ItemRef, slideId: Id) => void;
+  activateScheduledSlide: (itemRef: ItemRef, slideId: Id, source?: 'media') => void;
   /** Re-arms a previous live slide after crash recovery; fires no automation triggers. Returns false when the slide no longer exists. */
   restoreLiveSlide: (itemRef: ItemRef, slideId: Id, playlistEntryId: Id | null) => boolean;
   createSlide: () => Promise<void>;

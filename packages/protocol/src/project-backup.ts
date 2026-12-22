@@ -247,7 +247,7 @@ export interface ProjectBackupPlaybackScheduleRow {
   id: Id;
   item_ref_json: string | null;
   enabled: number;
-  kind: 'slide-timing' | 'audio-sync';
+  kind: 'slide-timing' | 'audio-sync' | 'video-sync';
   steps_json: string | null;
   audio_asset_id: Id | null;
   markers_json: string | null;

@@ -5,6 +5,7 @@ import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { useConfirm } from '@lumacast/ui';
 import { useElements } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
+import { useSessionLock } from '../../../contexts/session/session-store';
 import { useMultiSelection } from '@lumacast/selection';
 import { useAudioBin } from './use-audio-bin';
 import { AudioRow } from './audio-row-body';
@@ -19,6 +20,7 @@ export function AudioBinPanel() {
   } = useAudioBin();
   const { deleteMedia } = useElements();
   const { setStatusText } = useCast();
+  const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();
   const { state: { viewMode } } = useBinControls();
   const orderedIds = audioAssets.map((asset) => asset.id);
@@ -64,6 +66,10 @@ export function AudioBinPanel() {
     if (deleted.ok && ids.length > 1) setStatusText(`Deleted ${ids.length} audio files`);
   }
 
+  function handleArm(id: string) {
+    if (!showLocked) armAudio(id);
+  }
+
   return (
     <BinShell>
       <BinShell.Content {...panelProps} data-shortcuts-scope="audio-focus" data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentAudioAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Audio" onKeyDown={handleBinKeys}>
@@ -80,7 +86,7 @@ export function AudioBinPanel() {
                   key={asset.id}
                   asset={asset}
                   isActive={currentAudioAssetId === asset.id}
-                  onArm={armAudio}
+                  onArm={handleArm}
                   isResourceSelected={selection.selectedIds.has(asset.id)}
                   onSelectionClick={handleSelectionClick}
                   onContextMenuTarget={handleContextMenuTarget}

@@ -123,8 +123,13 @@ function mapFinishReason(finishReason: string | null): ProviderStopReason {
   }
 }
 
-function classifyError(error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
+function classifyError(provider: AgentProviderId, error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
   const classified = classifySdkError(error, signal, OpenAI);
+  // OpenRouter answers a key that works with 402 when credits run out, and
+  // with 403 when the key's own budget does.
+  if (provider === 'openrouter' && error instanceof OpenAI.APIError && (error.status === 402 || error.status === 403)) {
+    return { code: 'rate_limit', message: classified.message };
+  }
   // Mid-stream errors from OpenAI-compatible providers (notably OpenRouter
   // free-tier rate limits, which arrive after the 200 is already committed)
   // are thrown as a bare `APIError` carrying the numeric code on `error.code`
@@ -234,7 +239,7 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       }
       return models;
     } catch (error) {
-      const { code, message } = classifyError(error, signal);
+      const { code, message } = classifyError(this.id, error, signal);
       throw new ProviderError(code, message);
     }
   }
@@ -365,7 +370,7 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       if (idle.didTimeout()) {
         yield { type: 'error', code: 'network', message: `Stream stalled: no data received for ${this.streamIdleTimeoutMs}ms` };
       } else {
-        const { code, message } = classifyError(error, request.signal);
+        const { code, message } = classifyError(this.id, error, request.signal);
         yield { type: 'error', code, message };
       }
     } finally {

@@ -17,7 +17,7 @@ import type { UseCaptureParams } from './use-capture';
  * audio routes), media-element audio connections and window-audio stripping.
  */
 export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams) {
-  const { setMediaPlaybackStates, setRuntimeRevision, mixer, ensureMixer, setMeterLevels, runtimes, runtimeSources, mediaElementConnectionOwners, applicationAudioInputs, applicationAudioSessions, noiseSuppressionFailures, captureSessionGeneration, programSourceIdsRef, retainedSourceIdsRef, hasRuntimeOwner, setSourceStatus, clearSourceStatus, desktopRestoreRef, committedAudioSettings, applyCommittedAudioSettings } = core;
+  const { setMediaPlaybackStates, setRuntimeRevision, mixer, ensureMixer, meterLevels, runtimes, runtimeSources, mediaElementConnectionOwners, applicationAudioInputs, applicationAudioSessions, noiseSuppressionFailures, captureSessionGeneration, programSourceIdsRef, retainedSourceIdsRef, hasRuntimeOwner, setSourceStatus, clearSourceStatus, desktopRestoreRef, committedAudioSettings, applyCommittedAudioSettings } = core;
   const { api, allSourcesRef, setActionError } = params;
   const { inputDeviceRevision, inputRestoreAttempts, reportCameraAudioFailure } = core;
   const inputDeviceRevisionRef = useRef(inputDeviceRevision);
@@ -85,7 +85,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         throw new CaptureOperationCancelled();
       }
       setSourceStatus(runtimeId, { state: 'ready' });
-      setMeterLevels((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
+      meterLevels.update((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
     } catch (error) {
       if (isCaptureOperationCancelled(error)) throw error;
       if (!isCurrentConnection()) {
@@ -96,7 +96,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Media audio could not be added: ${friendlyError(error)}`);
       throw error;
     }
-  }, [applyCommittedAudioSettings, captureSessionGeneration, clearSourceStatus, committedAudioSettings, ensureMixer, hasRuntimeOwner, mediaElementConnectionOwners, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, setActionError, setMeterLevels, setSourceStatus]);
+  }, [applyCommittedAudioSettings, captureSessionGeneration, clearSourceStatus, committedAudioSettings, ensureMixer, hasRuntimeOwner, mediaElementConnectionOwners, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, setActionError, meterLevels, setSourceStatus]);
 
   const onMediaPlaybackState = useCallback((sourceId: string, element: HTMLMediaElement | null) => {
     setMediaPlaybackStates((current) => {
@@ -128,10 +128,10 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     mixer.current?.remove(runtimeId);
     runtimeSources.current.delete(runtimeId);
     noiseSuppressionFailures.current.delete(runtimeId);
-    setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
+    meterLevels.update((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
     if (clearStatus) clearSourceStatus(runtimeId);
     setRuntimeRevision((value) => value + 1);
-  }, [clearSourceStatus, mixer, noiseSuppressionFailures, releaseNativeApplicationAudio, runtimeSources, runtimes, setMeterLevels, setRuntimeRevision]);
+  }, [clearSourceStatus, mixer, noiseSuppressionFailures, releaseNativeApplicationAudio, runtimeSources, runtimes, meterLevels, setRuntimeRevision]);
 
   /**
    * Watches a runtime's tracks and, when the capture ends underneath it,
@@ -155,7 +155,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       runtimes.current.delete(runtimeId);
       mixer.current?.remove(runtimeId);
       releaseNativeApplicationAudio(runtimeId);
-      setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
+      meterLevels.update((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
       setSourceStatus(runtimeId, { state: 'unavailable', message: 'Capture ended.' });
       setActionError(`${runtimeSource.name} disconnected.`);
       setRuntimeRevision((value) => value + 1);
@@ -183,7 +183,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         audioDisconnected = true;
         inputRestoreAttempts.current.add(cameraAudioRestoreAttemptKey(runtimeSource, inputDeviceRevisionRef.current));
         mixer.current?.remove(runtimeId);
-        setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
+        meterLevels.update((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
         reportCameraAudioFailure(runtimeId, new Error('Audio input disconnected.'));
         setRuntimeRevision((value) => value + 1);
       };
@@ -215,7 +215,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       };
     }
     return { handleEnded, removeEndedListeners: () => { removeEndedListeners(); removeTrackListeners(); } };
-  }, [captureSessionGeneration, desktopRestoreRef, inputRestoreAttempts, mixer, releaseNativeApplicationAudio, reportCameraAudioFailure, runtimes, setActionError, setMeterLevels, setRuntimeRevision, setSourceStatus]);
+  }, [captureSessionGeneration, desktopRestoreRef, inputRestoreAttempts, mixer, releaseNativeApplicationAudio, reportCameraAudioFailure, runtimes, setActionError, meterLevels, setRuntimeRevision, setSourceStatus]);
 
   /**
    * Adds the stream's audio to the mixer and applies committed settings.
@@ -273,7 +273,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         end.removeEndedListeners();
         return false;
       }
-      setMeterLevels((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
+      meterLevels.update((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
     } catch (error) {
       if (superseded()) {
         end.removeEndedListeners();
@@ -282,7 +282,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Audio source could not be added: ${friendlyError(error)}`);
     }
     return true;
-  }, [applyCommittedAudioSettings, captureSessionGeneration, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, runtimes, setActionError, setMeterLevels, stopRuntimeRaw]);
+  }, [applyCommittedAudioSettings, captureSessionGeneration, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, runtimes, setActionError, meterLevels, stopRuntimeRaw]);
 
   const attachRuntime = useCallback(async (source: StreamSource, incoming: MediaStream, preserveNativeAudioInput = false) => {
     const generation = captureSessionGeneration.current;

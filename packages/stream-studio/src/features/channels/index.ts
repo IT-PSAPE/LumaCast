@@ -11,3 +11,6 @@ export { CHANNEL_KINDS, CHANNEL_LABELS, CHANNELS_STORAGE_KEY, DEFAULT_CHANNEL_KI
 export type { ChannelKind, ChannelVisibility } from './channel-visibility';
 export { STREAM_SETTINGS_PAGES } from './settings-page-id';
 export type { StreamSettingsPageId } from './settings-page-id';
+export { CHANNEL_ICONS } from './channel-icons';
+export { ChannelRunActions } from './channel-run-actions';
+export { NDI_NAME_STORAGE_KEY } from './use-remembered-text';

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSlides } from '../../contexts/slide-context';
+import { useUnsavedWork } from '../../contexts/use-project-switch';
 import { useWorkbench } from '../../contexts/workbench-context';
 
 interface UseSlideNotesPanelResult {
@@ -26,6 +27,7 @@ export function useSlideNotesPanel(): UseSlideNotesPanelResult {
   const isDirty = (currentSlide?.notes ?? '') !== notesDraft;
   const hasSlide = Boolean(currentSlide);
   const canEdit = hasSlide && !isOverlayEdit;
+  useUnsavedWork(canEdit && isDirty);
 
   const placeholder = useMemo(() => {
     if (isOverlayEdit) return 'Slide notes are unavailable while editing overlays.';

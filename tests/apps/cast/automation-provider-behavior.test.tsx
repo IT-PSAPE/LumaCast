@@ -70,11 +70,13 @@ beforeEach(() => {
   state.liveSlide = null;
   backend.createCue.mockImplementation(async (input) => {
     const created = { ...cue('new-cue'), ...input };
-    return { ...state, cues: [...state.cues, created] };
+    return { ...state, cues: [...state.cues, created], upserts: { cues: [created] } };
   });
-  backend.createAutomation.mockImplementation(async (input) => ({
-    ...state, automations: [...state.automations, { ...automation('new-auto'), ...input }],
-  }));
+  backend.createAutomation.mockImplementation(async (input) => {
+    const created = { ...automation('new-auto'), ...input };
+    // Another operator's automation arrives with it, ahead of ours.
+    return { ...state, automations: [...state.automations, automation('from-someone-else'), created], upserts: { automations: [created] } };
+  });
   backend.updateAutomation.mockImplementation(async (input) => ({
     ...state, automations: state.automations.map((entry) => entry.id === input.id ? { ...entry, ...input } : entry),
   }));
@@ -95,8 +97,8 @@ describe('automation provider persistence', () => {
     const [first, second] = await Promise.all([actions.ensureCue(input), actions.ensureCue(input)]);
     expect(first).toBe(second);
     expect(backend.createCue).toHaveBeenCalledOnce();
-    backend.createCue.mockResolvedValueOnce(state);
-    await expect(actions.ensureCue(input)).rejects.toThrow('no new cue');
+    backend.createCue.mockResolvedValueOnce({ ...state, upserts: {} });
+    await expect(actions.ensureCue(input)).rejects.toThrow('returned no cue');
     backend.createCue.mockRejectedValueOnce(new Error('offline'));
     await expect(actions.ensureCue(input)).rejects.toThrow('offline');
     await expect(actions.ensureCue(input)).resolves.toMatchObject({ kind: 'stage.set' });
@@ -122,9 +124,9 @@ describe('automation provider persistence', () => {
     act(() => result.current.actions.setCurrentAutomationId('show'));
     await act(async () => { await result.current.actions.deleteAutomation('show'); });
     expect(result.current.state.currentAutomationId).toBeNull();
-    backend.createAutomation.mockResolvedValueOnce(state);
-    await expect(result.current.actions.createAutomation()).rejects.toThrow('no new automation');
-    backend.createAutomation.mockResolvedValueOnce(state);
+    backend.createAutomation.mockResolvedValueOnce({ ...state, upserts: {} });
+    await expect(result.current.actions.createAutomation()).rejects.toThrow('returned no automation');
+    backend.createAutomation.mockResolvedValueOnce({ ...state, upserts: {} });
     await expect(result.current.actions.duplicateAutomation('show')).resolves.toBeNull();
     expect(backend.setAutomationOrder).toHaveBeenCalledWith('show', 3);
   });

@@ -1,4 +1,4 @@
-import { ChannelAddMenu, ChannelList, ConnectedMixerDock, useStreamStudio, useWorkbenchContext, type StreamSettingsPageId } from '@lumacast/stream-studio';
+import { ChannelAddMenu, ChannelList, ConnectedMixerDock, useWorkbenchContext, type StreamSettingsPageId } from '@lumacast/stream-studio';
 import { flattenSourceNodes } from '@lumacast/stream-model';
 import { EmptyState, Panel, ScrollArea, Tabs } from '@lumacast/ui';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
@@ -12,7 +12,6 @@ type LiveTab = 'mixer' | 'channel';
 const LIVE_TABS = ['mixer', 'channel'] as const satisfies readonly LiveTab[];
 
 function LivePanel({ onOpenSettings, onEdit }: { onOpenSettings: (page: StreamSettingsPageId) => void; onEdit: () => void }) {
-  const { runtimeStats } = useStreamStudio();
   const { runtime, features } = useWorkbenchContext();
   const [tab, setTab] = useStoredChoice<LiveTab>('lumacast.stream.right-tab', LIVE_TABS);
   const openSourceProperties = (sourceId: string) => {
@@ -37,11 +36,7 @@ function LivePanel({ onOpenSettings, onEdit }: { onOpenSettings: (page: StreamSe
         <div className="flex min-h-0 flex-1 flex-col">
           {tab === 'mixer'
             ? <div className="flex min-h-0 flex-1 flex-col">{body}</div>
-            : <ChannelList
-              onOpenSettings={onOpenSettings}
-              recordingWrittenBytes={runtimeStats?.recordingBytes ?? null}
-              freeDiskBytes={runtimeStats?.diskFreeBytes ?? null}
-            />}
+            : <ChannelList onOpenSettings={onOpenSettings} />}
         </div>
         {overlays}
       </Tabs>

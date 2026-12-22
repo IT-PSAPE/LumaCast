@@ -17,8 +17,9 @@ export function createProjectHandlers(ctx: IpcContext) {
     applySnapshotPatch: async (_event, patch: import('@lumacast/protocol').SnapshotPatch) => {
       const decoded = decodeSnapshotPatchShape(patch, rpcContext('applySnapshotPatch'));
       const reconcilePlan = await buildMediaDerivativePatchReconcilePlan(repo, decoded);
-      await repo.applyPatch(decoded);
+      const committed = await repo.applyPatch(decoded);
       executeMediaDerivativePatchReconcilePlan(reconcilePlan, mediaDerivatives);
+      return committed;
     },
     restoreFromSnapshot: async (_event, snapshot: AppSnapshot) => {
       const decoded = decodeAppSnapshotShape(snapshot, rpcContext('restoreFromSnapshot'));

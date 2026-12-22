@@ -28,7 +28,7 @@ describe('direct display eligibility', () => {
     expect(canMirrorCapture([source, source], output)).toBe(false);
     expect(canMirrorCapture([source], { ...output, width: 1440 })).toBe(false);
     for (const edit of [
-      { kind: 'media' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
+      { kind: 'media' }, { kind: 'ndi' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
       { filters: { opacity: 20 } }, { chromaKey: { enabled: true } }, { transform: { ...source.transform, rotation: 30 } },
       { transform: { ...source.transform, x: 8 } }, { transform: { ...source.transform, height: 800 } },
     ]) expect(canMirrorCapture([{ ...source, ...edit } as StreamSource], output)).toBe(false);
@@ -143,6 +143,49 @@ describe('composition scheduling', () => {
     vi.advanceTimersByTime(1000);
     expect(paint).toHaveBeenCalledTimes(10);
     stop();
+  });
+
+  it('spreads thumbnails that start together across refreshes at an unchanged rate', () => {
+    vi.useFakeTimers();
+    const paints = Array.from({ length: 6 }, () => [] as number[]);
+    const stops = paints.map((times) => startCompositionClock(document.createElement('canvas'), 60, 10, false, () => { times.push(performance.now()); }));
+    vi.advanceTimersByTime(2000);
+    // Everything has a picture at once; after that no two draw in the same refresh.
+    expect(new Set(paints.map(([first]) => first)).size).toBe(1);
+    const later = paints.flatMap((times) => times.slice(1));
+    expect(new Set(later).size).toBe(later.length);
+    for (const times of paints) {
+      expect(times.length).toBeGreaterThanOrEqual(19);
+      expect(times.length).toBeLessThanOrEqual(21);
+    }
+    stops.forEach((stop) => stop());
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rests a parked Program only while no output reads it', () => {
+    vi.useFakeTimers();
+    const parking = document.createElement('div');
+    parking.className = 'program-offscreen';
+    const canvas = parking.appendChild(document.createElement('canvas'));
+    const paint = vi.fn();
+    const count = () => { paint.mockClear(); vi.advanceTimersByTime(1000); return paint.mock.calls.length; };
+    const stop = startCompositionClock(canvas, 60, undefined, false, paint);
+    expect(count()).toBeLessThanOrEqual(11);
+    paint.mockClear();
+    const unsubscribe = subscribeToCanvasFrames(canvas, vi.fn());
+    vi.advanceTimersByTime(1000);
+    expect(paint.mock.calls.length).toBeGreaterThanOrEqual(58);
+    // Resting is not dropping: the first output frame reports nothing missed.
+    expect(paint.mock.calls[0]![0] ?? 0).toBeLessThanOrEqual(1);
+    unsubscribe();
+    expect(count()).toBeLessThanOrEqual(12);
+    document.createElement('div').appendChild(canvas);
+    expect(count()).toBeGreaterThanOrEqual(58);
+    stop();
+    const stopSending = startCompositionClock(parking.appendChild(canvas), 60, undefined, true, paint);
+    expect(count()).toBeGreaterThanOrEqual(58);
+    stopSending();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not repaint a stale frame in a burst when a timer wakes just before the next deadline', () => {

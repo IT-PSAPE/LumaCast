@@ -3,7 +3,7 @@ import { type IpcContext } from './context';
 import { repoHandlers, stringArg } from './rpc';
 import { decodeCueCreateInput, decodeCueUpdateInput, decodeAutomationCreateInput, decodeAutomationUpdateInput, decodePlaybackSchedule, decodeSlideTagAssignInput, decodeSlideTagCreateInput, decodeSlideTagUpdateInput, decodeTimerCreateInput, decodeTimerUpdateInput, decodeTriggerBindingCreateInput } from '@lumacast/protocol';
 
-export function createAutomationHandlers(ctx: IpcContext) {
+export function createAutomationHandlers(ctx: Pick<IpcContext, 'repo'>) {
   return repoHandlers(ctx.repo, {
     listCues: [],
     createCue: decodeCueCreateInput,

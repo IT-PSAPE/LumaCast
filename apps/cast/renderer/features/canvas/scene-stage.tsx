@@ -330,7 +330,7 @@ function EditableSceneStage({
                 <ContextMenu.Item onSelect={() => { void distributeSelection('vertical'); }}>Vertically</ContextMenu.Item>
               </ContextMenu.Submenu>
               <ContextMenu.Separator />
-              <ContextMenu.Item disabled={!hasSelection} variant="destructive" onSelect={() => { void deleteSelected(); }}>Delete</ContextMenu.Item>
+              <ContextMenu.Item disabled={!hasSelection} variant="destructive" onSelect={() => { void deleteSelected().catch(() => undefined); }}>Delete</ContextMenu.Item>
             </ContextMenu.Menu>
           </ContextMenu.Portal>
         </ContextMenu.Root>

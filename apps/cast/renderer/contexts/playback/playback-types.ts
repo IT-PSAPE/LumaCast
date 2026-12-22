@@ -1,5 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay } from '@lumacast/composition';
+import type { SessionTransportState } from '@lumacast/protocol';
 import type { OverlayPlaybackMode, OverlayPlaybackState, PresentationLayerKey } from '@lumacast/playback';
 
 export type { PresentationLayerKey };
@@ -83,10 +84,7 @@ export interface PresentationLayerActionsValue {
   clearAllLayers: () => void;
 }
 
-export interface AudioValue {
-  audioAssets: MediaAsset[];
-  currentAudioAsset: MediaAsset | null;
-  currentAudioAssetId: Id | null;
+export interface MediaTransportValue {
   currentTime: number;
   duration: number;
   isPlaying: boolean;
@@ -96,40 +94,42 @@ export interface AudioValue {
   setVolume: (volume: number) => void;
   getCurrentTime: () => number;
   isPlaybackRunning: () => boolean;
-  armAudio: (assetId: Id) => void;
-  clearAudio: () => void;
   pause: () => void;
   play: () => void;
   playNext: () => void;
   playPrevious: () => void;
   seekTo: (time: number) => void;
-  selectAudio: (assetId: Id) => void;
   toggleLoop: () => void;
   toggleMuted: () => void;
   togglePlayback: () => void;
 }
 
-export interface VideoValue {
+/** The ungated half of a transport that a session needs: exact values in, a clock sample out. */
+export interface HostTransportControls {
+  setLoop: (loop: boolean) => void;
+  setMuted: (muted: boolean) => void;
+  read: () => SessionTransportState;
+  /** Mirrors the host's transport. `sampledAtMs` is already on this machine's clock. */
+  apply: (state: SessionTransportState) => void;
+}
+
+export interface AudioValue extends MediaTransportValue {
+  audioAssets: MediaAsset[];
+  currentAudioAsset: MediaAsset | null;
+  currentAudioAssetId: Id | null;
+  armAudio: (assetId: Id) => void;
+  clearAudio: () => void;
+  selectAudio: (assetId: Id) => void;
+}
+
+export interface VideoValue extends MediaTransportValue {
+  /** Play intent stays set while the decoder is buffering or catching up with the host. */
+  requestedPlay: boolean;
   videoAssets: MediaAsset[];
   currentVideoAsset: MediaAsset | null;
   currentVideoAssetId: Id | null;
-  currentTime: number;
-  duration: number;
-  isPlaying: boolean;
-  loopEnabled: boolean;
-  muted: boolean;
-  volume: number;
-  setVolume: (volume: number) => void;
   armVideo: (assetId: Id) => void;
   clearVideo: () => void;
-  pause: () => void;
-  play: () => void;
-  playNext: () => void;
-  playPrevious: () => void;
-  seekTo: (time: number) => void;
-  toggleLoop: () => void;
-  toggleMuted: () => void;
-  togglePlayback: () => void;
 }
 
 export interface StageValue {

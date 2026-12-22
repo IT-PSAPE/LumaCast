@@ -67,6 +67,8 @@ async function settle() {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)); });
 }
 
+const importedPatch = { version: 1, upserts: { lyrics: [{ id: 'l' }] }, deletes: {} };
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetBundleImportState();
@@ -74,7 +76,7 @@ beforeEach(() => {
   fixture.project.cues = [{ id: 'cue-1', kind: 'overlay.activate', payload: { overlayId: 'o-file' }, failurePolicy: 'continue' }];
   fixture.project.mediaAssets = [{ id: 'asset-1', type: 'image', name: 'logo.png', src: '/missing/logo.png' }];
   fixture.api.estimateBundleExport.mockResolvedValue({ contentCount: 6, byteSize: 25 * 1024 * 1024 });
-  fixture.api.finalizeImportBundle.mockResolvedValue({ snapshot: { mediaAssets: [] }, pending: [] });
+  fixture.api.finalizeImportBundle.mockResolvedValue({ snapshot: { mediaAssets: [] }, patch: importedPatch, pending: [] });
 });
 afterEach(cleanup);
 
@@ -174,6 +176,8 @@ describe('import', () => {
     fixture.api.inspectImportBundle.mockResolvedValue(noSnags);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Choose file…' })); });
     expect(fixture.api.finalizeImportBundle).toHaveBeenCalledWith('/files/Riverside Church.cst', { decisions: [], connections: [] });
+    // Undoing an import must cover what it added, not the whole project.
+    await expect(fixture.mutateWithResult.mock.calls[0][0]({})).resolves.toMatchObject({ change: { kind: 'patch', patch: importedPatch } });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Riverside Church.cst was added.')).toBeTruthy();
   });

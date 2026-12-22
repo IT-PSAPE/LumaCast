@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { EmptyState, Label, PointContextMenu, Panel, Button, cn, usePointContextMenu, type MenuEntry, DotsThree, Waveform } from '@lumacast/ui';
-import { SILENT_LEVEL, type StereoLevel } from '../audio/audio-meter-model';
+import { useMeteredSourceIds, type MeterLevels } from '../audio/meter-levels';
 import { toggleChannelMonitor, toggleChannelOutput } from '../audio/channel-route';
 import { MixerChannel } from './mixer-channel';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
@@ -19,7 +19,7 @@ export interface MixerDockProps {
   /** No longer called by this dock — the title-row button now opens a mixer options menu instead of global settings. Kept so callers can pass their existing handler unchanged. */
   onOpenSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   sources: StreamSource[];
-  meterLevels: Record<string, StereoLevel>;
+  meterLevels: MeterLevels;
   onUpdateSourceSettings: (sourceId: string, settings: Pick<StreamSource, 'volume' | 'muted'>) => void;
   /** Every audio-capable source in the project, for Advanced Audio Properties. Falls back to `sources` (active-scene only) when omitted. */
   allAudioSources?: StreamSource[];
@@ -124,7 +124,8 @@ export function MixerDock({
   const channelMenu = usePointContextMenu();
   const titleMenuButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const meteredSources = sources.filter((source) => meterLevels[source.id] !== undefined);
+  const meteredIds = useMeteredSourceIds(meterLevels);
+  const meteredSources = sources.filter((source) => meteredIds.has(source.id));
   const audioSourcesForDialog = allAudioSources ?? sources;
 
   const updateAudio = (sourceId: string, patch: AudioPatch) => {
@@ -197,7 +198,7 @@ export function MixerDock({
       <MixerChannel
         key={source.id}
         source={source}
-        level={meterLevels[source.id] ?? SILENT_LEVEL}
+        levels={meterLevels}
         orientation={layout}
         active={activeSourceIds?.has(source.id) ?? true}
         // Live while dragging; the parent applies and persists each step (no separate commit hook).

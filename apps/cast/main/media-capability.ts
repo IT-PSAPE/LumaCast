@@ -28,7 +28,8 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { MediaAsset, Slide, SlideBackground, SlideElement } from '@lumacast/composition';
-import type { AppSnapshot, RpcOperations, SnapshotPatch } from '@lumacast/protocol';
+import type { PlaybackSchedule } from '@lumacast/automation';
+import type { AppSnapshot, RpcOperations, SnapshotPatch, StoredPlaybackSchedule } from '@lumacast/protocol';
 import { isMediaLibraryReference, resolveLocalMediaSourcePath } from './media-source-path';
 import type { PathGrantRegistry } from './path-grants';
 
@@ -414,9 +415,18 @@ function hasOwnKey(object: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
+/** The renderer saves a schedule back by spreading its row, and the save contract has no timestamps. */
+function withoutScheduleTimestamps(schedule: StoredPlaybackSchedule): StoredPlaybackSchedule {
+  if (!hasOwnKey(schedule, 'createdAt') && !hasOwnKey(schedule, 'updatedAt')) return schedule;
+  const { createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = schedule;
+  return rest as PlaybackSchedule;
+}
+
 export function maskAppSnapshot(snapshot: AppSnapshot): AppSnapshot {
+  const playbackSchedules = mapChanged(snapshot.playbackSchedules, withoutScheduleTimestamps);
   return {
     ...snapshot,
+    ...(playbackSchedules ? { playbackSchedules } : {}),
     mediaAssets: mapChanged(snapshot.mediaAssets, maskMediaAsset) ?? snapshot.mediaAssets,
     slides: mapChanged(snapshot.slides, maskSlide) ?? snapshot.slides,
     slideElements: mapChanged(snapshot.slideElements, maskElement) ?? snapshot.slideElements,
@@ -452,6 +462,7 @@ export function maskSnapshotPatch(patch: SnapshotPatch): SnapshotPatch {
   assignMasked('overlayThemes', maskComposition);
   assignMasked('overlays', maskComposition);
   assignMasked('stages', maskComposition);
+  assignMasked('playbackSchedules', withoutScheduleTimestamps);
 
   if (nextUpserts === upserts) return patch;
 
@@ -477,9 +488,10 @@ function isAppSnapshotLike(value: Record<string, unknown>): boolean {
 
 /**
  * Masks every media-bearing RPC result shape. Deliberately structural and
- * closed: `SnapshotPatch`, `AppSnapshot`, and the two wrappers that nest them
+ * closed: `SnapshotPatch`, `AppSnapshot`, and the wrappers that nest them
  * (`{ itemId, patch }` from deck creation/duplication, `{ snapshot,
- * retainedDatabasePath }` from project recovery). Everything else is returned
+ * retainedDatabasePath }` from project recovery, `{ snapshot, patch, pending }`
+ * from a bundle import, and session changes). Everything else is returned
  * untouched, so results that legitimately carry a main-side path — the
  * export/import dialog paths, `obsGetCurrentLogPath`, the retained
  * pre-recovery database path, deck-bundle manifest media references shown in
@@ -492,14 +504,16 @@ export function maskManagedMediaResult(result: unknown): unknown {
   if (isSnapshotPatchLike(result)) return maskSnapshotPatch(result as unknown as SnapshotPatch);
   if (isAppSnapshotLike(result)) return maskAppSnapshot(result as unknown as AppSnapshot);
 
+  // An import answers with both, so neither check may end the search.
+  let masked = result;
   if (isPlainObject(result.patch) && isSnapshotPatchLike(result.patch)) {
-    return { ...result, patch: maskSnapshotPatch(result.patch as unknown as SnapshotPatch) };
+    masked = { ...masked, patch: maskSnapshotPatch(result.patch as unknown as SnapshotPatch) };
   }
   if (isPlainObject(result.snapshot) && isAppSnapshotLike(result.snapshot)) {
-    return { ...result, snapshot: maskAppSnapshot(result.snapshot as unknown as AppSnapshot) };
+    masked = { ...masked, snapshot: maskAppSnapshot(result.snapshot as unknown as AppSnapshot) };
   }
 
-  return result;
+  return masked;
 }
 
 // ─── Inbound: managed capability -> stored source ───────────────────────────

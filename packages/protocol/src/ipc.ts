@@ -55,6 +55,21 @@ import type {
   ThemeSummary,
 } from './rpc-results';
 import type {
+  SessionActionResult,
+  SessionAnswerJoinInput,
+  SessionAnswerRoleInput,
+  SessionAssignRoleInput,
+  SessionEventPayloads,
+  SessionJoinInput,
+  SessionLiveIntent,
+  SessionLiveState,
+  SessionPerformedInput,
+  SessionRequestRoleInput,
+  SessionStartInput,
+  SessionState,
+  SessionStreamFrame,
+} from './session';
+import type {
   LogReadResult,
   LogSessionSummary,
   NdiDiagnostics,
@@ -73,15 +88,14 @@ import type { AgentActionCancelledEvent, AgentActionRequest, AgentActionResponse
 import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
 import type { AgentThread, AgentThreadCreateInput, AgentThreadSummary } from './agent-threads';
 import type {
+  AgentAttachFilesInput,
+  AgentAttachFilesResult,
+  AgentCopyMcpInstructionInput,
   AgentDocumentText,
   AgentExtractDocumentInput,
   AgentFilesystemRootInput,
   AgentImportMediaInput,
   AgentListModelsInput,
-  AgentMcpClientCreateInput,
-  AgentMcpClientCreated,
-  AgentMcpClientIdInput,
-  AgentMcpClientPermissionsInput,
   AgentMcpEnabledInput,
   AgentMcpStatus,
   AgentModelValidation,
@@ -90,9 +104,12 @@ import type {
   AgentReplaceMediaSourceInput,
   AgentSendMessageInput,
   AgentSetCredentialInput,
+  AgentSetCredentialResult,
+  AgentSetPermissionsInput,
   AgentSetThreadModelInput,
   AgentThreadEvent,
   AgentThreadIdInput,
+  AgentUseProviderAppInput,
   AgentValidateModelInput,
 } from './agent-runtime';
 import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
@@ -138,7 +155,7 @@ interface RpcMethodSignatures {
   popupInlineWindowMenu: (menuId: string, bounds: InlineWindowMenuBounds) => Promise<void>;
   updateAppMenuState: (state: AppMenuState) => Promise<void>;
   getSnapshot: () => Promise<AppSnapshot>;
-  applySnapshotPatch: (patch: SnapshotPatch) => Promise<void>;
+  applySnapshotPatch: (patch: SnapshotPatch) => Promise<SnapshotPatch>;
   restoreFromSnapshot: (snapshot: AppSnapshot) => Promise<AppSnapshot>;
   chooseBundleExportPath: (suggestedName: string) => Promise<string | null>;
   chooseBundleImportPath: () => Promise<string | null>;
@@ -317,16 +334,26 @@ interface RpcMethodSignatures {
   agentListThreads: () => Promise<AgentThreadSummary[]>;
   agentGetThread: (input: AgentThreadIdInput) => Promise<AgentThread | null>;
   agentCreateThread: (input: AgentThreadCreateInput) => Promise<AgentThread>;
+  // A deleted thread can be put back with `agentRestoreThread` until LumaCast quits.
   agentDeleteThread: (input: AgentThreadIdInput) => Promise<void>;
+  agentRestoreThread: (input: AgentThreadIdInput) => Promise<AgentThreadSummary>;
   agentRenameThread: (input: AgentRenameThreadInput) => Promise<AgentThreadSummary>;
   agentSetThreadModel: (input: AgentSetThreadModelInput) => Promise<AgentThreadSummary>;
   agentSendMessage: (input: AgentSendMessageInput) => Promise<{ runId: string }>;
+  // Runs the last message again after a failed reply, replacing that reply.
+  agentRetryMessage: (input: AgentThreadIdInput) => Promise<{ runId: string }>;
+  agentAttachFiles: (input: AgentAttachFilesInput) => Promise<AgentAttachFilesResult>;
   agentStopGeneration: (input: AgentThreadIdInput) => Promise<void>;
   agentGetConfig: () => Promise<AgentConfig>;
   agentUpdateConfig: (update: AgentSettingsUpdate) => Promise<AgentConfig>;
+  agentSetPermissions: (input: AgentSetPermissionsInput) => Promise<AgentConfig>;
   agentGetCredentialStatus: () => Promise<AgentCredentialStatus[]>;
-  agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentCredentialStatus[]>;
+  agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentSetCredentialResult>;
   agentDeleteCredential: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
+  // The provider's own app on this computer. Signing in opens that app's own
+  // sign-in and resolves once it finishes.
+  agentUseProviderApp: (input: AgentUseProviderAppInput) => Promise<AgentCredentialStatus[]>;
+  agentSignInProviderApp: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
   agentListModels: (input: AgentListModelsInput) => Promise<AgentModelInfo[]>;
   agentValidateModel: (input: AgentValidateModelInput) => Promise<AgentModelValidation>;
   /** Opens a directory picker; `null` when the user cancelled. */
@@ -341,9 +368,36 @@ interface RpcMethodSignatures {
   agentExtractDocumentText: (input: AgentExtractDocumentInput) => Promise<AgentDocumentText>;
   agentGetMcpStatus: () => Promise<AgentMcpStatus>;
   agentSetMcpEnabled: (input: AgentMcpEnabledInput) => Promise<AgentMcpStatus>;
-  agentCreateMcpClient: (input: AgentMcpClientCreateInput) => Promise<AgentMcpClientCreated>;
-  agentRevokeMcpClient: (input: AgentMcpClientIdInput) => Promise<AgentMcpStatus>;
-  agentUpdateMcpClientPermissions: (input: AgentMcpClientPermissionsInput) => Promise<AgentMcpStatus>;
+  agentCopyMcpInstruction: (input: AgentCopyMcpInstructionInput) => Promise<void>;
+  agentResetMcpKey: () => Promise<AgentMcpStatus>;
+  // Multi-operator sessions (#260). State arrives through `onSessionState`.
+  sessionGetState: () => Promise<SessionState>;
+  /** Starts looking for sessions; they arrive in the session state. Suggests a name for an operator who has not given one. */
+  sessionDiscover: () => Promise<{ suggestedName: string | null }>;
+  sessionStart: (input: SessionStartInput) => Promise<void>;
+  sessionJoin: (input: SessionJoinInput) => Promise<void>;
+  /** Cancels joining, leaves as a client, or ends the session for everyone as the host. */
+  sessionLeave: () => Promise<void>;
+  sessionAnswerJoin: (input: SessionAnswerJoinInput) => Promise<void>;
+  sessionAssignRole: (input: SessionAssignRoleInput) => Promise<void>;
+  sessionRequestRole: (input: SessionRequestRoleInput) => Promise<void>;
+  sessionAnswerRole: (input: SessionAnswerRoleInput) => Promise<void>;
+  /** Saves the project copy kept after a takeover as a backup file. False when the user cancelled. */
+  sessionSaveCopy: () => Promise<boolean>;
+  sessionDiscardCopy: () => Promise<void>;
+  /** Client: ask the host to run a live action. */
+  sessionSendLive: (intent: SessionLiveIntent) => Promise<SessionActionResult>;
+  /** Client: ask the host to run a `RemoteStudioCommand`. */
+  sessionSendStream: (command: unknown) => Promise<SessionActionResult>;
+  /** Host: the outcome of a `perform` event. */
+  sessionPerformed: (input: SessionPerformedInput) => Promise<void>;
+  /** Host: publish what is live. */
+  sessionPublishLive: (state: SessionLiveState) => Promise<void>;
+  /** Host: publish a `RemoteStudioState`, or null when the studio is not running. */
+  sessionPublishStream: (state: unknown) => Promise<void>;
+  sessionPublishStreamFrame: (frame: SessionStreamFrame) => Promise<void>;
+  /** Client: start or stop receiving the host's Stream pictures. */
+  sessionWatchStream: (watching: boolean) => Promise<void>;
 }
 
 // The canonical operation map: derived mechanically from
@@ -431,6 +485,13 @@ type EventSurface = {
   onAgentActionCancelled: Subscribe<AgentActionEventPayloads['cancelled']>;
   onAgentThreadEvent: Subscribe<AgentEventPayloads['threadEvent']>;
   onAgentMcpStatus: Subscribe<AgentEventPayloads['mcpStatus']>;
+  onSessionState: Subscribe<SessionEventPayloads['state']>;
+  onSessionLive: Subscribe<SessionEventPayloads['live']>;
+  onSessionProject: Subscribe<SessionEventPayloads['project']>;
+  onSessionPerform: Subscribe<SessionEventPayloads['perform']>;
+  onSessionStream: Subscribe<SessionEventPayloads['stream']>;
+  onSessionStreamFrame: Subscribe<SessionEventPayloads['streamFrame']>;
+  onSessionStreamWatched: Subscribe<SessionEventPayloads['streamWatched']>;
 };
 
 // High-frequency frame/message channel contracts (renderer -> main, one-way,
@@ -752,15 +813,21 @@ export const IPC = {
   agentGetThread: 'agent:getThread',
   agentCreateThread: 'agent:createThread',
   agentDeleteThread: 'agent:deleteThread',
+  agentRestoreThread: 'agent:restoreThread',
   agentRenameThread: 'agent:renameThread',
   agentSetThreadModel: 'agent:setThreadModel',
   agentSendMessage: 'agent:sendMessage',
+  agentRetryMessage: 'agent:retryMessage',
+  agentAttachFiles: 'agent:attachFiles',
   agentStopGeneration: 'agent:stopGeneration',
   agentGetConfig: 'agent:getConfig',
   agentUpdateConfig: 'agent:updateConfig',
+  agentSetPermissions: 'agent:setPermissions',
   agentGetCredentialStatus: 'agent:getCredentialStatus',
   agentSetCredential: 'agent:setCredential',
   agentDeleteCredential: 'agent:deleteCredential',
+  agentUseProviderApp: 'agent:useProviderApp',
+  agentSignInProviderApp: 'agent:signInProviderApp',
   agentListModels: 'agent:listModels',
   agentValidateModel: 'agent:validateModel',
   agentGrantFilesystemRoot: 'agent:grantFilesystemRoot',
@@ -770,9 +837,26 @@ export const IPC = {
   agentExtractDocumentText: 'agent:extractDocumentText',
   agentGetMcpStatus: 'agent:getMcpStatus',
   agentSetMcpEnabled: 'agent:setMcpEnabled',
-  agentCreateMcpClient: 'agent:createMcpClient',
-  agentRevokeMcpClient: 'agent:revokeMcpClient',
-  agentUpdateMcpClientPermissions: 'agent:updateMcpClientPermissions',
+  agentCopyMcpInstruction: 'agent:copyMcpInstruction',
+  agentResetMcpKey: 'agent:resetMcpKey',
+  sessionGetState: 'session:getState',
+  sessionDiscover: 'session:discover',
+  sessionStart: 'session:start',
+  sessionJoin: 'session:join',
+  sessionLeave: 'session:leave',
+  sessionAnswerJoin: 'session:answerJoin',
+  sessionAssignRole: 'session:assignRole',
+  sessionRequestRole: 'session:requestRole',
+  sessionAnswerRole: 'session:answerRole',
+  sessionSaveCopy: 'session:saveCopy',
+  sessionDiscardCopy: 'session:discardCopy',
+  sessionSendLive: 'session:sendLive',
+  sessionSendStream: 'session:sendStream',
+  sessionPerformed: 'session:performed',
+  sessionPublishLive: 'session:publishLive',
+  sessionPublishStream: 'session:publishStream',
+  sessionPublishStreamFrame: 'session:publishStreamFrame',
+  sessionWatchStream: 'session:watchStream',
 } as const;
 
 export const NDI_EVENTS = {
@@ -810,6 +894,16 @@ export const AGENT_EVENTS = {
   threadEvent: 'agent:threadEvent',
   mcpStatus: 'agent:mcpStatus',
 } as const;
+
+export const SESSION_EVENTS = {
+  state: 'session:event:state',
+  live: 'session:event:live',
+  project: 'session:event:project',
+  perform: 'session:event:perform',
+  stream: 'session:event:stream',
+  streamFrame: 'session:event:streamFrame',
+  streamWatched: 'session:event:streamWatched',
+} as const satisfies Record<keyof SessionEventPayloads, string>;
 
 export const PERSISTENCE_CHANNELS = {
   subscribe: 'persistence:subscribe',

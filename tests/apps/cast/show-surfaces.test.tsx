@@ -29,6 +29,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@lumacast/canvas', async () => {
   const { createElement, Fragment } = await import('react');
   return {
+    ...await import('../../../packages/canvas/src/scene-video-resources'),
     BindingProvider: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),
     SceneOutputStage: ({ scene, surface, redrawVersion, onFrame }: { onFrame: (canvas: HTMLCanvasElement) => void; scene: { nodes: { id: string }[] }; surface: string; redrawVersion: number }) =>
       createElement('canvas', { ref: (element: HTMLCanvasElement | null) => { if (element) onFrame(element); }, 'data-surface': surface, 'data-nodes': scene.nodes.map((node) => node.id).join(','), 'data-repaint': redrawVersion }),

@@ -25,6 +25,12 @@ import { fileURLToPath } from 'node:url';
  */
 export const MEDIA_LIBRARY_PREFIX = 'library/';
 
+/**
+ * Stands in, inside a multi-operator session, for a file that only the machine
+ * which added it can read. Issued by `session/project/wire-sources.ts`.
+ */
+export const SESSION_SOURCE_PREFIX = 'session-source:';
+
 const MEDIA_LIBRARY_FILE_NAME_PATTERN = /^[0-9a-f]{64}(?:\.[a-z0-9]{1,12})?$/;
 
 let mediaLibraryDirectory: string | null = null;
@@ -44,6 +50,13 @@ export function mediaLibraryFileName(src: string): string | null {
   const rest = src.slice('cast-media://'.length);
   if (!rest.startsWith(MEDIA_LIBRARY_PREFIX)) return null;
   const fileName = rest.slice(MEDIA_LIBRARY_PREFIX.length);
+  return MEDIA_LIBRARY_FILE_NAME_PATTERN.test(fileName) ? fileName : null;
+}
+
+/** The library file name of a resolved path, or null when the path is not a file of the library. */
+export function mediaLibraryFileNameOfPath(filePath: string): string | null {
+  if (!mediaLibraryDirectory || path.dirname(filePath) !== mediaLibraryDirectory) return null;
+  const fileName = path.basename(filePath);
   return MEDIA_LIBRARY_FILE_NAME_PATTERN.test(fileName) ? fileName : null;
 }
 

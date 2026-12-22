@@ -100,7 +100,7 @@ function AutomationBindingMenuItem({ binding, cue, automation, onEdit, onRemove 
     >
       <ContextMenu.Item disabled={!automation} onSelect={() => onEdit(binding, cue)}>Edit</ContextMenu.Item>
       <ContextMenu.Separator />
-      <ContextMenu.Item variant="destructive" onSelect={() => { void onRemove(binding.id); }}>Remove</ContextMenu.Item>
+      <ContextMenu.Item variant="destructive" onSelect={() => { void onRemove(binding.id).catch(() => undefined); }}>Remove</ContextMenu.Item>
     </ContextMenu.Submenu>
   );
 }
@@ -126,7 +126,7 @@ function CueBindingMenuItem({ binding, cue, overlays, stages, mediaAssets, autom
         Edit
       </ContextMenu.Item>
       <ContextMenu.Separator />
-      <ContextMenu.Item variant="destructive" onSelect={() => { void onRemove(binding.id); }}>Remove</ContextMenu.Item>
+      <ContextMenu.Item variant="destructive" onSelect={() => { void onRemove(binding.id).catch(() => undefined); }}>Remove</ContextMenu.Item>
     </ContextMenu.Submenu>
   );
 }

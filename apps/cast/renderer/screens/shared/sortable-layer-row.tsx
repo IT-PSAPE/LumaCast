@@ -1,8 +1,9 @@
 import { Eye, EyeSlash, Lock, LockOpen } from '@phosphor-icons/react';
 import { useState } from 'react';
 import type { SlideElement, TextElementPayload } from '@lumacast/composition';
+import { RenameInput } from '@renderer/components/form/rename-input';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
-import { Button, InlineRenameInput, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
+import { Button, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
 import { compactText } from '@renderer/utils/slides';
 import { ElementTypeIcon } from './element-type-icon';
 import { isEditorListDragging } from './editor-list-navigation';
@@ -87,7 +88,7 @@ export function SortableLayerRow({
         <ListRow.Content>
           <Label.md onDoubleClick={() => setEditing(true)}>
             {isEditing ? (
-              <InlineRenameInput
+              <RenameInput
                 label="Layer name"
                 value={name}
                 placeholder={defaultTitle(element)}

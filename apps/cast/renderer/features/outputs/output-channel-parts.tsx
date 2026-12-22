@@ -62,7 +62,7 @@ export function OutputName({ channel, status, renameRef }: OutputChannelEntry & 
   const hidesLayers = channel.input === 'show-program' && channel.hiddenLayers.length > 0;
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      <RenameField ref={renameRef} value={channel.name} onValueChange={(name) => update(channel.id, { name })} label="Name" className="w-auto text-label-md text-primary" />
+      <RenameField inProject={false} ref={renameRef} value={channel.name} onValueChange={(name) => update(channel.id, { name })} label="Name" className="w-auto text-label-md text-primary" />
       {problem ? <OutputNote text={problem}><Warning className="text-warning" /></OutputNote> : null}
       {hidesLayers ? <OutputNote text={hiddenLayersNote(channel.hiddenLayers)}><Stack className="text-tertiary" /></OutputNote> : null}
       {resolveDisplay(channel.destination, displays)?.hostsWorkbench

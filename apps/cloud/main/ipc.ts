@@ -5,7 +5,7 @@
 // `shell` effects, and this window's push channels — mirroring
 // apps/flux/main/index.ts's sender-validated `ipcMain.handle` wrapper.
 import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
-import { createSystemFiguresReader } from '@lumacast/desktop';
+import { createSystemFiguresReader, popupApplicationMenu } from '@lumacast/desktop';
 import { z } from 'zod';
 import { isSuiteAppId, type AppRelease, type SuiteAppId } from '@lumacast/suite';
 import type {
@@ -57,6 +57,8 @@ export interface IpcEffects {
   openExternal: (url: string) => Promise<void>;
   openLogs: () => Promise<void>;
   readSystemFigures: () => Promise<SystemFigures>;
+  /** Pops up the application menu at a point given in CSS pixels. */
+  showApplicationMenu: (x: number, y: number) => Promise<void>;
 }
 
 export type IpcHandlerMap = Record<IpcChannel, (...args: unknown[]) => unknown>;
@@ -73,6 +75,7 @@ function parseAppId(value: unknown): SuiteAppId {
 // generous bound that still rejects an absurd or malicious payload.
 const versionStringSchema = z.string().min(1).max(64);
 const operationIdSchema = z.string().min(1).max(128);
+const menuCoordinateSchema = z.number().finite().min(0).max(100_000);
 
 const settingsPatchSchema = z.object({
   installScope: z.enum(['user', 'system']).optional(),
@@ -149,6 +152,9 @@ export function createIpcHandlers(
     },
 
     [IPC_CHANNELS.systemFigures]: async () => effects.readSystemFigures(),
+
+    [IPC_CHANNELS.showApplicationMenu]: async (xArg: unknown, yArg: unknown) =>
+      effects.showApplicationMenu(menuCoordinateSchema.parse(xArg), menuCoordinateSchema.parse(yArg)),
   };
 }
 
@@ -173,6 +179,10 @@ export function registerIpc(options: RegisterIpcOptions): void {
     readSystemFigures: async () => {
       const { cpuPercent, memoryBytes } = await readFigures();
       return { cpuPercent, memoryBytes };
+    },
+    showApplicationMenu: async (x, y) => {
+      const window = getWindow();
+      if (window) await popupApplicationMenu(window, x, y);
     },
   };
   const handlers = createIpcHandlers(manager, selfUpdater, effects);

@@ -1,6 +1,7 @@
 import path from 'node:path';
-import { cloneBundleManifest, collectBundleMediaReferences, visitBundleMedia, validateBundleManifest, decodeSlideBackgroundJson } from '@lumacast/protocol';
-import type { BundleAutomation, BundleConnectionKind, BundleContentKind, BundleCue, BundleExportEstimate, BundleExportSelection, BundleExternalTarget, BundleImportConflict, BundleImportConnection, BundleImportInput, BundleImportResult, BundleInspection, BundleItem, BundleManifest, BundleMediaAsset, BundleOverlay, BundlePendingConnection, BundleSlide, BundleStage, BundleTheme, BundleTrigger } from '@lumacast/protocol';
+import { isDeepStrictEqual } from 'node:util';
+import { SNAPSHOT_TABLE_KEYS, cloneBundleManifest, collectBundleMediaReferences, visitBundleMedia, validateBundleManifest, decodeSlideBackgroundJson } from '@lumacast/protocol';
+import type { AppSnapshot, BundleAutomation, BundleConnectionKind, BundleContentKind, BundleCue, BundleExportEstimate, BundleExportSelection, BundleExternalTarget, BundleImportConflict, BundleImportConnection, BundleImportInput, BundleImportResult, BundleInspection, BundleItem, BundleManifest, BundleMediaAsset, BundleOverlay, BundlePendingConnection, BundleSlide, BundleStage, BundleTheme, BundleTrigger, SnapshotPatch } from '@lumacast/protocol';
 import { asTypedSlideElement, resolveLinkedSlideElements, stampExplicitOverrides } from '@lumacast/composition';
 import type { ItemType, ThemeOwnerType, Lyric, SlideBackground, SlideBackgroundSource, SlideElement, SlideElementPayload, MediaAsset, MediaAssetType, Overlay, PresentationTheme, Stage } from '@lumacast/composition';
 import { cueIdsInSteps, mapSteps } from '@lumacast/automation';
@@ -263,6 +264,23 @@ function retargetCue(payload: CuePayload, id: Id): CuePayload {
   return payload;
 }
 
+/** An import touches too many tables, some of them indirectly, to list its rows as it goes. */
+function diffSnapshots(before: AppSnapshot, after: AppSnapshot, version: number): SnapshotPatch {
+  const upserts: Record<string, unknown[]> = {};
+  const deletes: SnapshotPatch['deletes'] = {};
+  for (const key of SNAPSHOT_TABLE_KEYS) {
+    const previous = new Map((before[key] ?? []).map((row) => [row.id, row] as const));
+    const changed: unknown[] = [];
+    for (const row of after[key] ?? []) {
+      if (!isDeepStrictEqual(previous.get(row.id), row)) changed.push(row);
+      previous.delete(row.id);
+    }
+    if (changed.length > 0) upserts[key] = changed;
+    if (previous.size > 0) deletes[key] = [...previous.keys()];
+  }
+  return { version, upserts, deletes };
+}
+
 const sameName = (left: string, right: string) => left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 const CONFLICT_ORDER: BundleContentKind[] = ['presentation', 'lyric', 'theme', 'overlay', 'stage', 'automation'];
 const conflictKey = (kind: BundleContentKind, id: Id) => `${kind}:${id}`;
@@ -437,6 +455,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
 
   finalizeImportBundle(manifest: BundleManifest, input: BundleImportInput): BundleImportResult {
     const working = this.prepareImportBundle(manifest, 'finalizeImportBundle');
+    const before = this.getSnapshot();
     const plan = this.planBundleImport(working);
     const decisions = new Map(input.decisions.map((decision) => [decision.key, decision.action]));
     const actionFor = (kind: BundleContentKind, id: Id) => {
@@ -741,7 +760,8 @@ export const bundlesApi = defineMethods<BundlesApi>({
       if (cueIds.length > 0) pending.push({ ...shown, cueIds });
     }
 
-    return { snapshot: this.getSnapshot(), pending };
+    const snapshot = this.getSnapshot();
+    return { snapshot, patch: diffSnapshots(before, snapshot, this.nextPatchVersion()), pending };
   },
 });
 

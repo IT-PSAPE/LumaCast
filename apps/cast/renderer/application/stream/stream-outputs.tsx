@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { PreviewOutputCanvas, subscribeToCanvasFrames, useStreamStudio, useWorkbenchContext, type HostFeed } from '@lumacast/stream-studio';
 import { useNdi } from '../../contexts/app-context';
 import { useDisplayOutput, useOutputChannelsStore, type OutputChannel } from '../../contexts/output-channels';
+import { StreamOutputsFailure } from './stream-outputs-failure';
 import { useActiveStreamOutputs } from './stream-outputs-wanted';
+
+export { StreamOutputsFailure };
 
 /** Outputs that go into Stream, as the sources it offers. */
 export function useCastFeeds(): readonly HostFeed[] {
@@ -10,17 +13,6 @@ export function useCastFeeds(): readonly HostFeed[] {
   const streamFeeds = useOutputChannelsStore((state) => state.streamFeeds);
   return useMemo(() => channels.filter(({ destination }) => destination.kind === 'stream')
     .map(({ id, name, input }) => ({ id, name, stream: streamFeeds[id] ?? null, audible: input === 'show-program' })), [channels, streamFeeds]);
-}
-
-/** Shows outputs fed by Stream as unavailable while Stream cannot run. */
-export function StreamOutputsFailure({ message }: { message: string }) {
-  const channels = useActiveStreamOutputs();
-  const report = useOutputChannelsStore((state) => state.report);
-  useEffect(() => {
-    for (const { id } of channels) report(id, { kind: 'unavailable', message });
-    return () => { for (const { id } of channels) report(id, null); };
-  }, [channels, message, report]);
-  return null;
 }
 
 /** Runs the outputs fed by Stream's Program or Preview. */

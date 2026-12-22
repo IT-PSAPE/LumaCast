@@ -7,8 +7,10 @@ import { SceneFrame } from '../../components/display/scene-frame';
 import { LazySceneStage } from '../../components/display/lazy-scene-stage';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
+import { useUnsavedWork } from '../../contexts/use-project-switch';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
+import { readableError } from '@renderer/runtime/readable-error';
 
 type DraftStep = { slideId: string; seconds: string };
 const getStepId = (step: DraftStep) => step.slideId;
@@ -74,6 +76,7 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
     setDraft(current => current.map(step => step.slideId === id ? { ...step, seconds } : step));
   }, []);
   const dirty = useMemo(() => JSON.stringify({ draft, enabled }) !== initial, [draft, enabled, initial]);
+  useUnsavedWork(dirty);
   async function close() {
     if (saving) return;
     if (dirty && !await confirm({ title: 'Discard timing changes?', confirmLabel: 'Discard', tone: 'danger' })) return;
@@ -93,7 +96,7 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
       await saveSchedule({ id: existing?.id ?? `timing:${itemRef.type}:${itemRef.id}`, kind: 'slide-timing', itemRef, enabled,
         steps: draft.map(step => ({ slideId: step.slideId, durationMs: Math.round(Number(step.seconds) * 1000) })) });
       onClose();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save slide timing.'); }
+    } catch (cause) { setError(cause instanceof Error ? readableError(cause) : 'Could not save slide timing.'); }
     finally { setSaving(false); }
   }
   return (

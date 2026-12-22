@@ -2,9 +2,9 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import {
-  createDefaultNdiOutputConfigs, ndiOutputRecord, type AppSnapshot, type MediaDerivativeProgress,
+  createDefaultNdiOutputConfigs, ndiOutputRecord, SESSION_OFF, type AppSnapshot, type MediaDerivativeProgress,
   type MediaLibraryProgress, type NdiActiveSenderDiagnostics, type NdiDiagnostics, type NdiOutputState,
-  type PersistenceProgress,
+  type PersistenceProgress, type SessionProjectChange, type SessionState,
 } from '@lumacast/protocol';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandPaletteProvider, useCommandPalette } from '../../../apps/cast/renderer/contexts/command-palette-context';
@@ -56,8 +56,13 @@ function bridge() {
   const derivative = channel<MediaDerivativeProgress>();
   const library = channel<MediaLibraryProgress>();
   const persistence = channel<PersistenceProgress>();
+  const session = channel<SessionState>();
+  const project = channel<SessionProjectChange>();
   return {
-    output, diagnostic, derivative, library, persistence,
+    output, diagnostic, derivative, library, persistence, session, project,
+    onSessionState: session.subscribe,
+    onSessionProject: project.subscribe,
+    sessionGetState: vi.fn(async (): Promise<SessionState> => SESSION_OFF),
     getSnapshot: vi.fn(async () => snapshot),
     getNdiDiagnostics: vi.fn(async () => diagnostics()),
     getNdiOutputConfigs: vi.fn(async () => configs),
@@ -108,6 +113,27 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 afterAll(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 describe('Cast application provider', () => {
+  it('shows the session\'s project as it changes, and this library again afterwards', async () => {
+    const { result, unmount } = renderHook(() => app.useCast(), { wrapper: Wrapper });
+    await act(async () => {});
+    const name = () => result.current.snapshot?.mediaAssets[0]?.name;
+    const shared = { ...snapshot, mediaAssets: [{ ...asset, name: 'Shared' }] };
+    act(() => {
+      api.session.emit({ phase: 'joining', sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' });
+      api.project.emit({ epoch: 1, seq: 4, kind: 'reset', snapshot: shared });
+    });
+    expect(name()).toBe('Shared');
+    act(() => api.project.emit({
+      epoch: 1, seq: 5, kind: 'patch', patch: { version: 5, upserts: { mediaAssets: [{ ...asset, name: 'Renamed' }] }, deletes: {} },
+    }));
+    expect(name()).toBe('Renamed');
+    await act(async () => api.session.emit(SESSION_OFF));
+    expect(name()).toBe('Photo');
+    unmount();
+    expect(api.session.unsubscribe).toHaveBeenCalled();
+    expect(api.project.unsubscribe).toHaveBeenCalled();
+  });
+
   it('subscribes to output, diagnostics, media and persistence events and cleans them up', async () => {
     const { result, unmount } = renderHook(() => ({
       cast: app.useCast(), theme: app.useTheme(), ndi: app.useNdi(), diagnostics: app.useNdiDiagnostics(),

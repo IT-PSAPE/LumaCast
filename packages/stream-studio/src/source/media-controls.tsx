@@ -43,6 +43,8 @@ interface MediaControlsProps {
   onStopPreview: (sourceId: string) => void;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
   onError: (message: string) => void;
+  /** Somebody else controls what is on air: the Program transport and slides cannot be used. Preview still can. */
+  programLocked?: boolean;
   slides: {
     sources: StreamSource[];
     selected: StreamSource | null;
@@ -107,7 +109,7 @@ export function MediaControls({
   sources, programSourceIds, previewSourceIds, previewSources, previewOriginSourceIds,
   elements, playbackStates, previewElements, previewPlaybackStates,
   onStartPreview, onTogglePreview, onRestartPreview, onStopPreview,
-  resourceStatuses, onError, slides,
+  resourceStatuses, onError, programLocked = false, slides,
 }: MediaControlsProps) {
   const overlays = useContext(OverlayStackContext);
   const choices = useMemo(() => {
@@ -216,7 +218,7 @@ export function MediaControls({
   const previewCurrentTime = previewPlayback?.currentTime ?? 0;
   const previewDuration = previewPlayback?.duration ?? 0;
   const previewReady = previewPlayback?.ready === true;
-  const programReady = isProgramMedia && mediaElement !== undefined
+  const programReady = isProgramMedia && !programLocked && mediaElement !== undefined
     && resourceStatuses[selectedChoice.runtimeId]?.state === 'ready';
   const previewAvailable = Boolean(selectedOriginId && previewOriginSourceIds.has(selectedOriginId));
   const ended = (isProgramMedia ? programPlayback?.ended : previewPlayback?.ended) === true;
@@ -337,10 +339,10 @@ export function MediaControls({
         </>}
       </Toolbar.Group>}
       {kind === 'slideshow' || kind === 'presentation' ? <div data-testid="stage-slide-transport" className="flex items-center">
-        <SlideControls source={slides.sources.find((source) => getSourceRuntimeId(source) === selectedChoice.runtimeId) ?? null}
+        <SlideControls disabled={programLocked} source={slides.sources.find((source) => getSourceRuntimeId(source) === selectedChoice.runtimeId) ?? null}
           onNavigate={(action) => {
             const source = slides.sources.find((candidate) => getSourceRuntimeId(candidate) === selectedChoice.runtimeId);
-            if (source) navigateSlidePlayback(source, action);
+            if (source && !programLocked) navigateSlidePlayback(source, action);
           }} />
       </div> : null}
     </div>

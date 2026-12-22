@@ -22,11 +22,9 @@ interface AppToolbarProps {
   onOpenCommandPalette: () => void;
   /** The output channels' toggles and panel, first in the end group. */
   outputs?: ReactNode;
-  /** The assistant's icon button, placed between the panel toggles and Settings. */
-  assistant?: ReactNode;
 }
 
-export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppToolbarProps) {
+export function AppToolbar({ onOpenCommandPalette, outputs }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
   const platform = castApi.platform;
   const isMac = platform === 'darwin';
@@ -90,8 +88,6 @@ export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppTool
         {outputs}
 
         <PanelVisibilityControls mode={workbenchMode} />
-
-        {assistant}
 
         <Button.Icon label="Settings" onClick={handleOpenSettings}>
           <Gear />

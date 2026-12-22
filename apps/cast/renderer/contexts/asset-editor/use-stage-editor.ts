@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement, Stage } from '@lumacast/composition';
 import type { StageCreateInput } from '@lumacast/protocol';
-import { cloneElements } from '../../utils/staged-editor-utils';
+import { cloneElements, rebaseElements } from '../../utils/staged-editor-utils';
 import { createId } from '../../utils/create-id';
 import { useWorkbench } from '../workbench-context';
 import { useStableActions } from '../use-stable-actions';
@@ -37,19 +37,19 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
   const stages = list.items;
 
   const actions = useStableActions({
-    updateStageDraft: (input: StageDraftInput) => {
+    updateStageDraft: (input: StageDraftInput, from?: SlideElement[]) => {
       listActions.updateItem(input.id, (stage) => ({
         ...stage,
         name: input.name ?? stage.name,
         background: input.background === undefined ? stage.background : input.background,
-        elements: input.elements ? cloneElements(input.elements) : stage.elements,
+        elements: input.elements ? rebaseElements(input.elements, from ?? stage.elements, stage.elements) : stage.elements,
         updatedAt: new Date().toISOString(),
       }));
     },
 
-    replaceStageElements: (elements: SlideElement[]) => {
+    replaceStageElements: (elements: SlideElement[], from: SlideElement[]) => {
       if (!list.currentId) return;
-      actions.updateStageDraft({ id: list.currentId, elements });
+      actions.updateStageDraft({ id: list.currentId, elements }, from);
     },
 
     createStage: async () => {

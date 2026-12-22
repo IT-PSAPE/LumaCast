@@ -4,6 +4,7 @@ import type { ItemRef, MediaAsset, SlideElement } from '@lumacast/composition';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import type { MediaImportOptions } from '../../types/element-context.types';
 import { castMediaSrc, detectMediaFileType, getOverlayDefaults, isMediaFileCandidate } from '../../utils/slides';
+import { commitPatch } from '../committed-patch';
 import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 import type { ActiveEditorSource } from '@lumacast/canvas';
@@ -183,13 +184,14 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     setStatusText(enabled ? 'Overlay enabled' : 'Overlay disabled');
   }, [mutatePatch, setStatusText]);
 
-  const importMedia = useCallback(async (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => {
+  const importMedia = useCallback(async (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions): Promise<Id[] | undefined> => {
     if (files.length === 0) return;
     function reportNoImports(message: string) {
       setStatusText(message);
       if (options?.rejectOnNoImports) throw new Error(message);
     }
     let importedCount = 0;
+    const importedIds: Id[] = [];
     let skippedCount = 0;
     let unsupportedCount = 0;
     let failedCount = 0;
@@ -206,12 +208,13 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
           skippedCount += 1;
           continue;
         }
-        await mutatePatch(() => castApi.createMediaAsset({
+        const { upserts } = await commitPatch(mutatePatch, () => castApi.createMediaAsset({
           name: file.name,
           type,
           src,
         }));
         importedCount += 1;
+        importedIds.push(...(upserts.mediaAssets ?? []).map((asset) => asset.id));
       } catch (error) {
         // Import copies the file into the app's media library, so it can fail
         // on an unreadable source or a full disk. One bad file must not
@@ -223,7 +226,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     }
     if (importedCount > 0 && skippedCount === 0 && unsupportedCount === 0 && failedCount === 0) {
       setStatusText('Media imported');
-      return;
+      return importedIds;
     }
     if (importedCount > 0) {
       const problems = [
@@ -232,7 +235,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         unsupportedCount > 0 ? `skipped ${unsupportedCount} unsupported file(s)` : null,
       ].filter((part): part is string => part !== null);
       setStatusText(`Imported ${importedCount} media item(s); ${problems.join('; ')}.`);
-      return;
+      return importedIds;
     }
     if (failedCount > 0) {
       reportNoImports(`No media imported. ${firstFailure ?? 'The selected files could not be imported.'}`);

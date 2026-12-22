@@ -54,6 +54,74 @@ Cast and Stream keep separate local profiles. Recording tracks carry a
 profile and process identity until the writer releases them. See
 [recording recovery](../apps/stream/README.md#recording-recovery).
 
+## Sessions
+
+Several copies of Cast on one local network can share a show. The code is in
+`apps/cast/main/session`, `apps/cast/renderer/{application,contexts,features}/session`
+and `packages/stream-studio/src/remote`. The messages are in
+`packages/protocol/src/session.ts`.
+
+One copy hosts and runs every live action. The others send it what the
+operator asked for, already resolved to a slide, an item or a value. The host
+checks the sender's role when the request arrives, so disabled controls on the
+other copies are only a courtesy. Show, Stream and Automation each have one
+owner.
+
+Each guest works in a separate session database, filled from the host and kept
+current by the host's numbered changes. Nothing in a session writes to the
+guest's own library database. Media files the guest receives are kept in its
+library folder under their content hash. Guests apply the host's live state
+without running automations or schedules, and their media stays silent.
+
+Copies find each other with a UDP announcement, which is untrusted and never
+changes who controls anything. Joining needs the host's approval, and both
+screens show the same code. After that, messages are encrypted and tied to the
+key each member joined with. Media requests are signed, but the files
+themselves travel unencrypted. A file is checked against its hash when it is
+copied into the library, not when it is played directly from the host.
+
+If the host stops answering, the longest-standing reachable member that stayed
+awake takes over from its own copy and the live state it last received. If all
+of them slept, the one with the newest copy does. Running automation steps,
+streams and recordings stay with the lost machine. With two members, a network
+split leaves both hosting until they can see each other again.
+
+Hosts that meet compare themselves in one fixed order (`outranks` in
+`roster.ts`), so any group that can see each other ends with one:
+
+1. A host that somebody follows, shown by their signature, stays over one that
+   nobody follows.
+2. A host that is sure stays over one in doubt. A host is in doubt after a sleep
+   in which another member could have taken over, or when it took over with a
+   copy that may be behind.
+3. Between two in doubt, the more recently changed project stays, then the later
+   takeover.
+4. Otherwise the larger group stays, then the earlier takeover, then the lower
+   id.
+
+The copy that gives way is kept so its operator can save it. Members are
+approved by the host and trusted after that: when the host and a member have
+both slept and nobody else is awake, a member running modified software could
+claim to have taken over.
+
+A change belongs to the project it was made in. While a copy joins or leaves,
+main refuses calls from a window that has not yet confirmed the switch, and the
+renderer drops edits it was still holding. When two operators edit the same
+element, each save writes only the fields that operator changed.
+
+## YouTube sign-in
+
+Cast uses a system browser, loopback callback and PKCE. The current Google
+desktop client also requires a secret. Shipping it in an installer would
+expose it to every installation. A [separate token service](../tool/youtube-sign-in/api/token.ts)
+supplies it for code exchange and refresh. The service receives sensitive
+grants in transit and has no token store. Its HTTPS destination is fixed at
+build time. A machine with a runtime credential goes directly to Google.
+
+Channel lookup, broadcasts and revocation stay between the Electron main
+process and Google. The browser reports success after channel lookup and
+encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
+
 ## Video delivery
 
 Show display windows copy completed Konva paints. A Show feed routed
@@ -69,6 +137,13 @@ tracks feed encoders when available, with canvas capture as a fallback.
 Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order and stop on sustained backpressure.
 Show NDI uses its own sender clocks and GPU frame leases.
+
+Stream NDI frames travel on a port between the renderer and the NDI utility
+process. Main only opens and closes sessions. The utility process drains each
+receiver continuously, forwards audio in order and holds only the newest
+picture while two are unacknowledged. A worker reads Program back for NDI
+output, with inline readback as a fallback and at most three pictures in
+flight.
 
 ## Keyboard shortcuts
 

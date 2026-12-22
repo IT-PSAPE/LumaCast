@@ -42,11 +42,13 @@ export function attachDerivativesToResult(result: unknown, attachToAsset: (asset
   if (isEnsureResult(result)) {
     return result.patch ? { ...result, patch: attachToPatch(result.patch) } : result;
   }
+  // An import answers with both.
+  let attached = result;
   if (isPlainObject(result.patch) && isSnapshotPatch(result.patch)) {
-    return { ...result, patch: attachToPatch(result.patch as SnapshotPatch) };
+    attached = { ...attached, patch: attachToPatch(result.patch as SnapshotPatch) };
   }
   if (isPlainObject(result.snapshot) && isSnapshot(result.snapshot)) {
-    return { ...result, snapshot: attachToSnapshot(result.snapshot as AppSnapshot) };
+    attached = { ...attached, snapshot: attachToSnapshot(result.snapshot as AppSnapshot) };
   }
-  return result;
+  return attached;
 }

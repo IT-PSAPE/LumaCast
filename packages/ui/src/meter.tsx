@@ -158,20 +158,29 @@ function usePeakHold(value: number, min: number, enabled: boolean, holdMs: numbe
     }
   }
 
-  // Keep the marker falling while the level itself is no longer changing.
+  // Keep the marker falling while the level itself is no longer changing. Nothing moves until the hold is over.
   const peak = state.current?.peak;
   const settled = peak === undefined || peak <= value;
   useEffect(() => {
     if (!enabled || settled) return undefined;
     let frame = 0;
+    let hold: ReturnType<typeof setTimeout> | undefined;
     const step = () => {
       const held = state.current;
       if (!held || held.peak <= latest.current) return;
+      const remaining = held.heldUntil - performance.now();
+      if (remaining > 0) {
+        hold = setTimeout(step, Math.ceil(remaining));
+        return;
+      }
       tick((n) => n + 1);
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(hold);
+    };
   }, [enabled, settled]);
   return peak;
 }

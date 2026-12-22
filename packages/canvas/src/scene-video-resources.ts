@@ -14,3 +14,8 @@ export function useSceneVideoResource(surface: SceneSurface, location: string | 
   if (!src || resources?.surface !== surface) return undefined;
   return resources.getVideo(location, src);
 }
+
+/** Whether an app wants every video painted below it silent, whatever its author chose. */
+export const SceneVideoSilenceContext = createContext(false);
+
+export const useSceneVideoSilenced = (): boolean => useContext(SceneVideoSilenceContext);

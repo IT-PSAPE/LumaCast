@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { StackSimple } from '@phosphor-icons/react';
 import { AudioMeter, type MeterZone } from '@lumacast/ui';
 import { loudestSide, type StereoLevel } from '../audio/audio-meter-model';
+import type { MeterLevels } from '../audio/meter-levels';
 import type { StreamProject, StreamScene } from '@lumacast/stream-model';
 import { getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import { CanvasComposition } from '../canvas/canvas-composition';
@@ -20,7 +21,7 @@ export interface SceneThumbnailProps {
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
   /** Optional audio activity overlay, keyed by stable source ID. */
-  meterLevels?: Record<string, StereoLevel>;
+  meterLevels?: MeterLevels;
   /** Reports when this scene's thumbnail needs live capture resources. */
   onVisibilityChange?: (sceneId: string, visible: boolean) => void;
 }
@@ -38,16 +39,30 @@ function aggregateVisibleSourceLevels(visibleSourceIds: ReadonlySet<string>, met
   return Math.min(1, Math.sqrt(power));
 }
 
+function SceneAudioMeter({ project, scene, meterLevels }: { project: StreamProject; scene: StreamScene; meterLevels: MeterLevels }) {
+  const visibleSourceIds = useMemo(() => getVisibleSourceIdsForScenes(project.scenes, [scene.id]), [project.scenes, scene.id]);
+  const level = useSyncExternalStore(meterLevels.subscribe, () => aggregateVisibleSourceLevels(visibleSourceIds, meterLevels.get()));
+  return (
+    <div className="scene-thumbnail-meter">
+      <AudioMeter
+        value={level}
+        min={0}
+        max={1}
+        zones={SCENE_AUDIO_ZONES}
+        fill="banded"
+        orientation="vertical"
+        size="sm"
+        label={`${scene.name} audio activity`}
+      />
+    </div>
+  );
+}
+
 export function SceneThumbnail({ project, scene, videoElements, imageElements, meterLevels, onVisibilityChange }: SceneThumbnailProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const visibilityCallbackRef = useRef(onVisibilityChange);
   visibilityCallbackRef.current = onVisibilityChange;
   const [renderEnabled, setRenderEnabled] = useState(false);
-  const showMeter = meterLevels !== undefined;
-  const visibleSourceIds = useMemo(() => showMeter ? getVisibleSourceIdsForScenes(project.scenes, [scene.id]) : null,
-    [project.scenes, scene.id, showMeter]);
-  const level = useMemo(() => visibleSourceIds && meterLevels ? aggregateVisibleSourceLevels(visibleSourceIds, meterLevels) : 0,
-    [visibleSourceIds, meterLevels]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -96,18 +111,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
         )}
         {renderEnabled && scene.sources.length === 0 && <span className="scene-thumbnail-empty">Empty</span>}
       </div>
-      {showMeter && <div className="scene-thumbnail-meter">
-        <AudioMeter
-          value={level}
-          min={0}
-          max={1}
-          zones={SCENE_AUDIO_ZONES}
-          fill="banded"
-          orientation="vertical"
-          size="sm"
-          label={`${scene.name} audio activity`}
-        />
-      </div>}
+      {meterLevels && <SceneAudioMeter project={project} scene={scene} meterLevels={meterLevels} />}
     </div>
   );
 }

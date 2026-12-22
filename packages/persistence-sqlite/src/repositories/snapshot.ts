@@ -1,6 +1,6 @@
 import type { ThemeOwnerType, SlideBackgroundSource } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
-import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
+import { SNAPSHOT_TABLE_KEYS, type AppSnapshot, type SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
 import { MEDIA_ASSET_TABLES, chunkValues } from './support';
 import type { ThemeTableName, BuildPatchSpec } from './support';
@@ -17,8 +17,11 @@ export interface SnapshotApi {
    * deleted" in the same transaction. The actual mutation order still follows
    * the canonical discipline from full restore: child-before-parent deletes,
    * parent-before-child upserts.
+   *
+   * Returns the rows as they were stored, which is not always what was asked:
+   * a row can gain defaults, and one named in both halves ends up present.
    */
-  applyPatch(patch: SnapshotPatch): void;
+  applyPatch(patch: SnapshotPatch): SnapshotPatch;
   /**
    * Wipe every data table and re-insert the rows described by `snapshot`.
    * Used by global undo/redo: the renderer holds the pre-mutation snapshot
@@ -54,6 +57,7 @@ export interface SnapshotInternals {
       now: string,
     ): void;
   buildPatch(spec: BuildPatchSpec): SnapshotPatch;
+  readWrittenPatch(patch: SnapshotPatch): SnapshotPatch;
 }
 
 export const snapshotApi = defineMethods<SnapshotApi>({
@@ -74,7 +78,7 @@ export const snapshotApi = defineMethods<SnapshotApi>({
       cues: this.listCues(),
       automations: this.listAutomations(),
       triggerBindings: this.listTriggerBindings(),
-      playbackSchedules: this.listPlaybackSchedules(),
+      playbackSchedules: this.getStoredPlaybackSchedules(),
       slideTags: this.listSlideTags(),
       timers: this.listTimers(),
     };
@@ -91,11 +95,13 @@ export const snapshotApi = defineMethods<SnapshotApi>({
    * the canonical discipline from full restore: child-before-parent deletes,
    * parent-before-child upserts.
    */
-  applyPatch(patch: SnapshotPatch): void {
-    this.db.transaction(() => {
+  applyPatch(patch: SnapshotPatch): SnapshotPatch {
+    return this.db.transaction(() => {
       this.db.pragma('defer_foreign_keys = ON');
       this.applySnapshotPatchDeletes(patch);
       this.applySnapshotPatchUpserts(patch);
+      // Before the commit, so a row that cannot be read back undoes the write instead of hiding it.
+      return this.readWrittenPatch(patch);
     })();
   },
 
@@ -289,6 +295,37 @@ export const snapshotInternals = defineMethods<SnapshotInternals>({
         )
         .run(backgroundJson, backgroundSource, now, ...slideIdChunk);
     }
+  },
+
+  readWrittenPatch(patch: SnapshotPatch): SnapshotPatch {
+    const { upserts, deletes } = patch;
+    const ids = (rows: ReadonlyArray<{ id: Id }> | undefined): Id[] => (rows ?? []).map((row) => row.id);
+    const written = this.buildPatch({
+      upsertPresentationIds: ids(upserts.presentations),
+      upsertLyricIds: ids(upserts.lyrics),
+      upsertSlideIds: ids(upserts.slides),
+      upsertSlideElementIds: ids(upserts.slideElements),
+      upsertMediaAssetIds: ids(upserts.mediaAssets),
+      upsertOverlayIds: ids(upserts.overlays),
+      upsertPresentationThemeIds: ids(upserts.presentationThemes),
+      upsertLyricThemeIds: ids(upserts.lyricThemes),
+      upsertOverlayThemeIds: ids(upserts.overlayThemes),
+      upsertStageIds: ids(upserts.stages),
+      upsertPlaylistIds: ids(upserts.playlists),
+      upsertPlaylistEntryIds: ids(upserts.playlistEntries),
+      upsertCueIds: ids(upserts.cues),
+      upsertAutomationIds: ids(upserts.automations),
+      upsertTriggerBindingIds: ids(upserts.triggerBindings),
+      upsertPlaybackScheduleIds: ids(upserts.playbackSchedules),
+      upsertSlideTagIds: ids(upserts.slideTags),
+      upsertTimerIds: ids(upserts.timers),
+    });
+    for (const key of SNAPSHOT_TABLE_KEYS) {
+      const present = new Set(ids(written.upserts[key]));
+      const removed = (deletes[key] ?? []).filter((id) => !present.has(id));
+      if (removed.length > 0) written.deletes[key] = removed;
+    }
+    return written;
   },
 
   buildPatch(spec: BuildPatchSpec): SnapshotPatch {

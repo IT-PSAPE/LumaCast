@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { ScrollArea } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
+import { useSessionLock } from '../../contexts/session/session-store';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
 import { useDeckBrowser } from './deck-browser-context';
 import { SortableList, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
@@ -17,6 +18,8 @@ import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIntegrations }) {
   const { currentItemRef } = useNavigation();
   const { slides: persistedSlides, currentSlideIndex, browsedLiveSlideId, slideElementsById, activateSlide, setCurrentSlideIndex, reorderSlide, duplicateSlide, deleteSlide } = useSlides();
+  // Someone else is showing slides: a click still selects and browses.
+  const openSlide = useSessionLock('show') ? setCurrentSlideIndex : activateSlide;
   const getThumbnailScene = useThumbnailScene();
   const { gridItemSize } = useDeckBrowser();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -82,7 +85,7 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
               isLive={activeState === 'live'}
               isEmpty={activeState === 'warning'}
               isGenerated={Boolean(activeSlide.runtimeBlank)}
-              onActivate={activateSlide}
+              onActivate={openSlide}
               onFocus={setCurrentSlideIndex}
               onRangeSelect={selection.selectSlide}
               actionSlideIds={selection.actionSlideIds(activeSlide.id)}
@@ -119,7 +122,7 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
                   isLive={state === 'live'}
                   isEmpty={state === 'warning'}
                   isGenerated={Boolean(slide.runtimeBlank)}
-                  onActivate={activateSlide}
+                  onActivate={openSlide}
                   onFocus={setCurrentSlideIndex}
                   onRangeSelect={selection.selectSlide}
                   actionSlideIds={selection.actionSlideIds(slide.id)}

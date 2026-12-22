@@ -50,9 +50,8 @@ afterEach(cleanup);
 describe('workbench toolbar', () => {
   it('changes views, opens settings and routes panel toggles to the matching split', async () => {
     const openPalette = vi.fn();
-    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={openPalette} outputs={<span>Outputs</span>} assistant={<span>Assistant</span>} /><ModeControls /></WorkbenchProvider>);
+    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={openPalette} outputs={<span>Outputs</span>} /><ModeControls /></WorkbenchProvider>);
     expect(screen.getByText('Outputs')).toBeTruthy();
-    expect(screen.getByText('Assistant')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open command palette' }));
     expect(openPalette).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button', { name: 'Hide Left panel' }));

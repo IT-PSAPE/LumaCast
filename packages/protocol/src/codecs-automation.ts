@@ -1,6 +1,6 @@
 // Cue payload, automation, trigger binding and playback schedule codecs.
 
-import { MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, isClockTime } from '@lumacast/automation';
+import { MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, isClockTime, mediaSyncScheduleId } from '@lumacast/automation';
 import type { AutomationStep, CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule, TimeCondition } from '@lumacast/automation';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
@@ -294,22 +294,22 @@ export const decodeTriggerBindingCreateInput: Decoder<TriggerBindingCreateInput>
 });
 
 // ---------------------------------------------------------------------------
-// Playback schedules (slide-timing / audio-sync automation records).
+// Playback schedules (slide-timing / media sync automation records).
 // `decodePlaybackSchedule` is the single reusable trust-boundary decoder for
 // this family: the save RPC (`savePlaybackSchedule` in app/main/ipc.ts), the
 // full-snapshot restore shape, and the snapshot-patch shape all route through
 // it, so structural rules live in exactly one place. It validates shape only
 // (discriminant, item-ref type/id/null, finite positive ms durations, unique
 // step slides and marker ids/times) — never references. A schedule whose
-// slides, item, or audio asset were deleted still decodes structurally, so
+// slides, item, or media asset were deleted still decodes structurally, so
 // undo/redo restore and persisted reads keep permitting stale records; the
-// strict new-save reference checks (slide ownership, audio-asset type,
+// strict new-save reference checks (slide ownership, media asset type,
 // enabled-requires-bindings) live in the repository's `savePlaybackSchedule`,
 // the one layer that holds the referenced rows.
 // ---------------------------------------------------------------------------
 
 /** Discriminant values for PlaybackSchedule (mirrors @lumacast/automation). */
-export const PLAYBACK_SCHEDULE_KINDS = ['slide-timing', 'audio-sync'] as const;
+export const PLAYBACK_SCHEDULE_KINDS = ['slide-timing', 'audio-sync', 'video-sync'] as const;
 
 /**
  * Safe upper bound for step durations and marker times: 24 hours, well under
@@ -327,7 +327,7 @@ export function buildSlideTimingScheduleId(itemRef: { type: string; id: string }
 
 /** Stable schedule id for the audio-sync record owned by `audioAssetId` (as used by the UI). */
 export function buildAudioSyncScheduleId(audioAssetId: string): string {
-  return `audio:${audioAssetId}`;
+  return mediaSyncScheduleId('audio', audioAssetId);
 }
 
 function decodeScheduleItemRef(value: unknown, context: CodecContext): void {
@@ -352,12 +352,13 @@ function decodeScheduleDurationMs(value: unknown, context: CodecContext, field: 
  * nullable `itemRef`, non-finite or out-of-range ms durations, duplicate
  * step slides, and duplicate marker ids or times. Binding rules (only
  * enabled schedules require an itemRef and destinations) and reference
- * rules (slide ownership, audio-asset type) are intentionally NOT checked
+ * rules (slide ownership, media asset type) are intentionally NOT checked
  * here — see the section comment above.
  */
 export function decodePlaybackSchedule(value: unknown, context: CodecContext): PlaybackSchedule {
   if (!isRecord(value)) fail(context, 'schedule must be an object');
-  rejectUnknownKeys(value, context, ['id', 'itemRef', 'enabled', 'kind', 'steps', 'audioAssetId', 'markers']);
+  const assetKey = value.kind === 'video-sync' ? 'videoAssetId' : 'audioAssetId';
+  rejectUnknownKeys(value, context, ['id', 'itemRef', 'enabled', 'kind', 'steps', assetKey, 'markers']);
   expectNonEmptyString(value.id, context, 'id');
   if (value.itemRef !== null) {
     decodeScheduleItemRef(value.itemRef, child(context, 'itemRef'));
@@ -380,8 +381,8 @@ export function decodePlaybackSchedule(value: unknown, context: CodecContext): P
       seenSlides.add(slideId);
     });
   } else {
-    if (value.steps !== undefined) fail(child(context, 'steps'), 'must not be present on an audio-sync schedule');
-    expectNonEmptyString(value.audioAssetId, context, 'audioAssetId');
+    if (value.steps !== undefined) fail(child(context, 'steps'), 'must not be present on a media sync schedule');
+    expectNonEmptyString(value[assetKey], context, assetKey);
     const markers = expectArray(value.markers, context, 'markers');
     const seenIds = new Set<string>();
     const seenTimes = new Set<number>();

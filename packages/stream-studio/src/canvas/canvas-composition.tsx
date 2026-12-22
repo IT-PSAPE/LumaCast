@@ -1,8 +1,9 @@
 import { forwardRef, useCallback, useEffect, useRef } from 'react';
 import { type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
-import { startCompositionClock } from './composition-clock';
+import { isParked, startCompositionClock } from './composition-clock';
 import type { LiveFrames } from './live-frames';
 import { canMirrorCapture, publishCanvasFrame } from './canvas-frames';
+import { countPicture } from './picture-rate';
 import { ChromaKeyProcessor } from './chroma-key';
 import { shouldShowMediaFrame } from '../source/media-playback';
 import { currentSourceSlideIndex, isSlideSource, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
@@ -28,6 +29,8 @@ function rotateSourceContext(context: CanvasRenderingContext2D, source: StreamSo
 /** Returns null when keying is unavailable; the source is then drawn as it is. */
 interface FrameRenderer {
   live?: LiveFrames;
+  /** Told about each video picture drawn. */
+  onPicture?: (video: HTMLVideoElement, drawn: HTMLVideoElement | VideoFrame) => void;
   render: (...args: Parameters<ChromaKeyProcessor['render']>) => HTMLCanvasElement | null;
 }
 
@@ -174,6 +177,7 @@ function drawSources(
               rotateSourceContext(context, source);
               context.drawImage(frame, crop.left, crop.top, cropWidth, cropHeight, x, y, boxWidth, boxHeight);
             }
+            keyProcessor.onPicture?.(video, frame);
           } catch { /* A frame may become unavailable while capture ends. */ }
         }
       } else if (isCaptureSource) {
@@ -268,6 +272,8 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
     };
     const stopClock = startCompositionClock(canvas, frameRate, maxFrameRate, sending, (missed, live) => {
       keyRenderer.live = live;
+      // A parked canvas is slowed on purpose, so its rate says nothing about the video.
+      keyRenderer.onPicture = !maxFrameRate && (live || !isParked(canvas)) ? (video, drawn) => countPicture(canvas, video, drawn) : undefined;
       const scale = resizeCanvas();
       const sourcePixelScale = (canvas.width / outputWidth) * canvasViewport.scale;
       keyRenderScale = scale * Math.min(1, canvasViewport.scale);

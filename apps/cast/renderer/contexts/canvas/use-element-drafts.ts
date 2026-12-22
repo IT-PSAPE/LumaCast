@@ -1,13 +1,20 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ActiveEditorSource } from '@lumacast/canvas';
 import { sortElements } from '../../utils/slides';
 import { cloneElements } from '../../utils/element-context-utils';
+import { rebaseElementPatches } from '../../utils/staged-editor-utils';
 import { useDeckEditor } from '../asset-editor/asset-editor-context';
+import { tellEditRemoved } from '../app-store';
+import { useResetOnProjectSwitch, useUnsavedWork } from '../use-project-switch';
 import { EMPTY_SLIDE_ELEMENTS, removeDraftPatchesForElements } from './canvas-helpers';
 
 export type DraftElementMap = Record<Id, Partial<SlideElement>>;
+
+/** A slide's elements with their drafts, and the ones without that they were built from. */
+interface SlideSnapshot { elements: SlideElement[]; from: SlideElement[] }
+const EMPTY_SNAPSHOT: SlideSnapshot = { elements: EMPTY_SLIDE_ELEMENTS, from: EMPTY_SLIDE_ELEMENTS };
 
 /**
  * Draft element patches layered over the active editor source, plus the
@@ -19,7 +26,14 @@ export function useElementDrafts(activeEditorSource: ActiveEditorSource) {
   const [draftElements, setDraftElementsState] = useState<DraftElementMap>({});
   const [isCanvasInteracting, setCanvasInteracting] = useState(false);
   const previousSlideIdRef = useRef<Id | null>(null);
-  const deckSlideSnapshotsRef = useRef<Map<Id, SlideElement[]>>(new Map());
+  const deckSlideSnapshotsRef = useRef<Map<Id, SlideSnapshot>>(new Map());
+  useResetOnProjectSwitch(() => {
+    setDraftElementsState({});
+    setCanvasInteracting(false);
+    previousSlideIdRef.current = null;
+    deckSlideSnapshotsRef.current.clear();
+  });
+  useUnsavedWork(Object.keys(draftElements).length > 0);
 
   const isDeckEdit = activeEditorSource.mode === 'item-editor';
   const currentDeckSlideId = activeEditorSource.mode === 'item-editor' ? activeEditorSource.meta.slideId : null;
@@ -42,28 +56,39 @@ export function useElementDrafts(activeEditorSource: ActiveEditorSource) {
     const resolvedDrafts = typeof nextDrafts === 'function' ? nextDrafts(draftElementsRef.current) : nextDrafts;
     draftElementsRef.current = resolvedDrafts;
     if (isDeckEditRef.current && currentDeckSlideIdRef.current) {
-      deckSlideSnapshotsRef.current.set(
-        currentDeckSlideIdRef.current,
-        sortElements(baseElementsRef.current.map((element) => ({ ...element, ...(resolvedDrafts[element.id] ?? {}) }))),
-      );
+      const from = baseElementsRef.current;
+      deckSlideSnapshotsRef.current.set(currentDeckSlideIdRef.current, {
+        elements: sortElements(from.map((element) => ({ ...element, ...(resolvedDrafts[element.id] ?? {}) }))),
+        from,
+      });
     }
     setDraftElementsState(resolvedDrafts);
   }, []);
 
+  useEffect(() => {
+    const shown = new Set(baseElements.map((element) => element.id));
+    tellEditRemoved(Object.keys(draftElements).filter((id) => !shown.has(id)));
+  }, [baseElements, draftElements]);
+
+  const draftedOverRef = useRef(baseElements);
+  useLayoutEffect(() => {
+    const from = draftedOverRef.current;
+    draftedOverRef.current = baseElements;
+    if (from !== baseElements) setDraftElementsState((current) => rebaseElementPatches(current, from, baseElements));
+  }, [baseElements]);
+
   useLayoutEffect(() => {
     if (!isDeckEdit || !currentDeckSlideId) return;
-    deckSlideSnapshotsRef.current.set(currentDeckSlideId, effectiveElements);
-  }, [currentDeckSlideId, effectiveElements, isDeckEdit]);
+    deckSlideSnapshotsRef.current.set(currentDeckSlideId, { elements: effectiveElements, from: baseElements });
+  }, [baseElements, currentDeckSlideId, effectiveElements, isDeckEdit]);
 
   useLayoutEffect(() => {
     const previousSlideId = previousSlideIdRef.current;
-    const previousSlideElements = previousSlideId
-      ? deckSlideSnapshotsRef.current.get(previousSlideId) ?? EMPTY_SLIDE_ELEMENTS
-      : EMPTY_SLIDE_ELEMENTS;
+    const previousSnapshot = (previousSlideId && deckSlideSnapshotsRef.current.get(previousSlideId)) || EMPTY_SNAPSHOT;
 
     if (previousSlideId && (!isDeckEdit || previousSlideId !== currentDeckSlideId)) {
-      const committedSlideElements = cloneElements(previousSlideElements);
-      replaceSlideElements(previousSlideId, committedSlideElements);
+      const committedSlideElements = cloneElements(previousSnapshot.elements);
+      replaceSlideElements(previousSlideId, committedSlideElements, previousSnapshot.from);
       setDraftElementsState((current) => removeDraftPatchesForElements(current, committedSlideElements));
       deckSlideSnapshotsRef.current.delete(previousSlideId);
     }

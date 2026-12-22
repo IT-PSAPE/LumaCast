@@ -36,6 +36,7 @@ export type ShortcutActionId =
   | 'openCommandPalette'
   | 'openSettings'
   | 'openShortcuts'
+  | 'toggleAssistant'
   | 'switchWorkbenchMode'
   | 'focusNextPanel'
   | 'setSlideBrowserMode'
@@ -150,6 +151,15 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   {
     id: 'openShortcuts', label: 'Open shortcuts', category: 'navigation', context: 'always',
     key: '/', modifiers: { meta: true }, accelerator: { mac: 'Cmd+/', other: 'Ctrl+/' },
+  },
+  {
+    id: 'toggleAssistant',
+    label: 'Open or close Assistant',
+    category: 'navigation',
+    context: 'always',
+    key: 'j',
+    modifiers: { meta: true, shift: false, alt: false },
+    accelerator: { mac: 'Cmd+J', other: 'Ctrl+J' },
   },
   {
     id: 'switchWorkbenchMode', label: 'Switch page', category: 'view', context: 'always',

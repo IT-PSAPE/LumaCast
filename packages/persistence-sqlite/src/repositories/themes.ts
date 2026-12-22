@@ -422,7 +422,7 @@ export const themesInternals = defineMethods<ThemesInternals>({
 
   getThemeRows(table: ThemeTableName): PresentationTheme[] {
     const rows = this.db
-      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM ${table} ORDER BY order_index ASC, created_at ASC`)
+      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM ${table} ORDER BY order_index ASC, created_at ASC, id ASC`)
       .all<SizedContainerRow>();
     return this.withContainerSlides(rows, 'getThemeRows', toSizedContainer);
   },

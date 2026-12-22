@@ -11,6 +11,8 @@ import type { PreviewPurpose } from '../shared/desktop-api';
 /** Largest edge a 1:1 preview may render; bounds main and renderer memory. */
 export const MAX_PREVIEW_DIMENSION = 8192;
 
+const menuCoordinateSchema = z.number().finite().min(0).max(100_000);
+
 export interface IpcRegistry {
   handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void;
   removeHandler(channel: string): void;
@@ -32,6 +34,8 @@ export interface FluxIpcDeps {
     state(): AgentSettings;
     update(enabled: boolean, roots: string[]): Promise<AgentSettings>;
   };
+  /** Pops up the application menu at a point given in CSS pixels. */
+  showApplicationMenu(x: number, y: number): Promise<void>;
   /** One-shot: the restored-from-backup notice, or null. */
   recovery?: { take(): { damagedPath: string } | null };
   onPreviewFailure?: (id: string) => void;
@@ -113,6 +117,9 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
   handle(IPC_CHANNELS.chooseDirectory, () => deps.dialogs.chooseDirectory());
   handle(IPC_CHANNELS.chooseRelink, () => deps.dialogs.chooseRelink());
   handle(IPC_CHANNELS.recoveryNotice, () => deps.recovery?.take() ?? null);
+  handle(IPC_CHANNELS.showApplicationMenu, (x, y) =>
+    deps.showApplicationMenu(menuCoordinateSchema.parse(x), menuCoordinateSchema.parse(y)),
+  );
   handle(IPC_CHANNELS.agentSettings, () => deps.agent.state());
   handle(IPC_CHANNELS.updateAgentSettings, (enabled, roots) =>
     deps.agent.update(z.boolean().parse(enabled), z.array(z.string()).max(50).parse(roots)),

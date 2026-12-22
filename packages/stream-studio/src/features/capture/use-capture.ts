@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { StereoLevel } from '../../audio/audio-meter-model';
+import type { MeterLevels } from '../../audio/meter-levels';
 import { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioOutputDeviceOption } from '../../audio/audio-output-devices';
 import type { CaptureAudioMode, AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamAPI, StreamAudioSettings, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
@@ -75,7 +75,7 @@ export interface UseCaptureResult {
   onMediaPlaybackState: (sourceId: string, element: HTMLMediaElement | null) => void;
   onBrowserElement: (sourceId: string, image: HTMLImageElement) => () => void;
   mediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
-  meterLevels: Record<string, StereoLevel>;
+  meterLevels: MeterLevels;
   sourceStatuses: Record<string, SourceStatus>;
   runtimeRevision: number;
   runtimesSnapshot: Map<string, MediaStream>;
@@ -156,7 +156,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   const { runtimes, runtimeSources, mixer, applicationAudioInputs, applicationAudioSessions, ensureMixer, releaseMixer, runtimeRevision, mediaPlaybackStates, meterLevels, sourceStatuses,
     captureSessionGeneration, manualCaptureRevision, captureAudioApplicationRequest, desktopRestoreAttempts, runtimeOwnershipEpochs, restoreBlockedProject, inputRestoreAttempts, inputRestoreInFlight,
     mediaElementConnectionOwners, previouslyOwnedRuntimeIds, inputDeviceOptions, setInputDeviceOptions, isVisibleInDraft, reportCameraAudioFailure, setSourceStatus,
-    setMeterLevels, setSourceStatuses, setMediaPlaybackStates, audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices,
+    setSourceStatuses, setMediaPlaybackStates, audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices,
     clearNoiseSuppressionPreference } = core;
 
   const lifecycle = useRuntimeLifecycle(core, params);
@@ -310,7 +310,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     resetBrowserCapture();
     runtimeSources.current.clear();
     previouslyOwnedRuntimeIds.current.clear();
-    setMeterLevels({});
+    meterLevels.update(() => ({}));
     setSourceStatuses({});
     setMediaPlaybackStates({});
     picker.resetPicker();

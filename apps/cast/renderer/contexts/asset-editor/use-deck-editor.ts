@@ -3,14 +3,19 @@ import { getSlideItemRef, preserveThemeLocalRemovals, resolveLinkedSlideElements
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, SlideElement } from '@lumacast/composition';
 import type { EditorThemeSource } from '@lumacast/canvas';
-import { cloneElements, slideElementsSignature } from '../../utils/staged-editor-utils';
+import { sameElementState } from '../../utils/element-context-utils';
+import { mergeElementDraft, rebaseElements, removedEdits, slideElementsSignature, type Draft } from '../../utils/staged-editor-utils';
 import { buildSnapshotDiff } from '../element/element-history-utils';
+import { tellEditRemoved } from '../app-store';
 import { useProjectContent } from '../use-project-content';
+import { isProjectOpen, useOpenProject, useResetOnProjectSwitch, useUnsavedWork } from '../use-project-switch';
 import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, DeckEditorValue } from './asset-editor-types';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import { createHistoryBatchId } from '../history-batch';
+
+type SlideDrafts = Record<Id, Draft<SlideElement>>;
 
 export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, projectSlides, presentationsById, lyricsById, themeForItem, pushDeckChangesRef, mutatePatch, setStatusText }: {
   workbenchMode: ReturnType<typeof useWorkbench>['state']['workbenchMode'];
@@ -24,11 +29,12 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   mutatePatch: MutatePatch;
   setStatusText: SetStatusText;
 }): DeckEditorValue {
-  const [stagedSlides, setStagedSlides] = useState<Record<Id, SlideElement[]>>({});
-  const stagedSlidesRef = useRef(stagedSlides);
-  stagedSlidesRef.current = stagedSlides;
-  const pastRef = useRef<Array<Record<Id, SlideElement[]>>>([]);
-  const futureRef = useRef<Array<Record<Id, SlideElement[]>>>([]);
+  const project = useOpenProject();
+  const [slideDrafts, setSlideDrafts] = useState<SlideDrafts>({});
+  const slideDraftsRef = useRef(slideDrafts);
+  slideDraftsRef.current = slideDrafts;
+  const pastRef = useRef<SlideDrafts[]>([]);
+  const futureRef = useRef<SlideDrafts[]>([]);
   const activeBatchRef = useRef<string | null>(null);
   const lastBatchRef = useRef<string | null>(null);
   const withHistoryBatch = useCallback(<R,>(batchId: string | undefined, action: () => R): R => {
@@ -40,21 +46,31 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
     const previous = pastRef.current.pop();
     if (!previous) return;
     lastBatchRef.current = null;
-    futureRef.current.push(stagedSlidesRef.current);
-    stagedSlidesRef.current = previous;
-    setStagedSlides(previous);
+    futureRef.current.push(slideDraftsRef.current);
+    slideDraftsRef.current = previous;
+    setSlideDrafts(previous);
   }, []);
   const redoDraft = useCallback(() => {
     const next = futureRef.current.pop();
     if (!next) return;
     lastBatchRef.current = null;
-    pastRef.current.push(stagedSlidesRef.current);
-    stagedSlidesRef.current = next;
-    setStagedSlides(next);
+    pastRef.current.push(slideDraftsRef.current);
+    slideDraftsRef.current = next;
+    setSlideDrafts(next);
   }, []);
   const [isDeckPushingChanges, setIsDeckPushingChanges] = useState(false);
   const previousDeckModeRef = useRef(workbenchMode);
   const pushAfterExitRef = useRef(false);
+  const deckPushPromiseRef = useRef<Promise<void> | null>(null);
+  useResetOnProjectSwitch(() => {
+    slideDraftsRef.current = {};
+    setSlideDrafts({});
+    pastRef.current = [];
+    futureRef.current = [];
+    lastBatchRef.current = null;
+    pushAfterExitRef.current = false;
+    deckPushPromiseRef.current = null;
+  });
 
   const persistedElementsBySlideId = useMemo(() => {
     const map = new Map<Id, SlideElement[]>();
@@ -63,16 +79,24 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
     }
     return map;
   }, [slideElementsBySlideId]);
+  const persistedRef = useRef(persistedElementsBySlideId);
+  persistedRef.current = persistedElementsBySlideId;
+
+  // Each draft as it would be saved: the operator's edits over whatever anyone else has saved since.
+  const stagedSlides = useMemo(() => Object.fromEntries(Object.entries(slideDrafts).map(([slideId, draft]) => (
+    [slideId, mergeElementDraft(draft, persistedElementsBySlideId.get(slideId) ?? [])]
+  ))), [persistedElementsBySlideId, slideDrafts]);
 
   const deckHasPendingChanges = useMemo(() => {
     for (const slideId of Object.keys(stagedSlides)) {
       if (!persistedElementsBySlideId.has(slideId)) continue;
       const persisted = persistedElementsBySlideId.get(slideId) ?? [];
       const staged = stagedSlides[slideId] ?? [];
-      if (slideElementsSignature(persisted) !== slideElementsSignature(staged)) return true;
+      if (hasElementChanges(persisted, staged)) return true;
     }
     return false;
   }, [persistedElementsBySlideId, stagedSlides]);
+  useUnsavedWork(deckHasPendingChanges);
 
   const slideTheme = useCallback((slideId: Id) => {
     const slide = projectSlides.find((candidate) => candidate.id === slideId);
@@ -94,28 +118,37 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
     return output;
   }, [persistedElementsBySlideId, slideTheme, stagedSlides]);
 
-  const replaceSlideElements = useCallback((slideId: Id, elements: SlideElement[]) => {
-    const cloned = cloneElements(elements);
+  const replaceSlideElements = useCallback((slideId: Id, elements: SlideElement[], from: SlideElement[]) => {
+    if (!isProjectOpen(project)) return;
+    const persisted = persistedRef.current.get(slideId) ?? [];
+    const draft = slideDraftsRef.current[slideId];
+    const stored = draft ? mergeElementDraft(draft, persisted) : persisted;
     const theme = slideTheme(slideId);
-    const previous = getSlideElements(slideId);
+    const previous = theme ? resolveLinkedSlideElements(theme, slideId, stored) : stored;
+    const edited = rebaseElements(elements, from, previous);
     const staged = theme ? stampExplicitOverrides(theme,
-      preserveThemeLocalRemovals(theme.elements, previous, cloned), previous) : cloned;
-    const stored = stagedSlidesRef.current[slideId] ?? persistedElementsBySlideId.get(slideId) ?? [];
+      preserveThemeLocalRemovals(theme.elements, previous, edited), previous) : edited;
     if (slideElementsSignature(stored) === slideElementsSignature(staged)) return;
     const batchId = activeBatchRef.current;
     if (!batchId || batchId !== lastBatchRef.current) {
-      pastRef.current.push(stagedSlidesRef.current);
+      pastRef.current.push(slideDraftsRef.current);
       if (pastRef.current.length > 100) pastRef.current.shift();
       futureRef.current = [];
     }
     lastBatchRef.current = batchId;
-    const next = { ...stagedSlidesRef.current, [slideId]: staged };
-    stagedSlidesRef.current = next;
-    setStagedSlides(next);
-  }, [getSlideElements, persistedElementsBySlideId, slideTheme]);
+    const next = { ...slideDraftsRef.current, [slideId]: { items: staged, base: persisted, shown: theme ? resolveLinkedSlideElements(theme, slideId, persisted) : undefined } };
+    slideDraftsRef.current = next;
+    setSlideDrafts(next);
+  }, [project, slideTheme]);
 
   useEffect(() => {
-    setStagedSlides((current) => {
+    tellEditRemoved(Object.entries(slideDrafts).flatMap(([slideId, draft]) => (
+      removedEdits(draft, persistedElementsBySlideId.get(slideId) ?? [], sameElementState).map((element) => element.id)
+    )));
+  }, [persistedElementsBySlideId, slideDrafts]);
+
+  useEffect(() => {
+    setSlideDrafts((current) => {
       const stale = Object.keys(current).filter((slideId) => !persistedElementsBySlideId.has(slideId));
       if (stale.length === 0) return current;
       const next = { ...current };
@@ -124,16 +157,15 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
     });
   }, [persistedElementsBySlideId]);
 
-  const deckPushPromiseRef = useRef<Promise<void> | null>(null);
   const pushDeckChanges = useCallback(async () => {
     if (deckPushPromiseRef.current) return deckPushPromiseRef.current;
     const pendingSlideIds = Object.keys(stagedSlides).filter((slideId) => {
       if (!persistedElementsBySlideId.has(slideId)) return false;
       const persisted = persistedElementsBySlideId.get(slideId) ?? [];
       const staged = stagedSlides[slideId] ?? [];
-      return slideElementsSignature(persisted) !== slideElementsSignature(staged);
+      return hasElementChanges(persisted, staged);
     });
-    if (pendingSlideIds.length === 0) { setStagedSlides({}); pastRef.current = []; futureRef.current = []; lastBatchRef.current = null; return; }
+    if (pendingSlideIds.length === 0) { setSlideDrafts({}); pastRef.current = []; futureRef.current = []; lastBatchRef.current = null; return; }
 
     const run = (async () => {
       setIsDeckPushingChanges(true);
@@ -161,9 +193,16 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
                 : castApi.createElementsBatch(diff.creates), history);
           }
         }
-        setStagedSlides((current) => {
+        setSlideDrafts((current) => {
           const next = { ...current };
-          for (const id of pendingSlideIds) if (next[id] === stagedSlides[id]) delete next[id];
+          for (const id of pendingSlideIds) {
+            if (next[id] === slideDrafts[id]) delete next[id];
+            else if (next[id]) {
+              // Changed while saving. What others added, and neither draft was built from, stays theirs.
+              const built = new Set([...slideDrafts[id].items, ...next[id].base].map((element) => element.id));
+              next[id] = { items: next[id].items, base: stagedSlides[id].filter((element) => built.has(element.id)) };
+            }
+          }
           return next;
         });
         pastRef.current = [];
@@ -175,8 +214,8 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
       }
     })();
     deckPushPromiseRef.current = run;
-    try { await run; } finally { deckPushPromiseRef.current = null; }
-  }, [mutatePatch, persistedElementsBySlideId, setStatusText, stagedSlides]);
+    try { await run; } finally { if (deckPushPromiseRef.current === run) deckPushPromiseRef.current = null; }
+  }, [mutatePatch, persistedElementsBySlideId, setStatusText, slideDrafts, stagedSlides]);
   pushDeckChangesRef.current = pushDeckChanges;
 
   useEffect(() => {
@@ -215,3 +254,8 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   return deckValue;
 }
 
+/** Order in the list means nothing here; stacking is saved with each element. */
+function hasElementChanges(persisted: SlideElement[], staged: SlideElement[]): boolean {
+  const byId = (elements: SlideElement[]) => slideElementsSignature([...elements].sort((a, b) => a.id.localeCompare(b.id)));
+  return byId(persisted) !== byId(staged);
+}
