@@ -244,7 +244,8 @@ export class CodexApp implements ProviderApp {
     if (this.signingIn) endProcess(this.signingIn, true);
     for (const session of this.sessions) {
       session.rpc.close(true);
-      rmSync(session.cwd, { recursive: true, force: true });
+      // Windows locks the working directory until taskkill finishes. The exit handler removes it then.
+      if (process.platform !== 'win32') rmSync(session.cwd, { recursive: true, force: true });
     }
   }
 
@@ -282,7 +283,7 @@ export class CodexApp implements ProviderApp {
       onRequest: answerRequest,
       onExit: () => {
         this.sessions.delete(session);
-        void rm(cwd, { recursive: true, force: true }).catch(() => {});
+        void rm(cwd, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
         onExit();
       },
     });

@@ -22,7 +22,7 @@ if (args[0] === 'login') {
 } else if (plan.start === 'crash') {
   process.exit(2);
 } else {
-  if (plan.child) log({ child: spawn('sleep', ['60'], { stdio: 'ignore' }).pid });
+  if (plan.child) log({ child: spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true }).pid });
   if (plan.stubborn) process.on('SIGTERM', () => {});
   const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
   const results = {

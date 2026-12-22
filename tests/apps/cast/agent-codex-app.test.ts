@@ -7,6 +7,7 @@ import { CodexApp, errorCodeFor, toHistoryItems } from '../../../apps/cast/main/
 import type { ProviderAppChatRequest } from '../../../apps/cast/main/agent/provider-apps';
 import type { ProviderStreamEvent } from '../../../apps/cast/main/agent/providers';
 
+const windows = process.platform === 'win32';
 const FAKE = path.resolve(import.meta.dirname, 'fixtures/fake-codex.mjs');
 type Logged = Record<string, unknown> & { method?: string; params?: Record<string, unknown> };
 
@@ -21,8 +22,11 @@ afterEach(() => {
 });
 
 function setup(plan: Record<string, unknown> = {}, { signedIn = true, signInTimeoutMs = 5_000 } = {}) {
-  const command = path.join(directory, 'codex');
-  fs.writeFileSync(command, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`, { mode: 0o755 });
+  const command = path.join(directory, windows ? 'codex.cmd' : 'codex');
+  const launcher = windows
+    ? `@echo off\r\n"${process.execPath}" "${FAKE}" %*\r\n`
+    : `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`;
+  fs.writeFileSync(command, launcher, { mode: 0o755 });
   const setPlan = (next: Record<string, unknown>) => fs.writeFileSync(path.join(directory, 'plan.json'), JSON.stringify(next));
   setPlan(plan);
   if (signedIn) fs.writeFileSync(path.join(directory, 'signed-in'), '');
@@ -201,12 +205,14 @@ describe('a Codex reply', () => {
   });
 
   it('is ended at once when LumaCast quits', async () => {
-    const { app, sent, allGone } = setup({ child: true, stubborn: true });
+    const { app, sent, log, allGone } = setup({ child: true, stubborn: true });
     const reply = collect(app);
     await vi.waitFor(() => expect(sent('turn/start')).toBeDefined(), { timeout: 5_000 });
     app.dispose();
+    const cwd = log()[0]!.cwd as string;
     await reply;
     await allGone();
+    await vi.waitFor(() => expect(fs.existsSync(cwd)).toBe(false), { timeout: 3_000 });
     expect(await collect(app)).toEqual([{ type: 'error', code: 'provider', message: 'LumaCast is closing.' }]);
   });
 
@@ -249,7 +255,7 @@ describe('finding a command', () => {
   const options = { shellVariables: ['CODEX_HOME'], withheldVariables: ['OPENAI_API_KEY'] };
   const command = (dir: string) => {
     fs.mkdirSync(path.join(directory, dir), { recursive: true });
-    const file = path.join(directory, dir, 'fake-tool');
+    const file = path.join(directory, dir, windows ? 'fake-tool.cmd' : 'fake-tool');
     fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 });
     return file;
   };
@@ -259,7 +265,19 @@ describe('finding a command', () => {
     return file;
   };
 
-  it('looks where the login shell does when LumaCast has a bare PATH, asking it once', async () => {
+  it.runIf(windows)('finds npm commands in AppData without asking a login shell', async () => {
+    vi.stubEnv('PATH', '');
+    vi.stubEnv('APPDATA', directory);
+    vi.stubEnv('OPENAI_API_KEY', 'must-not-be-billed');
+    const file = command('npm');
+    const found = await new AppCommandFinder('fake-tool', { ...options, home: directory, shell: shell('exit 1') }).find();
+    expect(found?.file).toBe(file);
+    expect(found?.env.PATH?.split(path.delimiter)[0]).toBe(path.dirname(file));
+    expect(found?.env).not.toHaveProperty('OPENAI_API_KEY');
+    expect(fs.existsSync(path.join(directory, 'asked'))).toBe(false);
+  });
+
+  it.skipIf(windows)('looks where the login shell does when LumaCast has a bare PATH, asking it once', async () => {
     const file = command('from-shell');
     vi.stubEnv('PATH', '/usr/bin:/bin');
     vi.stubEnv('OPENAI_API_KEY', 'must-not-be-billed');
@@ -273,11 +291,13 @@ describe('finding a command', () => {
   });
 
   it('falls back to the usual folders, and never runs one from a relative PATH entry', async () => {
-    vi.stubEnv('PATH', `.:${path.relative(process.cwd(), directory)}`);
+    // A Windows temp directory can be on another drive, making path.relative absolute.
+    const relative = path.relative(process.cwd(), directory);
+    vi.stubEnv('PATH', ['.', path.isAbsolute(relative) ? 'relative-bin' : relative].join(path.delimiter));
     command('.');
     const finder = new AppCommandFinder('fake-tool', { ...options, home: directory, shell: shell('exit 1') });
     expect(await finder.find()).toBeNull();
-    const file = command('.npm-global/bin');
+    const file = command('.bun/bin');
     expect((await finder.find())?.file).toBe(file);
   });
 

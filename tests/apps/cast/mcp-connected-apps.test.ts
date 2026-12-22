@@ -117,7 +117,9 @@ describe('the key outside apps share', () => {
     );
     const written = fs.readdirSync(directory).map((name) => fs.readFileSync(path.join(directory, name), 'utf-8')).join('\n');
     expect(written).not.toContain(key);
-    expect(fs.statSync(path.join(directory, 'mcp-key.json')).mode & 0o777).toBe(0o600);
+    const keyFile = fs.statSync(path.join(directory, 'mcp-key.json'));
+    expect(keyFile.isFile()).toBe(true);
+    if (process.platform !== 'win32') expect(keyFile.mode & 0o777).toBe(0o600);
   });
 
   it('lets an app in until it is reset, then cuts it off and cancels what it was doing', async () => {
