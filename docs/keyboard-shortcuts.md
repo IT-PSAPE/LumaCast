@@ -29,7 +29,7 @@ On Windows and Linux, open **Application menu** at the top left for File, Edit, 
 
 | Keys | Action |
 | --- | --- |
-| Mod+, · Mod+/ · Mod+K | Settings · Shortcuts · Command palette |
+| Mod+, · Mod+/ · Mod+K · Mod+J | Settings · Shortcuts · Command palette · Assistant |
 | Mod+1 through Mod+7 | Show · Stream · Edit · Themes · Overlay · Stage · Automations |
 | F6 / Shift+F6 | Next / previous visible panel |
 | Tab / Shift+Tab | Next / previous control |
@@ -97,4 +97,4 @@ Source copy and paste stay within Stream. Cut is limited to reversible Preview s
 - **Dividers** — Axis arrows resize. Shift moves faster. Home / End jump to limits. Enter toggles collapsible panes.
 - **Automations** — When idle, A adds a step, T focuses the trigger, F fits the flow, Mod+D duplicates and Delete / Backspace removes eligible steps or paths. Run is explicit.
 - **Palette** — ↑ / ↓ choose, Enter opens and Esc closes. Use Play, Apply or Run for live effects.
-- **Assistant** — Enter sends, Shift+Enter adds a line and Esc stops generation or denies a pending request. Focus Allow and activate it separately to grant permission.
+- **Assistant** — Mod+J opens and closes the chat, also while typing in it. Enter sends, Shift+Enter adds a line and Esc stops the reply. A request waits under its step for Block, Always Allow or Allow Once; focus one and press it to answer.

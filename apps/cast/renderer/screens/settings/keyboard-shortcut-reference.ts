@@ -30,7 +30,8 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
   return [
     { title: 'Navigation', scope: 'Anywhere in LumaCast', rows: [
       command('openSettings', 'Open Settings'), command('openShortcuts', 'Open Shortcuts'),
-      command('openCommandPalette', 'Open command palette'), command('focusNextPanel', 'Cycle panel focus'),
+      command('openCommandPalette', 'Open command palette'), command('toggleAssistant', 'Open or close Assistant'),
+      command('focusNextPanel', 'Cycle panel focus'),
       row('Move between controls', 'Tab / Shift+Tab'),
       ...['Show', 'Stream', 'Edit', 'Themes', 'Overlay', 'Stage', 'Automations'].map((page, index) =>
         row(`Open ${page}`, `Mod+${index + 1}`)),

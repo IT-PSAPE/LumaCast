@@ -28,6 +28,7 @@ const fixture = vi.hoisted(() => {
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => ({ setStatusText: fixture.status, undo: fixture.globalUndo, redo: fixture.globalRedo }) }));
 vi.mock('@renderer/contexts/slide-context', () => ({ useSlides: () => fixture.slides }));
 vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => fixture.elements }));
+vi.mock('@renderer/features/agent', () => ({ useAgentChat: () => ({ state: { open: false }, actions: { toggle: vi.fn() } }) }));
 vi.mock('@renderer/features/items', () => ({ useDeckBrowser: () => ({ setSlideBrowserMode: fixture.view }) }));
 vi.mock('@renderer/hooks/use-clear-all-output', () => ({ useClearAllOutput: () => fixture.clear }));
 vi.mock('@renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({ open: fixture.palette }) }));

@@ -3,6 +3,7 @@ import { SHORTCUTS, WORKBENCH_SHORTCUT_MODES, hasPrimaryModifier, matchesShortcu
 import { useCast } from '../contexts/app-context';
 import { useSlides } from '../contexts/slide-context';
 import { useElements } from '../contexts/canvas/canvas-context';
+import { useAgentChat } from '../features/agent';
 import { useDeckBrowser } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
@@ -28,6 +29,8 @@ function isExcludedTarget(target: HTMLElement | null): boolean {
   return target.closest('[data-shortcuts-scope="ignore"]') !== null;
 }
 
+const TOGGLE_ASSISTANT = SHORTCUTS.find((definition) => definition.id === 'toggleAssistant')!;
+
 export function useKeyboardShortcuts(): void {
   const nudgeBatchRef = useRef<{ key: string; id: string } | null>(null);
   const { setStatusText, undo: globalUndoAction, redo: globalRedoAction } = useCast();
@@ -44,6 +47,10 @@ export function useKeyboardShortcuts(): void {
   const showShortcutsDisabled = workbenchMode === 'stream' || workbenchMode === 'settings' || workbenchMode === 'automation-editor';
   const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
   const clearAllOutput = useClearAllOutput();
+  const { state: { open: assistantOpen }, actions: { toggle: toggleAssistant } } = useAgentChat();
+  // The chat re-renders with every streamed word; the listeners must not.
+  const toggleAssistantRef = useRef(toggleAssistant);
+  toggleAssistantRef.current = toggleAssistant;
 
   useEffect(() => { nudgeBatchRef.current = null; }, [selectedElementId, workbenchMode]);
 
@@ -74,6 +81,13 @@ export function useKeyboardShortcuts(): void {
         || document.querySelector('[data-sortable-dragging]') !== null
         || (isExcludedTarget(target) && !panelFocusKey && !appNavigationKey)
         || controlOwnsShortcutKey(event, target) || overlayStack.stack.length > 0;
+    }
+
+    // The chat is an overlay whose text field usually has focus, so its own key
+    // has to work there and in any other field. A dialog in front still blocks it.
+    function isAssistantKey(event: KeyboardEvent): boolean {
+      return !event.repeat && !event.isComposing && matchesShortcut(event, TOGGLE_ASSISTANT, platform) !== false
+        && overlayStack.stack.length <= (assistantOpen ? 1 : 0);
     }
 
     function claimMenuCommand(event: KeyboardEvent) {
@@ -111,7 +125,7 @@ export function useKeyboardShortcuts(): void {
       // Activation and navigation belong to the focused control. Leave the
       // event untouched for its native default or local keyboard handler, and
       // claim any parallel native-menu accelerator.
-      if (isOwnedKey(event)) return;
+      if (isOwnedKey(event) && !isAssistantKey(event)) return;
 
       if (canvasFocused(event) && !event.repeat && hasPrimaryModifier(event, platform)
         && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
@@ -145,6 +159,7 @@ export function useKeyboardShortcuts(): void {
         },
         openCommandPalette: () => { openCommandPalette(); return true; },
         openSettings: () => { setWorkbenchMode('settings'); return true; },
+        toggleAssistant: () => { toggleAssistantRef.current(); return true; },
         openShortcuts: () => { setSettingsTab('shortcuts'); setWorkbenchMode('settings'); return true; },
         switchWorkbenchMode: (_event, digit) => {
           const mode = WORKBENCH_SHORTCUT_MODES[Number(digit) - 1];
@@ -216,7 +231,7 @@ export function useKeyboardShortcuts(): void {
         const automationHistory = workbenchMode === 'automation-editor' && workspace
           && (def.id === 'globalUndo' || def.id === 'globalRedo');
         if (committed && (def.id === 'undo' || def.id === 'redo')) continue;
-        if (showShortcutsDisabled && !automationHistory && !['openCommandPalette', 'openSettings', 'openShortcuts', 'switchWorkbenchMode', 'focusNextPanel'].includes(def.id)) continue;
+        if (showShortcutsDisabled && !automationHistory && !['openCommandPalette', 'openSettings', 'openShortcuts', 'toggleAssistant', 'switchWorkbenchMode', 'focusNextPanel'].includes(def.id)) continue;
         if (def.context === 'editSlideBrowser' && !canvasFocused(event)) continue;
         if (def.context === 'editWithSelection' && !(canvasFocused(event) && validSelection)) continue;
         if (def.id === 'copySelection' && !validSelection) continue;
@@ -262,5 +277,5 @@ export function useKeyboardShortcuts(): void {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', cancelNudge);
     };
-  }, [workbenchMode, editorMenuOwner, isEditSlideBrowser, isShowMode, showShortcutsDisabled, platform, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette, setSettingsTab, setWorkbenchMode]);
+  }, [workbenchMode, editorMenuOwner, isEditSlideBrowser, isShowMode, showShortcutsDisabled, platform, overlayStack, assistantOpen, slides.length, selectedElementId, effectiveElements, selectElements, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette, setSettingsTab, setWorkbenchMode]);
 }

@@ -48,3 +48,14 @@ it.each(['darwin', 'other'] as const)('matches only the platform Mod for native 
     expect(menuCommandForEvent(keyEvent(key), platform)).toBeNull();
   }
 });
+
+it('opens the assistant with Mod+J only, and no other shortcut answers to it', () => {
+  const answering = (event: KeyboardEvent, platform: 'darwin' | 'other') =>
+    SHORTCUTS.filter((shortcut) => matchesShortcut(event, shortcut, platform) !== false).map((shortcut) => shortcut.id);
+  expect(answering(keyEvent('j', { metaKey: true }), 'darwin')).toEqual(['toggleAssistant']);
+  expect(answering(keyEvent('j', { ctrlKey: true }), 'other')).toEqual(['toggleAssistant']);
+  expect(answering(keyEvent('j', { ctrlKey: true }), 'darwin')).toEqual([]);
+  expect(answering(keyEvent('J', { ctrlKey: true, shiftKey: true }), 'other')).toEqual([]);
+  // The native menu has no command on the same key.
+  expect(menuCommandForEvent(keyEvent('j', { ctrlKey: true }), 'other')).toBeNull();
+});
