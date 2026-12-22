@@ -54,6 +54,19 @@ Cast and Stream keep separate local profiles. Recording tracks carry a
 profile and process identity until the writer releases them. See
 [recording recovery](../apps/stream/README.md#recording-recovery).
 
+## YouTube sign-in
+
+Cast uses a system browser, loopback callback and PKCE. The current Google
+desktop client also requires a secret. Shipping it in an installer would
+expose it to every installation. A [separate token service](../tool/youtube-sign-in/api/token.ts)
+supplies it for code exchange and refresh. The service receives sensitive
+grants in transit and has no token store. Its HTTPS destination is fixed at
+build time. A machine with a runtime credential goes directly to Google.
+
+Channel lookup, broadcasts and revocation stay between the Electron main
+process and Google. The browser reports success after channel lookup and
+encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
+
 ## Video delivery
 
 Show display windows copy completed Konva paints. A Show feed routed

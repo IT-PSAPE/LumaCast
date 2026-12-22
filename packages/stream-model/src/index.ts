@@ -21,3 +21,4 @@ export * from './source-geometry';
 export * from './source-tree';
 export * from './stream-services';
 export * from './youtube-output';
+export * from './youtube-sign-in';
