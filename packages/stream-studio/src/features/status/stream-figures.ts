@@ -10,6 +10,8 @@ export interface StreamFigures {
   droppedPercent: number | undefined;
   /** Frames missed by generated Program captures, across active captures. */
   captureMissedFrames?: number;
+  /** New live-video pictures a second in Program; set only while it shows video. */
+  fps?: number;
   /** Free space where recordings go; set only while recording. */
   diskFreeBytes: number | undefined;
 }
@@ -21,11 +23,12 @@ export interface StreamFiguresInput {
   recordingActive: boolean;
   runtimeStats: StreamRuntimeStats | null;
   captureMissedFrames?: number;
+  fps?: number;
   now: number;
 }
 
 /** Pure mapping from the runtime's stream and recording state to the status-bar figures. */
-export function computeStreamFigures({ streamStatus, streamingStartedAt, frameRate, recordingActive, runtimeStats, captureMissedFrames, now }: StreamFiguresInput): StreamFigures {
+export function computeStreamFigures({ streamStatus, streamingStartedAt, frameRate, recordingActive, runtimeStats, captureMissedFrames, fps, now }: StreamFiguresInput): StreamFigures {
   const live = streamStatus.state === 'live';
   const dropped = live ? streamStatus.droppedFrames ?? 0 : undefined;
   const framesDue = live && streamingStartedAt !== null ? Math.max(0, now - streamingStartedAt) / 1000 * (streamStatus.frameRate ?? frameRate) : 0;
@@ -35,6 +38,7 @@ export function computeStreamFigures({ streamStatus, streamingStartedAt, frameRa
     droppedFrames: dropped,
     droppedPercent: dropped !== undefined && framesDue > 0 ? Math.min(100, dropped / framesDue * 100) : undefined,
     captureMissedFrames: captureMissedFrames || undefined,
+    fps: fps === undefined ? undefined : Math.round(fps),
     diskFreeBytes: typeof disk === 'number' ? disk : undefined,
   };
 }

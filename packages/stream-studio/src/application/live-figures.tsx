@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type RefObject } from 'react';
 import type { StreamAPI, StreamRuntimeStats } from '@lumacast/stream-model';
 import type { useRecording } from '../features/recording';
+import { readPictureRate } from '../canvas/picture-rate';
 import { computeStreamFigures, getProgramCaptureMisses, useRuntimeStats, type StreamFigures } from '../features/status';
 import type { useStreaming } from '../features/streaming';
 import { recordingElapsedTime } from '../output/recording-controls';
@@ -48,6 +49,7 @@ export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, f
     runtimeStats,
     figures: computeStreamFigures({
       captureMissedFrames: getProgramCaptureMisses(programCanvasRef.current).total,
+      fps: readPictureRate(programCanvasRef.current),
       streamStatus,
       streamingStartedAt: streamStatus.outputId ? outputStartedAt[streamStatus.outputId] ?? streamingStartedAt : streamingStartedAt,
       frameRate, recordingActive: recordingStartedAt !== null, runtimeStats, now: clockNow,
@@ -63,7 +65,7 @@ export function useLiveFigures(): LiveFigures {
   return value;
 }
 
-/** Live figures for a status bar: bitrate, dropped frames and free disk space, each `undefined` when it does not apply. */
+/** Live figures for a status bar: bitrate, dropped frames, video frame rate and free disk space, each `undefined` when it does not apply. */
 export function useStreamFigures(): StreamFigures {
   return useLiveFigures().figures;
 }

@@ -8,15 +8,11 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 // stream runtime:
 //  - CPU, memory: polled from main (`getSystemFigures`) every second while the
 //    window is visible.
-//  - Frame rate: the measured draw rate of the renderer, counted in short
-//    requestAnimationFrame bursts so an idle app is not kept awake.
 //  - Network: online or offline.
-// A later slice supplies streaming figures (bitrate, dropped frames) and the
+// Stream supplies its figures (bitrate, dropped frames, video frame rate) and the
 // recording volume's free space through `publishStreamFigures`.
 
 export const SYSTEM_FIGURES_INTERVAL_MS = 1000;
-const FRAME_RATE_INTERVAL_MS = 2000;
-export const FRAME_RATE_BURST_MS = 500;
 
 export interface PublishedStreamFigures {
   /** Outgoing kbps. Present only while streaming. */
@@ -27,6 +23,8 @@ export interface PublishedStreamFigures {
   captureMissedFrames?: number;
   ndiMissedFrames?: number;
   repeatedFrames?: number;
+  /** New live-video pictures a second in Stream Program. */
+  fps?: number;
   /** Free space of the recording volume. Left out of the bar when absent. */
   diskFreeBytes?: number | null;
 }
@@ -65,32 +63,6 @@ export function useStreamSummary(): StreamSummary | null {
   return useStreamSummaryStore((state) => state.summary);
 }
 
-/** Resolves with frames per second counted over one burst of animation frames. */
-export function measureFrameRate(durationMs: number, isCancelled: () => boolean = () => false): Promise<number | null> {
-  return new Promise((resolve) => {
-    let frames = 0;
-    let start: number | null = null;
-    function tick(timestamp: number) {
-      if (isCancelled() || document.visibilityState !== 'visible') {
-        resolve(null);
-        return;
-      }
-      if (start === null) {
-        start = timestamp;
-      } else {
-        frames += 1;
-        const elapsed = timestamp - start;
-        if (elapsed >= durationMs) {
-          resolve(frames / (elapsed / 1000));
-          return;
-        }
-      }
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  });
-}
-
 function useWhileVisible<T>(start: (onValue: (value: T) => void) => () => void, onValue: (value: T) => void): void {
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -126,17 +98,6 @@ function pollSystemFigures(onFigures: (figures: SystemFigures) => void): () => v
   return () => { cancelled = true; window.clearInterval(id); };
 }
 
-function sampleFrameRate(onFps: (fps: number) => void): () => void {
-  let cancelled = false;
-  async function burst() {
-    const fps = await measureFrameRate(FRAME_RATE_BURST_MS, () => cancelled);
-    if (!cancelled && fps !== null) onFps(fps);
-  }
-  void burst();
-  const id = window.setInterval(burst, FRAME_RATE_INTERVAL_MS);
-  return () => { cancelled = true; window.clearInterval(id); };
-}
-
 function useOnline(): boolean {
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -154,12 +115,10 @@ function useOnline(): boolean {
 /** Everything the status bar's `StatusFigures` shows. Figures not measured yet are `undefined`. */
 export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'ndiMissedFrames' | 'repeatedFrames' | 'captureMissedFrames'> {
   const [system, setSystem] = useState<SystemFigures | null>(null);
-  const [fps, setFps] = useState<number | null>(null);
   const online = useOnline();
   const published = usePublishedFigures((state) => state.published);
 
   useWhileVisible(pollSystemFigures, setSystem);
-  useWhileVisible(sampleFrameRate, setFps);
 
   return {
     network: online ? 'online' : 'offline',
@@ -173,6 +132,6 @@ export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFig
     memoryBytes: system?.memoryBytes,
     memoryEstimated: system?.memoryEstimated,
     diskFreeBytes: published?.diskFreeBytes ?? system?.diskFreeBytes,
-    fps,
+    fps: published?.fps,
   };
 }

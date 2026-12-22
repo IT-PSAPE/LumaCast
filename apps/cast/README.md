@@ -105,7 +105,8 @@ Restart Stream NDI after changing the active output format.
 The status bar distinguishes frames missed by a display, a Program
 capture or the Stream NDI sender from frames dropped or repeated by an
 encoder. Repeats can occur when a source is slower than its destination.
-The FPS figure measures the workbench refresh rate. For individual NDI
+The FPS figure counts new video pictures in Stream Program, from its
+fastest video. It is hidden when Program shows no video. For individual NDI
 senders, check **Settings → Observability** for audio queue drops.
 
 Stream mode starts its host on first use and stores its data under

@@ -56,7 +56,7 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
           diskFreeBytes={figures?.diskFreeBytes}
           cpuPercent={runtimeStats?.cpuPercent}
           memoryBytes={runtimeStats ? runtimeStats.memoryMb * MEGABYTE : undefined}
-          fps={output.frameRate}
+          fps={figures?.fps}
         />
       </StatusBar.End>
     </StatusBar>
