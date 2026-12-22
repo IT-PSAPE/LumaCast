@@ -763,8 +763,8 @@ describe('a host whose program was stopped and goes on', () => {
       const deadline = Date.now() + ms + 1_500;
       let edited: TestNode | undefined;
       while (Date.now() < deadline) {
-        const next = wasTakenOver();
-        if (next && !edited) {
+        const next = !edited && wasTakenOver();
+        if (next) {
           edited = next;
           next.project.add('b', 'Newest');
         }
@@ -782,12 +782,13 @@ describe('a host whose program was stopped and goes on', () => {
     }
   }
 
-  it.each([1, 2])('leaves the session with the member that took over, whenever it comes back (%i others)', async (others) => {
-    const hosts = await Promise.all([100, 500, 850, 900, 950, 1_000, 1_100, 2_500].flatMap((ms) => [
-      stopped(others, ms, 'timers'), stopped(others, ms, 'network'),
-    ]));
-    expect(hosts[0]).toBe('Ana');
-    expect(hosts.slice(-2)).toEqual(['Ben', 'Ben']);
+  // Sixteen networks on one event loop can stall the other members' heartbeats as well as Ana's.
+  describe.each([1, 2])('with %i other members', (others) => {
+    it.each([100, 500, 850, 900, 950, 1_000, 1_100, 2_500])('keeps the host that took over during a %i ms pause', async (ms) => {
+      const hosts = await Promise.all([stopped(others, ms, 'timers'), stopped(others, ms, 'network')]);
+      if (ms === 100) expect(hosts).toEqual(['Ana', 'Ana']);
+      if (ms === 2_500) expect(hosts).toEqual(['Ben', 'Ben']);
+    });
   });
 
   it('does not collect the members again from somebody who is still taking over', async () => {
