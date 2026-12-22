@@ -1,5 +1,6 @@
 import type { AssistantPart, ProviderAdapterOptions, ProviderChatRequest, ProviderMessage, ProviderStopReason, ProviderStreamEvent } from './types';
 import { withRequestTimeout } from './request-timeout';
+import { errorCodeFromBody, isConnectionError } from './sdk-shared';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 
@@ -150,7 +151,7 @@ export class GoogleGeminiAdapter {
     const timeout = withRequestTimeout(request.signal, this.requestTimeoutMs);
     const failure = (error: unknown, fallback: 'network' | 'provider'): ProviderStreamEvent => ({
       type: 'error',
-      code: request.signal.aborted ? 'aborted' : timeout.didTimeout() ? 'network' : fallback,
+      code: request.signal.aborted ? 'aborted' : timeout.didTimeout() || isConnectionError(error) ? 'network' : fallback,
       message: timeout.didTimeout() ? `Request timed out after ${this.requestTimeoutMs}ms` : error instanceof Error ? error.message : String(error),
     });
     try {
@@ -173,7 +174,8 @@ export class GoogleGeminiAdapter {
     if (!response.ok) {
       try {
         const message = await response.text();
-        yield { type: 'error', code: errorCodeForStatus(response.status), message: message || response.statusText || `HTTP ${response.status}` };
+        const code = errorCodeFromBody(response.status, message) ?? errorCodeForStatus(response.status);
+        yield { type: 'error', code, message: message || response.statusText || `HTTP ${response.status}` };
       } catch (error) {
         yield failure(error, 'provider');
       } finally {

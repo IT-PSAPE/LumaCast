@@ -5,11 +5,12 @@ import { ProviderError } from '../../../apps/cast/main/agent/providers/types';
 
 class AbortError extends Error {}
 class AuthError extends Error {}
+class DeniedError extends Error {}
 class RateError extends Error {}
 class MissingError extends Error {}
 class ConnectionError extends Error {}
 const sdk = {
-  APIUserAbortError: AbortError, AuthenticationError: AuthError, RateLimitError: RateError,
+  APIUserAbortError: AbortError, AuthenticationError: AuthError, PermissionDeniedError: DeniedError, RateLimitError: RateError,
   NotFoundError: MissingError, APIConnectionError: ConnectionError,
 };
 
@@ -68,7 +69,7 @@ describe('Provider timeouts', () => {
 describe('Provider SDK error and argument mapping', () => {
   it('classifies typed, named, provider and unknown failures', () => {
     const cases = [
-      [new AbortError('abort'), 'aborted'], [new AuthError('auth'), 'auth'],
+      [new AbortError('abort'), 'aborted'], [new AuthError('auth'), 'auth'], [new DeniedError('no access'), 'auth'],
       [new RateError('rate'), 'rate_limit'], [new MissingError('missing'), 'invalid_model'],
       [new ConnectionError('offline'), 'network'], [new ProviderError('rate_limit', 'busy'), 'rate_limit'],
       [new DOMException('cancelled', 'AbortError'), 'aborted'], [new Error('unexpected'), 'provider'], ['oops', 'provider'],

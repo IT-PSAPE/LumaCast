@@ -2,7 +2,6 @@ import type { Id } from '@lumacast/kernel';
 import { createDefaultAgentConfig, toolNameForAction, type AgentMessage, type AgentThread, type AgentThreadEvent } from '@lumacast/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentRuntime } from '../../../apps/cast/main/agent/agent-runtime';
-import { SessionGrants } from '../../../apps/cast/main/agent/permission-policy';
 import { AnthropicAdapter } from '../../../apps/cast/main/agent/providers/anthropic-adapter';
 import { GoogleGeminiAdapter } from '../../../apps/cast/main/agent/providers/google-gemini-adapter';
 import { OpenAiCompatibleAdapter } from '../../../apps/cast/main/agent/providers/openai-compatible-adapter';
@@ -57,7 +56,6 @@ async function runTurn(kind: string, success: boolean) {
   const config = createDefaultAgentConfig();
   config.provider = 'opencode';
   config.model = 'test-model';
-  config.inApp.matrix.read = 'auto';
   const thread: AgentThread = {
     id: threadId, title: 'Test', createdAt: '', updatedAt: '', messageCount: 0,
     provider: null, model: null, messages: [],
@@ -70,8 +68,10 @@ async function runTurn(kind: string, success: boolean) {
   let finish!: () => void;
   const finished = new Promise<void>((resolve) => { finish = resolve; });
   const runtime = new AgentRuntime({
-    configStore: { load: () => config },
-    credentialStore: { getKey: () => 'test-key' },
+    configStore: { load: () => config, setPermissions: () => config },
+    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {} },
+    attachments: { get: () => [], discard: () => {} },
+    openChatSession: async () => { throw new Error('Not used with a key'); },
     threadStore: {
       get: () => thread,
       appendMessage: (_id, message: Omit<AgentMessage, 'id' | 'createdAt'>) => {
@@ -84,6 +84,7 @@ async function runTurn(kind: string, success: boolean) {
         Object.assign(message, patch);
         return message;
       },
+      removeMessagesAfter: () => {},
     },
     broker: { request, beginBatch, endBatch: () => {} },
     createAdapter: () => ({
@@ -95,7 +96,6 @@ async function runTurn(kind: string, success: boolean) {
         })();
       },
     }),
-    grants: new SessionGrants(),
     emit: (event) => {
       events.push(event);
       if (event.type === 'run_finished') finish();

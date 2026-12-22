@@ -12,7 +12,12 @@ interface StoredCredentialsFile {
   keys: Partial<Record<AgentProviderId, string>>;
   /** Last 4 characters of each key, stored in plaintext so Settings can show them without decrypting. Absent in files written before hints were persisted. */
   hints?: Partial<Record<AgentProviderId, string>>;
+  /** Keys the provider refused when they were last used. Absent in older files. */
+  rejected?: Partial<Record<AgentProviderId, boolean>>;
 }
+
+/** What is known about each stored key without decrypting it. */
+type AgentStoredKeyStatus = Pick<AgentCredentialStatus, 'provider' | 'hasKey' | 'keyHint' | 'keyRejected'>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -26,8 +31,9 @@ function isStoredCredentialsFile(value: unknown): value is StoredCredentialsFile
     return (AGENT_PROVIDER_IDS as readonly string[]).includes(provider) && typeof encoded === 'string';
   });
   if (!keysValid) return false;
-  if (value.hints === undefined) return true;
-  return isRecord(value.hints) && Object.values(value.hints).every((hint) => typeof hint === 'string');
+  const recordOf = (field: unknown, type: 'string' | 'boolean') =>
+    field === undefined || (isRecord(field) && Object.values(field).every((entry) => typeof entry === type));
+  return recordOf(value.hints, 'string') && recordOf(value.rejected, 'boolean');
 }
 
 /** The subset of Electron's `safeStorage` this store needs, so tests can inject a fake instead of the real OS keychain. */
@@ -71,6 +77,7 @@ export class AgentCredentialStore {
     const encrypted = this.safeStorage.encryptString(apiKey);
     file.keys[provider] = encrypted.toString('base64');
     file.hints = { ...file.hints, [provider]: apiKey.slice(-4) };
+    if (file.rejected) delete file.rejected[provider];
     this.writeFile(file);
   }
 
@@ -99,15 +106,29 @@ export class AgentCredentialStore {
     if (!(provider in file.keys) && !file.hints?.[provider]) return;
     delete file.keys[provider];
     if (file.hints) delete file.hints[provider];
+    if (file.rejected) delete file.rejected[provider];
+    this.writeFile(file);
+  }
+
+  /**
+   * Remembers whether the provider accepted a key. A result for a key that has
+   * since been replaced says nothing about the one that is stored now.
+   */
+  setKeyRejected(provider: AgentProviderId, apiKey: string, rejected: boolean): void {
+    if ((this.readFile().rejected?.[provider] ?? false) === rejected) return;
+    if (this.getKey(provider) !== apiKey) return;
+    // Read again: `getKey` can write the hint of an older file.
+    const file = this.readFile();
+    file.rejected = { ...file.rejected, [provider]: rejected };
     this.writeFile(file);
   }
 
   /** Reads only the file: never decrypts, so it cannot trigger a Keychain prompt. `keyHint` is null only for a key saved before hints were persisted, until it is next used. */
-  status(): AgentCredentialStatus[] {
+  status(): AgentStoredKeyStatus[] {
     const file = this.readFile();
     return AGENT_PROVIDER_IDS.map((provider) => {
-      if (!file.keys[provider]) return { provider, hasKey: false, keyHint: null };
-      return { provider, hasKey: true, keyHint: file.hints?.[provider] ?? null };
+      if (!file.keys[provider]) return { provider, hasKey: false, keyHint: null, keyRejected: false };
+      return { provider, hasKey: true, keyHint: file.hints?.[provider] ?? null, keyRejected: file.rejected?.[provider] ?? false };
     });
   }
 

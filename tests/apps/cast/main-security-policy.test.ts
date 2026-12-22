@@ -32,6 +32,7 @@ import {
   fetchLocalFileResponse, getDevServerUrl, isApprovedExternalUrl, isTrustedWebContentsUrl,
   resolveTrustedCastMediaRequest,
 } from '../../../apps/cast/main/security';
+import { PROVIDER_COPY } from '../../../apps/cast/renderer/screens/settings/assistant/provider-copy';
 import { managedMediaRegistry, managedMediaUrl } from '../../../apps/cast/main/media-capability';
 import { createNdiGpuWebPreferences, createWorkbenchWebPreferences } from '../../../apps/cast/main/web-preferences';
 
@@ -71,6 +72,11 @@ describe('renderer trust', () => {
     }
     expect(describeUrlSchemeForLogging('file:///private/key')).toBe('file:');
     expect(describeUrlSchemeForLogging('invalid')).toBe('unparseable');
+  });
+
+  it('opens the page where each assistant provider gives out keys', () => {
+    const pages = PROVIDER_COPY.flatMap((provider) => (provider.keyPage ? [provider.keyPage.url] : []));
+    expect(pages.filter((url) => !isApprovedExternalUrl(url))).toEqual([]);
   });
 
   it('requires a live window, its actual contents, and its trusted main frame', () => {

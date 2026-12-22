@@ -126,6 +126,14 @@ const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [
   // Renderer "Get NDI Tools" action shown when the NDI runtime cannot be loaded
   // (features/playback/ndi-outputs-gate.tsx).
   'https://ndi.video',
+  // "Get a key from…" in Settings › Assistant, one per provider
+  // (renderer/screens/settings/assistant/provider-copy.ts).
+  'https://platform.claude.com',
+  'https://platform.openai.com',
+  'https://aistudio.google.com',
+  'https://opencode.ai',
+  'https://console.groq.com',
+  'https://openrouter.ai',
 ];
 
 // Matched by origin (scheme + host + port), not by full URL: approving an

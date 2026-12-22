@@ -167,10 +167,14 @@ export class OpenAiResponsesAdapter {
             return;
           }
           case 'error':
-            yield { type: 'error', code: 'provider', message: event.message };
+            yield { type: 'error', code: event.code === 'rate_limit_exceeded' ? 'rate_limit' : 'provider', message: event.message };
             return;
           case 'response.failed':
-            yield { type: 'error', code: 'provider', message: event.response.error?.message ?? 'OpenCode Zen response failed' };
+            yield {
+              type: 'error',
+              code: event.response.error?.code === 'rate_limit_exceeded' ? 'rate_limit' : 'provider',
+              message: event.response.error?.message ?? 'OpenCode Zen response failed',
+            };
             return;
           default:
             break;
