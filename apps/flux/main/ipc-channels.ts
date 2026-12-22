@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   agentSettings: 'agent-settings',
   updateAgentSettings: 'update-agent-settings',
   recoveryNotice: 'recovery-notice',
+  showApplicationMenu: 'show-application-menu',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

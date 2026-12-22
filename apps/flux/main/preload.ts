@@ -37,6 +37,7 @@ const api: DesktopAPI = {
     ipcRenderer.on(MENU_COMMAND_CHANNEL, handler);
     return () => ipcRenderer.removeListener(MENU_COMMAND_CHANNEL, handler);
   },
+  showApplicationMenu: (x, y) => ipcRenderer.invoke(IPC_CHANNELS.showApplicationMenu, x, y),
   settings: () => ipcRenderer.invoke(IPC_CHANNELS.agentSettings),
   updateSettings: (enabled, roots) => ipcRenderer.invoke(IPC_CHANNELS.updateAgentSettings, enabled, roots),
   takeRecoveryNotice: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryNotice),

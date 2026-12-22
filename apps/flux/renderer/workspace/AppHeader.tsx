@@ -1,5 +1,5 @@
 import { Robot, DownloadSimple, SquaresFour, Image as ImageIcon, SlidersHorizontal } from '@phosphor-icons/react';
-import { Button, SegmentedControl, WindowChrome } from "@lumacast/ui";
+import { ApplicationMenuButton, Button, SegmentedControl, WindowChrome } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 
@@ -12,6 +12,7 @@ export function AppHeader() {
   return (
     <WindowChrome>
       <WindowChrome.Start draggable>
+        <ApplicationMenuButton onOpen={(x, y) => window.lumaflux.showApplicationMenu(x, y)} />
         <SlidersHorizontal size={16} className="text-brand" />
         <WindowChrome.Title>Lumaflux</WindowChrome.Title>
       </WindowChrome.Start>

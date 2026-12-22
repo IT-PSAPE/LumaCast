@@ -28,7 +28,7 @@ import { LUMAFLUX_SCHEME, LUMAFLUX_SCHEME_PRIVILEGES, createLumafluxProtocol, TH
 import { PreviewStore } from './preview-store';
 import { denyAllPermissions } from './permissions';
 import { throttle } from './throttle';
-import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
+import { isTrustedRendererUrl, popupApplicationMenu, resolveDevServerOrigin } from '@lumacast/desktop';
 
 // The `lumaflux:` scheme serves thumbnails and viewer previews to <img>
 // elements. Privileges cannot be granted after `app.whenReady()`.
@@ -199,6 +199,9 @@ if (!app.requestSingleInstanceLock()) {
             restoredNotice = null;
             return notice;
           },
+        },
+        showApplicationMenu: async (x, y) => {
+          if (window) await popupApplicationMenu(window, x, y);
         },
         agent: { state: () => settings.state(), update: (enabled, roots) => settings.update(enabled, roots) },
         dialogs: {
