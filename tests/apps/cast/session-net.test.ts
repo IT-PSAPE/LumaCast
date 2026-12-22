@@ -52,6 +52,15 @@ async function trio(roles: { ben?: ('show' | 'stream' | 'automation')[] } = {}):
 }
 
 describe('joining a session', () => {
+  it('keeps the host and joiner reachable when their preferred port is taken', async () => {
+    const other = await host(await network.node('Other'));
+    const ana = await host(await network.node('Ana', { port: other.port }));
+    const ben = await join(await network.node('Ben', { port: other.port }), ana);
+    await until('both members can host', () => ben.active.roster.members.every((member) => member.canHost));
+    expect(new Set([other.port, ana.port, ben.port]).size).toBe(3);
+    expect(follows(ben, ana)).toBe(true);
+  });
+
   it('shows the same code on both screens, copies the project and grants the chosen roles', async () => {
     const [ana, ben] = [await network.node('Ana'), await network.node('Ben')];
     ana.project.library = { ...ana.project.library, playlists: [row('a', 'Songs')] };

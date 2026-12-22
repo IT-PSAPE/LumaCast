@@ -59,6 +59,7 @@ export interface NodeServerOptions {
   sessionId: string;
   bindAddress: string;
   port: number;
+  onPortChange?(port: number): void;
   maxUploadBytes: number;
   /** How often another machine asks again. */
   retryMs: number;
@@ -157,6 +158,7 @@ export class NodeServer {
     }
     this.boundPort = (this.server.address() as AddressInfo).port;
     this.server.on('error', () => undefined);
+    this.options.onPortChange?.(this.boundPort);
   }
 
   private bind(port: number): Promise<void> {
@@ -172,6 +174,7 @@ export class NodeServer {
   async close(): Promise<void> {
     if (!this.server.listening) return;
     const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
+    this.options.onPortChange?.(0);
     for (const socket of this.sockets) socket.destroy();
     await closed;
   }

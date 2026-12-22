@@ -439,6 +439,7 @@ class LocalSessionService implements SessionService {
       identity, sessionId, maxUploadBytes, retryMs: timing.retryMs,
       bindAddress: options.bindAddress ?? '0.0.0.0',
       port: options.port ?? SESSION_PORT,
+      onPortChange: options.onPortChange,
       now: () => clock.now(),
       sessionNow: () => sessionNow(node),
       rosterKey: (id) => {

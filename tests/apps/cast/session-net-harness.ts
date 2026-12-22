@@ -226,14 +226,6 @@ export interface TestNode {
   payloads<K extends keyof SessionEventPayloads>(event: K): SessionEventPayloads[K][];
 }
 
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 /** Several machines in one process, with cables that can be pulled. */
 export class TestNetwork {
   readonly nodes: TestNode[] = [];
@@ -249,8 +241,7 @@ export class TestNetwork {
   /** Everything ever announced, for replaying. */
   readonly beacons: { from: TestNode; data: Uint8Array }[] = [];
 
-  async node(name: string, options: { broadcasting?: () => boolean; timing?: Partial<SessionTiming>; maxUploadBytes?: number; clockOffsetMs?: number } = {}): Promise<TestNode> {
-    const port = await freePort();
+  async node(name: string, options: { broadcasting?: () => boolean; timing?: Partial<SessionTiming>; maxUploadBytes?: number; clockOffsetMs?: number; port?: number } = {}): Promise<TestNode> {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'session-net-'));
     const project = new FakeProject(directory);
     const events: SessionEvent[] = [];
@@ -264,8 +255,15 @@ export class TestNetwork {
       },
       close: () => { this.receivers.delete(node); },
     };
+    // Let the OS allocate the first port atomically. Like the app, prefer the same endpoint on restart.
+    let preferredPort = options.port ?? 0;
     const service = createSessionService({
-      userDataPath: directory, project, discovery, port, bindAddress: '127.0.0.1',
+      userDataPath: directory, project, discovery, bindAddress: '127.0.0.1',
+      get port() { return preferredPort; },
+      onPortChange: (port) => {
+        node.port = port;
+        if (port) preferredPort = port;
+      },
       onEvent: (event, payload) => { events.push({ event, payload } as SessionEvent); },
       isBroadcasting: options.broadcasting ?? (() => false),
       localAddresses: () => ['127.0.0.1'],
@@ -279,7 +277,7 @@ export class TestNetwork {
       ...(options.maxUploadBytes === undefined ? {} : { maxUploadBytes: options.maxUploadBytes }),
     });
     const node: TestNode = {
-      name, port, directory, service, project, events,
+      name, port: 0, directory, service, project, events,
       get state() { return service.getState(); },
       get active() {
         const state = service.getState();

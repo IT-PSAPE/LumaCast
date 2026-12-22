@@ -94,6 +94,8 @@ export interface SessionServiceOptions {
   bindAddress?: string;
   /** Tried first; an ephemeral port is used when it is taken. */
   port?: number;
+  /** Route test connections to the port actually bound, or zero once closed. */
+  onPortChange?(port: number): void;
   localAddresses?(): string[];
   /** Opens every outgoing connection. */
   connect?(port: number, address: string): net.Socket;
