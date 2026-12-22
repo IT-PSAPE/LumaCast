@@ -30,6 +30,8 @@ export class ProjectRouter {
   readonly background: PersistenceServiceLike;
   /** What the main window shows. Calls that say nothing about their caller are held to it. */
   windowProject: () => PersistenceServiceLike | null = () => null;
+  /** Stop work requested for the previous database, including approvals still on screen. */
+  onProjectChange?: () => void;
   readonly #library: ActiveProject;
   readonly #callers = new AsyncLocalStorage<ProjectCaller>();
   #active: ActiveProject | null;
@@ -57,13 +59,17 @@ export class ProjectRouter {
 
   /** Without a project, back to this machine's own library. */
   activate(project: ActiveProject | null): void {
+    const previous = this.#active;
     this.#active = project ?? this.#library;
+    if (previous?.base !== this.#active.base) this.onProjectChange?.();
     for (const resolve of this.#waiting.splice(0)) resolve();
   }
 
   /** Until the next `activate`, no project is open. */
   close(): void {
+    if (!this.#active) return;
     this.#active = null;
+    this.onProjectChange?.();
   }
 
   async whenOpen(): Promise<void> {

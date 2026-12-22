@@ -267,5 +267,10 @@ export function createAgentHandlers(ctx: IpcContext) {
     },
     agentResetMcpKey: () => mcp.resetKey(),
   });
-  return { handlers, dispose };
+  function cancelProjectWork(): void {
+    runtime.stopAll();
+    mcp.cancelProjectCalls();
+  }
+
+  return { handlers, dispose, cancelProjectWork };
 }

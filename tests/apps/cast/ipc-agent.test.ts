@@ -23,6 +23,7 @@ vi.mock('../../../apps/cast/main/agent/agent-runtime', () => ({
 vi.mock('../../../apps/cast/main/mcp/mcp-service-proxy', () => ({
   McpService: class {
     start = vi.fn(async () => {});
+    cancelProjectCalls = vi.fn();
     stop = vi.fn(async () => {});
     setEnabled = vi.fn(async (enabled: boolean) => ({ enabled }));
     resetKey = vi.fn(async () => ({ reset: true }));
@@ -82,6 +83,7 @@ function setup() {
   const agent = createAgentHandlers(ctx);
   const runtime = getAgentRuntime() as unknown as { deps: AgentRuntimeDeps; stopAll: ReturnType<typeof vi.fn>; stopGeneration: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn>; retryMessage: ReturnType<typeof vi.fn>; stopAndSettle: ReturnType<typeof vi.fn> };
   const mcp = getAgentMcpService() as unknown as {
+    cancelProjectCalls: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; setEnabled: ReturnType<typeof vi.fn>;
     resetKey: ReturnType<typeof vi.fn>; openChatSession: ReturnType<typeof vi.fn>; emitStatus: (value: unknown) => void;
   };
@@ -91,6 +93,14 @@ function setup() {
 const event = {} as never;
 
 describe('agent IPC', () => {
+  it('cancels current replies and approvals without shutting down connected apps on a project change', () => {
+    const { cancelProjectWork, runtime, mcp } = setup();
+    cancelProjectWork();
+    expect(runtime.stopAll).toHaveBeenCalledOnce();
+    expect(mcp.cancelProjectCalls).toHaveBeenCalledOnce();
+    expect(mcp.stop).not.toHaveBeenCalled();
+  });
+
   it('stores threads and validates requests before starting or stopping a run', async () => {
     const { handlers, runtime, dispose } = setup();
     const thread = await handlers.agentCreateThread(event, { title: ' Sermon ', provider: null, model: null });

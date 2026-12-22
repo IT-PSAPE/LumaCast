@@ -285,6 +285,11 @@ export class McpService {
     await this.syncHost();
   }
 
+  /** A pending answer cannot authorise work in a different project. Keep the connections open. */
+  cancelProjectCalls(): void {
+    for (const call of this.pendingCalls.values()) call.controller.abort();
+  }
+
   /** Stops everything, chat sessions included, for shutdown. */
   stop(): Promise<void> {
     this.servingApps = false;

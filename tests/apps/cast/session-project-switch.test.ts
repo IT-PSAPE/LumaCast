@@ -89,6 +89,33 @@ describe('joining', () => {
 });
 
 describe('leaving', () => {
+  it('cancels project work when joining, closing and returning to the library', async () => {
+    const { here, project, open, onEvent } = await guest();
+    const change = vi.fn();
+    here.router.onProjectChange = change;
+    await open();
+    expect(change).toHaveBeenCalledOnce();
+    await project.close({ keep: false });
+    expect(change).toHaveBeenCalledTimes(2);
+    onEvent('state', SESSION_OFF);
+    expect(change).toHaveBeenCalledTimes(3);
+  });
+
+  it('reopens the library even if removing the closed copy fails', async () => {
+    const { project, onEvent, here, window } = await inSession();
+    const remove = vi.spyOn(fs.promises, 'rm').mockRejectedValueOnce(new Error('Cannot remove the session copy'));
+    try {
+      await expect(project.close({ keep: false })).rejects.toThrow('Cannot remove the session copy');
+    } finally {
+      remove.mockRestore();
+    }
+    expect(here.router.isOpen).toBe(false);
+    onEvent('state', SESSION_OFF);
+    expect(here.router.isLibrary).toBe(true);
+    window.hear();
+    await window.call('getSnapshot');
+  });
+
   it('opens the library only as the window is told, and takes its writes only once it has read it', async () => {
     const { here, project, onEvent, window, rename, own } = await inSession();
     const outcomes: string[] = [];

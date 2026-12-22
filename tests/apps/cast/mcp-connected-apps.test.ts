@@ -235,6 +235,7 @@ describe('asking the person in their own app', () => {
   });
 
   it.each<[string, () => unknown]>([
+    ['the project changes', () => service.cancelProjectCalls()],
     ['the action is blocked', () => configStore.setPermissions('apps', { 'playlist.create': 'deny' })],
     ['apps are turned off', () => service.setEnabled(false)],
     ['the key is reset', () => service.resetKey()],

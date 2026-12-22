@@ -192,9 +192,13 @@ export class SessionProject implements SessionProjectPort {
     return this.#transition(async () => {
       const { router, isShown } = this.#options;
       if (router.isLibrary) return;
-      if (router.isOpen) await this.#closeProject(keep);
-      this.#closed = true;
-      if (!isShown()) this.openLibrary();
+      try {
+        if (router.isOpen) await this.#closeProject(keep);
+      } finally {
+        // Once detached, a failure putting away the copy must not strand library readers.
+        this.#closed = !router.isOpen;
+        if (!isShown()) this.openLibrary();
+      }
     });
   }
 

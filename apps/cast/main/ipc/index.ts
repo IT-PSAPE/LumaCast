@@ -221,6 +221,7 @@ export const registerIpcHandlers = (
     });
   }
   const agent = createAgentHandlers(ctx);
+  router.onProjectChange = agent.cancelProjectWork;
   disposeAgent = agent.dispose;
   // Every operation is authored in exactly one domain module. Assigning the
   // merged object to `RpcHandlerMap` is where the compile-time completeness
