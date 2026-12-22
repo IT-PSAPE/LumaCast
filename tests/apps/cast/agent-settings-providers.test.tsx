@@ -42,9 +42,10 @@ async function mount(...statuses: AgentCredentialStatus[]) {
   render(<AgentSettingsPanel />);
   await flush();
 }
-const row = (name: string) => within(screen.getByRole('group', { name }));
-async function click(name: string) {
-  fireEvent.click(screen.getByRole('button', { name }));
+const chat = () => within(screen.getByRole('region', { name: 'Chat' }));
+const row = (name: string) => within(chat().getByRole('group', { name }));
+async function click(name: string, root: Pick<typeof screen, 'getByRole'> = chat()) {
+  fireEvent.click(root.getByRole('button', { name }));
   await flush();
 }
 async function openMenu(provider: string) {
@@ -64,21 +65,21 @@ async function saveKey(provider: string, value: string) {
 describe('provider rows', () => {
   it('lists every provider in order, each with one button that says its state', async () => {
     await mount();
-    const names = within(screen.getByRole('group', { name: 'Providers' })).getAllByRole('group').map((group) => group.getAttribute('aria-label'));
+    const names = row('Providers').getAllByRole('group').map((group) => group.getAttribute('aria-label'));
     expect(names).toEqual(['Anthropic', 'OpenAI', 'Google Gemini', 'OpenCode Zen', 'Groq', 'OpenRouter', 'Other']);
-    expect(screen.getAllByRole('button', { name: /^Connect / })).toHaveLength(7);
-    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    expect(chat().getAllByRole('button', { name: /^Connect / })).toHaveLength(7);
+    expect(chat().queryByRole('button', { name: /^More for/ })).toBeNull();
   });
 
   it('shows a connected key and offers to change or remove it', async () => {
     await mount(withKey('groq'));
     expect(row('Groq').getByText('Key ends in 9c1e')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Connect Groq' })).toBeNull();
+    expect(chat().queryByRole('button', { name: 'Connect Groq' })).toBeNull();
     expect(await openMenu('Groq')).toEqual(['Change Key', 'Remove']);
     mocks.api.agentDeleteCredential.mockResolvedValueOnce([]);
     await choose('Remove');
     expect(mocks.api.agentDeleteCredential).toHaveBeenCalledWith({ provider: 'groq' });
-    expect(screen.getByRole('button', { name: 'Connect Groq' })).toBeTruthy();
+    expect(chat().getByRole('button', { name: 'Connect Groq' })).toBeTruthy();
   });
 
   it('asks to reconnect when the provider stopped accepting the key', async () => {
@@ -118,7 +119,7 @@ describe('provider rows', () => {
     let finish!: (statuses: AgentCredentialStatus[]) => void;
     mocks.api.agentSignInProviderApp.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     await click('Sign In to Codex');
-    expect(screen.getByRole('button', { name: 'Signing in to Codex' }).getAttribute('aria-busy')).toBe('true');
+    expect(chat().getByRole('button', { name: 'Signing in to Codex' }).getAttribute('aria-busy')).toBe('true');
     finish([status('openai', { connection: 'app', app: codex(true) })]);
     await flush();
     expect(row('OpenAI').getByText('Using Codex on this Mac. Runs on your ChatGPT plan.')).toBeTruthy();
@@ -136,7 +137,7 @@ describe('provider rows', () => {
     mocks.api.agentSignInProviderApp.mockRejectedValueOnce(new Error('Codex could not open.'));
     await click('Sign In to Codex');
     expect(row('OpenAI').getByRole('alert').textContent).toBe('Codex could not open.');
-    expect(screen.getByRole('button', { name: 'Sign In to Codex' }).hasAttribute('disabled')).toBe(false);
+    expect(chat().getByRole('button', { name: 'Sign In to Codex' }).hasAttribute('disabled')).toBe(false);
   });
 });
 
@@ -147,16 +148,16 @@ describe('connecting with a key', () => {
     const field = keyField('Google Gemini');
     expect([field.type, field.placeholder]).toEqual(['password', 'Paste your Google AI key']);
     expect(screen.getByRole('link', { name: 'Get a key from Google AI Studio' }).getAttribute('href')).toBe('https://aistudio.google.com/api-keys');
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(chat().getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
     let finish!: (result: unknown) => void;
     mocks.api.agentSetCredential.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     await saveKey('Google Gemini', ' test-key ');
     expect(mocks.api.agentSetCredential).toHaveBeenCalledWith({ provider: 'google', apiKey: 'test-key' });
-    expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-busy')).toBe('true');
+    expect(chat().getByRole('button', { name: 'Save' }).getAttribute('aria-busy')).toBe('true');
     finish({ ok: true, statuses: [withKey('google')] });
     await flush();
     expect(row('Google Gemini').getByText('Key ends in 9c1e')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Google Gemini' }));
+    expect(document.activeElement).toBe(chat().getByRole('button', { name: 'More for Google Gemini' }));
     await openMenu('Google Gemini');
     await choose('Change Key');
     expect(keyField('Google Gemini').value).toBe('');
@@ -205,7 +206,7 @@ describe('connecting with a key', () => {
   it('connects a server that needs no key', async () => {
     await mount();
     await click('Connect Other');
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+    expect(chat().getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
     fireEvent.change(screen.getByLabelText('Other server address'), { target: { value: 'http://localhost:1234/v1' } });
     mocks.api.agentSetCredential.mockResolvedValueOnce({ ok: true, statuses: [withKey('openai-compatible', { keyHint: ' ' })] });
     await click('Save');
@@ -242,7 +243,7 @@ describe('default model', () => {
 
   it('cannot be chosen before a provider is connected', async () => {
     await mount();
-    expect(screen.getByRole('button', { name: 'Default model: Choose a model' }).hasAttribute('disabled')).toBe(true);
+    expect(chat().getByRole('button', { name: 'Default model: Choose a model' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('finds a model by typing across connected providers and saves it', async () => {
@@ -261,8 +262,8 @@ describe('default model', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     await flush();
     expect(mocks.api.agentUpdateConfig).toHaveBeenCalledWith({ provider: 'openrouter', model: 'maker/model-30' });
-    expect(screen.getByRole('button', { name: 'Default model: Model 30' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Default model: Model 30' }));
+    expect(chat().getByRole('button', { name: 'Default model: Model 30' })).toBeTruthy();
+    fireEvent.click(chat().getByRole('button', { name: 'Default model: Model 30' }));
     fireEvent.change(await search(), { target: { value: 'nothing' } });
     expect(screen.getByText('No models match.')).toBeTruthy();
   });
@@ -275,7 +276,7 @@ describe('default model', () => {
       return { ok: true, statuses: [withKey('groq')] };
     });
     await saveKey('Groq', 'test-key');
-    expect(screen.getByRole('button', { name: 'Default model: GPT Oss 120b' })).toBeTruthy();
+    expect(chat().getByRole('button', { name: 'Default model: GPT Oss 120b' })).toBeTruthy();
   });
 
   it('keeps the saved model visible and offers Retry when a list fails', async () => {
@@ -286,7 +287,7 @@ describe('default model', () => {
     await search();
     expect(screen.getByText('Couldn’t load these models.')).toBeTruthy();
     mocks.api.agentListModels.mockResolvedValueOnce([model('claude-test', 'Claude Test')]);
-    await click('Retry Anthropic');
+    await click('Retry Anthropic', screen);
     expect(mocks.api.agentListModels).toHaveBeenLastCalledWith({ provider: 'anthropic', refresh: true });
     expect(screen.getByRole('option', { name: 'Claude Test' })).toBeTruthy();
   });
@@ -300,7 +301,7 @@ describe('default model', () => {
     mocks.api.agentUpdateConfig.mockRejectedValueOnce(new Error('Disk full'));
     fireEvent.click(screen.getByRole('option', { name: 'Claude B' }));
     await flush();
-    expect(screen.getByRole('button', { name: 'Default model: Claude A' })).toBeTruthy();
+    expect(chat().getByRole('button', { name: 'Default model: Claude A' })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Disk full');
   });
 });

@@ -64,7 +64,11 @@ async function writeInstructions(value: string) {
   await flush();
 }
 /** An area's button reads its name, then its sentence. */
-const areaSentence = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) }).textContent?.slice(name.length);
+const areaSentence = (name: string, expanded = false) => screen.getByRole('button', { name: new RegExp(`^${name}`), expanded }).textContent?.slice(name.length);
+async function openThemes() {
+  fireEvent.click(screen.getByRole('button', { name: /^Themes/, expanded: false }));
+  await flush();
+}
 const rule = (name: string) => within(screen.getByRole('group', { name }));
 const selectedRule = (name: string) => rule(name).queryAllByRole('button', { pressed: true }).map((button) => button.textContent);
 
@@ -150,20 +154,21 @@ describe('permissions', () => {
 
   it('opens an area to one rule per action', async () => {
     await mount();
-    await click(/^Themes/);
+    await openThemes();
     expect(selectedRule('Delete theme')).toEqual(['Ask']);
     await click('Block', rule('Delete theme'));
     expect(mocks.api.agentSetPermissions).toHaveBeenCalledWith({ ruleSet: 'chat', rules: { 'theme.delete': 'deny' } });
-    expect(areaSentence('Themes')).toMatch(/^\d+ actions\. 1 is blocked\.$/);
+    expect(areaSentence('Themes', true)).toMatch(/^\d+ actions\. 1 is blocked\.$/);
   });
 
   it('keeps separate rules for apps on this computer', async () => {
     await mount();
-    await click('Apps on this Mac');
+    const permissions = within(screen.getByRole('region', { name: 'Permissions' }));
+    await click('Apps on this Mac', permissions);
     await click('Block', rule('Media'));
     expect(mocks.api.agentSetPermissions.mock.calls[0][0].ruleSet).toBe('apps');
     expect(selectedRule('Media')).toEqual(['Block']);
-    await click('Your chat');
+    await click('Your chat', permissions);
     expect(selectedRule('Media')).toEqual([]);
   });
 
@@ -187,7 +192,7 @@ describe('permissions', () => {
 
   it('shows an Always Allow given in the chat once the window is focused again', async () => {
     await mount();
-    await click(/^Themes/);
+    await openThemes();
     config = { ...config, permissions: { ...config.permissions, chat: { 'theme.delete': 'auto' } } };
     fireEvent.focus(window);
     await flush();
@@ -198,16 +203,17 @@ describe('permissions', () => {
 describe('folders', () => {
   it('adds, shows and removes folders, and says they are only opened from', async () => {
     await mount();
+    const folders = within(screen.getByRole('region', { name: 'Folders' }));
     mocks.api.agentGrantFilesystemRoot.mockResolvedValueOnce(null);
-    await click('Add Folder…');
+    await click('Add Folder…', folders);
     expect(screen.queryByText('Open only')).toBeNull();
     const path = '/Users/someone/Documents/Services';
     mocks.api.agentGrantFilesystemRoot.mockResolvedValueOnce({ ...config, filesystem: { allowedRoots: [path] } });
-    await click('Add Folder…');
+    await click('Add Folder…', folders);
     expect(screen.getByTitle(path).textContent).toBe('~/Documents/Services');
     expect(screen.getByText('Open only')).toBeTruthy();
     mocks.api.agentRevokeFilesystemRoot.mockResolvedValueOnce(config);
-    await click('More for ~/Documents/Services');
+    await click('More for ~/Documents/Services', folders);
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     await flush();
     expect(mocks.api.agentRevokeFilesystemRoot).toHaveBeenCalledWith({ path });
@@ -240,14 +246,15 @@ describe('apps on this Mac', () => {
   it('has main copy the instruction and says so in the button', async () => {
     mcp = { ...mcp, enabled: true, running: true };
     await mount();
+    const connect = within(screen.getByRole('group', { name: 'Connect an app' }));
     vi.useFakeTimers();
-    await click('Copy Instruction');
+    await click('Copy Instruction', connect);
     expect(mocks.api.agentCopyMcpInstruction).toHaveBeenCalledWith({ format: 'instruction' });
-    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    expect(connect.getByRole('button', { name: 'Copied' })).toBeTruthy();
     act(() => { vi.advanceTimersByTime(2000); });
-    await click('Copy Command');
+    await click('Copy Command', connect);
     expect(mocks.api.agentCopyMcpInstruction).toHaveBeenLastCalledWith({ format: 'claude-code' });
-    expect(screen.getByRole('button', { name: 'Copy Instruction' })).toBeTruthy();
+    expect(connect.getByRole('button', { name: 'Copy Instruction' })).toBeTruthy();
   });
 
   it('lists connected apps as they come and go', async () => {
