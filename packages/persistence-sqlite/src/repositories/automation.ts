@@ -1,9 +1,9 @@
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
-import { decodeAutomationStepsJson, decodeCuePayloadJson, decodePlaybackSchedule, buildAudioSyncScheduleId, buildSlideTimingScheduleId, findDuplicateStepId } from '@lumacast/protocol';
+import { decodeAutomationStepsJson, decodeCuePayloadJson, decodePlaybackSchedule, buildSlideTimingScheduleId, findDuplicateStepId } from '@lumacast/protocol';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { ItemRef } from '@lumacast/composition';
-import { cueIdsInSteps, normalizeWaitMs, removeCueFromSteps } from '@lumacast/automation';
+import { cueIdsInSteps, mediaSyncAssetId, mediaSyncScheduleId, normalizeWaitMs, removeCueFromSteps } from '@lumacast/automation';
 import type { AutomationStep, Cue, CueFailurePolicy, CueKind, Automation, OnScopeExit, PlaybackSchedule, ScopeLevel, TriggerBinding, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
 import { defineMethods } from './define';
 import { chunkValues, parseJson, persistedContext, resolvedInputContext, byListOrder, queryByIds, upsertSql } from './support';
@@ -52,12 +52,11 @@ const SQL = {
   upsertPlaybackSchedules: upsertSql('playback_schedules', ['id', 'item_ref_json', 'enabled', 'kind', 'steps_json', 'audio_asset_id', 'markers_json', 'created_at', 'updated_at'], { keepCreatedAt: true }),
   deletePlaybackSchedulesById: `DELETE FROM playback_schedules WHERE id = ?`,
   selectPresentationIdAndLyricIdFromSlidesById: `SELECT presentation_id, lyric_id FROM slides WHERE id = ?`,
-  selectIdFromAudioAssetsById: `SELECT id FROM audio_assets WHERE id = ?`,
   selectIdAndItemRefJsonFromPlaybackSchedulesByKindAndEnabledAndId: `SELECT id, item_ref_json FROM playback_schedules
     WHERE kind = 'slide-timing' AND enabled = 1 AND id != ?`,
   updatePlaybackSchedulesById: `UPDATE playback_schedules SET enabled = 0, updated_at = ? WHERE id = ?`,
   selectIdFromPlaybackSchedulesByKindAndEnabledAndAudioAssetId: `SELECT id FROM playback_schedules
-    WHERE kind = 'audio-sync' AND enabled = 1 AND audio_asset_id = ? AND id != ?`,
+    WHERE kind = ? AND enabled = 1 AND audio_asset_id = ? AND id != ?`,
   selectCuesById2: `SELECT id, kind, payload_json, failure_policy, created_at, updated_at
     FROM cues WHERE id = ?`,
   upsertCues: upsertSql('cues', ['id', 'kind', 'payload_json', 'failure_policy', 'created_at', 'updated_at']),
@@ -161,7 +160,6 @@ export interface AutomationInternals {
   assertPlaybackScheduleSaveable(schedule: PlaybackSchedule): void;
   assertPlaybackScheduleItemExists(itemRef: ItemRef): void;
   assertPlaybackScheduleSlideOwned(slideId: Id, itemRef: ItemRef): void;
-  assertPlaybackScheduleAudioAsset(audioAssetId: Id): void;
   disableConflictingPlaybackSchedules(saved: PlaybackSchedule, now: string): Id[];
   getCue(cueId: Id): Cue;
   /** Validates the steps of a write (unique ids, every cue exists) and returns them with ids filled in. */
@@ -419,7 +417,7 @@ export const automationApi = defineMethods<AutomationApi>({
   // ─── Playback schedules ─────────────────────────────────────────────
   // Independent automation records (migration v31): one row per schedule in
   // `playback_schedules`, addressed by its stable id (`timing:<type>:<itemId>`
-  // for slide-timing, `audio:<assetId>` for audio-sync — the same ids the UI
+  // for slide-timing, `<mediaType>:<assetId>` for media sync — the same ids the UI
   // saves against, so at most one enabled schedule can exist per owner).
   // Reads and undo/redo paths decode structurally only and keep permitting
   // stale references (a deleted slide/item/asset simply stops matching at
@@ -445,8 +443,9 @@ export const automationApi = defineMethods<AutomationApi>({
     const createdAt = existing?.created_at ?? now;
     const itemRefJson = decoded.itemRef ? JSON.stringify(decoded.itemRef) : null;
     const stepsJson = decoded.kind === 'slide-timing' ? JSON.stringify(decoded.steps) : null;
-    const audioAssetId = decoded.kind === 'audio-sync' ? decoded.audioAssetId : null;
-    const markersJson = decoded.kind === 'audio-sync' ? JSON.stringify(decoded.markers) : null;
+    // The v31 column audio_asset_id holds the clock owner for both media kinds.
+    const assetId = decoded.kind === 'slide-timing' ? null : mediaSyncAssetId(decoded);
+    const markersJson = decoded.kind === 'slide-timing' ? null : JSON.stringify(decoded.markers);
 
     let disabledConflictIds: Id[] = [];
     this.db.transaction(() => {
@@ -454,7 +453,7 @@ export const automationApi = defineMethods<AutomationApi>({
         SQL.upsertPlaybackSchedules
       ).run(
         decoded.id, itemRefJson, decoded.enabled ? 1 : 0, decoded.kind,
-        stepsJson, audioAssetId, markersJson, createdAt, now,
+        stepsJson, assetId, markersJson, createdAt, now,
       );
       disabledConflictIds = this.disableConflictingPlaybackSchedules(decoded, now);
     })();
@@ -486,7 +485,7 @@ export const automationInternals = defineMethods<AutomationInternals>({
         itemRef,
         enabled: row.enabled === 1,
         kind: row.kind,
-        audioAssetId: row.audio_asset_id ?? '',
+        [row.kind === 'video-sync' ? 'videoAssetId' : 'audioAssetId']: row.audio_asset_id ?? '',
         markers: row.markers_json ? parseJson(row.markers_json) : [],
       };
     return decodePlaybackSchedule(candidate, persistedContext(operation, `playback_schedules.${row.id}`));
@@ -531,11 +530,15 @@ export const automationInternals = defineMethods<AutomationInternals>({
       return;
     }
 
-    const expectedId = buildAudioSyncScheduleId(schedule.audioAssetId);
+    const type = schedule.kind === 'video-sync' ? 'video' : 'audio';
+    const assetId = mediaSyncAssetId(schedule);
+    const expectedId = mediaSyncScheduleId(type, assetId);
     if (schedule.id !== expectedId) {
-      throw new Error(`Playback schedule id must be ${expectedId} for its audio asset, got ${schedule.id}`);
+      throw new Error(`Playback schedule id must be ${expectedId} for its ${type} asset, got ${schedule.id}`);
     }
-    this.assertPlaybackScheduleAudioAsset(schedule.audioAssetId);
+    if (!this.db.prepare(`SELECT id FROM ${type}_assets WHERE id = ?`).get(assetId)) {
+      throw new Error(`Playback schedule references missing ${type} asset: ${assetId}`);
+    }
     if (schedule.itemRef) {
       this.assertPlaybackScheduleItemExists(schedule.itemRef);
       for (const marker of schedule.markers) {
@@ -543,13 +546,13 @@ export const automationInternals = defineMethods<AutomationInternals>({
       }
     }
     if (schedule.enabled) {
-      // Only enabled audio schedules require an item binding and
+      // Only enabled media schedules require an item binding and
       // destinations; disabled drafts may keep null bindings while the
       // operator is still recording markers.
-      if (!schedule.itemRef) throw new Error('An enabled audio-sync schedule must be bound to an item');
-      if (schedule.markers.length === 0) throw new Error('An enabled audio-sync schedule must have at least one marker');
+      if (!schedule.itemRef) throw new Error(`An enabled ${schedule.kind} schedule must be bound to an item`);
+      if (schedule.markers.length === 0) throw new Error(`An enabled ${schedule.kind} schedule must have at least one marker`);
       for (const marker of schedule.markers) {
-        if (marker.slideId === null) throw new Error(`An enabled audio-sync schedule must assign every marker a slide (marker ${marker.id})`);
+        if (marker.slideId === null) throw new Error(`An enabled ${schedule.kind} schedule must assign every marker a slide (marker ${marker.id})`);
       }
     }
   },
@@ -573,21 +576,10 @@ export const automationInternals = defineMethods<AutomationInternals>({
     }
   },
 
-  assertPlaybackScheduleAudioAsset(audioAssetId: Id): void {
-    const audio = this.db.prepare(SQL.selectIdFromAudioAssetsById).get(audioAssetId);
-    if (audio) return;
-    for (const table of ['image_assets', 'video_assets'] as const) {
-      if (this.db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(audioAssetId)) {
-        throw new Error(`Playback schedule asset ${audioAssetId} is not an audio asset`);
-      }
-    }
-    throw new Error(`Playback schedule references missing audio asset: ${audioAssetId}`);
-  },
-
   /**
    * Disables other enabled schedules that would conflict with `saved` over
-   * the same owner (same bound item for slide-timing, same audio asset for
-   * audio-sync) so at most one enabled schedule drives an owner. Only runs
+   * the same owner (same bound item for slide-timing, same media asset for
+   * marker sync) so at most one enabled schedule drives an owner. Only runs
    * for enabled saves; returns the ids it disabled for the patch.
    */
   disableConflictingPlaybackSchedules(saved: PlaybackSchedule, now: string): Id[] {
@@ -613,7 +605,7 @@ export const automationInternals = defineMethods<AutomationInternals>({
     }
     const conflicts = (this.db.prepare(
       SQL.selectIdFromPlaybackSchedulesByKindAndEnabledAndAudioAssetId
-    ).all(saved.audioAssetId, saved.id) as Array<{ id: string }>).map((row) => row.id);
+    ).all(saved.kind, mediaSyncAssetId(saved), saved.id) as Array<{ id: string }>).map((row) => row.id);
     if (conflicts.length === 0) return [];
     const update = this.db.prepare(SQL.updatePlaybackSchedulesById);
     for (const id of conflicts) update.run(now, id);
@@ -818,8 +810,8 @@ export const automationInternals = defineMethods<AutomationInternals>({
         row.enabled ? 1 : 0,
         row.kind,
         row.kind === 'slide-timing' ? JSON.stringify(row.steps) : null,
-        row.kind === 'audio-sync' ? row.audioAssetId : null,
-        row.kind === 'audio-sync' ? JSON.stringify(row.markers) : null,
+        row.kind === 'slide-timing' ? null : mediaSyncAssetId(row),
+        row.kind === 'slide-timing' ? null : JSON.stringify(row.markers),
         created?.created_at ?? now,
         now,
       );

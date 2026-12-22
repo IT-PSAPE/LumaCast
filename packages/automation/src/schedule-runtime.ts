@@ -1,10 +1,10 @@
 // Headless playback-schedule runtime. Drives timed slide advances and
-// audio-sync slide markers through injected ports. Never touches window,
+// media sync slide markers through injected ports. Never touches window,
 // DOM, or React — the provider layer owns wiring.
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef } from '@lumacast/composition';
-import type { PlaybackSchedule } from './playback-schedules';
-import { resolveAudioMarker } from './playback-schedules';
+import type { MediaSyncSchedule, PlaybackSchedule } from './playback-schedules';
+import { mediaSyncAssetId, resolveMediaMarker } from './playback-schedules';
 
 // ─── Ports ──────────────────────────────────────────────────────────
 
@@ -12,13 +12,13 @@ export interface ScheduleSlidePort {
   activateSlide(itemRef: ItemRef, slideId: Id): void;
 }
 
-export interface ScheduleAudioPort {
-  /** Whether the audio transport is currently playing (not paused). */
+export interface ScheduleMediaPort {
+  /** Whether the media transport is currently playing (not paused). */
   isPlaying(): boolean;
-  /** Current audio element time in seconds. */
+  /** Current media element time in seconds. */
   getCurrentTime(): number;
-  /** The id of the currently armed audio asset, or null. */
-  armedAudioAssetId(): Id | null;
+  /** The id of the currently armed media asset, or null. */
+  armedAssetId(): Id | null;
 }
 
 export interface ScheduleSyncPort {
@@ -32,15 +32,9 @@ export interface ScheduleObservabilityPort {
 
 export interface ScheduleRuntimePorts {
   slides: ScheduleSlidePort;
-  audio: ScheduleAudioPort;
+  media: ScheduleMediaPort;
   sync: ScheduleSyncPort;
   observability?: ScheduleObservabilityPort;
-}
-
-export interface ScheduleRuntimeCallbacks {
-  onSlideTransition(itemRef: ItemRef, slideId: Id): void;
-  onSyncSuspended(): void;
-  onSyncResumed(): void;
 }
 
 // ─── Anchor ─────────────────────────────────────────────────────────
@@ -58,14 +52,14 @@ export interface ScheduleRuntime {
   /**
    * Called when the user manually activates a slide (not from this schedule).
    * For slide-timing this restarts timing from the actual live slide and never
-   * suspends; for audio-sync it suspends until explicit resume.
+   * suspends; for media sync it suspends until explicit resume.
    */
   onManualSlide(anchor?: ScheduleAnchor): void;
   /**
    * Start driving the given schedule. Stops any previously active schedule.
    * Never activates a slide synchronously: slide-timing anchors its timer on
-   * the live slide (or the first step) and audio-sync records the current
-   * audio time, so enabling while editing is side-effect free.
+   * the live slide (or the first step) and media sync records the current
+   * media time, so enabling while editing is side-effect free.
    */
   start(schedule: PlaybackSchedule, anchor?: ScheduleAnchor): void;
   /** Stop the active schedule. */
@@ -92,12 +86,12 @@ interface ScheduleRuntimeState {
   currentStepIndex: number;
   /** Monotonic timestamp (ms) when the current step started. */
   stepStartedAt: number;
-  /** Last-seen audio element time (seconds) for seek detection while paused. */
-  prevAudioTime: number;
-  /** Last resolved audio marker id (null = before first marker). */
-  lastAudioMarkerId: Id | null;
+  /** Last-seen media element time (seconds) for seek detection while paused. */
+  prevMediaTime: number;
+  /** Last resolved media marker id (null = before first marker). */
+  lastMarkerId: Id | null;
   /** True once the transport has been observed playing since start/resume. */
-  hasPlayedAudio: boolean;
+  hasPlayed: boolean;
   /** True while a schedule-initiated slide transition callback is in flight. */
   _activationFromSchedule: boolean;
 }
@@ -108,7 +102,6 @@ interface ScheduleRuntimeState {
  */
 export function createScheduleRuntime(
   getPorts: () => ScheduleRuntimePorts,
-  getCallbacks: () => ScheduleRuntimeCallbacks,
   clock: { now(): number },
 ): ScheduleRuntime {
   const state: ScheduleRuntimeState = {
@@ -116,9 +109,9 @@ export function createScheduleRuntime(
     suspended: false,
     currentStepIndex: 0,
     stepStartedAt: 0,
-    prevAudioTime: 0,
-    lastAudioMarkerId: null,
-    hasPlayedAudio: false,
+    prevMediaTime: 0,
+    lastMarkerId: null,
+    hasPlayed: false,
     _activationFromSchedule: false,
   };
 
@@ -129,7 +122,7 @@ export function createScheduleRuntime(
     if (schedule.kind === 'slide-timing') {
       tickSlideTiming(schedule);
     } else {
-      tickAudioSync(schedule);
+      tickMediaSync(schedule);
     }
   }
 
@@ -157,35 +150,35 @@ export function createScheduleRuntime(
     fireSlideTransition(slides, schedule.itemRef, steps[index].slideId);
   }
 
-  function tickAudioSync(schedule: PlaybackSchedule & { kind: 'audio-sync' }): void {
-    const { audio, slides } = getPorts();
-    if (audio.armedAudioAssetId() !== schedule.audioAssetId) return;
+  function tickMediaSync(schedule: MediaSyncSchedule): void {
+    const { media, slides } = getPorts();
+    if (media.armedAssetId() !== mediaSyncAssetId(schedule)) return;
 
-    const currentTimeSec = readAudioTime();
+    const currentTimeSec = readMediaTime();
     const currentTimeMs = currentTimeSec * 1000;
-    const marker = resolveAudioMarker(schedule.markers, currentTimeMs);
+    const marker = resolveMediaMarker(schedule.markers, currentTimeMs);
     const markerId = marker ? `${schedule.itemRef?.type}:${schedule.itemRef?.id}:${marker.id}:${marker.slideId}` : null;
     let playing: boolean;
     try {
-      playing = audio.isPlaying();
+      playing = media.isPlaying();
     } catch {
       playing = false;
     }
 
     // Paused: freezes, so only a seek after playback began resolves a new
     // destination. Playing: the first tick resolves the marker at zero/latest
-    // (lastAudioMarkerId starts null); later ticks fire only when the resolved
+    // (lastMarkerId starts null); later ticks fire only when the resolved
     // marker changes - forward seeks land on the destination only, backward
     // seeks and loop wraps restore the latest marker. Unchanged markers never refire.
-    if (playing) state.hasPlayedAudio = true;
-    const mayFire = playing || (state.hasPlayedAudio && currentTimeSec !== state.prevAudioTime);
-    if (mayFire && markerId !== state.lastAudioMarkerId) {
-      state.lastAudioMarkerId = markerId;
+    if (playing) state.hasPlayed = true;
+    const mayFire = playing || (state.hasPlayed && currentTimeSec !== state.prevMediaTime);
+    if (mayFire && markerId !== state.lastMarkerId) {
+      state.lastMarkerId = markerId;
       if (marker?.slideId) {
         fireSlideTransition(slides, schedule.itemRef, marker.slideId);
       }
     }
-    state.prevAudioTime = currentTimeSec;
+    state.prevMediaTime = currentTimeSec;
   }
 
   function fireSlideTransition(
@@ -196,7 +189,6 @@ export function createScheduleRuntime(
     if (!itemRef) return;
     state._activationFromSchedule = true;
     try {
-      getCallbacks().onSlideTransition(itemRef, slideId);
       slidesPort.activateSlide(itemRef, slideId);
     } finally {
       state._activationFromSchedule = false;
@@ -207,7 +199,7 @@ export function createScheduleRuntime(
     if (!state.schedule || state._activationFromSchedule) return;
     if (state.schedule.kind === 'slide-timing') {
       // Timed manual changes restart timing from the actual live slide and
-      // never suspend or touch the audio-sync suspended UI.
+      // never suspend or touch the media sync suspended UI.
       const { steps } = state.schedule;
       if (steps.length === 0) return;
       const liveId = anchor?.liveSlideId;
@@ -224,7 +216,6 @@ export function createScheduleRuntime(
     if (!state.suspended) {
       state.suspended = true;
       getPorts().sync.onSuspend();
-      getCallbacks().onSyncSuspended();
       getPorts().observability?.record('playback', 'Schedule sync suspended by manual action');
     }
   }
@@ -248,9 +239,9 @@ export function createScheduleRuntime(
     } else {
       // The first playing tick resolves the marker at zero/latest, so start
       // with no resolved marker and no playback history.
-      state.prevAudioTime = readAudioTime();
-      state.lastAudioMarkerId = null;
-      state.hasPlayedAudio = false;
+      state.prevMediaTime = readMediaTime();
+      state.lastMarkerId = null;
+      state.hasPlayed = false;
     }
     getPorts().observability?.record('playback', 'Schedule started', {
       scheduleId: schedule.id,
@@ -258,9 +249,9 @@ export function createScheduleRuntime(
     });
   }
 
-  function readAudioTime(): number {
+  function readMediaTime(): number {
     try {
-      const t = getPorts().audio.getCurrentTime();
+      const t = getPorts().media.getCurrentTime();
       return Number.isFinite(t) && t >= 0 ? t : 0;
     } catch {
       return 0;
@@ -273,9 +264,9 @@ export function createScheduleRuntime(
     state.suspended = false;
     state.currentStepIndex = 0;
     state.stepStartedAt = 0;
-    state.prevAudioTime = 0;
-    state.lastAudioMarkerId = null;
-    state.hasPlayedAudio = false;
+    state.prevMediaTime = 0;
+    state.lastMarkerId = null;
+    state.hasPlayed = false;
     if (wasActive) {
       getPorts().observability?.record('playback', 'Schedule stopped');
     }
@@ -285,12 +276,11 @@ export function createScheduleRuntime(
     const { schedule } = state;
     if (!schedule || !schedule.enabled) return;
     start(schedule, anchor);
-    if (schedule.kind === 'audio-sync') {
-      state.hasPlayedAudio = true;
-      state.prevAudioTime = -1;
+    if (schedule.kind !== 'slide-timing') {
+      state.hasPlayed = true;
+      state.prevMediaTime = -1;
     }
     getPorts().sync.onResume();
-    getCallbacks().onSyncResumed();
   }
 
   function setActiveSchedule(schedule: PlaybackSchedule | null, anchor?: ScheduleAnchor): void {
@@ -322,19 +312,13 @@ export function createScheduleRuntime(
 }
 
 // ─── Schedule selection ─────────────────────────────────────────────
-// Pure helper the provider uses to pick which persisted schedule (if any)
-// drives the output. Audio-sync matching the armed asset wins over
-// slide-timing — independently of the current output item (initial empty or
-// different output is valid) and even while paused or suspended, so pausing
-// never swaps the track out from under the operator. Missing or deleted
-// references (unknown item, unknown audio asset, empty steps) never select.
-
+// A linked clip takes precedence over slide timing even while paused.
+// The caller orders armed transports, so only one can drive Program.
 export interface ScheduleSelectionInput {
   schedules: readonly PlaybackSchedule[];
   outputItemRef: ItemRef | null;
-  armedAudioAssetId: Id | null;
+  armed: readonly { kind: MediaSyncSchedule['kind']; assetId: Id | null }[];
   itemExists(ref: ItemRef): boolean;
-  audioAssetExists(id: Id): boolean;
 }
 
 function itemRefsEqual(left: ItemRef | null, right: ItemRef | null): boolean {
@@ -343,18 +327,19 @@ function itemRefsEqual(left: ItemRef | null, right: ItemRef | null): boolean {
 }
 
 export function selectActiveSchedule(input: ScheduleSelectionInput): PlaybackSchedule | null {
-  const { schedules, outputItemRef, armedAudioAssetId, itemExists, audioAssetExists } = input;
+  const { schedules, outputItemRef, armed, itemExists } = input;
 
-  if (armedAudioAssetId && audioAssetExists(armedAudioAssetId)) {
-    const audio = schedules.find((schedule) =>
+  for (const { kind, assetId } of armed) {
+    if (!assetId) continue;
+    const sync = schedules.find((schedule) =>
       schedule.enabled
-      && schedule.kind === 'audio-sync'
-      && schedule.audioAssetId === armedAudioAssetId
+      && schedule.kind === kind
+      && mediaSyncAssetId(schedule) === assetId
       && schedule.markers.some((marker) => marker.slideId !== null)
       && schedule.itemRef !== null
       && itemExists(schedule.itemRef),
     );
-    if (audio) return audio;
+    if (sync) return sync;
   }
 
   if (outputItemRef && itemExists(outputItemRef)) {

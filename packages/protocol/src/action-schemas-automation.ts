@@ -2,7 +2,7 @@
 
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { TimerThreshold } from '@lumacast/composition';
-import type { CueKind, CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerType, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, AudioSlideMarker, TimeCondition } from '@lumacast/automation';
+import type { CueKind, CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerType, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, MediaSlideMarker, TimeCondition } from '@lumacast/automation';
 import { MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES } from '@lumacast/automation';
 import { s } from './schema';
 import type { Schema } from './schema';
@@ -201,11 +201,11 @@ const slideTimingStepSchema = s.object({
   durationMs: s.number().describe('Step duration in milliseconds'),
 }) satisfies Schema<SlideTimingStep>;
 
-const audioSlideMarkerSchema = s.object({
+const mediaSlideMarkerSchema = s.object({
   id: idSchema,
   timeMs: s.number().describe('Marker time in milliseconds from the track start'),
   slideId: s.nullable(idSchema),
-}) satisfies Schema<AudioSlideMarker>;
+}) satisfies Schema<MediaSlideMarker>;
 
 const scheduleItemRefSchema = s.object({
   type: s.enum(ITEM_TYPE_VALUES),
@@ -220,18 +220,17 @@ const slideTimingScheduleSchema = s.object({
   steps: s.array(slideTimingStepSchema),
 });
 
-const audioSyncScheduleSchema = s.object({
+const mediaSyncFields = {
   id: idSchema,
   itemRef: s.nullable(scheduleItemRefSchema),
   enabled: s.boolean(),
-  kind: s.literal('audio-sync'),
-  audioAssetId: idSchema,
-  markers: s.array(audioSlideMarkerSchema),
-});
+  markers: s.array(mediaSlideMarkerSchema),
+};
 
 const playbackScheduleSchema = s.discriminatedUnion('kind', [
   slideTimingScheduleSchema,
-  audioSyncScheduleSchema,
+  s.object({ ...mediaSyncFields, kind: s.literal('audio-sync'), audioAssetId: idSchema }),
+  s.object({ ...mediaSyncFields, kind: s.literal('video-sync'), videoAssetId: idSchema }),
 ]) satisfies Schema<PlaybackSchedule>;
 
 export const scheduleSaveSchema = s.object({ schedule: playbackScheduleSchema });

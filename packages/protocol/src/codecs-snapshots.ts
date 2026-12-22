@@ -80,6 +80,7 @@ const SNAPSHOT_ROW_FIELD_KINDS: Readonly<Record<string, 'string' | 'number' | 'b
   targetId: 'string',
   sourceThemeElementId: 'string',
   audioAssetId: 'string',
+  videoAssetId: 'string',
   // Geometry, ordering, and timings
   order: 'number',
   orderIndex: 'number',
