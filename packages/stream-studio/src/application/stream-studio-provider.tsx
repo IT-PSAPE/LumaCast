@@ -17,12 +17,9 @@ import { useRecording } from '../features/recording';
 import { useReplayBuffer } from '../features/replay-buffer';
 import { useProgram, useRuntimeScopes, useScenes } from '../features/scenes';
 import { useFileDrop, useSources } from '../features/sources';
-import { computeStreamFigures, getProgramCaptureMisses, useRuntimeStats } from '../features/status';
 import { useStreaming } from '../features/streaming';
 import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
-import { recordingElapsedTime } from '../output/recording-controls';
-import { formatElapsed } from '../shared/format-elapsed';
 import { createSource } from '../shared/source-factory';
 import { multiviewTileCapacityFor } from '../popout/multiview-window';
 import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
@@ -30,6 +27,7 @@ import { resetSlidePlaybackStore } from '../source/slideshow';
 import type { SourceStatus } from '../source/source-availability';
 import { getSourceRuntimeId } from '../source/source-runtime';
 import { AppDialogs } from './app-dialogs';
+import { LiveFiguresProvider } from './live-figures';
 import { PreviewOutputCanvas } from './preview-output-canvas';
 import { ProgramHostPortal, useProgramHost } from './program-host';
 import { StreamStudioContext, type StreamStudioContextValue } from './stream-studio-context';
@@ -85,7 +83,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   }, []);
   const [working, setWorking] = useState(false);
   const providerOperations = useProviderOperations();
-  const [clockNow, setClockNow] = useState(Date.now());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const windowShortcutsEnabled = useRef(false);
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
@@ -117,11 +114,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     });
   }, []);
   const workbench = useWorkbenchLayout();
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const workspace = useWorkspace({
     api,
@@ -287,8 +279,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   };
   const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
 
-  const runtimeStats = useRuntimeStats({ api, enabled: runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null });
-
   const openSettings = (opener?: HTMLButtonElement | null) => {
     if (opener) settingsOpenerRef.current = opener;
     if (onOpenSettings) onOpenSettings(); else setSettingsOpen(true);
@@ -311,17 +301,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const loaded = project && activeScene && liveScene ? { project, activeScene, liveScene } : null;
   const ready = loaded !== null;
-  const duration = formatElapsed(recording.recordingStartedAt === null ? 0 : recordingElapsedTime(clockNow, recording.recordingPausedAt, recording.recordingAccumulatedPauseMs) - recording.recordingStartedAt, 'full');
-  const streamDuration = formatElapsed(streaming.streamingStartedAt === null ? 0 : clockNow - streaming.streamingStartedAt, 'full');
-  const captureMisses = getProgramCaptureMisses(programCanvasRef.current);
-  const figures = computeStreamFigures({
-    captureMissedFrames: captureMisses.total,
-    streamStatus: streaming.streamStatus,
-    streamingStartedAt: streaming.streamStatus.outputId ? streaming.outputStartedAt[streaming.streamStatus.outputId] ?? streaming.streamingStartedAt : streaming.streamingStartedAt,
-    frameRate: program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30,
-    recordingActive: recording.recordingStartedAt !== null, runtimeStats: runtimeStats.runtimeStats, now: clockNow,
-  });
-
   const workbenchContext: WorkbenchContextValue | null = loaded ? {
     api, platform, working, workbench,
     features: { workspace, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists },
@@ -345,8 +324,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       resourceStatuses,
       videoElements: videoElements.current,
       imageElements: imageElements.current,
-      clockNow,
-      recordingDuration: duration,
       providerOperationCount: providerOperations.count,
       onThumbnailVisibilityChange: reportThumbnailVisibility,
     },
@@ -385,7 +362,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       slides: { sources: availableSlideSources, selected: slideControlSource, onSelect: setSlideTargetSessionId },
       modifierLabel: platform === 'darwin' ? '⌘' : 'Ctrl',
     } : null,
-    streamDuration, runtimeStats: runtimeStats.runtimeStats, figures,
     openSettings,
     registerChannelList,
     setWindowShortcutsEnabled: (enabled) => { windowShortcutsEnabled.current = enabled; },
@@ -395,7 +371,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     <StreamStudioContext.Provider value={studio}>
       <WorkbenchProvider value={workbenchContext}>
         <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
-        {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps painting at full size. */}
+        {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps its full size, and its full frame rate while an output reads it. */}
         <div ref={programHost.parkingRef} className="program-offscreen" aria-hidden="true" />
         {loaded && <>
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
@@ -445,7 +421,11 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
             systemVideoEncoder={systemVideoEncoder}
           />
         </>}
-        {children}
+        <LiveFiguresProvider api={api} programCanvasRef={programCanvasRef} recording={recording} streaming={streaming}
+          statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}
+          frameRate={program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30}>
+          {children}
+        </LiveFiguresProvider>
       </WorkbenchProvider>
     </StreamStudioContext.Provider>
   );

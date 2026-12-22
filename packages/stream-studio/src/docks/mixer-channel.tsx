@@ -1,7 +1,8 @@
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Headphones, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import { Button, Label, Tooltip, VolumeMeter, cn, type MeterTick, type MeterZone, CaretDown } from '@lumacast/ui';
-import { METER_FLOOR_DB, METER_SCALE_DB, METER_ZONES, linearToDb, type MeterZoneTone, type StereoLevel } from '../audio/audio-meter-model';
+import { METER_FLOOR_DB, METER_SCALE_DB, METER_ZONES, SILENT_LEVEL, linearToDb, type MeterZoneTone } from '../audio/audio-meter-model';
+import { useMeterLevel, type MeterLevels } from '../audio/meter-levels';
 import { channelRoute } from '../audio/channel-route';
 import type { StreamSource } from '@lumacast/stream-model';
 
@@ -19,8 +20,8 @@ const METER_SCALE: Record<MixerChannelOrientation, MeterTick[]> = {
 
 export interface MixerChannelProps {
   source: StreamSource;
-  /** Live level of each side after the fader, linear 0..1. */
-  level: StereoLevel;
+  /** Live level of each side after the fader, linear 0..1, by source ID. */
+  levels: MeterLevels;
   orientation: MixerChannelOrientation;
   /** The source is in Program. An inactive channel keeps its controls and shows its meter in grey. */
   active: boolean;
@@ -43,8 +44,20 @@ function ChannelStatus({ active, vertical }: { active: boolean; vertical: boolea
   return <Label.sm className={cn('w-full shrink-0 py-1 text-center', active ? 'bg-success-soft text-success' : 'bg-tertiary text-tertiary')}>{label}</Label.sm>;
 }
 
+/** The only part of a channel that renders at the meter rate. */
+function ChannelMeter({ source, levels, inactive, orientation, onVolumeChange }: Pick<MixerChannelProps, 'source' | 'levels' | 'orientation' | 'onVolumeChange'> & { inactive: boolean }) {
+  const level = useMeterLevel(levels, source.id) ?? SILENT_LEVEL;
+  return (
+    <VolumeMeter
+      levels={{ left: linearToDb(level.left), right: linearToDb(level.right) }}
+      gain={source.volume} inactive={inactive} orientation={orientation} zones={METER_BANDS} ticks={METER_SCALE[orientation]}
+      zoneGap={1} smoothing peakHold label={source.name} onGainChange={onVolumeChange}
+    />
+  );
+}
+
 /** One audio channel of the mixer: name, volume, stereo meter with its handle, and where it goes. */
-export function MixerChannel({ source, level, orientation, active, onVolumeChange, onToggleOutput, onToggleMonitor, onOpenMenu }: MixerChannelProps) {
+export function MixerChannel({ source, levels, orientation, active, onVolumeChange, onToggleOutput, onToggleMonitor, onOpenMenu }: MixerChannelProps) {
   const vertical = orientation === 'vertical';
   const route = channelRoute(source);
 
@@ -55,13 +68,7 @@ export function MixerChannel({ source, level, orientation, active, onVolumeChang
     </Button>
   );
   const volume = <Label.sm className="shrink-0 tabular-nums" tone="muted">{volumeLabel(source.volume)}</Label.sm>;
-  const meter = (
-    <VolumeMeter
-      levels={{ left: linearToDb(level.left), right: linearToDb(level.right) }}
-      gain={source.volume} inactive={!active || !route.output} orientation={orientation} zones={METER_BANDS} ticks={METER_SCALE[orientation]}
-      zoneGap={1} smoothing peakHold label={source.name} onGainChange={onVolumeChange}
-    />
-  );
+  const meter = <ChannelMeter source={source} levels={levels} inactive={!active || !route.output} orientation={orientation} onVolumeChange={onVolumeChange} />;
   const routes = (
     <div role="group" aria-label={`${source.name} routing`} className="flex shrink-0 items-center gap-0.5">
       <Tooltip content={route.output ? 'Mute output' : 'Unmute output'}>

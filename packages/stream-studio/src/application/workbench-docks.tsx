@@ -10,6 +10,7 @@ import { YouTubeDock } from '../docks/youtube-dock';
 import { ZoomDock } from '../docks/zoom-dock';
 import { ControlsDock } from '../docks/controls-dock';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
+import { useLiveFigures } from './live-figures';
 import { useWorkbenchContext } from './workbench-context';
 
 function dockStyle(workbench: UseWorkbenchLayoutResult, dockId: Parameters<typeof dockGridColumn>[1]) {
@@ -25,8 +26,9 @@ function dockDivider(dockId: string, lastDockId: string | undefined) {
 
 export function WorkbenchDocks() {
   const { api, platform, working, workbench, features, runtime, actions } = useWorkbenchContext();
-  const { project, liveScene, runtimeDraftProject, videoElements, imageElements, clockNow, recordingDuration, providerOperationCount,
+  const { project, liveScene, runtimeDraftProject, videoElements, imageElements, providerOperationCount,
     onThumbnailVisibilityChange } = runtime;
+  const { clockNow, recordingDuration } = useLiveFigures();
   const { workspace, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi } = features;
   const visibleDockIds = workbench.visibleDockIds;
   const lastDockId = visibleDockIds[visibleDockIds.length - 1];

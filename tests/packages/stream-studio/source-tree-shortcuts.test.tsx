@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProject } from '@lumacast/stream-model';
+import { createMeterLevels } from '../../../packages/stream-studio/src/audio/meter-levels';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 import { SourcesDock, type SourcesDockParts, type SourcesDockProps } from '../../../packages/stream-studio/src/docks/sources-dock';
 
@@ -21,7 +22,7 @@ function setup() {
   const output = createDefaultProject().output;
   const sources = [createSource('text', output, 'Title'), createSource('color', output, 'Backdrop')];
   const props = {
-    sources, selectedSource: sources[1], selectedSourceIds: [sources[1]!.id], collapsedGroupIds: [], meterLevels: {},
+    sources, selectedSource: sources[1], selectedSourceIds: [sources[1]!.id], collapsedGroupIds: [], meterLevels: createMeterLevels(),
     onSelectSourceRow: vi.fn(), onSelectAllSources: vi.fn(), onClearSourceSelection: vi.fn(),
     onUpdateSource: vi.fn(), onReorderSources: vi.fn(), properties: { platform: 'darwin', working: false },
     chrome: ({ body }: SourcesDockParts) => body,

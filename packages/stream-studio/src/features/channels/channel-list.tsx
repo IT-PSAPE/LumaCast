@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Button, DropdownMenu, EmptyState, ScrollArea, type MenuEntry, Plus } from '@lumacast/ui';
 import { getStreamService, updateStreamServiceSettings, type RecordingContainer, type StreamRuntimeStatus } from '@lumacast/stream-model';
+import { useLiveFigures } from '../../application/live-figures';
 import { useStreamStudio } from '../../application/stream-studio-context';
 import { useWorkbenchContext } from '../../application/workbench-context';
 import { friendlyError } from '../../shared/friendly-error';
@@ -18,10 +19,6 @@ const NDI_NAME_STORAGE_KEY = 'lumastream.ndi-sender-name';
 export interface ChannelListProps {
   /** Opens the app's Settings on this page. Connect buttons open `channels`. */
   onOpenSettings(page: StreamSettingsPageId): void;
-  /** Bytes written to the recording so far, when the app can tell. Left out of the detail line otherwise. */
-  recordingWrittenBytes?: number | null;
-  /** Free space where recordings go, when the app can tell. */
-  freeDiskBytes?: number | null;
   className?: string;
 }
 
@@ -29,7 +26,7 @@ export interface ChannelListProps {
  * One card per output: YouTube, Zoom, Recording, NDI, Replay buffer and a custom server. Each starts and stops on its
  * own, even while the others run. Reads the studio from the provider; which cards show is remembered per computer.
  */
-export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskBytes, className }: ChannelListProps) {
+export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
   const { appName, registerChannelList } = useStreamStudio();
   useEffect(() => registerChannelList(), [registerChannelList]);
   const { api, working, features, runtime, actions } = useWorkbenchContext();
@@ -37,7 +34,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
   const programOutput = features.program.programProject?.output ?? runtime.project.output;
   const visibility = useChannelVisibility();
   const [ndiName, setNdiName] = useRememberedText(NDI_NAME_STORAGE_KEY, `${appName} Program`);
-  const now = runtime.clockNow;
+  const { clockNow: now, recordingDuration, runtimeStats } = useLiveFigures();
   const status = (id: string) => streaming.outputStatuses[id] ?? STOPPED;
   const remove = (kind: ChannelKind) => () => visibility.remove(kind);
 
@@ -91,9 +88,9 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
           startedAt={recording.recordingStartedAt}
           pausedAt={recording.recordingPausedAt}
           finalizing={recording.recordingFinalizing}
-          duration={runtime.recordingDuration}
-          writtenBytes={recordingWrittenBytes}
-          freeDiskBytes={freeDiskBytes}
+          duration={recordingDuration}
+          writtenBytes={runtimeStats?.recordingBytes ?? null}
+          freeDiskBytes={runtimeStats?.diskFreeBytes ?? null}
           working={working}
           error={recording.recordingError}
           onStart={() => void recording.startRecording()}

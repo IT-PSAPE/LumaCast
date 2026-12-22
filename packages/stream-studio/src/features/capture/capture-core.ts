@@ -24,7 +24,7 @@ export function useCaptureCore(params: UseCaptureParams) {
   const [mediaPlaybackStates, setMediaPlaybackStates] = useState<Record<string, { paused: boolean; ended: boolean }>>({});
   const [runtimeRevision, setRuntimeRevision] = useState(0);
 
-  const { mixer, ensureMixer, releaseMixer, audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices, meterLevels, setMeterLevels } = useAudioMixer(api);
+  const { mixer, ensureMixer, releaseMixer, audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices, meterLevels } = useAudioMixer(api);
   const inputRestoreAttempts = useRef(new Set<string>());
   const { inputDeviceOptions, setInputDeviceOptions, inputDeviceRevision } = useInputDevices(() => inputRestoreAttempts.current.clear());
 
@@ -141,7 +141,7 @@ export function useCaptureCore(params: UseCaptureParams) {
     setSourceStatuses, mediaPlaybackStates, setMediaPlaybackStates, runtimeRevision,
     setRuntimeRevision, mixer, ensureMixer, releaseMixer,
     audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice,
-    refreshAudioOutputDevices, meterLevels, setMeterLevels, inputRestoreAttempts,
+    refreshAudioOutputDevices, meterLevels, inputRestoreAttempts,
     inputDeviceOptions, setInputDeviceOptions, inputDeviceRevision, runtimes,
     runtimeSources, mediaElementConnectionOwners, previouslyOwnedRuntimeIds, runtimeOwnershipEpochs,
     applicationAudioInputs, audioConsumer, applicationAudioSessions, nativeAudioStartupFailures,

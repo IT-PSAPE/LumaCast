@@ -45,9 +45,8 @@ vi.mock('@lumacast/stream-studio', async () => {
       'data-stream-preview': view === 'program' ? undefined : fixture.workbench.runtime.project.activeSceneId, tabIndex: 0 }),
     FileDropOverlay: ({ sceneName }: { sceneName: string }) => createElement('div', { role: 'status' }, 'Drop ' + sceneName),
     ChannelAddMenu: () => createElement('button', null, 'Add channel'),
-    ChannelList: ({ onOpenSettings, recordingWrittenBytes, freeDiskBytes }: {
-      onOpenSettings: (page: string) => void; recordingWrittenBytes: number | null; freeDiskBytes: number | null;
-    }) => createElement('button', { onClick: () => onOpenSettings('channels'), 'data-bytes': String(recordingWrittenBytes) + '/' + String(freeDiskBytes) }, 'Channel settings'),
+    ChannelList: ({ onOpenSettings }: { onOpenSettings: (page: string) => void }) =>
+      createElement('button', { onClick: () => onOpenSettings('channels') }, 'Channel settings'),
     ConnectedMixerDock: ({ chrome, onOpenSourceProperties }: {
       chrome: (parts: object) => React.ReactNode; onOpenSourceProperties: (id: string) => void;
     }) => chrome({ menuButton: createElement('button', null, 'Mixer menu'),

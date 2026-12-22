@@ -1,9 +1,8 @@
 import { createContext, useContext, type RefObject } from 'react';
 import type { MenubarMenu } from '@lumacast/ui';
-import type { StreamAPI, StreamPlatform, StreamRuntimeStats, VideoEncoderFamily } from '@lumacast/stream-model';
+import type { StreamAPI, StreamPlatform, VideoEncoderFamily } from '@lumacast/stream-model';
 import type { useHotkeys } from '../features/hotkeys';
 import type { useFileDrop } from '../features/sources';
-import type { StreamFigures } from '../features/status';
 import type { RuntimeProject, RuntimeSource } from '../source/source-runtime';
 import type { ProgramControlsProps } from './program-controls';
 import type { ProgramHost } from './program-host';
@@ -53,9 +52,6 @@ export interface StreamStudioContextValue {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   /** Null until `ready`. */
   monitor: MonitorStageSources | null;
-  streamDuration: string;
-  runtimeStats: StreamRuntimeStats | null;
-  figures: StreamFigures;
   /** Opens Settings: the provider's own state, or the app's `onOpenSettings` when it has one. */
   openSettings: (opener?: HTMLButtonElement | null) => void;
   /** A mounted channel list calls this and calls the returned function when it unmounts; its cards then show output failures. */
@@ -76,9 +72,4 @@ export function useMonitorSources(): MonitorStageSources {
   const { monitor } = useStreamStudio();
   if (!monitor) throw new Error('The monitors can only be used once the studio has loaded.');
   return monitor;
-}
-
-/** Live figures for a status bar: bitrate, dropped frames and free disk space, each `undefined` when it does not apply. */
-export function useStreamFigures(): StreamFigures {
-  return useStreamStudio().figures;
 }
