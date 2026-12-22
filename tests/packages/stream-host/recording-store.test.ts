@@ -9,9 +9,6 @@ import type { RecordingOutputSettings } from '@lumacast/stream-model';
 import { RecordingStore } from '../../../packages/stream-host/src/recording-store';
 import { loadRecordingProfileId, recordingTrackName } from '../../../packages/stream-host/src/recovery-files';
 
-// Real file operations on Windows runners can exceed Vitest's five-second default.
-if (process.platform === 'win32') vi.setConfig({ testTimeout: 20_000 });
-
 vi.mock('electron', () => ({ app: { isPackaged: false } }));
 
 const settings: RecordingOutputSettings = {

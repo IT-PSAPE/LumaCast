@@ -5,9 +5,6 @@ import { type SessionProjectChange, validateProjectBackup } from '@lumacast/prot
 import { describe, expect, it, vi } from 'vitest';
 import { EPOCH, join, machine, overTheWire, pngBytes } from './session-project-harness';
 
-// Real file operations on Windows runners can exceed Vitest's five-second default.
-if (process.platform === 'win32') vi.setConfig({ testTimeout: 20_000 });
-
 const pair = async () => [await machine('host'), await machine('client')] as const;
 const names = async (machineNow: Awaited<ReturnType<typeof machine>>) => (await machineNow.repo.getSnapshot()).playlists.map((row) => row.name).sort();
 const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 20));

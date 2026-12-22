@@ -5,9 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { CastRepository } from '@lumacast/persistence-sqlite';
 import { SqliteFileRollbackError } from '../../../packages/persistence-sqlite/src/sqlite-file-moves';
 
-// Real file operations on Windows runners can exceed Vitest's five-second default.
-if (process.platform === 'win32') vi.setConfig({ testTimeout: 20_000 });
-
 function withLibrary(test: (root: string) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lumacast-file-moves-'));
   try {

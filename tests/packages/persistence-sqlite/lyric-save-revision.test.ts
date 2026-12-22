@@ -1,10 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { resolveLinkedSlideElements, type SlideElement } from '@lumacast/composition';
 import { createTestRepository } from '@lumacast/persistence-sqlite';
 import { decodeLyricSaveInput, LYRIC_SAVE_CONFLICT_MESSAGE, lyricSaveRevision } from '@lumacast/protocol';
-
-// Real file operations on Windows runners can exceed Vitest's five-second default.
-if (process.platform === 'win32') vi.setConfig({ testTimeout: 20_000 });
 
 describe('lyric save revisions', () => {
   it('rejects stale saves before removing newly added slides or overwriting changed elements', () => {

@@ -4,9 +4,6 @@ import { lyricSaveRevision, type SessionProjectChange } from '@lumacast/protocol
 import { describe, expect, it, vi } from 'vitest';
 import { EPOCH, elementInput, join, liveState, machine, overTheWire, pngBytes } from './session-project-harness';
 
-// Real file operations on Windows runners can exceed Vitest's five-second default.
-if (process.platform === 'win32') vi.setConfig({ testTimeout: 20_000 });
-
 const EDITOR = { memberId: 'editor', ownsShow: false };
 const SHOW = { memberId: 'show', ownsShow: true };
 
