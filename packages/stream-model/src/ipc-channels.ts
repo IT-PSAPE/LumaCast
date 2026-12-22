@@ -83,10 +83,9 @@ export const IPC_CHANNELS = {
   menuAction: 'stream:menu-action',
   ndiDiscover: 'stream:ndi-discover',
   ndiStartReceive: 'stream:ndi-start-receive',
-  ndiReadFrame: 'stream:ndi-read-frame',
   ndiStopReceive: 'stream:ndi-stop-receive',
   ndiStartSend: 'stream:ndi-start-send',
-  ndiSendVideo: 'stream:ndi-send-video',
+  ndiMediaPort: 'stream:ndi-media-port',
   ndiSendAudio: 'stream:ndi-send-audio',
   ndiStopSend: 'stream:ndi-stop-send',
 } as const;

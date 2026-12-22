@@ -70,6 +70,13 @@ Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order and stop on sustained backpressure.
 Show NDI uses its own sender clocks and GPU frame leases.
 
+Stream NDI frames travel on a port between the renderer and the NDI utility
+process. Main only opens and closes sessions. The utility process drains each
+receiver continuously, forwards audio in order and holds only the newest
+picture while two are unacknowledged. A worker reads Program back for NDI
+output, with inline readback as a fallback and at most three pictures in
+flight.
+
 ## Keyboard shortcuts
 
 Cast routes keyboard events to the focused control or panel before page and

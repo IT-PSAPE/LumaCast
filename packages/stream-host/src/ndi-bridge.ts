@@ -1,6 +1,6 @@
-import { ipcMain, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess, type WebContents } from 'electron';
+import { ipcMain, MessageChannelMain, utilityProcess, type IpcMainInvokeEvent, type MessagePortMain, type UtilityProcess, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
-import type { NdiFrame, NdiSendSettings, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
+import type { NdiSendSettings, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
 import { IPC_CHANNELS } from '@lumacast/stream-model';
 import { isTrustedInvocation } from './ipc';
 import type { NdiHostCommand, NdiHostReply } from './ndi-host-protocol';
@@ -11,19 +11,9 @@ const MAX_VIDEO_HEIGHT = 1080;
 const MAX_VIDEO_BYTES = MAX_VIDEO_WIDTH * MAX_VIDEO_HEIGHT * 4;
 const MAX_AUDIO_CHANNELS = 8;
 const MAX_AUDIO_SAMPLES_PER_CHANNEL = 8192;
-const MAX_RECEIVE_PIXELS = 8_294_400;
-const MAX_RECEIVE_BYTES = MAX_RECEIVE_PIXELS * 4;
-const MAX_RECEIVE_AUDIO_CHANNELS = 64;
-const MAX_RECEIVE_AUDIO_SAMPLES = 1_048_576;
-const MAX_RECEIVE_AUDIO_SAMPLE_RATE = 384_000;
-const MAX_RENDER_AUDIO_CHANNELS = 16;
-const MAX_RENDER_AUDIO_SAMPLES_PER_CHANNEL = 192_000;
-const MAX_RENDER_AUDIO_SAMPLE_RATE = 192_000;
 const MAX_PENDING_REQUESTS = 256;
-const MAX_PENDING_VIDEO_REQUESTS = 2;
 const CONTROL_TIMEOUT_MS = 10_000;
-const READ_FRAME_TIMEOUT_MS = 1_000;
-const VIDEO_SEND_TIMEOUT_MS = 3_000;
+const AUDIO_SEND_TIMEOUT_MS = 3_000;
 const HOST_CLOSE_TIMEOUT_MS = 1_000;
 
 type HostCommand = NdiHostCommand extends infer Command
@@ -35,11 +25,9 @@ type PendingRequest = {
   resolve(value: unknown): void;
   reject(error: Error): void;
   timer: NodeJS.Timeout;
-  video: boolean;
 };
 type ReceiverSession = {
   nativeId: string;
-  reading: boolean;
   stopTask: Promise<void> | null;
 };
 type UtilityProcessFork = typeof utilityProcess.fork;
@@ -48,8 +36,7 @@ export type NdiIpcOptions = {
   fork?: UtilityProcessFork;
   ipc?: Pick<typeof ipcMain, 'handle' | 'removeHandler'>;
   requestTimeoutMs?: number;
-  readFrameTimeoutMs?: number;
-  videoSendTimeoutMs?: number;
+  audioSendTimeoutMs?: number;
   closeTimeoutMs?: number;
 };
 
@@ -64,7 +51,6 @@ class NdiUtilityClient {
   private host: UtilityProcess | null = null;
   private nextRequestId = 0;
   private pending = new Map<string, PendingRequest>();
-  private pendingVideoRequests = 0;
   private failureListeners = new Set<() => void>();
   private closing = false;
   private closed = false;
@@ -89,7 +75,7 @@ class NdiUtilityClient {
     killQuietly(host);
   }
 
-  request(command: HostCommand, timeoutMs = this.requestTimeoutMs): Promise<unknown> {
+  request(command: HostCommand, timeoutMs = this.requestTimeoutMs, ports: MessagePortMain[] = []): Promise<unknown> {
     if (this.closing || this.closed) return Promise.reject(new Error('The NDI service is shutting down.'));
     let host: UtilityProcess;
     try {
@@ -97,7 +83,7 @@ class NdiUtilityClient {
     } catch (error) {
       return Promise.reject(asError(error, 'The NDI utility process could not start.'));
     }
-    return this.post(host, command, timeoutMs);
+    return this.post(host, command, timeoutMs, ports);
   }
 
   close(): Promise<void> {
@@ -127,13 +113,9 @@ class NdiUtilityClient {
     return host;
   }
 
-  private post(host: UtilityProcess, command: HostCommand, timeoutMs: number): Promise<unknown> {
+  private post(host: UtilityProcess, command: HostCommand, timeoutMs: number, ports: MessagePortMain[] = []): Promise<unknown> {
     if (this.pending.size >= MAX_PENDING_REQUESTS) {
       return Promise.reject(new Error('The NDI utility process is busy.'));
-    }
-    const video = command.type === 'sendVideo';
-    if (video && this.pendingVideoRequests >= MAX_PENDING_VIDEO_REQUESTS) {
-      return Promise.reject(new Error('The NDI video sender is busy.'));
     }
     const requestId = String(++this.nextRequestId);
     return new Promise((resolve, reject) => {
@@ -141,14 +123,12 @@ class NdiUtilityClient {
         this.handleHostFailure(host, new Error('The NDI utility process did not respond in time.'));
         killQuietly(host);
       }, timeoutMs);
-      this.pending.set(requestId, { resolve, reject, timer, video });
-      if (video) this.pendingVideoRequests += 1;
+      this.pending.set(requestId, { resolve, reject, timer });
       try {
-        host.postMessage({ ...command, requestId } as NdiHostCommand);
+        host.postMessage({ ...command, requestId } as NdiHostCommand, ports);
       } catch (error) {
         clearTimeout(timer);
         this.pending.delete(requestId);
-        if (video) this.pendingVideoRequests -= 1;
         const failure = asError(error, 'The NDI utility process could not receive a request.');
         reject(failure);
         this.handleHostFailure(host, failure);
@@ -163,7 +143,6 @@ class NdiUtilityClient {
     if (!pending) return;
     this.pending.delete(reply.requestId);
     clearTimeout(pending.timer);
-    if (pending.video) this.pendingVideoRequests -= 1;
     if (reply.ok) pending.resolve(reply.value);
     else pending.reject(new Error(reply.error));
   }
@@ -176,7 +155,6 @@ class NdiUtilityClient {
       pending.reject(error);
     }
     this.pending.clear();
-    this.pendingVideoRequests = 0;
     for (const listener of this.failureListeners) listener();
     if (this.closing) this.closed = true;
   }
@@ -221,8 +199,7 @@ class NdiBridge {
 
   constructor(
     private readonly host: NdiUtilityClient,
-    private readonly readFrameTimeoutMs = READ_FRAME_TIMEOUT_MS,
-    private readonly videoSendTimeoutMs = VIDEO_SEND_TIMEOUT_MS,
+    private readonly audioSendTimeoutMs = AUDIO_SEND_TIMEOUT_MS,
   ) {
     host.onHostFailure(() => {
       this.receivers.clear();
@@ -236,7 +213,7 @@ class NdiBridge {
     return raw.map(validateSource);
   }
 
-  async startReceive(sourceValue: NdiSource, includeAudioValue?: unknown): Promise<string> {
+  async startReceive(contents: WebContents, sourceValue: NdiSource, includeAudioValue?: unknown): Promise<string> {
     const source = validateSource(sourceValue);
     if (includeAudioValue !== undefined && typeof includeAudioValue !== 'boolean') {
       throw new Error('NDI receive audio setting must be a boolean.');
@@ -247,30 +224,14 @@ class NdiBridge {
     }
     this.receiverStarts += 1;
     try {
-      const nativeId = await this.host.request({ type: 'startReceive', source, includeAudio });
+      const { id, value: nativeId } = await this.openSession(contents, { type: 'startReceive', source, includeAudio });
       if (typeof nativeId !== 'string' || nativeId.length < 1 || nativeId.length > 256) {
         throw new Error('The NDI utility returned an invalid receiver ID.');
       }
-      const id = randomUUID();
-      this.receivers.set(id, { nativeId, reading: false, stopTask: null });
+      this.receivers.set(id, { nativeId, stopTask: null });
       return id;
     } finally {
       this.receiverStarts -= 1;
-    }
-  }
-
-  async readFrame(idValue: string): Promise<NdiFrame | null> {
-    const id = validateSessionId(idValue);
-    const receiver = this.receivers.get(id);
-    if (!receiver) throw new Error('The NDI receiver session was not found.');
-    if (receiver.stopTask) throw new Error('The NDI receiver is stopping.');
-    if (receiver.reading) throw new Error('An NDI frame read is already in progress for this receiver.');
-    receiver.reading = true;
-    try {
-      const frame = await this.host.request({ type: 'readFrame', receiverId: receiver.nativeId }, this.readFrameTimeoutMs);
-      return validateFrame(frame);
-    } finally {
-      if (this.receivers.get(id) === receiver) receiver.reading = false;
     }
   }
 
@@ -284,6 +245,8 @@ class NdiBridge {
         if (this.receivers.get(id) === receiver) this.receivers.delete(id);
       },
       (error: unknown) => {
+        // A lost host already took its receivers with it.
+        if (this.receivers.get(id) !== receiver) return;
         this.host.terminate(asError(error, 'The NDI receiver could not be stopped.'));
         if (this.receivers.get(id) === receiver) receiver.stopTask = null;
         throw error;
@@ -293,34 +256,18 @@ class NdiBridge {
     return stopTask;
   }
 
-  async startSend(settingsValue: NdiSendSettings): Promise<string> {
+  async startSend(contents: WebContents, settingsValue: NdiSendSettings): Promise<string> {
     const settings = validateSendSettings(settingsValue);
     if (this.sender || this.senderStarting) throw new Error('Only one NDI sender can run at a time.');
     this.senderStarting = true;
     try {
-      const senderName = await this.host.request({ type: 'startSend', settings });
+      const { id, value: senderName } = await this.openSession(contents, { type: 'startSend', settings });
       if (senderName !== settings.senderName) throw new Error('The NDI utility returned an invalid sender name.');
-      const id = randomUUID();
       this.sender = { id, senderName, settings };
       return id;
     } finally {
       this.senderStarting = false;
     }
-  }
-
-  async sendVideo(idValue: string, frameValue: { width: number; height: number; data: Uint8Array }): Promise<void> {
-    const sender = this.requireSender(idValue);
-    if (!frameValue || frameValue.width !== sender.settings.width || frameValue.height !== sender.settings.height
-      || !(frameValue.data instanceof Uint8Array) || frameValue.data.byteLength !== sender.settings.width * sender.settings.height * 4) {
-      throw new Error('NDI video frames must be tightly packed RGBA at the configured output dimensions.');
-    }
-    await this.host.request({
-      type: 'sendVideo',
-      senderName: sender.senderName,
-      width: frameValue.width,
-      height: frameValue.height,
-      data: frameValue.data,
-    }, this.videoSendTimeoutMs);
   }
 
   async sendAudio(idValue: string, frameValue: { data: Float32Array; sampleRate: number; channels: number; samplesPerChannel: number }): Promise<void> {
@@ -339,7 +286,7 @@ class NdiBridge {
       channels: frameValue.channels,
       samplesPerChannel: frameValue.samplesPerChannel,
       data: frameValue.data,
-    }, this.videoSendTimeoutMs);
+    }, this.audioSendTimeoutMs);
   }
 
   async stopSend(idValue: string): Promise<void> {
@@ -348,6 +295,7 @@ class NdiBridge {
     try {
       await this.host.request({ type: 'stopSend', senderName: sender.senderName });
     } catch (error) {
+      if (this.sender !== sender) return;
       // Native teardown failure leaves sender state unknown. Discard the whole
       // isolated host so the next session starts from a clean native runtime.
       this.host.terminate(asError(error, 'The NDI sender could not be stopped.'));
@@ -358,6 +306,25 @@ class NdiBridge {
 
   close(): Promise<void> {
     return this.host.close();
+  }
+
+  /** Start a host session and hand the renderer the other end of its media port. */
+  private async openSession(contents: WebContents, command: HostCommand): Promise<{ id: string; value: unknown }> {
+    const id = randomUUID();
+    const { port1, port2 } = new MessageChannelMain();
+    let started = false;
+    try {
+      const value = await this.host.request(command, undefined, [port2]);
+      started = true;
+      contents.postMessage(IPC_CHANNELS.ndiMediaPort, id, [port1]);
+      return { id, value };
+    } catch (error) {
+      port1.close();
+      port2.close();
+      // The window is gone, and nothing else knows about the native session.
+      if (started) this.host.terminate(asError(error, 'The NDI media port could not be delivered.'));
+      throw error;
+    }
   }
 
   private requireSender(idValue: string) {
@@ -380,22 +347,20 @@ export function registerNdiIpc(
     options.requestTimeoutMs,
     options.closeTimeoutMs,
   );
-  const bridge = new NdiBridge(host, options.readFrameTimeoutMs, options.videoSendTimeoutMs);
+  const bridge = new NdiBridge(host, options.audioSendTimeoutMs);
   const authorize = (event: IpcMainInvokeEvent): void => {
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
   };
   const handlers: Array<[string, Parameters<typeof ipcMain.handle>[1]]> = [
     [IPC_CHANNELS.ndiDiscover, (event) => { authorize(event); return bridge.discover(); }],
-    [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown) => { authorize(event); return bridge.startReceive(source, includeAudio); }],
-    [IPC_CHANNELS.ndiReadFrame, (event, id: string) => { authorize(event); return bridge.readFrame(id); }],
+    [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown) => { authorize(event); return bridge.startReceive(event.sender, source, includeAudio); }],
     [IPC_CHANNELS.ndiStopReceive, (event, id: string) => { authorize(event); return bridge.stopReceive(id); }],
     [IPC_CHANNELS.ndiStartSend, (event, settings: NdiSendSettings) => {
       authorize(event);
       if (options.isClosing?.()) throw new Error('Stream is closing.');
-      return bridge.startSend(settings);
+      return bridge.startSend(event.sender, settings);
     }],
-    [IPC_CHANNELS.ndiSendVideo, (event, id: string, frame: Parameters<StreamNdiAPI['sendVideo']>[1]) => { authorize(event); return bridge.sendVideo(id, frame); }],
     [IPC_CHANNELS.ndiSendAudio, (event, id: string, frame: Parameters<StreamNdiAPI['sendAudio']>[1]) => { authorize(event); return bridge.sendAudio(id, frame); }],
     [IPC_CHANNELS.ndiStopSend, (event, id: string) => { authorize(event); return bridge.stopSend(id); }],
   ];
@@ -449,48 +414,6 @@ function validateSendSettings(value: unknown): NdiSendSettings {
     frameRateN: frameRateN as number,
     frameRateD: frameRateD as number,
   };
-}
-
-function validateFrame(value: unknown): NdiFrame | null {
-  if (value === null) return null;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The NDI receiver returned an invalid frame.');
-  const frame = value as Record<string, unknown>;
-  if (frame.kind === 'video') {
-    const data = frame.data;
-    const width = frame.width;
-    const height = frame.height;
-    const stride = frame.stride;
-    const frameRateN = frame.frameRateN;
-    const frameRateD = frame.frameRateD;
-    if (!(data instanceof Uint8Array) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
-      || Number(width) < 1 || Number(height) < 1 || Number(width) * Number(height) > MAX_RECEIVE_PIXELS
-      || !Number.isSafeInteger(stride) || Number(stride) < Number(width) * 4 || Number(stride) * Number(height) > MAX_RECEIVE_BYTES
-      || data.byteLength < Number(stride) * Number(height)
-      || !Number.isInteger(frameRateN) || !Number.isInteger(frameRateD) || Number(frameRateN) < 1 || Number(frameRateD) < 1) {
-      throw new Error('The NDI receiver returned an invalid video frame.');
-    }
-    return { kind: 'video', width: Number(width), height: Number(height), stride: Number(stride), frameRateN: Number(frameRateN), frameRateD: Number(frameRateD), data };
-  }
-  if (frame.kind === 'audio') {
-    const data = frame.data;
-    const sampleRate = frame.sampleRate;
-    const channels = frame.channels;
-    const samplesPerChannel = frame.samplesPerChannel;
-    const channelStrideBytes = frame.channelStrideBytes;
-    if (!(data instanceof Float32Array) || !Number.isSafeInteger(sampleRate) || Number(sampleRate) < 8000 || Number(sampleRate) > MAX_RECEIVE_AUDIO_SAMPLE_RATE
-      || !Number.isInteger(channels) || Number(channels) < 1 || Number(channels) > MAX_RECEIVE_AUDIO_CHANNELS
-      || !Number.isSafeInteger(samplesPerChannel) || Number(samplesPerChannel) < 1
-      || Number(samplesPerChannel) * Number(channels) > MAX_RECEIVE_AUDIO_SAMPLES
-      || !Number.isSafeInteger(channelStrideBytes) || Number(channelStrideBytes) !== Number(samplesPerChannel) * 4
-      || data.length !== Number(samplesPerChannel) * Number(channels)) {
-      throw new Error('The NDI receiver returned an invalid audio frame.');
-    }
-    if (Number(sampleRate) > MAX_RENDER_AUDIO_SAMPLE_RATE
-      || Number(channels) > MAX_RENDER_AUDIO_CHANNELS
-      || Number(samplesPerChannel) > MAX_RENDER_AUDIO_SAMPLES_PER_CHANNEL) return null;
-    return { kind: 'audio', sampleRate: Number(sampleRate), channels: Number(channels), samplesPerChannel: Number(samplesPerChannel), channelStrideBytes: Number(channelStrideBytes), data };
-  }
-  throw new Error('The NDI receiver returned an unknown frame type.');
 }
 
 function validateSessionId(value: unknown): string {

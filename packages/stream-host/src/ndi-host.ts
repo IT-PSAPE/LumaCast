@@ -5,9 +5,9 @@ const parentPort = process.parentPort;
 if (!parentPort) throw new Error('ndi-host must run as an Electron utility process.');
 
 const runtime = createNdiHostRuntime(loadNdiNative);
-parentPort.on('message', (event: { data: NdiHostCommand }) => {
-  const command = event.data;
-  void runtime.handle(command).then(
+parentPort.on('message', (event) => {
+  const command = event.data as NdiHostCommand;
+  void runtime.handle(command, event.ports[0]).then(
     (value) => {
       const reply: NdiHostReply = { requestId: command.requestId, ok: true, value };
       try { parentPort!.postMessage(reply); } catch { /* Main process may already have exited. */ }

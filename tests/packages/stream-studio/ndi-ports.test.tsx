@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import type { StreamSource } from '@lumacast/stream-model';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useNdi } from '../../../packages/stream-studio/src/application/use-ndi';
+import { createNdiVideoSender } from '../../../packages/stream-studio/src/output/ndi-video-sender';
+import { createSessionPorts } from '../../../packages/stream-studio/src/session-ports';
+
+const test = vi.hoisted(() => ({ port: null as unknown, track: { stream: null as unknown, push: vi.fn(), black: vi.fn(), stop: vi.fn() } }));
+vi.mock('../../../packages/stream-studio/src/output/ndi-media-port', () => ({
+  waitForNdiMediaPort: async () => test.port, discardNdiMediaPort: vi.fn(),
+}));
+vi.mock('../../../packages/stream-studio/src/output/ndi-video-track', () => ({ createNdiVideoTrack: () => test.track }));
+
+class FakePort extends EventTarget {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  postMessage = vi.fn();
+  close = vi.fn();
+}
+let port: FakePort;
+beforeEach(() => { port = new FakePort(); test.port = port; test.track.stream = { getTracks: () => [] }; });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+const source = { id: 'ndi', kind: 'ndi', ndiSourceName: 'Camera', captureAudioEnabled: false } as unknown as StreamSource;
+const sources = [source];
+const activeIds = new Set(['ndi']);
+function receive() {
+  const api = { startReceive: vi.fn().mockResolvedValue('session'), stopReceive: vi.fn().mockResolvedValue(undefined) };
+  const capture = { attachRuntime: vi.fn().mockResolvedValue(undefined), stopRuntime: vi.fn() };
+  const hook = renderHook(() => useNdi({ api: api as never, capture: capture as never, programCanvas: { current: null },
+    project: null, sources, activeIds, onError: vi.fn() }));
+  return { api, hook };
+}
+
+it('acknowledges each picture, shows signal loss and recovers', async () => {
+  const { api, hook } = receive();
+  await waitFor(() => expect(port.onmessage).toBeTruthy());
+  const frame = { kind: 'video', width: 1, height: 1, stride: 4, data: new Uint8Array(4) };
+  act(() => port.onmessage!({ data: { type: 'frame', frame } }));
+  expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'video-received' });
+  expect(test.track.push).toHaveBeenCalledExactlyOnceWith(frame);
+  expect(hook.result.current.sourceErrors).toEqual({});
+  const now = performance.now();
+  vi.spyOn(performance, 'now').mockReturnValue(now + 4000);
+  await waitFor(() => expect(hook.result.current.sourceErrors.ndi).toContain('signal lost'));
+  expect(test.track.black).toHaveBeenCalledOnce();
+  act(() => port.onmessage!({ data: { type: 'frame', frame } }));
+  expect(hook.result.current.sourceErrors).toEqual({});
+  hook.unmount();
+  await waitFor(() => expect(api.stopReceive).toHaveBeenCalledExactlyOnceWith('session'));
+  expect(port.close).toHaveBeenCalled();
+});
+
+it.each([
+  ['an error', () => port.onmessage!({ data: { type: 'error', message: 'connection lost' } }), 'connection lost'],
+  ['a closed port', () => port.dispatchEvent(new Event('close')), 'The NDI utility process stopped.'],
+])('fails the source after %s', async (_name, end, message) => {
+  const { api, hook } = receive();
+  await waitFor(() => expect(port.onmessage).toBeTruthy());
+  act(() => { end(); });
+  expect(hook.result.current.sourceErrors.ndi).toBe(message);
+  await waitFor(() => expect(api.stopReceive).toHaveBeenCalledOnce());
+});
+
+it('sends at most three pictures at once and reports a stalled NDI process', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(), fillRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray(16) }),
+  } as never);
+  const onError = vi.fn();
+  const sender = await createNdiVideoSender(port as never, { width: 2, height: 2 }, onError);
+  const program = document.createElement('canvas');
+  expect(Array.from({ length: 4 }, () => sender.send(program))).toEqual([true, true, true, false]);
+  expect(port.postMessage).toHaveBeenCalledTimes(3);
+  port.onmessage!({ data: { type: 'video-sent' } });
+  expect(sender.send(program)).toBe(true);
+  const now = performance.now();
+  vi.spyOn(performance, 'now').mockReturnValue(now + 4000);
+  expect(sender.send(program)).toBe(false);
+  expect(onError).toHaveBeenCalledOnce();
+  expect(port.close).toHaveBeenCalledOnce();
+});
+
+it('hands Program frames to the output worker once it is ready', async () => {
+  const frames: { close: () => void }[] = [];
+  vi.stubGlobal('OffscreenCanvas', class {});
+  vi.stubGlobal('VideoFrame', class { close = vi.fn(); constructor() { frames.push(this as never); } });
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null as ((event: unknown) => void) | null, onerror: null };
+  vi.stubGlobal('Worker', function Worker() { queueMicrotask(() => worker.onmessage!({ data: { type: 'ready' } })); return worker; });
+  const onError = vi.fn();
+  const sender = await createNdiVideoSender(port as never, { width: 2, height: 2 }, onError);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'open', size: { width: 2, height: 2 } }, [port]);
+  sender.send(document.createElement('canvas'));
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'frame', frame: frames[0] }, [frames[0]]);
+  worker.onmessage!({ data: { type: 'error', message: 'lost' } });
+  expect(onError).toHaveBeenCalledExactlyOnceWith(new Error('lost'));
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('matches ports by session, before or after the wait, and closes discarded ones', async () => {
+  const ports = createSessionPorts('test-port', 'test');
+  const arrive = (sessionId: string, opened: unknown, type = 'test-port') => {
+    const event = new MessageEvent('message', { data: { source: 'lumastream-main', type, sessionId }, source: window });
+    Object.defineProperty(event, 'ports', { value: [opened] });
+    window.dispatchEvent(event);
+  };
+  const [early, late, unwanted] = [new FakePort(), new FakePort(), new FakePort()];
+  arrive('early', new FakePort(), 'other-port');
+  arrive('early', early);
+  await expect(ports.wait('early')).resolves.toBe(early);
+  const waiting = ports.wait('late');
+  arrive('late', late);
+  await expect(waiting).resolves.toBe(late);
+  ports.discard('gone');
+  arrive('gone', unwanted);
+  expect(unwanted.close).toHaveBeenCalledOnce();
+  await expect(ports.wait('gone')).rejects.toThrow('cancelled');
+});
