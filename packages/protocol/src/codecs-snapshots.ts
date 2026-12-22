@@ -207,7 +207,9 @@ function checkSnapshotRowStructure(field: string, row: Record<string, unknown>, 
       // The single reusable schedule decoder: structural only, so stale
       // references (deleted slides/items/assets) still decode here and only
       // fail the strict new-save checks in the repository.
-      decodePlaybackSchedule(row, context);
+      // Its timestamps were type-checked with the row's other primitive fields.
+      const { createdAt: _createdAt, updatedAt: _updatedAt, ...schedule } = row;
+      decodePlaybackSchedule(schedule, context);
       return;
     }
     case 'slideTags': {
