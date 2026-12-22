@@ -14,13 +14,8 @@
 // decodes before it touches a store, a provider, or the filesystem.
 import type { Id } from '@lumacast/kernel';
 import type { MediaAssetType } from '@lumacast/composition';
-import type {
-  AgentMcpClient,
-  AgentPermissionTier,
-  AgentPrincipalPermissions,
-  AgentProviderId,
-} from './agent';
-import { AGENT_PERMISSION_TIERS, AGENT_PROVIDER_IDS, decodeAgentPrincipalPermissions } from './agent';
+import type { AgentCredentialStatus, AgentPermissionRules, AgentProviderId, AgentRuleSet } from './agent';
+import { AGENT_PROVIDER_IDS, AGENT_RULE_SETS, decodeAgentPermissionRules } from './agent';
 import type { AgentMessage, AgentMessagePart } from './agent-threads';
 import { fail, isRecord, expectString, expectEnum, rejectUnknownKeys, type CodecContext } from './codecs';
 
@@ -84,6 +79,28 @@ export type AgentThreadEvent =
 export interface AgentSendMessageInput {
   threadId: Id;
   text: string;
+  /** Files from `agentAttachFiles`, by id. */
+  attachmentIds?: string[];
+}
+
+/**
+ * A file read into main for the next message. The renderer names it by `id`;
+ * its text stays in main until the message is sent.
+ */
+export interface AgentAttachment {
+  id: string;
+  name: string;
+}
+
+export interface AgentAttachFilesInput {
+  /** Dropped files, by path. Leave out to open a file dialog. */
+  paths?: string[];
+}
+
+export interface AgentAttachFilesResult {
+  attachments: AgentAttachment[];
+  /** Files that could not be read, with a reason a person can act on. */
+  failed: { name: string; message: string }[];
 }
 
 /** Addresses one thread, for the RPCs whose only argument is which thread. */
@@ -108,8 +125,24 @@ export interface AgentSetCredentialInput {
   apiKey: string;
 }
 
+/** A key is checked with the provider before it is saved, so a refused one is never stored. */
+export type AgentSetCredentialResult =
+  | { ok: true; statuses: AgentCredentialStatus[] }
+  | { ok: false; reason: 'rejected' | 'unreachable'; message: string };
+
 export interface AgentProviderInput {
   provider: AgentProviderId;
+}
+
+export interface AgentUseProviderAppInput {
+  provider: AgentProviderId;
+  use: boolean;
+}
+
+/** Changes some of one rule set's rules; actions left out keep theirs. */
+export interface AgentSetPermissionsInput {
+  ruleSet: AgentRuleSet;
+  rules: AgentPermissionRules;
 }
 
 export interface AgentListModelsInput {
@@ -166,9 +199,10 @@ export interface AgentDocumentText {
 export interface AgentMcpStatus {
   enabled: boolean;
   running: boolean;
-  port: number | null;
-  endpoint: string | null;
-  clients: AgentMcpClient[];
+  /** The running server's address, or the one it will use when it starts. */
+  endpoint: string;
+  /** Apps that have connected with the current key, connected ones first. */
+  apps: { name: string; connected: boolean; lastUsedAt: string }[];
   lastError: string | null;
 }
 
@@ -176,37 +210,20 @@ export interface AgentMcpEnabledInput {
   enabled: boolean;
 }
 
-export interface AgentMcpClientCreateInput {
-  name: string;
-  tier?: AgentPermissionTier;
-}
-
 /**
- * The one and only time the bearer token is readable. It is hashed into
- * `client.tokenHash` and discarded; a user who loses it revokes the client
- * and creates another.
+ * What to put on the clipboard: the instruction any app can follow, or Claude
+ * Code's Terminal command. Main writes both itself, because they carry the
+ * key and the renderer never needs to hold it.
  */
-export interface AgentMcpClientCreated {
-  client: AgentMcpClient;
-  token: string;
-  /** A ready-to-paste Claude Desktop `mcpServers` entry pointing at this app's endpoint. */
-  configSnippet: string;
-}
+export type AgentMcpInstructionFormat = 'instruction' | 'claude-code';
 
-export interface AgentMcpClientIdInput {
-  clientId: string;
-}
-
-export interface AgentMcpClientPermissionsInput {
-  clientId: string;
-  permissions: AgentPrincipalPermissions;
+export interface AgentCopyMcpInstructionInput {
+  format: AgentMcpInstructionFormat;
 }
 
 // ---------------------------------------------------------------------------
 // Decoders
 // ---------------------------------------------------------------------------
-
-const AGENT_PERMISSION_TIER_IDS: readonly AgentPermissionTier[] = AGENT_PERMISSION_TIERS.map((tier) => tier.id);
 
 const MEDIA_ASSET_TYPES: readonly MediaAssetType[] = ['image', 'video', 'audio'];
 
@@ -225,6 +242,16 @@ function expectNonEmptyString(value: unknown, context: CodecContext, field: stri
   return text;
 }
 
+function decodeStrings(value: unknown, context: CodecContext, field: string): string[] {
+  if (!Array.isArray(value)) fail(child(context, field), `must be an array, got ${String(value)}`);
+  return value.map((entry, index) => expectNonEmptyString(entry, context, `${field}[${index}]`));
+}
+
+function expectBoolean(value: unknown, context: CodecContext, field: string): boolean {
+  if (typeof value !== 'boolean') fail(child(context, field), `must be a boolean, got ${String(value)}`);
+  return value;
+}
+
 /** Optional `baseUrl`: absent and explicit `null` both mean "use the provider default". */
 function decodeOptionalBaseUrl(value: unknown, context: CodecContext): string | null | undefined {
   if (value === undefined) return undefined;
@@ -234,11 +261,19 @@ function decodeOptionalBaseUrl(value: unknown, context: CodecContext): string | 
 
 export function decodeAgentSendMessageInput(value: unknown, context: CodecContext): AgentSendMessageInput {
   const record = expectRecord(value, context, 'agent send message input');
-  rejectUnknownKeys(record, context, ['threadId', 'text']);
-  return {
+  rejectUnknownKeys(record, context, ['threadId', 'text', 'attachmentIds']);
+  const input: AgentSendMessageInput = {
     threadId: expectNonEmptyString(record.threadId, context, 'threadId') as Id,
     text: expectString(record.text, context, 'text'),
   };
+  if (record.attachmentIds !== undefined) input.attachmentIds = decodeStrings(record.attachmentIds, context, 'attachmentIds');
+  return input;
+}
+
+export function decodeAgentAttachFilesInput(value: unknown, context: CodecContext): AgentAttachFilesInput {
+  const record = expectRecord(value, context, 'agent attach files input');
+  rejectUnknownKeys(record, context, ['paths']);
+  return record.paths === undefined ? {} : { paths: decodeStrings(record.paths, context, 'paths') };
 }
 
 export function decodeAgentThreadIdInput(value: unknown, context: CodecContext): AgentThreadIdInput {
@@ -358,37 +393,32 @@ export function decodeAgentExtractDocumentInput(value: unknown, context: CodecCo
   return input;
 }
 
+export function decodeAgentUseProviderAppInput(value: unknown, context: CodecContext): AgentUseProviderAppInput {
+  const record = expectRecord(value, context, 'agent use provider app input');
+  rejectUnknownKeys(record, context, ['provider', 'use']);
+  return {
+    provider: expectEnum(record.provider, context, 'provider', AGENT_PROVIDER_IDS),
+    use: expectBoolean(record.use, context, 'use'),
+  };
+}
+
+export function decodeAgentSetPermissionsInput(value: unknown, context: CodecContext): AgentSetPermissionsInput {
+  const record = expectRecord(value, context, 'agent set permissions input');
+  rejectUnknownKeys(record, context, ['ruleSet', 'rules']);
+  return {
+    ruleSet: expectEnum(record.ruleSet, context, 'ruleSet', AGENT_RULE_SETS),
+    rules: decodeAgentPermissionRules(record.rules, child(context, 'rules')),
+  };
+}
+
 export function decodeAgentMcpEnabledInput(value: unknown, context: CodecContext): AgentMcpEnabledInput {
   const record = expectRecord(value, context, 'agent mcp enabled input');
   rejectUnknownKeys(record, context, ['enabled']);
-  if (typeof record.enabled !== 'boolean') {
-    fail(child(context, 'enabled'), `must be a boolean, got ${String(record.enabled)}`);
-  }
-  return { enabled: record.enabled };
+  return { enabled: expectBoolean(record.enabled, context, 'enabled') };
 }
 
-export function decodeAgentMcpClientCreateInput(value: unknown, context: CodecContext): AgentMcpClientCreateInput {
-  const record = expectRecord(value, context, 'agent mcp client create input');
-  rejectUnknownKeys(record, context, ['name', 'tier']);
-  const input: AgentMcpClientCreateInput = { name: expectNonEmptyString(record.name, context, 'name') };
-  if (record.tier !== undefined) input.tier = expectEnum(record.tier, context, 'tier', AGENT_PERMISSION_TIER_IDS);
-  return input;
-}
-
-export function decodeAgentMcpClientIdInput(value: unknown, context: CodecContext): AgentMcpClientIdInput {
-  const record = expectRecord(value, context, 'agent mcp client id input');
-  rejectUnknownKeys(record, context, ['clientId']);
-  return { clientId: expectNonEmptyString(record.clientId, context, 'clientId') };
-}
-
-export function decodeAgentMcpClientPermissionsInput(
-  value: unknown,
-  context: CodecContext,
-): AgentMcpClientPermissionsInput {
-  const record = expectRecord(value, context, 'agent mcp client permissions input');
-  rejectUnknownKeys(record, context, ['clientId', 'permissions']);
-  return {
-    clientId: expectNonEmptyString(record.clientId, context, 'clientId'),
-    permissions: decodeAgentPrincipalPermissions(record.permissions, child(context, 'permissions')),
-  };
+export function decodeAgentCopyMcpInstructionInput(value: unknown, context: CodecContext): AgentCopyMcpInstructionInput {
+  const record = expectRecord(value, context, 'agent copy mcp instruction input');
+  rejectUnknownKeys(record, context, ['format']);
+  return { format: expectEnum(record.format, context, 'format', ['instruction', 'claude-code'] as const) };
 }

@@ -1,5 +1,5 @@
-import type { ActionRiskClass } from '@lumacast/commands';
-import { ACTION_RISK_CLASSES } from '@lumacast/commands';
+import type { ActionId } from '@lumacast/commands';
+import { ACTION_METADATA, AGENT_ACTION_IDS } from '@lumacast/commands';
 import { fail, isRecord, expectString, expectEnum, rejectUnknownKeys, type CodecContext } from './codecs';
 
 // ---------------------------------------------------------------------------
@@ -57,116 +57,97 @@ export const AGENT_PROVIDERS: readonly AgentProviderInfo[] = [
 // Permissions
 // ---------------------------------------------------------------------------
 
-/** How an agent principal may act for one risk class: proceed silently, prompt first, or refuse. */
+/** What happens when an agent calls an action: run it, ask the person first, or refuse. */
 export type AgentPermissionDecision = 'auto' | 'ask' | 'deny';
 
-const AGENT_PERMISSION_DECISIONS: readonly AgentPermissionDecision[] = ['auto', 'ask', 'deny'];
+export const AGENT_PERMISSION_DECISIONS: readonly AgentPermissionDecision[] = ['auto', 'ask', 'deny'];
 
-/** One decision per `ActionRiskClass` (`@lumacast/commands`), covering every action an agent principal might call. */
-export type AgentPermissionMatrix = Record<ActionRiskClass, AgentPermissionDecision>;
+/** Whose rules: LumaCast's own chat, or the apps on this computer that connect over MCP. */
+export type AgentRuleSet = 'chat' | 'apps';
+
+export const AGENT_RULE_SETS: readonly AgentRuleSet[] = ['chat', 'apps'];
 
 /**
- * A named, pre-built permission matrix a user can pick instead of tuning
- * each risk class by hand. `matrixForTier`/`tierForMatrix` convert between a
- * tier id and its matrix; a matrix matching none of these tiers is "custom"
- * (surfaced in the UI, represented here as `null`).
+ * The rules a person has changed, one per action. An action that is missing
+ * follows `defaultPermission`, so a new action or a revised default applies
+ * without rewriting anyone's settings.
  */
-export type AgentPermissionTier =
-  | 'off'
-  | 'read-only'
-  | 'ask-everything'
-  | 'content'
-  | 'content-and-files'
-  | 'all-but-broadcast'
-  | 'unrestricted';
+export type AgentPermissionRules = Partial<Record<ActionId, AgentPermissionDecision>>;
 
-function buildMatrix(
-  read: AgentPermissionDecision,
-  write: AgentPermissionDecision,
-  destructive: AgentPermissionDecision,
-  broadcast: AgentPermissionDecision,
-  filesystem: AgentPermissionDecision,
-): AgentPermissionMatrix {
-  return { read, write, destructive, broadcast, filesystem };
+export type AgentPermissions = Record<AgentRuleSet, AgentPermissionRules>;
+
+/**
+ * Reading never asks. In the chat, ordinary edits run (undo covers them) and
+ * anything that deletes, goes live or touches files asks. Apps outside
+ * LumaCast ask before every change.
+ */
+export function defaultPermission(ruleSet: AgentRuleSet, actionId: ActionId): AgentPermissionDecision {
+  const { risk } = ACTION_METADATA[actionId];
+  if (risk === 'read') return 'auto';
+  if (risk === 'write') return ruleSet === 'chat' ? 'auto' : 'ask';
+  return 'ask';
 }
 
-export const AGENT_PERMISSION_TIERS: readonly { id: AgentPermissionTier; label: string; matrix: AgentPermissionMatrix }[] = [
-  { id: 'off', label: 'Off', matrix: buildMatrix('deny', 'deny', 'deny', 'deny', 'deny') },
-  { id: 'read-only', label: 'Read-only', matrix: buildMatrix('auto', 'deny', 'deny', 'deny', 'deny') },
-  { id: 'ask-everything', label: 'Ask for everything', matrix: buildMatrix('auto', 'ask', 'ask', 'ask', 'ask') },
-  { id: 'content', label: 'Content', matrix: buildMatrix('auto', 'auto', 'ask', 'ask', 'ask') },
-  { id: 'content-and-files', label: 'Content and files', matrix: buildMatrix('auto', 'auto', 'ask', 'ask', 'auto') },
-  { id: 'all-but-broadcast', label: 'All but broadcast', matrix: buildMatrix('auto', 'auto', 'auto', 'ask', 'auto') },
-  { id: 'unrestricted', label: 'Unrestricted', matrix: buildMatrix('auto', 'auto', 'auto', 'auto', 'auto') },
-];
-
-/** Looks up a tier's matrix. Every `AgentPermissionTier` has exactly one entry, so this never fails. */
-export function matrixForTier(tier: AgentPermissionTier): AgentPermissionMatrix {
-  const entry = AGENT_PERMISSION_TIERS.find((candidate) => candidate.id === tier);
-  if (!entry) throw new Error(`Unknown agent permission tier: ${tier}`);
-  return { ...entry.matrix };
+export function permissionFor(permissions: AgentPermissions, ruleSet: AgentRuleSet, actionId: ActionId): AgentPermissionDecision {
+  return permissions[ruleSet][actionId] ?? defaultPermission(ruleSet, actionId);
 }
 
-/** Reverse lookup: the tier whose matrix exactly matches this one, or `null` when it's a custom mix. */
-export function tierForMatrix(matrix: AgentPermissionMatrix): AgentPermissionTier | null {
-  const entry = AGENT_PERMISSION_TIERS.find((candidate) =>
-    ACTION_RISK_CLASSES.every((riskClass) => candidate.matrix[riskClass] === matrix[riskClass]),
-  );
-  return entry ? entry.id : null;
+/** Merges changed rules into a rule set, dropping any that match the default again. */
+export function applyPermissionRules(ruleSet: AgentRuleSet, current: AgentPermissionRules, changes: AgentPermissionRules): AgentPermissionRules {
+  const next = { ...current, ...changes };
+  for (const actionId of Object.keys(next) as ActionId[]) {
+    if (next[actionId] === defaultPermission(ruleSet, actionId)) delete next[actionId];
+  }
+  return next;
 }
 
-/** Permission settings for one principal (the in-app agent, or one MCP client). */
-export interface AgentPrincipalPermissions {
-  matrix: AgentPermissionMatrix;
-  /** Whether broadcast actions show a confirming safety interlock before running, even when `auto`. */
-  showSafetyInterlock: boolean;
+/** Every action refused, for a settings file that could not be read. */
+export function blockedPermissions(): AgentPermissions {
+  const rules = (): AgentPermissionRules => Object.fromEntries(AGENT_ACTION_IDS.map((id) => [id, 'deny' as const]));
+  return { chat: rules(), apps: rules() };
 }
 
-/** An MCP client that has connected to this app's MCP server, with its own permission grant. */
-export interface AgentMcpClient {
-  id: string;
+/** An app that has connected over MCP, named as it introduced itself. */
+export interface AgentMcpApp {
   name: string;
-  createdAt: string;
-  lastSeenAt: string | null;
-  permissions: AgentPrincipalPermissions;
-  /**
-   * SHA-256 (lowercase hex) of the bearer token this client authenticates
-   * with. The token itself is shown to the user exactly once, at creation,
-   * and is never stored: a stolen config file therefore yields no usable
-   * credential. `verifyToken`
-   * (`apps/cast/main/mcp/mcp-host.ts`) hashes an inbound token and
-   * compares it here in constant time.
-   */
-  tokenHash: string;
+  lastUsedAt: string;
 }
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
-/** Persisted agent configuration: provider/model selection, custom instructions, and permission grants. */
+/** Persisted agent configuration: provider/model selection, custom instructions, and permission rules. */
 export interface AgentConfig {
-  version: 1;
+  version: 2;
   provider: AgentProviderId | null;
   model: string | null;
   baseUrl: string | null;
-  /** Independent connection endpoints; optional for older renderer snapshots. Keys remain in safeStorage. */
-  providerBaseUrls?: Partial<Record<AgentProviderId, string | null>>;
+  /** Independent connection endpoints. Keys remain in safeStorage. */
+  providerBaseUrls: Partial<Record<AgentProviderId, string | null>>;
+  /** Providers reached through their own app on this computer instead of an API key. */
+  providerApps: AgentProviderId[];
   /** The user's custom system instructions, prepended to every agent conversation. */
   instructions: string;
-  /** Permissions for the in-app agent (chat panel), as opposed to external MCP clients. */
-  inApp: AgentPrincipalPermissions;
+  permissions: AgentPermissions;
   mcp: {
     enabled: boolean;
-    clients: AgentMcpClient[];
     /**
      * Loopback TCP port the MCP host binds to. `null` means ephemeral (the
      * host asks the OS for a free port and reports back which one it got).
-     * The default is a fixed, memorable port so a paste-once `mcp-remote`
-     * config snippet keeps working across restarts; the host still falls
-     * back to an ephemeral port itself if this one is already taken.
+     * The default is a fixed, memorable port so a pasted instruction keeps
+     * working across restarts; the host still falls back to an ephemeral
+     * port itself if this one is already taken.
      */
     port: number | null;
+    /**
+     * SHA-256 (lowercase hex) of the one key every app connects with, so the
+     * host can check a request without unlocking the stored key. `null` until
+     * the first instruction is copied.
+     */
+    keyHash: string | null;
+    /** Apps that have connected with the current key, most recent first. */
+    apps: AgentMcpApp[];
   };
   /**
    * Absolute directories the user has granted for agent-originated filesystem
@@ -176,19 +157,6 @@ export interface AgentConfig {
    * `PathAuthorizer` (`app/main/agent/path-authorization.ts`), not here.
    */
   filesystem: { allowedRoots: string[] };
-  /**
-   * Per provider, the model ids the chat composer offers in its picker. An
-   * empty or missing list means "every model the provider's catalog
-   * returns" — the shortlist exists because OpenRouter and OpenCode Zen
-   * catalogs run to hundreds of entries, and the user wants to choose the
-   * handful that make sense for their show. Settings edits this; the
-   * composer only reads it.
-   */
-  composerModels: Partial<Record<AgentProviderId, string[]>>;
-}
-
-function defaultFilesystemConfig(): AgentConfig['filesystem'] {
-  return { allowedRoots: [] };
 }
 
 /** Fixed default loopback port for the MCP host; see `AgentConfig.mcp.port`. */
@@ -196,19 +164,16 @@ export const DEFAULT_MCP_PORT = 43117;
 
 export function createDefaultAgentConfig(): AgentConfig {
   return {
-    version: 1,
+    version: 2,
     provider: null,
     model: null,
     baseUrl: null,
     providerBaseUrls: {},
+    providerApps: [],
     instructions: '',
-    // Unrestricted by default (product decision, 2026-09-14): the assistant
-    // and any MCP client the user creates act without per-action prompts;
-    // the show-safety interlock stays on so live outputs are still guarded.
-    inApp: { matrix: matrixForTier('unrestricted'), showSafetyInterlock: true },
-    mcp: { enabled: false, clients: [], port: DEFAULT_MCP_PORT },
-    filesystem: defaultFilesystemConfig(),
-    composerModels: {},
+    permissions: { chat: {}, apps: {} },
+    mcp: { enabled: false, port: DEFAULT_MCP_PORT, keyHash: null, apps: [] },
+    filesystem: { allowedRoots: [] },
   };
 }
 
@@ -219,7 +184,7 @@ export type AgentConfigUpdate = Partial<Omit<AgentConfig, 'version' | 'mcp'>> & 
 export function agentProviderBaseUrl(config: AgentConfig, provider: AgentProviderId): string | null {
   const info = AGENT_PROVIDERS.find((entry) => entry.id === provider);
   if (provider !== 'opencode' && provider !== 'openai-compatible') return info?.defaultBaseUrl ?? null;
-  const saved = config.providerBaseUrls?.[provider];
+  const saved = config.providerBaseUrls[provider];
   if (saved !== undefined) return saved ?? info?.defaultBaseUrl ?? null;
   if (provider === config.provider && config.baseUrl) return config.baseUrl;
   return info?.defaultBaseUrl ?? null;
@@ -229,12 +194,26 @@ export function agentProviderBaseUrl(config: AgentConfig, provider: AgentProvide
 // Credentials and models
 // ---------------------------------------------------------------------------
 
-/** Whether a provider has a stored key, without ever exposing the key itself. */
+/** A provider's own app, found on this computer. */
+export interface AgentProviderApp {
+  /** The app's name as people know it, e.g. "Codex". */
+  name: string;
+  /** Whether the person is signed in to it with their plan. */
+  signedIn: boolean;
+}
+
+/** How a provider is connected, without ever exposing a key. */
 export interface AgentCredentialStatus {
   provider: AgentProviderId;
+  /** What chats run on now: the provider's app, a stored key, or nothing. */
+  connection: 'app' | 'key' | null;
   hasKey: boolean;
   /** Last 4 characters of the key, so the user can recognize which key is stored. */
   keyHint: string | null;
+  /** The provider refused the stored key the last time it was used. */
+  keyRejected: boolean;
+  /** `null` when the provider has no app LumaCast can use, or it isn't installed. */
+  app: AgentProviderApp | null;
 }
 
 /**
@@ -451,46 +430,21 @@ function decodeMcpPort(value: unknown, context: CodecContext, field: string): nu
   return value as number;
 }
 
-function decodePermissionMatrix(value: unknown, context: CodecContext): AgentPermissionMatrix {
-  if (!isRecord(value)) fail(context, 'permission matrix must be an object');
-  rejectUnknownKeys(value, context, ACTION_RISK_CLASSES);
-  const result = {} as AgentPermissionMatrix;
-  for (const riskClass of ACTION_RISK_CLASSES) {
-    result[riskClass] = expectEnum(value[riskClass], context, riskClass, AGENT_PERMISSION_DECISIONS);
+/** Unknown action ids are dropped, not refused: a rule for an action that no longer exists changes nothing. */
+export function decodeAgentPermissionRules(value: unknown, context: CodecContext): AgentPermissionRules {
+  if (!isRecord(value)) fail(context, 'permission rules must be an object');
+  const known: ReadonlySet<string> = new Set(AGENT_ACTION_IDS);
+  const rules: AgentPermissionRules = {};
+  for (const [actionId, decision] of Object.entries(value)) {
+    const decoded = expectEnum(decision, context, actionId, AGENT_PERMISSION_DECISIONS);
+    if (known.has(actionId)) rules[actionId as ActionId] = decoded;
   }
-  return result;
+  return rules;
 }
 
-export function decodeAgentPrincipalPermissions(value: unknown, context: CodecContext): AgentPrincipalPermissions {
+function decodeProviderBaseUrls(value: unknown, context: CodecContext): AgentConfig['providerBaseUrls'] {
   if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['matrix', 'showSafetyInterlock']);
-  const matrix = decodePermissionMatrix(value.matrix, child(context, 'matrix'));
-  if (typeof value.showSafetyInterlock !== 'boolean') {
-    fail(child(context, 'showSafetyInterlock'), `must be a boolean, got ${String(value.showSafetyInterlock)}`);
-  }
-  return { matrix, showSafetyInterlock: value.showSafetyInterlock };
-}
-
-/**
- * Optional on decode: a config file written before this field existed has no
- * `filesystem` key at all, and must still load rather than being discarded
- * as invalid — so the caller only invokes this when the key is present, and
- * falls back to `defaultFilesystemConfig()` otherwise.
- */
-function decodeComposerModels(value: unknown, context: CodecContext): AgentConfig['composerModels'] {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  const result: AgentConfig['composerModels'] = {};
-  for (const [key, ids] of Object.entries(value)) {
-    const provider = expectEnum(key, context, 'provider', AGENT_PROVIDER_IDS);
-    if (!Array.isArray(ids)) fail(child(context, key), `must be an array, got ${String(ids)}`);
-    result[provider] = ids.map((id, index) => expectString(id, child(context, key), `[${index}]`));
-  }
-  return result;
-}
-
-function decodeProviderBaseUrls(value: unknown, context: CodecContext): NonNullable<AgentConfig['providerBaseUrls']> {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  const result: NonNullable<AgentConfig['providerBaseUrls']> = {};
+  const result: AgentConfig['providerBaseUrls'] = {};
   for (const [key, baseUrl] of Object.entries(value)) {
     const provider = expectEnum(key, context, 'provider', AGENT_PROVIDER_IDS);
     expectNullableString(baseUrl, context, key);
@@ -499,95 +453,122 @@ function decodeProviderBaseUrls(value: unknown, context: CodecContext): NonNulla
   return result;
 }
 
+function decodeArray<T>(value: unknown, context: CodecContext, field: string, decode: (entry: unknown, context: CodecContext) => T): T[] {
+  if (!Array.isArray(value)) fail(child(context, field), `must be an array, got ${String(value)}`);
+  return value.map((entry, index) => decode(entry, child(context, `${field}[${index}]`)));
+}
+
 function decodeFilesystemConfig(value: unknown, context: CodecContext): AgentConfig['filesystem'] {
   if (!isRecord(value)) fail(context, 'must be an object');
   rejectUnknownKeys(value, context, ['allowedRoots']);
-  if (!Array.isArray(value.allowedRoots)) {
-    fail(child(context, 'allowedRoots'), `must be an array, got ${String(value.allowedRoots)}`);
-  }
-  const allowedRoots = value.allowedRoots.map((root, index) =>
-    expectString(root, context, `allowedRoots[${index}]`),
-  );
-  return { allowedRoots };
+  return { allowedRoots: decodeArray(value.allowedRoots, context, 'allowedRoots', (root, at) => expectString(root, at, 'path')) };
 }
 
-export function decodeAgentMcpClient(value: unknown, context: CodecContext): AgentMcpClient {
-  if (!isRecord(value)) fail(context, 'mcp client must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'createdAt', 'lastSeenAt', 'permissions', 'tokenHash']);
-  expectString(value.id, context, 'id');
-  expectString(value.name, context, 'name');
-  expectString(value.createdAt, context, 'createdAt');
-  expectNullableString(value.lastSeenAt, context, 'lastSeenAt');
-  expectString(value.tokenHash, context, 'tokenHash');
-  const permissions = decodeAgentPrincipalPermissions(value.permissions, child(context, 'permissions'));
-  return {
-    id: value.id as string,
-    name: value.name as string,
-    createdAt: value.createdAt as string,
-    lastSeenAt: value.lastSeenAt as string | null,
-    permissions,
-    tokenHash: value.tokenHash as string,
-  };
+function decodeMcpApp(value: unknown, context: CodecContext): AgentMcpApp {
+  if (!isRecord(value)) fail(context, 'must be an object');
+  rejectUnknownKeys(value, context, ['name', 'lastUsedAt']);
+  return { name: expectString(value.name, context, 'name'), lastUsedAt: expectString(value.lastUsedAt, context, 'lastUsedAt') };
 }
 
-/** Full-object decoder for `AgentConfig` (issue: agent config store). Used to validate the persisted config file on load. */
-export function decodeAgentConfig(value: unknown, context: CodecContext): AgentConfig {
-  if (!isRecord(value)) fail(context, 'agent config must be an object');
-  rejectUnknownKeys(value, context, ['version', 'provider', 'model', 'baseUrl', 'providerBaseUrls', 'instructions', 'inApp', 'mcp', 'filesystem', 'composerModels']);
+function decodeMcpEnabled(value: Record<string, unknown>, context: CodecContext): boolean {
+  if (typeof value.enabled !== 'boolean') fail(child(context, 'enabled'), `must be a boolean, got ${String(value.enabled)}`);
+  return value.enabled;
+}
 
-  if (value.version !== 1) fail(child(context, 'version'), `must be 1, got ${String(value.version)}`);
+/** The fields version 1 and version 2 store the same way. */
+function decodeSharedConfig(value: Record<string, unknown>, context: CodecContext) {
   if (value.provider !== null) expectEnum(value.provider, context, 'provider', AGENT_PROVIDER_IDS);
   expectNullableString(value.model, context, 'model');
   expectNullableString(value.baseUrl, context, 'baseUrl');
-  expectString(value.instructions, context, 'instructions');
-  const inApp = decodeAgentPrincipalPermissions(value.inApp, child(context, 'inApp'));
-
-  const mcpValue = value.mcp;
-  const mcpContext = child(context, 'mcp');
-  if (!isRecord(mcpValue)) fail(mcpContext, 'must be an object');
-  rejectUnknownKeys(mcpValue, mcpContext, ['enabled', 'clients', 'port']);
-  if (typeof mcpValue.enabled !== 'boolean') {
-    fail(child(mcpContext, 'enabled'), `must be a boolean, got ${String(mcpValue.enabled)}`);
-  }
-  if (!Array.isArray(mcpValue.clients)) {
-    fail(child(mcpContext, 'clients'), `must be an array, got ${String(mcpValue.clients)}`);
-  }
-  const clients = mcpValue.clients.map((client, index) => decodeAgentMcpClient(client, child(mcpContext, `clients[${index}]`)));
-  // Optional: a config file written before this field existed has no `port`
-  // key, and must still load rather than being rejected.
-  const port = mcpValue.port !== undefined ? decodeMcpPort(mcpValue.port, mcpContext, 'port') : DEFAULT_MCP_PORT;
-
-  // Optional: a config file written before this field existed has no
-  // `filesystem` key, and must still load rather than being rejected.
-  const filesystem =
-    value.filesystem !== undefined
-      ? decodeFilesystemConfig(value.filesystem, child(context, 'filesystem'))
-      : defaultFilesystemConfig();
-
-  // Optional for the same reason as `filesystem`: older config files predate it.
-  const composerModels =
-    value.composerModels !== undefined ? decodeComposerModels(value.composerModels, child(context, 'composerModels')) : {};
-
   return {
-    version: 1,
-    provider: (value.provider as AgentProviderId | null) ?? null,
+    version: 2 as const,
+    provider: value.provider as AgentProviderId | null,
     model: value.model as string | null,
     baseUrl: value.baseUrl as string | null,
     providerBaseUrls: value.providerBaseUrls === undefined ? {} : decodeProviderBaseUrls(value.providerBaseUrls, child(context, 'providerBaseUrls')),
-    instructions: value.instructions as string,
-    inApp,
-    mcp: { enabled: mcpValue.enabled, clients, port },
-    filesystem,
-    composerModels,
+    instructions: expectString(value.instructions, context, 'instructions'),
+    filesystem: value.filesystem === undefined ? { allowedRoots: [] } : decodeFilesystemConfig(value.filesystem, child(context, 'filesystem')),
   };
 }
 
-/** Folder grants and MCP clients must go through their dedicated main-process handlers. */
-export type AgentSettingsUpdate = Omit<AgentConfigUpdate, 'mcp' | 'filesystem'>;
+/**
+ * Reads a version 1 file, where permissions were one decision per risk class
+ * and every MCP client had its own token.
+ *
+ * The untouched default there allowed everything and relied on a separate
+ * "an output is live" prompt, so it maps to today's defaults. A matrix someone
+ * changed is carried over action by action; "allow" for live actions stays an
+ * ask when that prompt was on. Client tokens are not carried over: they held
+ * their own permissions, so each app is connected again with the new key.
+ */
+function migrateConfigV1(value: Record<string, unknown>, context: CodecContext): AgentConfig {
+  const inAppContext = child(context, 'inApp');
+  if (!isRecord(value.inApp)) fail(inAppContext, 'must be an object');
+  const matrixContext = child(inAppContext, 'matrix');
+  if (!isRecord(value.inApp.matrix)) fail(matrixContext, 'must be an object');
+  const matrix = value.inApp.matrix;
+  const decisions = Object.fromEntries((['read', 'write', 'destructive', 'broadcast', 'filesystem'] as const)
+    .map((risk) => [risk, expectEnum(matrix[risk], matrixContext, risk, AGENT_PERMISSION_DECISIONS)]));
+  if (typeof value.inApp.showSafetyInterlock !== 'boolean') fail(inAppContext, 'showSafetyInterlock must be a boolean');
+  const untouched = Object.values(decisions).every((decision) => decision === 'auto');
+  if (value.inApp.showSafetyInterlock && decisions.broadcast === 'auto') decisions.broadcast = 'ask';
+  const chat = untouched ? {} : applyPermissionRules('chat', {}, Object.fromEntries(
+    AGENT_ACTION_IDS.map((id) => [id, decisions[ACTION_METADATA[id].risk]]),
+  ));
+
+  const mcpContext = child(context, 'mcp');
+  if (!isRecord(value.mcp)) fail(mcpContext, 'must be an object');
+  return {
+    ...decodeSharedConfig(value, context),
+    providerApps: [],
+    permissions: { chat, apps: {} },
+    mcp: {
+      enabled: decodeMcpEnabled(value.mcp, mcpContext),
+      port: value.mcp.port === undefined ? DEFAULT_MCP_PORT : decodeMcpPort(value.mcp.port, mcpContext, 'port'),
+      keyHash: null,
+      apps: [],
+    },
+  };
+}
+
+/** Full-object decoder for `AgentConfig`. Used to validate the persisted config file on load; upgrades version 1 files. */
+export function decodeAgentConfig(value: unknown, context: CodecContext): AgentConfig {
+  if (!isRecord(value)) fail(context, 'agent config must be an object');
+  if (value.version === 1) return migrateConfigV1(value, context);
+  if (value.version !== 2) fail(child(context, 'version'), `must be 2, got ${String(value.version)}`);
+  rejectUnknownKeys(value, context, ['version', 'provider', 'model', 'baseUrl', 'providerBaseUrls', 'providerApps', 'instructions', 'permissions', 'mcp', 'filesystem']);
+
+  const permissionsContext = child(context, 'permissions');
+  if (!isRecord(value.permissions)) fail(permissionsContext, 'must be an object');
+  rejectUnknownKeys(value.permissions, permissionsContext, AGENT_RULE_SETS);
+
+  const mcpContext = child(context, 'mcp');
+  if (!isRecord(value.mcp)) fail(mcpContext, 'must be an object');
+  rejectUnknownKeys(value.mcp, mcpContext, ['enabled', 'port', 'keyHash', 'apps']);
+  expectNullableString(value.mcp.keyHash, mcpContext, 'keyHash');
+
+  return {
+    ...decodeSharedConfig(value, context),
+    providerApps: decodeArray(value.providerApps, context, 'providerApps', (id, at) => expectEnum(id, at, 'provider', AGENT_PROVIDER_IDS)),
+    permissions: {
+      chat: decodeAgentPermissionRules(value.permissions.chat, child(permissionsContext, 'chat')),
+      apps: decodeAgentPermissionRules(value.permissions.apps, child(permissionsContext, 'apps')),
+    },
+    mcp: {
+      enabled: decodeMcpEnabled(value.mcp, mcpContext),
+      port: decodeMcpPort(value.mcp.port, mcpContext, 'port'),
+      keyHash: value.mcp.keyHash as string | null,
+      apps: decodeArray(value.mcp.apps, mcpContext, 'apps', decodeMcpApp),
+    },
+  };
+}
+
+/** Permission rules, provider apps, folder grants and the MCP server go through their dedicated main-process handlers. */
+export type AgentSettingsUpdate = Omit<AgentConfigUpdate, 'mcp' | 'filesystem' | 'permissions' | 'providerApps'>;
 
 export function decodeAgentConfigUpdate(value: unknown, context: CodecContext): AgentSettingsUpdate {
   if (!isRecord(value)) fail(context, 'agent config update must be an object');
-  rejectUnknownKeys(value, context, ['provider', 'model', 'baseUrl', 'providerBaseUrls', 'instructions', 'inApp', 'composerModels']);
+  rejectUnknownKeys(value, context, ['provider', 'model', 'baseUrl', 'providerBaseUrls', 'instructions']);
 
   const update: AgentSettingsUpdate = {};
   if (value.providerBaseUrls !== undefined) update.providerBaseUrls = decodeProviderBaseUrls(value.providerBaseUrls, child(context, 'providerBaseUrls'));
@@ -607,12 +588,6 @@ export function decodeAgentConfigUpdate(value: unknown, context: CodecContext): 
   if (value.instructions !== undefined) {
     expectString(value.instructions, context, 'instructions');
     update.instructions = value.instructions as string;
-  }
-  if (value.inApp !== undefined) {
-    update.inApp = decodeAgentPrincipalPermissions(value.inApp, child(context, 'inApp'));
-  }
-  if (value.composerModels !== undefined) {
-    update.composerModels = decodeComposerModels(value.composerModels, child(context, 'composerModels'));
   }
 
   return update;

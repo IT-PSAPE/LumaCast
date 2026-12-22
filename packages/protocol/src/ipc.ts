@@ -73,15 +73,14 @@ import type { AgentActionCancelledEvent, AgentActionRequest, AgentActionResponse
 import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
 import type { AgentThread, AgentThreadCreateInput, AgentThreadSummary } from './agent-threads';
 import type {
+  AgentAttachFilesInput,
+  AgentAttachFilesResult,
+  AgentCopyMcpInstructionInput,
   AgentDocumentText,
   AgentExtractDocumentInput,
   AgentFilesystemRootInput,
   AgentImportMediaInput,
   AgentListModelsInput,
-  AgentMcpClientCreateInput,
-  AgentMcpClientCreated,
-  AgentMcpClientIdInput,
-  AgentMcpClientPermissionsInput,
   AgentMcpEnabledInput,
   AgentMcpStatus,
   AgentModelValidation,
@@ -90,9 +89,12 @@ import type {
   AgentReplaceMediaSourceInput,
   AgentSendMessageInput,
   AgentSetCredentialInput,
+  AgentSetCredentialResult,
+  AgentSetPermissionsInput,
   AgentSetThreadModelInput,
   AgentThreadEvent,
   AgentThreadIdInput,
+  AgentUseProviderAppInput,
   AgentValidateModelInput,
 } from './agent-runtime';
 import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
@@ -317,16 +319,26 @@ interface RpcMethodSignatures {
   agentListThreads: () => Promise<AgentThreadSummary[]>;
   agentGetThread: (input: AgentThreadIdInput) => Promise<AgentThread | null>;
   agentCreateThread: (input: AgentThreadCreateInput) => Promise<AgentThread>;
+  // A deleted thread can be put back with `agentRestoreThread` until LumaCast quits.
   agentDeleteThread: (input: AgentThreadIdInput) => Promise<void>;
+  agentRestoreThread: (input: AgentThreadIdInput) => Promise<AgentThreadSummary>;
   agentRenameThread: (input: AgentRenameThreadInput) => Promise<AgentThreadSummary>;
   agentSetThreadModel: (input: AgentSetThreadModelInput) => Promise<AgentThreadSummary>;
   agentSendMessage: (input: AgentSendMessageInput) => Promise<{ runId: string }>;
+  // Runs the last message again after a failed reply, replacing that reply.
+  agentRetryMessage: (input: AgentThreadIdInput) => Promise<{ runId: string }>;
+  agentAttachFiles: (input: AgentAttachFilesInput) => Promise<AgentAttachFilesResult>;
   agentStopGeneration: (input: AgentThreadIdInput) => Promise<void>;
   agentGetConfig: () => Promise<AgentConfig>;
   agentUpdateConfig: (update: AgentSettingsUpdate) => Promise<AgentConfig>;
+  agentSetPermissions: (input: AgentSetPermissionsInput) => Promise<AgentConfig>;
   agentGetCredentialStatus: () => Promise<AgentCredentialStatus[]>;
-  agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentCredentialStatus[]>;
+  agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentSetCredentialResult>;
   agentDeleteCredential: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
+  // The provider's own app on this computer. Signing in opens that app's own
+  // sign-in and resolves once it finishes.
+  agentUseProviderApp: (input: AgentUseProviderAppInput) => Promise<AgentCredentialStatus[]>;
+  agentSignInProviderApp: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
   agentListModels: (input: AgentListModelsInput) => Promise<AgentModelInfo[]>;
   agentValidateModel: (input: AgentValidateModelInput) => Promise<AgentModelValidation>;
   /** Opens a directory picker; `null` when the user cancelled. */
@@ -341,9 +353,8 @@ interface RpcMethodSignatures {
   agentExtractDocumentText: (input: AgentExtractDocumentInput) => Promise<AgentDocumentText>;
   agentGetMcpStatus: () => Promise<AgentMcpStatus>;
   agentSetMcpEnabled: (input: AgentMcpEnabledInput) => Promise<AgentMcpStatus>;
-  agentCreateMcpClient: (input: AgentMcpClientCreateInput) => Promise<AgentMcpClientCreated>;
-  agentRevokeMcpClient: (input: AgentMcpClientIdInput) => Promise<AgentMcpStatus>;
-  agentUpdateMcpClientPermissions: (input: AgentMcpClientPermissionsInput) => Promise<AgentMcpStatus>;
+  agentCopyMcpInstruction: (input: AgentCopyMcpInstructionInput) => Promise<void>;
+  agentResetMcpKey: () => Promise<AgentMcpStatus>;
 }
 
 // The canonical operation map: derived mechanically from
@@ -752,15 +763,21 @@ export const IPC = {
   agentGetThread: 'agent:getThread',
   agentCreateThread: 'agent:createThread',
   agentDeleteThread: 'agent:deleteThread',
+  agentRestoreThread: 'agent:restoreThread',
   agentRenameThread: 'agent:renameThread',
   agentSetThreadModel: 'agent:setThreadModel',
   agentSendMessage: 'agent:sendMessage',
+  agentRetryMessage: 'agent:retryMessage',
+  agentAttachFiles: 'agent:attachFiles',
   agentStopGeneration: 'agent:stopGeneration',
   agentGetConfig: 'agent:getConfig',
   agentUpdateConfig: 'agent:updateConfig',
+  agentSetPermissions: 'agent:setPermissions',
   agentGetCredentialStatus: 'agent:getCredentialStatus',
   agentSetCredential: 'agent:setCredential',
   agentDeleteCredential: 'agent:deleteCredential',
+  agentUseProviderApp: 'agent:useProviderApp',
+  agentSignInProviderApp: 'agent:signInProviderApp',
   agentListModels: 'agent:listModels',
   agentValidateModel: 'agent:validateModel',
   agentGrantFilesystemRoot: 'agent:grantFilesystemRoot',
@@ -770,9 +787,8 @@ export const IPC = {
   agentExtractDocumentText: 'agent:extractDocumentText',
   agentGetMcpStatus: 'agent:getMcpStatus',
   agentSetMcpEnabled: 'agent:setMcpEnabled',
-  agentCreateMcpClient: 'agent:createMcpClient',
-  agentRevokeMcpClient: 'agent:revokeMcpClient',
-  agentUpdateMcpClientPermissions: 'agent:updateMcpClientPermissions',
+  agentCopyMcpInstruction: 'agent:copyMcpInstruction',
+  agentResetMcpKey: 'agent:resetMcpKey',
 } as const;
 
 export const NDI_EVENTS = {

@@ -38,9 +38,11 @@ export type AgentMessagePart =
       startedAt: string | null;
       finishedAt: string | null;
     }
+  /** A file the person attached to their message, with the text the model reads. */
+  | { type: 'attachment'; name: string; text: string; truncated: boolean }
   | { type: 'error'; code: string; message: string };
 
-const AGENT_MESSAGE_PART_TYPES = ['text', 'tool_call', 'error'] as const;
+const AGENT_MESSAGE_PART_TYPES = ['text', 'tool_call', 'attachment', 'error'] as const;
 
 export type AgentMessageRole = 'user' | 'assistant';
 
@@ -190,6 +192,17 @@ function decodeAgentMessagePart(value: unknown, context: CodecContext): AgentMes
       error,
       startedAt,
       finishedAt,
+    };
+  }
+
+  if (type === 'attachment') {
+    rejectUnknownKeys(value, context, ['type', 'name', 'text', 'truncated']);
+    if (typeof value.truncated !== 'boolean') fail(child(context, 'truncated'), 'must be a boolean');
+    return {
+      type: 'attachment',
+      name: expectString(value.name, context, 'name'),
+      text: expectString(value.text, context, 'text'),
+      truncated: value.truncated,
     };
   }
 
