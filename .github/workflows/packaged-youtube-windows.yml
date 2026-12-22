@@ -1,0 +1,50 @@
+name: Packaged YouTube sign-in on Windows
+on:
+  push:
+    branches: [test/packaged-youtube-windows-20261222]
+
+# Ephemeral validation only. No release, upload, signing, or account credentials.
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    permissions:
+      # The approved native assets are in an unpublished release.
+      contents: write
+    env:
+      APP: cast
+      LUMACAST_YOUTUBE_TOKEN_ORIGIN: ${{ vars.LUMACAST_YOUTUBE_TOKEN_ORIGIN }}
+      LUMASTREAM_GOOGLE_CLIENT_ID: ${{ vars.LUMASTREAM_GOOGLE_CLIENT_ID }}
+      LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: ${{ vars.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: npm run ci:setup-npm
+      - run: npm run ci:install
+      - run: node tool/ci/prepare-electron.mjs
+      - run: npm run ensure:native-deps
+      - run: npm run build:ndi-native
+      - name: Test desktop sign-in and server contract
+        run: npm test -- tests/packages/stream-host/youtube-sign-in.test.ts tests/packages/stream-host/zoom-sign-in.test.ts tests/tool/youtube-sign-in.test.ts
+      - name: Prepare approved Cast resources
+        env:
+          CAST_RELEASE_BUNDLE_URL: ${{ vars.CAST_WINDOWS_BUNDLE_URL }}
+          CAST_RELEASE_BUNDLE_SHA256: ${{ vars.CAST_WINDOWS_BUNDLE_SHA256 }}
+          CAST_RELEASE_BUNDLE_TOKEN: ${{ startsWith(vars.CAST_WINDOWS_BUNDLE_URL, format('https://api.github.com/repos/{0}/releases/assets/', github.repository)) && github.token || '' }}
+        run: node packages/stream-host/script/prepare-cast-release.mjs
+      - run: npm run build:cast
+      - name: Package the Windows executable
+        working-directory: apps/cast
+        run: npx electron-builder --publish never --win --dir
+      - name: Test packaged Settings, Google rejection, and simulated channel and refresh
+        run: node tool/ci/packaged-youtube.mjs apps/cast/dist/win-unpacked/LumaCast.exe
