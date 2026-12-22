@@ -94,5 +94,5 @@ export {
   SELECTION_GUIDE,
   SELECTION_ANCHOR_STROKE,
 } from './selection-colors';
-export { SceneVideoResourcesContext } from './scene-video-resources';
+export { SceneVideoResourcesContext, SceneVideoSilenceContext } from './scene-video-resources';
 export { authoredVideoOptions, BACKGROUND_VIDEO_OPTIONS } from './scene-video-options';

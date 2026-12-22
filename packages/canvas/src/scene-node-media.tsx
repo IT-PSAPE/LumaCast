@@ -11,7 +11,7 @@ import { resolveMediaFit } from './resolve-media-cover';
 import { useKImage } from './use-k-image';
 import { useKVideo } from './use-k-video';
 import { buildVideoNodeClaimKey } from './video-claim-keys';
-import { useSceneVideoResource } from './scene-video-resources';
+import { useSceneVideoResource, useSceneVideoSilenced } from './scene-video-resources';
 import { authoredVideoOptions } from './scene-video-options';
 
 /** Empty/no-fill sentinel: fully transparent, but a real color so the element
@@ -125,6 +125,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
     ? node.proxyMediaKey
     : null;
   const videoOptions = authoredVideoOptions(videoPayload);
+  const silenced = useSceneVideoSilenced();
   const imageState = useKImage(isThumbnailSurface ? null : imageSrc);
   const proxyImageState = useKImage(proxyImageSrc);
   const isLayerVideoNode = node.element.id === LAYER_VIDEO_NODE_ID;
@@ -138,7 +139,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
   const localVideo = useKVideo(isThumbnailSurface || ownedVideo ? null : videoSrc, {
     autoplay: videoAutoplay && videoOptions.autoplay && isLiveSurface && !isNdiLayerVideo,
     loop: videoOptions.loop,
-    muted: videoOptions.muted || surface !== 'show',
+    muted: videoOptions.muted || silenced || surface !== 'show',
     playbackRate: videoOptions.playbackRate,
   }, layerOwned, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
   const videoState = ownedVideo ?? localVideo;

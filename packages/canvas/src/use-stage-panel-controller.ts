@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, SlideElement } from '@lumacast/composition';
 import type { ActiveEditorSource } from './editor-source';
 
@@ -38,7 +39,8 @@ interface StagePanelControllerState {
 interface StagePanelControllerActions {
   closeAssetPicker: () => void;
   confirmMedia: (selected: MediaAsset[]) => void;
-  importAssets: (files: FileList) => Promise<void>;
+  /** Resolves with the ids of what was imported. */
+  importAssets: (files: FileList, kind?: 'image' | 'video') => Promise<Id[] | undefined>;
   openAssetPicker: (kind: MediaPickerAssetKind) => void;
 }
 
@@ -56,7 +58,7 @@ export interface StagePanelControllerDeps {
   selectedElement: SlideElement | null;
   elementDraft: StagePanelElementDraft | null;
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
-  importMedia: (files: FileList, kind?: 'image' | 'video') => Promise<void>;
+  importMedia: (files: FileList, kind?: 'image' | 'video') => Promise<Id[] | undefined>;
   mediaAssets: MediaAsset[];
 }
 
@@ -104,9 +106,7 @@ export function useStagePanelController({
     }
   }, [createFromMedia]);
 
-  const importAssets = useCallback(async (files: FileList, kind?: 'image' | 'video') => {
-    await importMedia(files, kind);
-  }, [importMedia]);
+  const importAssets = useCallback((files: FileList, kind?: 'image' | 'video') => importMedia(files, kind), [importMedia]);
 
   return {
     actions: {
