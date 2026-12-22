@@ -53,7 +53,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   } = useLayerPlayback({ setStatusText, record, currentOutputItemRef, outputArmVersion, clearOutputItem, mediaAssetsById, overlaysById });
 
   const rawAudio = useAudioPlayback({ mediaAssets, setStatusText });
-  const { video: rawVideo, videoLayerPlayback, requestedPlay, host: videoHost } = useVideoPlayback({
+  const { video: rawVideo, videoLayerPlayback, host: videoHost } = useVideoPlayback({
     mediaAssets, videoLayerAsset, videoLayerAssetId: rawLayers.videoLayerAssetId, setVideoLayerAssetId, setStatusText,
   });
 
@@ -86,7 +86,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     clearAllLayers: layerCommands.clearAllLayers,
   }), [layerCommands]);
   const audio = useGatedAudio(rawAudio);
-  const video = useGatedVideo(rawVideo, rawLayers.videoLayerAssetId, requestedPlay);
+  const video = useGatedVideo(rawVideo, rawLayers.videoLayerAssetId);
   const stage = useGatedStage(rawStage);
 
   usePlaybackLivePort({

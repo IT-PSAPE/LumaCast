@@ -46,7 +46,7 @@ const idleTransport = (): SessionLiveState['audio'] => ({
 export const emptyLiveState = (settings?: OperatorSettings | null): SessionLiveState => ({
   contentSeq: 0, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: settings?.overlayMode ?? 'single', overlays: [], stageId: null,
   audio: { ...idleTransport(), ...settings?.audio }, video: { ...idleTransport(), ...settings?.video },
-  timers: {}, scheduleSuspended: false, automationRuns: [],
+  timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [],
 });
 
 type TransportSettings = Pick<SessionLiveState['audio'], 'loop' | 'muted' | 'volume'>;

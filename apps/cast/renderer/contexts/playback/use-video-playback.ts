@@ -257,6 +257,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     currentVideoAssetId: videoLayerAsset?.id ?? null,
     currentTime: videoCurrentTime,
     duration: videoDuration,
+    requestedPlay: videoRequestedPlay,
     isPlaying: follows ? videoRequestedPlay && videoLayerAsset !== null : videoIsPlaying,
     loopEnabled: videoLoopEnabled,
     muted: videoMuted,
@@ -291,5 +292,5 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     },
   }), [getCurrentTime, readOwed, receiveHostTransport, setVideoLayerAssetId, videoLayerAssetId, videoLoopEnabled, videoMuted, videoRequestedPlay, videoVolume]);
 
-  return { video, videoLayerPlayback, requestedPlay: videoRequestedPlay, host };
+  return { video, videoLayerPlayback, host };
 }

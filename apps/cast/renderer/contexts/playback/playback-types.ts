@@ -123,6 +123,8 @@ export interface AudioValue extends MediaTransportValue {
 }
 
 export interface VideoValue extends MediaTransportValue {
+  /** Play intent stays set while the decoder is buffering or catching up with the host. */
+  requestedPlay: boolean;
   videoAssets: MediaAsset[];
   currentVideoAsset: MediaAsset | null;
   currentVideoAssetId: Id | null;

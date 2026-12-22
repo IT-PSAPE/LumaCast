@@ -266,6 +266,6 @@ export const liveState = (patch: Partial<SessionLiveState> = {}): SessionLiveSta
   const transport = { assetId: null, playing: false, loop: true, muted: false, volume: 1, positionSeconds: 0, sampledAtMs: 0 };
   return {
     contentSeq: 1, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null,
-    audio: transport, video: transport, timers: {}, scheduleSuspended: false, automationRuns: [], ...patch,
+    audio: transport, video: transport, timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [], ...patch,
   };
 };

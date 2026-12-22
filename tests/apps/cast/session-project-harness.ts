@@ -20,7 +20,7 @@ const IDLE_TRANSPORT: SessionTransportState = {
 export function liveState(fields: Partial<SessionLiveState> = {}): SessionLiveState {
   return {
     contentSeq: 0, slide: null, contentVisible: false, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null,
-    audio: { ...IDLE_TRANSPORT }, video: { ...IDLE_TRANSPORT }, timers: {}, scheduleSuspended: false, automationRuns: [], ...fields,
+    audio: { ...IDLE_TRANSPORT }, video: { ...IDLE_TRANSPORT }, timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [], ...fields,
   };
 }
 

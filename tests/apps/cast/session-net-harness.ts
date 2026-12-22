@@ -537,6 +537,6 @@ export function liveState(contentSeq = 0): SessionLiveState {
   const transport = { assetId: null, playing: false, loop: false, muted: false, volume: 1, positionSeconds: 0, sampledAtMs: 0 };
   return {
     contentSeq, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null,
-    audio: transport, video: transport, timers: {}, scheduleSuspended: false, automationRuns: [],
+    audio: transport, video: transport, timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [],
   };
 }

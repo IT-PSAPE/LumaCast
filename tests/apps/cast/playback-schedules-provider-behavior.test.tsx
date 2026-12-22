@@ -18,7 +18,7 @@ vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({ useSlides
 vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => ({ useAudio: () => ({
   currentAudioAssetId: state.audioId, isPlaying: state.playing, isPlaybackRunning: () => state.playing, getCurrentTime: () => state.time,
 }), useVideo: () => ({
-  currentVideoAssetId: state.videoId, isPlaying: state.videoPlaying,
+  currentVideoAssetId: state.videoId, requestedPlay: state.videoPlaying, isPlaying: state.videoPlaying,
   isPlaybackRunning: () => state.videoPlaying, getCurrentTime: () => state.videoTime,
 }) }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({

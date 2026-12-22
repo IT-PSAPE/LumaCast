@@ -299,6 +299,29 @@ describe('taking over', () => {
     expect(view.show.playback.layers.mediaLayerAssetId).toBe('i');
   });
 
+  it('takes over with the host’s selected clip when both transports are playing', async () => {
+    const view = await join({ playbackSchedules: [
+      { id: 'music', kind: 'audio-sync', enabled: true, itemRef: deck, audioAssetId: 'a',
+        markers: [{ id: 'a1', timeMs: 0, slideId: 'one' }, { id: 'a2', timeMs: 20_000, slideId: 'two' }] },
+      { id: 'film', kind: 'video-sync', enabled: true, itemRef: deck, videoAssetId: 'v',
+        markers: [{ id: 'v1', timeMs: 0, slideId: 'one' }] },
+    ] });
+    const both = { slide: live('one'), audio: playing('a'), video: playing('v') };
+    for (const activeSyncKind of ['audio-sync', 'video-sync', 'audio-sync'] as const) {
+      main.emit('live', liveState({ ...both, activeSyncKind }));
+      await settle();
+      expect(view.show.schedules.activeSyncKind).toBe(activeSyncKind);
+    }
+    // The local decoder can still be waiting for video when control transfers.
+    act(() => videoElement().pause());
+    takeOver();
+    await settle(500);
+    expect(main.published.at(-1)?.activeSyncKind).toBe('audio-sync');
+    audioElement().currentTime = 21;
+    await settle(500);
+    expect(view.show.slides.liveSlide?.id).toBe('two');
+  });
+
   it.each([false, true])('carries on following media (suspended by an operator: %s)', async (scheduleSuspended) => {
     const view = await join({ playbackSchedules: [{
       id: 'sync', kind: 'audio-sync', enabled: true, itemRef: deck, audioAssetId: 'a',

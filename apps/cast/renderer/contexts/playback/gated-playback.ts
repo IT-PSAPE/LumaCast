@@ -83,9 +83,9 @@ export function useGatedAudio(audio: AudioValue): AudioValue {
   return useMemo(() => ({ ...audio, ...transport, armAudio, selectAudio, clearAudio }), [armAudio, audio, clearAudio, selectAudio, transport]);
 }
 
-export function useGatedVideo(video: VideoValue, videoLayerAssetId: Id | null, requestedPlay: boolean): VideoValue {
+export function useGatedVideo(video: VideoValue, videoLayerAssetId: Id | null): VideoValue {
   const transport = useGatedTransport('video', video, {
-    requestedPlay,
+    requestedPlay: video.requestedPlay,
     adjacentId: (direction) => resolveAdjacentAssetAllowingUnset(video.videoAssets, videoLayerAssetId, direction)?.id ?? null,
   });
   const armVideo = useGate((assetId: Id) => ({ type: 'transport.arm', transport: 'video', assetId }), video.armVideo);

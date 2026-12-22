@@ -73,10 +73,17 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   const [preferred, setPreferred] = useState<MediaSyncSchedule['kind']>('audio-sync');
   const playingAudio = audio.isPlaying && schedules.some((s) =>
     s.kind === 'audio-sync' && s.enabled && s.audioAssetId === audio.currentAudioAssetId) ? audio.currentAudioAssetId : null;
-  const playingVideo = video.isPlaying && schedules.some((s) =>
+  const playingVideo = video.requestedPlay && schedules.some((s) =>
     s.kind === 'video-sync' && s.enabled && s.videoAssetId === video.currentVideoAssetId) ? video.currentVideoAssetId : null;
-  useLayoutEffect(() => { if (playingAudio) setPreferred('audio-sync'); }, [playingAudio]);
-  useLayoutEffect(() => { if (playingVideo) setPreferred('video-sync'); }, [playingVideo]);
+  // Mirrored transports can start together. Only a new local start may override the host's choice.
+  const previousPlaying = useRef<{ audio: string | null; video: string | null }>({ audio: null, video: null });
+  useLayoutEffect(() => {
+    const previous = previousPlaying.current;
+    previousPlaying.current = { audio: playingAudio, video: playingVideo };
+    if (follows) return;
+    if (playingVideo && playingVideo !== previous.video) setPreferred('video-sync');
+    else if (playingAudio && playingAudio !== previous.audio) setPreferred('audio-sync');
+  }, [follows, playingAudio, playingVideo]);
 
   const selectedSchedule = useMemo(() => {
     const audioTrack = { kind: 'audio-sync', assetId: audio.currentAudioAssetId } as const;
@@ -289,8 +296,12 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   }, [runResume]);
 
   useLivePort('schedules', useMemo<LivePort>(() => ({
-    read: () => ({ scheduleSuspended: syncSuspended }),
-    apply({ scheduleSuspended }) {
+    read: () => ({ activeSyncKind, scheduleSuspended: syncSuspended }),
+    apply({ activeSyncKind: kind, scheduleSuspended, audio, video }) {
+      if (kind) {
+        setPreferred(kind);
+        previousPlaying.current = { audio: audio.playing ? audio.assetId : null, video: video.playing ? video.assetId : null };
+      }
       hostSuspendedRef.current = scheduleSuspended;
       setSyncSuspended(scheduleSuspended);
     },
@@ -300,7 +311,7 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
       runResume(intent.kind, false);
       return PERFORMED;
     },
-  }), [runResume, syncSuspended]));
+  }), [activeSyncKind, runResume, syncSuspended]));
 
   // ── Cleanup on unmount ──
 

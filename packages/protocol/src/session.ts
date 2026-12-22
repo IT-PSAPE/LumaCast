@@ -207,6 +207,7 @@ export interface SessionLiveState {
   video: SessionTransportState;
   timers: Record<Id, TimerRunState>;
   /** Slides following media, and whether an operator has taken over from the schedule. */
+  activeSyncKind: 'audio-sync' | 'video-sync' | null;
   scheduleSuspended: boolean;
   automationRuns: AutomationRunView[];
 }
@@ -393,6 +394,7 @@ export const decodeSessionLiveState: Decoder<SessionLiveState> = d.object({
     audio: transportState,
     video: transportState,
     timers: mapOf(timerRunState),
+    activeSyncKind: d.nullable(d.enumOf(['audio-sync', 'video-sync'])),
     scheduleSuspended: d.boolean,
     automationRuns: d.arrayOf(automationRun),
   },
