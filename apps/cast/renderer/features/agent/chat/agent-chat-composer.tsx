@@ -1,11 +1,33 @@
-import { Square } from '@phosphor-icons/react';
-import { useEffect, useRef } from 'react';
+import { Paperclip, Square } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
+import type { AgentAttachFilesResult } from '@lumacast/protocol';
 import { Button, ArrowUp } from '@lumacast/ui';
-import { useWorkbench } from '@renderer/contexts/workbench-context';
+import { isPlainAgentKey } from '../agent-keyboard';
+import { AttachmentChip } from './agent-chat-attachments';
 import { useAgentChat } from './agent-chat-context';
 import { isConfigured } from './agent-chat-format';
 import { ModelPicker } from './agent-chat-model-picker';
-import { isPlainAgentKey } from '../agent-keyboard';
+import { Notice, SendFailureNotice } from './agent-chat-notices';
+import { isEmptyMessage } from './agent-chat-state';
+import { useOpenAssistantSettings } from './use-open-assistant-settings';
+
+type AttachFailures = AgentAttachFilesResult['failed'];
+
+const FAILURES_SHOWN_MS = 8_000;
+
+/** Attaches files, and keeps the ones that couldn't be read on screen for a moment. */
+export function useAttachFiles(): { attach: (paths?: string[]) => Promise<void>; failures: AttachFailures } {
+  const { actions } = useAgentChat();
+  const [failures, setFailures] = useState<AttachFailures>([]);
+
+  useEffect(() => {
+    if (failures.length === 0) return undefined;
+    const timer = setTimeout(() => setFailures([]), FAILURES_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [failures]);
+
+  return { failures, attach: async (paths) => { setFailures(await actions.attachFiles(paths)); } };
+}
 
 function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
   if (!el) return;
@@ -19,143 +41,98 @@ function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
   el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
 }
 
-export function Composer() {
+/** Whether no provider is connected, so there is nothing to chat with yet. */
+export function useNotSetUp(): boolean {
+  const { state } = useAgentChat();
+  return state.config !== null && !state.credentialStatuses.some((status) => status.connection !== null);
+}
+
+interface ComposerProps {
+  attachFailures: AttachFailures;
+  onAttach: () => void;
+  modelPickerOpen: boolean;
+  onModelPickerOpenChange: (open: boolean) => void;
+}
+
+export function Composer({ attachFailures, ...props }: ComposerProps) {
+  const { state, actions } = useAgentChat();
+  const notSetUp = useNotSetUp();
+  const openSettings = useOpenAssistantSettings();
+
+  return (
+    <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">
+      <SendFailureNotice />
+      {attachFailures.length > 0 ? (
+        <Notice title="Couldn’t attach every file." detail={attachFailures.map(({ name, message }) => <span key={name} className="block">{name}: {message}</span>)} />
+      ) : null}
+      {state.configError ? (
+        <Notice tone="error" title="Couldn’t load assistant settings." detail={state.configError}>
+          <Button size="md" onClick={actions.reloadConfig}>Retry</Button>
+        </Notice>
+      ) : !state.config ? (
+        <div role="status" className="text-body-sm text-tertiary">Loading assistant settings…</div>
+      ) : notSetUp ? (
+        <div className="flex items-center gap-2 rounded-container border border-primary bg-tertiary p-3">
+          <span className="min-w-0 flex-1 text-body-md text-secondary">Connect a model to start chatting.</span>
+          <Button variant="primary" onClick={openSettings}>Set Up Assistant</Button>
+        </div>
+      ) : <MessageBox {...props} />}
+    </div>
+  );
+}
+
+function MessageBox({ onAttach, modelPickerOpen, onModelPickerOpenChange }: Omit<ComposerProps, 'attachFailures'>) {
   const { state, actions, isRunning } = useAgentChat();
-  const { actions: workbenchActions } = useWorkbench();
-  const text = state.draft;
-  const setText = actions.setDraft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const threadId = state.activeThread?.id ?? null;
-  const running = threadId ? isRunning(threadId) : false;
+  const { draft } = state;
+  const running = state.threadId ? isRunning(state.threadId) : false;
+  const empty = isEmptyMessage(draft);
+  // Creating a chat takes a moment, and until it exists there is nowhere to keep a second message.
+  const canSend = !empty && !state.refreshing && !(state.sending && state.threadId === null)
+    && isConfigured(state.model, state.credentialStatuses);
 
-  useEffect(() => {
-    autoGrowTextarea(textareaRef.current);
-  }, [text]);
+  useEffect(() => { textareaRef.current?.focus(); }, [state.threadId]);
+  useEffect(() => { autoGrowTextarea(textareaRef.current); }, [draft.text]);
 
-  const failure = state.sendFailure;
-  const unassignedNotice = state.unassignedDraft ? (
-    <div className="mx-3 mb-3 space-y-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
-      <div className="text-secondary">Unsent draft from a new conversation</div>
-      <div className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-primary">{state.unassignedDraft}</div>
-      <div className="flex gap-2">
-        <Button variant="default" disabled={text.length > 0} onClick={actions.restoreUnassignedDraft}>Restore draft here</Button>
-        <Button variant="ghost" onClick={actions.discardUnassignedDraft}>Discard</Button>
-      </div>
-    </div>
-  ) : null;
-  const failureNotice = failure ? (
-    <div className="mx-3 mb-3 space-y-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
-      <div role="alert" className="text-error" title={failure.message}>
-        {failure.operation === 'send'
-          ? 'Couldn’t confirm message delivery. Check the conversation before sending again.'
-          : 'Couldn’t create the conversation.'}
-        <div className="text-secondary">{failure.message}</div>
-      </div>
-      <div className="flex gap-2">
-        <Button variant="default" disabled={text.length > 0 || state.sending} onClick={() => {
-          setText(failure.text);
-          actions.dismissSendFailure(failure.id);
-        }}>{failure.threadId === null && state.threadId !== null ? 'Restore draft here' : 'Restore draft'}</Button>
-        {failure.threadId ? (
-          <Button variant="default" disabled={state.sending || state.refreshing} onClick={() => void actions.refreshThread(failure.threadId!)}>
-            {state.refreshing ? 'Refreshing…' : 'Refresh conversation'}
-          </Button>
-        ) : null}
-        <Button variant="ghost" onClick={() => actions.dismissSendFailure(failure.id)}>Dismiss</Button>
-      </div>
-      {state.refreshError ? <div role="alert" className="text-error">Couldn’t refresh the conversation. {state.refreshError}</div> : null}
-    </div>
-  ) : null;
-
-  if (state.configError) {
-    return <>{unassignedNotice}{failureNotice}<div className="mx-3 mb-3 flex items-center justify-between gap-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
-      <span role="alert" title={state.configError} className="text-error">Couldn’t load assistant settings.</span>
-      <Button variant="default" onClick={actions.reloadConfig}>Retry</Button>
-    </div></>;
-  }
-  if (state.configLoading) {
-    return <>{unassignedNotice}{failureNotice}<div role="status" className="mx-3 mb-3 text-body-sm text-tertiary">Loading assistant settings…</div></>;
-  }
-  const effectiveConfig = state.config ? { ...state.config, provider: state.activeThread?.provider ?? state.config.provider, model: state.activeThread?.model ?? state.config.model } : null;
-  if (!isConfigured(effectiveConfig, state.credentialStatuses)) {
-    return (
-      <>{unassignedNotice}{failureNotice}
-      <div className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm text-secondary">
-        <span>Assistant isn&rsquo;t configured.</span>
-        <Button
-          variant="default"
-          onClick={() => {
-            actions.close();
-            workbenchActions.setSettingsTab('assistant');
-            workbenchActions.setWorkbenchMode('settings');
-          }}
-        >
-          Open settings
-        </Button>
-      </div>
-      </>
-    );
-  }
-
-  function commitSend() {
-    if (state.sending || state.refreshing || running) return;
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
-    setText('');
-    void actions.send(trimmed);
+  function send() {
+    if (canSend) void actions.send();
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     // Enter while an IME composition is open confirms the candidate, not the message.
-    if (event.key === 'Enter' && isPlainAgentKey(event.nativeEvent)) {
-      event.preventDefault();
-      if (!event.repeat) commitSend();
-      return;
-    }
-    if (event.key === 'Escape' && isPlainAgentKey(event.nativeEvent) && running) {
-      // Stop generation without also letting the same keypress close the
-      // popup (Root's Escape handler is a separate `window` listener).
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) void actions.stop();
-    }
-  }
-
-  function handleSendOrStop() {
-    if (running) {
-      void actions.stop();
-      return;
-    }
-    commitSend();
+    if (event.key !== 'Enter' || !isPlainAgentKey(event.nativeEvent)) return;
+    event.preventDefault();
+    if (!event.repeat) send();
   }
 
   return (
-    <>{unassignedNotice}{failureNotice}<div className="mx-3 mb-3 shrink-0 rounded-container border border-primary bg-secondary transition-colors focus-within:border-brand">
+    <div className="flex flex-col rounded-container border border-primary bg-tertiary transition-colors focus-within:border-focus-ring">
+      {draft.attachments.length > 0 ? (
+        <div className="flex flex-wrap gap-2 px-2 pt-2">
+          {draft.attachments.map(({ id, name }) => <AttachmentChip key={id} name={name} onRemove={() => actions.removeAttachment(id)} />)}
+        </div>
+      ) : null}
       <textarea
         ref={textareaRef}
-        value={text}
-        disabled={state.sending}
-        onChange={(event) => setText(event.target.value)}
+        value={draft.text}
+        onChange={(event) => actions.setDraft(event.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Message the assistant"
+        placeholder={running ? 'Reply while it works, or press Esc to stop' : 'Ask the assistant'}
         aria-label="Message the assistant"
         rows={1}
-        className="w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-body-sm text-primary placeholder:text-tertiary outline-none"
+        className="w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-body-md text-primary outline-none placeholder:text-tertiary"
       />
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
-        <ModelPicker />
-        <Button.Icon
-          label={running ? 'Stop' : 'Send'}
-          variant={running ? 'default' : 'primary'}
-          size="lg"
-          onClick={handleSendOrStop}
-          disabled={!running && (state.sending || state.refreshing || text.trim().length === 0)}
-          className={running ? 'shrink-0' : 'shrink-0 data-disabled:opacity-40'}
-        >
-          {running ? <Square className="size-icon-sm fill-current" /> : <ArrowUp className="size-icon-md" />}
-        </Button.Icon>
+      <div className="flex items-center gap-1 p-2">
+        <Button.Icon label="Attach files" variant="ghost" size="md" onClick={onAttach}><Paperclip /></Button.Icon>
+        <ModelPicker open={modelPickerOpen} onOpenChange={onModelPickerOpenChange} />
+        <span className="flex-1" />
+        {running ? (
+          <Button.Icon label="Stop" size="lg" onClick={() => void actions.stop()}><Square weight="fill" className="size-icon-sm" /></Button.Icon>
+        ) : null}
+        {!running || !empty ? (
+          <Button.Icon label="Send" variant="primary" size="lg" disabled={!canSend} onClick={send} className="data-disabled:opacity-40"><ArrowUp /></Button.Icon>
+        ) : null}
       </div>
     </div>
-    </>
   );
 }

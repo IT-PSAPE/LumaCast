@@ -603,12 +603,12 @@ test('conversation history reports inaccessible storage and recovers on Retry', 
     await writeFile(threadsPath, 'Temporarily unavailable');
     await withCast(directory, async (page) => {
       await page.getByRole('button', { name: 'Assistant', exact: true }).click();
-      await page.getByRole('button', { name: 'Threads', exact: true }).click();
-      await expect(page.getByText('Couldn’t load conversations.')).toBeVisible();
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      await expect(page.getByText('Couldn’t load your chats.')).toBeVisible();
       await rm(threadsPath);
       await mkdir(threadsPath);
       await page.getByRole('button', { name: 'Retry', exact: true }).click();
-      await expect(page.getByText('No conversations yet')).toBeVisible();
+      await expect(page.getByText('No chats yet')).toBeVisible();
     });
   } finally {
     await rm(directory, { recursive: true, force: true });

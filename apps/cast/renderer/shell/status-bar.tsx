@@ -2,6 +2,7 @@ import { Popover, Spinner, StatusBar as UiStatusBar, StatusDot, StatusFigures } 
 import { useStatusBarState } from '../contexts/app-context';
 import { useOutputChannels } from '../contexts/output-channels';
 import { ndiOutputStatusLabel } from '../utils/ndi-output-status';
+import { AgentChatTrigger } from '../features/agent';
 import { useStatusFigures, useStreamSummary } from '../features/observability';
 import './status-bar.css';
 
@@ -115,6 +116,9 @@ export function StatusBar() {
           </Popover.Content>
         </Popover.Root>
       </UiStatusBar.End>
+      {/* Outside End, whose figures give way in a narrow window. */}
+      <UiStatusBar.Divider />
+      <AgentChatTrigger />
     </UiStatusBar>
   );
 }

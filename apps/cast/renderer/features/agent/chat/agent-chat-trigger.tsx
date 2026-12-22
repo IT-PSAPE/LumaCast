@@ -1,16 +1,28 @@
-import { Sparkle } from '@phosphor-icons/react';
-import { useEffect, useRef } from 'react';
-import { Button, Tooltip } from '@lumacast/ui';
+import { ChatCircleDots, ShieldWarning } from '@phosphor-icons/react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { Button, Spinner, cn } from '@lumacast/ui';
+import { getQueue, subscribe, waitingThreadId } from '../permission-queue';
 import { useAgentChat } from './agent-chat-context';
 
-// The top-bar entry point for the chat popup (`agent-chat-popup.tsx`).
-// Kept as its own file because it is the one part of this feature another
-// feature (the app shell, which hands it to `workbench/app-toolbar.tsx`) imports directly.
+// The status-bar button that opens the chat (`agent-chat-popup.tsx`). Its label
+// is its state, so there is no badge to decode. It is mounted in every mode and
+// before a project has loaded, so it must not read the snapshot.
 //
-// Focus: when the popup closes while focus has nowhere to stay (Escape or the
-// popup's own close button unmounts the focused element), it returns here.
+// Focus: when the pop-up closes while focus has nowhere to stay, it returns here.
+
+type TriggerState = 'resting' | 'open' | 'working' | 'needs-approval' | 'done';
+
+const LABELS: Record<TriggerState, { text: string; name: string }> = {
+  resting: { text: 'Assistant', name: 'Assistant' },
+  open: { text: 'Assistant', name: 'Assistant' },
+  working: { text: 'Working…', name: 'Assistant, working' },
+  'needs-approval': { text: 'Needs Approval', name: 'Assistant, needs approval' },
+  done: { text: 'Done', name: 'Assistant, done' },
+};
+
 export function AgentChatTrigger() {
   const { state, actions } = useAgentChat();
+  const waiting = waitingThreadId(useSyncExternalStore(subscribe, getQueue));
   const buttonRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(state.open);
 
@@ -22,18 +34,36 @@ export function AgentChatTrigger() {
     if (!active || active === document.body) buttonRef.current?.focus();
   }, [state.open]);
 
+  const inSight = state.open && state.view === 'transcript' && state.threadId === waiting;
+  const current: TriggerState = waiting !== null && !inSight ? 'needs-approval'
+    : state.open ? 'open'
+    : state.hasActiveRun ? 'working'
+    : state.doneThreadId !== null ? 'done'
+    : 'resting';
+
   return (
-    <Tooltip content="Assistant" side="bottom">
-      <Button.Icon
+    <>
+      <Button
         ref={buttonRef}
-        label="Assistant"
+        size="md"
+        label={LABELS[current].name}
         pressed={state.open}
-        aria-busy={state.hasActiveRun || undefined}
+        aria-expanded={state.open}
+        aria-busy={current === 'working' || undefined}
         onClick={actions.toggle}
+        className={cn(
+          'flex-none',
+          current === 'working' && 'bg-brand-soft text-brand hover:bg-brand-soft-hover',
+          current === 'needs-approval' && 'bg-warning-soft text-warning hover:bg-warning-soft-hover',
+          current === 'done' && 'bg-success-soft text-success hover:bg-success-soft',
+        )}
       >
-        <Sparkle className="size-icon-md" aria-hidden="true" />
-        {state.hasActiveRun ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-brand animate-pulse" aria-hidden="true" /> : null}
-      </Button.Icon>
-    </Tooltip>
+        {current === 'working' ? <Spinner size="sm" />
+          : current === 'needs-approval' ? <ShieldWarning aria-hidden="true" className="size-icon-sm" />
+          : <ChatCircleDots aria-hidden="true" className="size-icon-sm" />}
+        {LABELS[current].text}
+      </Button>
+      <span role="status" className="sr-only">{current === 'needs-approval' ? 'The assistant needs your approval' : ''}</span>
+    </>
   );
 }

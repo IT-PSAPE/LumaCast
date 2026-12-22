@@ -1,6 +1,6 @@
 import { useCast } from '../contexts/app-context';
 import { useAppMenu } from '../application/use-app-menu';
-import { AgentChatTrigger, useAgentChat } from '../features/agent';
+import { useAgentChat } from '../features/agent';
 import { AskAssistantProvider } from '../contexts/ask-assistant-context';
 import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
@@ -28,7 +28,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} assistant={<AgentChatTrigger />} />
+      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <AskAssistantProvider value={askAssistant}>

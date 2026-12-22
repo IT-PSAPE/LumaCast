@@ -14,17 +14,20 @@ export function savedModel(id: string): AgentModelInfo {
   return { id, label: prettifyModelId(id), vendor: inferModelVendor(id), isFree: id.endsWith(':free'), supportsTools: true, contextWindow: null, maxOutputTokens: null };
 }
 
-// Loads the model catalog of every provider that has a credential, keyed by
-// provider + base URL + key hint so a changed key or endpoint refetches.
+// Loads the model catalog of every connected provider, keyed by provider, base
+// URL and connection so a changed key, app or endpoint refetches.
 // Stale responses (superseded request, or unmount) are dropped via a per-key
 // request counter.
 export function useModelCatalogs() {
   const { state } = useAgentChat();
   const [catalogs, setCatalogs] = useState<Record<string, ModelCatalog>>({});
   const requests = useRef(new Map<string, number>());
-  const connections = AGENT_PROVIDERS.filter((info) => state.credentialStatuses.some((status) => status.provider === info.id && status.hasKey));
+  const connections = AGENT_PROVIDERS.filter((info) => state.credentialStatuses.some((status) => status.provider === info.id && status.connection !== null));
   const baseUrlFor = (id: AgentProviderId) => (state.config ? agentProviderBaseUrl(state.config, id) : null);
-  const catalogKey = (id: AgentProviderId) => JSON.stringify([id, baseUrlFor(id), state.credentialStatuses.find((status) => status.provider === id)?.keyHint]);
+  const catalogKey = (id: AgentProviderId) => {
+    const status = state.credentialStatuses.find((candidate) => candidate.provider === id);
+    return JSON.stringify([id, baseUrlFor(id), status?.connection, status?.keyHint]);
+  };
   const signature = JSON.stringify(connections.map((connection) => ({ provider: connection.id, key: catalogKey(connection.id), baseUrl: baseUrlFor(connection.id) })));
 
   function loadCatalog(id: AgentProviderId, key: string, baseUrl: string | null, refresh = false) {

@@ -39,7 +39,7 @@ const markdownComponents: Components = {
   ),
   table: ({ children }) => (
     <div className="my-1.5 max-w-full overflow-x-auto">
-      <table className="text-body-sm">{children}</table>
+      <table className="text-body-md">{children}</table>
     </div>
   ),
   th: ({ children }) => <th className="border border-secondary px-2 py-1 text-left">{children}</th>,

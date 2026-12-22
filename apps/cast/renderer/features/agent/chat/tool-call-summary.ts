@@ -1,43 +1,42 @@
-// Human-readable summaries of one agent tool call for the chat transcript
-// (`agent-chat-popup.tsx`). The transcript never shows a call's raw
-// arguments or result JSON; it shows one line per step — "Listing
-// playlists…" while it runs, "Found 4 playlists" plus the names once it has
-// settled — the way a chat product narrates what its assistant is doing.
+// What one agent step says in the chat: a sentence naming the real things it
+// touches ("Changed text in [Morning Light] on 3 slides"), the question it
+// asks when it needs an answer ("Take slide 9 live?"), and the plain lines
+// under it. Raw arguments and result JSON never reach the transcript.
 //
-// Pure: no React, no `window`, no I/O. Everything here derives from the
-// `tool_call` part itself plus the action's metadata in `@lumacast/commands`.
+// Pure: no React, no `window`, no I/O. Everything derives from the `tool_call`
+// part, the action's metadata, and the snapshot that turns ids into names.
 //
-// The whole module leans on one observation: every `ActionMetadata.title` is
-// an imperative "<Verb> <object>" phrase ("Create playlist", "Go to next
-// slide"). Conjugating the verb and reusing "<object>" covers the
-// progressive line ("Creating playlist…"), the plain past line ("Created
-// playlist"), and the failed/denied/cancelled lines, for all but the two
-// "Enable or disable …" titles that don't fit that shape — those are
-// special-cased explicitly (see `SET_ENABLED_OBJECT`) rather than bent into
-// the general rule. Result-shaped phrasing (list counts, read-projection
-// "Get" actions, `project.getOverview`) is layered on top only for the
-// settled/succeeded line.
+// Every sentence is written once, as an imperative starting with a verb, and
+// that verb is conjugated for the step's status: "Take", "Taking", "Took",
+// "Couldn’t take". `ActionMetadata.title` has the same shape, so an action
+// without a sentence of its own, or whose ids no longer lead anywhere, falls
+// back to its title.
 import { ACTION_METADATA, type ActionId, type ActionMetadata } from '@lumacast/commands';
-import type { AgentMessagePart, AgentToolCallStatus } from '@lumacast/protocol';
+import { findObject, findSlideItem } from '@lumacast/protocol';
+import type { AgentChangeRow, AgentMessagePart, AgentToolCallStatus, AppSnapshot, NamedObject, ObjectKind } from '@lumacast/protocol';
 
 export type ToolCallPart = Extract<AgentMessagePart, { type: 'tool_call' }>;
 
+/** Words, and the things drawn as chips between them. */
+export type Sentence = (string | NamedObject)[];
+
+export type StepIcon = 'search' | 'look' | 'text' | 'add' | 'delete' | 'live' | 'file' | 'edit';
+
+export interface ProjectNames {
+  snapshot: AppSnapshot | null;
+  /** What "take" would put live now; the action itself carries no slide. */
+  selectedSlideId?: string | null;
+}
+
 export interface ToolCallSummary {
-  /** Present-progressive line while the call is pending/running/awaiting permission, e.g. "Listing playlists…". */
-  active: string;
-  /**
-   * Past-tense line once the call has settled, e.g. "Found 4 playlists",
-   * "Created playlist “Sunday”", "Couldn’t create playlist".
-   */
-  settled: string;
-  /**
-   * Names worth showing after `settled` (the playlists found, the items
-   * matched). Empty when there is nothing to name. The caller renders them
-   * comma-separated and may clip a long list.
-   */
-  items: string[];
-  /** Human detail for a failed/denied/cancelled call; `null` otherwise. */
-  detail: string | null;
+  icon: StepIcon;
+  /** What the step does, did, or is waiting to do. */
+  sentence: Sentence;
+  /** What went in and what came out, one line each. */
+  rows: AgentChangeRow[];
+  /** How many more lines there were. */
+  hiddenRows: number;
+  error: string | null;
 }
 
 const SETTLED_STATUSES: ReadonlySet<AgentToolCallStatus> = new Set(['succeeded', 'failed', 'denied', 'cancelled']);
@@ -47,25 +46,22 @@ export function isToolCallSettled(status: AgentToolCallStatus): boolean {
   return SETTLED_STATUSES.has(status);
 }
 
-/** The one line the transcript shows for this call right now: `active` until it settles, then `settled`. */
-export function toolCallLabel(part: ToolCallPart): string {
-  const summary = summarizeToolCall(part);
-  return isToolCallSettled(part.status) ? summary.settled : summary.active;
+/** Whether a step that succeeded may have changed the project or the output. */
+export function isChange(part: ToolCallPart): boolean {
+  const metadata = ACTION_METADATA[part.actionId as ActionId] as ActionMetadata | undefined;
+  return metadata === undefined || metadata.risk !== 'read';
 }
 
 // ---------------------------------------------------------------------------
-// Verb conjugation
+// Verbs
 //
-// Keyed by an `ActionMetadata.title`'s first word, as [present participle,
-// simple past]. Every first word that appears anywhere in `ACTION_METADATA`
-// must have an entry — the test file iterates the registry and fails the suite the day a new
-// action introduces a verb this table doesn't know, rather than silently
-// degrading to a naive "<verb>ing"/"<verb>ed" guess (the fallback below
-// exists only so a genuinely unlisted verb still renders *something*
-// instead of throwing).
+// Keyed by a sentence's first word, as [present participle, simple past].
+// Every first word in `ACTION_METADATA` titles must have an entry; the test
+// file iterates the registry, so an action that introduces a new verb fails
+// the suite instead of showing a guess.
 // ---------------------------------------------------------------------------
 
-const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: string]>> = {
+export const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: string]>> = {
   Activate: ['Activating', 'Activated'],
   Add: ['Adding', 'Added'],
   Align: ['Aligning', 'Aligned'],
@@ -75,6 +71,7 @@ const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: st
   Bring: ['Bringing', 'Brought'],
   Browse: ['Browsing', 'Browsed'],
   Cancel: ['Cancelling', 'Cancelled'],
+  Change: ['Changing', 'Changed'],
   Clear: ['Clearing', 'Cleared'],
   Copy: ['Copying', 'Copied'],
   Create: ['Creating', 'Created'],
@@ -87,13 +84,15 @@ const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: st
   Ensure: ['Ensuring', 'Ensured'],
   Export: ['Exporting', 'Exported'],
   Extract: ['Extracting', 'Extracted'],
-  Get: ['Getting', 'Got'],
+  Find: ['Finding', 'Found'],
+  Get: ['Reading', 'Read'],
   Go: ['Going', 'Went'],
   Group: ['Grouping', 'Grouped'],
   Import: ['Importing', 'Imported'],
   Inspect: ['Inspecting', 'Inspected'],
   Jump: ['Jumping', 'Jumped'],
   List: ['Listing', 'Listed'],
+  Look: ['Looking', 'Looked'],
   Move: ['Moving', 'Moved'],
   Nudge: ['Nudging', 'Nudged'],
   Open: ['Opening', 'Opened'],
@@ -118,11 +117,13 @@ const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: st
   Select: ['Selecting', 'Selected'],
   Send: ['Sending', 'Sent'],
   Set: ['Setting', 'Set'],
+  Show: ['Showing', 'Showed'],
   Start: ['Starting', 'Started'],
   Stop: ['Stopping', 'Stopped'],
   Sync: ['Syncing', 'Synced'],
   Take: ['Taking', 'Took'],
   Toggle: ['Toggling', 'Toggled'],
+  Turn: ['Turning', 'Turned'],
   Undo: ['Undoing', 'Undid'],
   Ungroup: ['Ungrouping', 'Ungrouped'],
   Update: ['Updating', 'Updated'],
@@ -133,274 +134,407 @@ const VERB_FORMS: Readonly<Record<string, readonly [participle: string, past: st
  * `overlay.setEnabled`/`output.setEnabled` are the only two actions whose
  * title ("Enable or disable overlay"/"…output") isn't a plain "<Verb>
  * <object>" phrase, so they're resolved from `arguments.enabled` instead of
- * the title text. Keyed by `ActionId` (as a plain string, matching how the
- * rest of this module deliberately treats `part.actionId` before it's known
- * to be a real `ActionId`).
+ * the title text.
  */
 const SET_ENABLED_OBJECT: Readonly<Record<string, string>> = {
   'overlay.setEnabled': 'overlay',
   'output.setEnabled': 'output',
 };
 
-interface VerbForm {
-  /** e.g. "Creating", "Enabling". */
-  participle: string;
-  /** e.g. "Created", "Enabled". */
-  past: string;
-  /** Title's object, lowercased, e.g. "playlist", "to next slide", "overlay". Empty for a one-word title ("Undo"). */
-  restLower: string;
-  /** Whole title, lowercased, for the "Waiting to …"/"Couldn't …" phrasings. */
-  titleLower: string;
-}
-
-function resolveVerbForm(actionId: string, title: string, args: unknown): VerbForm {
-  const setEnabledObject = SET_ENABLED_OBJECT[actionId];
-  if (setEnabledObject !== undefined) {
-    const enabled = readBooleanField(args, 'enabled');
-    const [participle, past, base] =
-      enabled === true
-        ? (['Enabling', 'Enabled', 'enable'] as const)
-        : enabled === false
-          ? (['Disabling', 'Disabled', 'disable'] as const)
-          : (['Toggling', 'Toggled', 'toggle'] as const);
-    return { participle, past, restLower: setEnabledObject, titleLower: `${base} ${setEnabledObject}` };
-  }
-
-  const spaceIndex = title.indexOf(' ');
-  const firstWord = spaceIndex === -1 ? title : title.slice(0, spaceIndex);
-  const rest = spaceIndex === -1 ? '' : title.slice(spaceIndex + 1);
-  const [participle, past] = VERB_FORMS[firstWord] ?? [`${firstWord}ing`, `${firstWord}ed`];
-  return {
-    participle,
-    past,
-    restLower: rest.toLowerCase(),
-    titleLower: title.toLowerCase(),
-  };
-}
-
-/** `verb` alone for a one-word title ("Undo" → "Undoing"), otherwise `"<verb> <rest>"`. */
-function withRest(verb: string, rest: string): string {
-  return rest.length > 0 ? `${verb} ${rest}` : verb;
-}
-
 function lowerFirst(value: string): string {
-  return value.length === 0 ? value : value.charAt(0).toLowerCase() + value.slice(1);
+  return value.charAt(0).toLowerCase() + value.slice(1);
 }
 
-// ---------------------------------------------------------------------------
-// Argument/result reading — permissive by design: an agent's arguments and
-// results are only ever `unknown` (they cross an LLM tool-call boundary), so
-// every reader below degrades to a generic phrasing instead of throwing on a
-// malformed or unexpected shape.
-// ---------------------------------------------------------------------------
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function readBooleanField(value: unknown, field: string): boolean | undefined {
-  if (!isPlainObject(value)) return undefined;
-  const raw = value[field];
-  return typeof raw === 'boolean' ? raw : undefined;
-}
-
-function firstNonEmptyString(record: Record<string, unknown>, fields: readonly string[]): string | null {
-  for (const field of fields) {
-    const value = record[field];
-    if (typeof value === 'string' && value.length > 0) return value;
+/** Puts an imperative sentence into the tense its step is in. */
+function conjugate(imperative: Sentence, status: AgentToolCallStatus): Sentence {
+  const [head, ...rest] = imperative;
+  const opening = typeof head === 'string' ? head : '';
+  const space = opening.indexOf(' ');
+  const verb = space === -1 ? opening : opening.slice(0, space);
+  const tail = space === -1 ? '' : opening.slice(space);
+  const [participle, past] = VERB_FORMS[verb] ?? [`${verb}ing`, `${verb}ed`];
+  const as = (word: string): Sentence => [`${word}${tail}`, ...rest];
+  switch (status) {
+    case 'awaiting_permission': return imperative;
+    case 'succeeded': return as(past);
+    case 'failed': return as(`Couldn’t ${lowerFirst(verb)}`);
+    case 'denied': return as(`Skipped ${lowerFirst(participle)}`);
+    case 'cancelled': return as(`Stopped ${lowerFirst(participle)}`);
+    default: return as(participle);
   }
-  return null;
+}
+
+/** The sentence as plain words, for labels and announcements. */
+export function sentenceText(sentence: Sentence): string {
+  return sentence.map((part, index) => {
+    if (typeof part === 'string') return part;
+    // "Slide 9" is a label on its chip and a plain noun inside a sentence.
+    return part.kind === 'slide' && index > 0 ? lowerFirst(part.name) : part.name;
+  }).join('');
+}
+
+// ---------------------------------------------------------------------------
+// Arguments and results. Both crossed an LLM tool-call boundary and are only
+// ever `unknown`, so every reader answers `null` for a shape it doesn't know.
+// ---------------------------------------------------------------------------
+
+type Fields = Record<string, unknown>;
+
+function fields(value: unknown): Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : {};
 }
 
 const MAX_NAME_LENGTH = 40;
+const MAX_ROW_LENGTH = 80;
 
-function clip(value: string): string {
-  return value.length > MAX_NAME_LENGTH ? `${value.slice(0, MAX_NAME_LENGTH)}…` : value;
+function clip(value: string, length = MAX_NAME_LENGTH): string {
+  return value.length > length ? `${value.slice(0, length)}…` : value;
 }
 
-type NameDetailField = 'name' | 'title' | 'label' | 'query';
-const NAME_DETAIL_FIELDS: readonly NameDetailField[] = ['name', 'title', 'label', 'query'];
-
-interface NameDetail {
-  field: NameDetailField;
-  value: string;
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
-/** The top-level string argument (in priority order) worth quoting after a summary line. */
-function extractNameDetail(args: unknown): NameDetail | null {
-  if (!isPlainObject(args)) return null;
-  for (const field of NAME_DETAIL_FIELDS) {
-    const value = args[field];
-    if (typeof value === 'string' && value.length > 0) return { field, value: clip(value) };
+function firstText(record: Fields, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = text(record[key]);
+    if (value) return value;
   }
   return null;
-}
-
-/** `''` for no name, `' “Sunday”'` for a plain one, `' for “sunday”'` for a query. */
-function nameSuffix(detail: NameDetail | null): string {
-  if (!detail) return '';
-  return detail.field === 'query' ? ` for “${detail.value}”` : ` “${detail.value}”`;
 }
 
 function singularize(noun: string): string {
   return noun.endsWith('s') ? noun.slice(0, -1) : noun;
 }
 
-/** `"no playlists"` / `"1 playlist"` / `"4 playlists"` — the part of "Found …"/"Created …" after the verb. */
+/** `"no playlists"` / `"1 playlist"` / `"4 playlists"`. */
 function countPhrase(count: number, pluralNoun: string): string {
   if (count === 0) return `no ${pluralNoun}`;
-  if (count === 1) return `1 ${singularize(pluralNoun)}`;
-  return `${count} ${pluralNoun}`;
+  return `${count} ${count === 1 ? singularize(pluralNoun) : pluralNoun}`;
 }
 
-/** The length of the first top-level array argument, if any (e.g. `element.createMany`'s `elements`). */
-function findTopLevelArrayLength(args: unknown): number | null {
-  if (!isPlainObject(args)) return null;
-  for (const value of Object.values(args)) {
-    if (Array.isArray(value)) return value.length;
-  }
-  return null;
-}
-
-function interlockDetail(error: string | null): string | null {
-  return typeof error === 'string' && /interlock/i.test(error) ? 'Blocked by the show-safety interlock' : null;
+function changeRowsOf(result: unknown): AgentChangeRow[] {
+  const { rows } = fields(result);
+  return Array.isArray(rows) ? rows.filter((row): row is AgentChangeRow => text(fields(row).label) !== null) : [];
 }
 
 // ---------------------------------------------------------------------------
-// Result-shaped settled phrasing (status === 'succeeded', and reused as the
-// best-guess `settled` line while the call is still pending/running/awaiting
-// permission, since that field is never read until the call is settled).
+// Sentences
+// ---------------------------------------------------------------------------
+
+/** A sentence, or `null` when any of the things it names is unknown. */
+function say(words: TemplateStringsArray, ...parts: (string | NamedObject | null)[]): Sentence | null {
+  const sentence: Sentence = [];
+  const push = (part: string | NamedObject) => {
+    const last = sentence.length - 1;
+    if (typeof part === 'string' && typeof sentence[last] === 'string') sentence[last] += part;
+    else if (part !== '') sentence.push(part);
+  };
+  push(words[0]);
+  for (const [index, part] of parts.entries()) {
+    if (part === null) return null;
+    push(part);
+    push(words[index + 1]);
+  }
+  return sentence;
+}
+
+const ELEMENT_NOUNS: Readonly<Record<string, string>> = {
+  text: 'text', image: 'an image', video: 'a video', shape: 'a shape', group: 'a group',
+};
+
+/** Reads one step's arguments and result as named things. */
+function reader(part: ToolCallPart, names: ProjectNames) {
+  const { snapshot } = names;
+  const args = fields(part.arguments);
+  const result = fields(part.result);
+  const rows = changeRowsOf(part.result);
+
+  const slideOfElement = (id: unknown) => snapshot?.slideElements.find((element) => element.id === id)?.slideId ?? null;
+
+  /** The thing an argument names: an id, or a reference holding one. */
+  function object(key: string): NamedObject | null {
+    const value = args[key];
+    return findObject(snapshot, typeof value === 'string' ? value : fields(value).id);
+  }
+  /** A row the change reported by name, for things that did not exist before or no longer do. */
+  function reported(kind: ObjectKind): NamedObject | null {
+    return rows[0] && rows[0].before === undefined && rows[0].after === undefined ? { kind, id: '', name: rows[0].label } : null;
+  }
+  function quoted(key: string): string | null {
+    const value = text(args[key]);
+    return value && `“${clip(value)}”`;
+  }
+  function file(key: string): string | null {
+    return text(args[key])?.split(/[\\/]/).pop() || null;
+  }
+  function count(key: string, pluralNoun: string): string | null {
+    const value = args[key];
+    return Array.isArray(value) ? countPhrase(value.length, pluralNoun) : null;
+  }
+  /** The slide a playback action names by id or position, or says it landed on. */
+  function slide(): NamedObject | null {
+    const named = findObject(snapshot, args.slideId ?? result.slideId);
+    if (named) return named;
+    const index = args.index ?? result.index;
+    return typeof index === 'number' ? { kind: 'slide', id: '', name: `Slide ${index + 1}` } : null;
+  }
+  function renamed(key: string, to: string): Sentence | null {
+    const target = object(key);
+    const before = rows.find((row) => row.before !== undefined)?.before;
+    // Once renamed, the snapshot only knows the new name.
+    return say`Rename ${target && (before ? { ...target, name: before } : target)} to ${quoted(to)}`;
+  }
+  /** Where a set of slides is: the slide itself, or how many, in which song or presentation. */
+  function onSlides(verb: string, ids: (string | null)[]): Sentence | null {
+    const unique = [...new Set(ids.filter((id): id is string => id !== null))];
+    if (unique.length === 0) return null;
+    if (unique.length === 1) return say`${verb} on ${findObject(snapshot, unique[0])}`;
+    const items = unique.map((id) => findSlideItem(snapshot, id));
+    const item = items.every((candidate) => candidate?.id === items[0]?.id) ? items[0] : null;
+    const slides = countPhrase(unique.length, 'slides');
+    return item ? say`${verb} in ${item} on ${slides}` : say`${verb} on ${slides}`;
+  }
+  /** Every element write in the call, with the slide it lands on. */
+  function elementWrites() {
+    const list = Array.isArray(args.inputs) ? args.inputs : Array.isArray(args.elements) ? args.elements : [part.arguments];
+    return list.map(fields).map((input) => ({
+      input,
+      slideId: text(input.slideId) ?? slideOfElement(input.id ?? input.elementId),
+      writesText: text(fields(input.payload).text) !== null || fields(input.payload).richBody !== undefined || input.runs !== undefined || text(input.text) !== null,
+    }));
+  }
+  return { args, result, snapshot, names, object, reported, quoted, file, count, slide, renamed, onSlides, elementWrites, slideOfElement };
+}
+
+type Reader = ReturnType<typeof reader>;
+
+function changeElements(r: Reader): Sentence | null {
+  const writes = r.elementWrites();
+  const ids = writes.map((write) => write.slideId);
+  if (writes.some((write) => write.writesText)) return r.onSlides('Change text', ids);
+  return r.onSlides(`Change ${countPhrase(writes.length, 'elements')}`, ids);
+}
+
+function addElements(r: Reader): Sentence | null {
+  const writes = r.elementWrites();
+  const noun = writes.length === 1 ? ELEMENT_NOUNS[String(writes[0].input.type)] ?? null : countPhrase(writes.length, 'elements');
+  const slides = new Set(writes.map((write) => write.slideId));
+  return slides.size === 1 ? say`Add ${noun} to ${findObject(r.snapshot, writes[0].slideId)}` : noun === null ? null : r.onSlides(`Add ${noun}`, [...slides]);
+}
+
+const arrange = (verb: string) => (r: Reader) => {
+  const ids = Array.isArray(r.args.elementIds) ? r.args.elementIds : [];
+  return ids.length === 0 ? null : r.onSlides(`${verb} ${countPhrase(ids.length, 'elements')}`, ids.map(r.slideOfElement));
+};
+const takeLive = (r: Reader) => say`Take ${r.slide()} live`;
+const deleteElements = (r: Reader) => {
+  const ids = Array.isArray(r.args.ids) ? r.args.ids : [r.args.id];
+  return say`Delete ${countPhrase(ids.length, 'elements')} from ${findObject(r.snapshot, r.slideOfElement(ids[0]))}`;
+};
+
+const SENTENCES: Partial<Record<ActionId, (r: Reader) => Sentence | null>> = {
+  'slide.take': (r) => say`Take ${findObject(r.snapshot, r.result.slideId ?? r.names.selectedSlideId)} live`,
+  'slide.activate': takeLive,
+  'slide.jumpTo': takeLive,
+  'slide.select': (r) => say`Select ${r.slide()}`,
+  'slide.get': (r) => say`Look at ${r.object('slideId')}`,
+  'slide.render': (r) => say`Look at ${r.object('slideId')} to check the fit`,
+  'slide.renderContactSheet': (r) => {
+    const first = Array.isArray(r.args.slideIds) ? r.args.slideIds[0] : null;
+    return say`Look at ${r.count('slideIds', 'slides')} in ${findSlideItem(r.snapshot, first)}` ?? say`Look at ${r.count('slideIds', 'slides')}`;
+  },
+  // A new slide always goes to the end; there is no position to give.
+  'slide.create': (r) => say`Add ${r.reported('slide')} at the end`
+    ?? say`Add a slide to ${r.object('presentationId') ?? r.object('lyricId')}`,
+  'slide.delete': (r) => {
+    const slide = r.object('slideId');
+    return say`Delete ${findSlideItem(r.snapshot, r.args.slideId)} ${slide && lowerFirst(slide.name)}` ?? say`Delete ${r.reported('slide')}`;
+  },
+  'slide.setOrder': (r) => say`Move ${r.object('slideId')}`,
+  'slide.updateNotes': (r) => say`Change notes on ${r.object('slideId')}`,
+  'slide.updateBackground': (r) => say`Change the background of ${r.object('slideId')}`,
+  'slideTag.assign': (r) => say`Assign ${r.object('tagId')} to ${r.count('slideIds', 'slides')}`,
+
+  'item.get': (r) => say`Read ${r.object('ref')}`,
+  'item.create': (r) => say`Create ${r.reported(r.args.type === 'lyric' ? 'lyric' : 'presentation') ?? r.quoted('title')}`,
+  'item.duplicate': (r) => say`Duplicate ${r.object('id')}`,
+  'item.rename': (r) => r.renamed('ref', 'title'),
+  'item.move': (r) => say`Move ${r.object('ref')} ${text(r.args.direction)}`,
+  'item.delete': (r) => say`Delete ${r.object('ref') ?? r.reported(fields(r.args.ref).type === 'lyric' ? 'lyric' : 'presentation')}`,
+  'item.applyTheme': (r) => say`Apply ${r.object('themeId')} to ${r.object('itemRef')}`,
+  'item.detachTheme': (r) => say`Detach the theme from ${r.object('itemRef')}`,
+  'lyric.setBlankSlides': (r) => say`Set blank slides in ${r.object('lyricId')}`,
+
+  'element.setRichText': (r) => r.onSlides('Change text', [r.slideOfElement(r.args.elementId)]),
+  'element.update': changeElements,
+  'element.updateMany': changeElements,
+  'element.create': addElements,
+  'element.createMany': addElements,
+  'element.delete': deleteElements,
+  'element.deleteMany': deleteElements,
+  'element.group': arrange('Group'),
+  'element.align': arrange('Align'),
+  'element.distribute': arrange('Distribute'),
+
+  'playlist.create': (r) => say`Create ${r.reported('playlist') ?? r.quoted('name')}`,
+  'playlist.rename': (r) => r.renamed('id', 'name'),
+  'playlist.setIcon': (r) => say`Set the icon of ${r.object('id')}`,
+  'playlist.setOrder': (r) => say`Move ${r.object('playlistId')}`,
+  'playlist.addItem': (r) => say`Add ${r.object('itemRef')} to ${r.object('playlistId')}`,
+  'playlist.moveRow': (r) => say`Move ${r.object('rowId')}`,
+  'playlist.removeRow': (r) => say`Remove ${r.object('rowId') ?? r.reported('separator')}`,
+  'separator.create': (r) => say`Add ${r.quoted('label')} to ${r.object('playlistId')}`,
+  'separator.rename': (r) => r.renamed('id', 'label'),
+
+  'overlay.applyTheme': (r) => say`Apply ${r.object('themeId')} to ${r.object('overlayId')}`,
+  'overlay.activate': (r) => say`Show ${r.object('overlayId')}`,
+  'mediaLayer.set': (r) => say`Show ${r.object('assetId')}`,
+  'overlay.create': (r) => say`Create ${r.reported('overlay') ?? r.quoted('name')}`,
+  'theme.create': (r) => say`Create ${r.reported('theme') ?? r.quoted('name')}`,
+  'stage.create': (r) => say`Create ${r.reported('stage') ?? r.quoted('name')}`,
+  'automation.create': (r) => say`Create ${r.reported('automation') ?? r.quoted('name')}`,
+  'timer.create': (r) => say`Create ${r.reported('timer') ?? r.quoted('name')}`,
+
+  'media.import': (r) => say`Import ${r.file('path')}`,
+  'media.replaceSource': (r) => say`Replace ${r.object('id')} with ${r.file('path')}`,
+  'media.delete': (r) => say`Delete ${r.object('id') ?? r.reported('media')}`,
+  'document.extractText': (r) => say`Read ${r.file('path')}`,
+
+  'project.search': (r) => say`Search for ${r.quoted('query')}`,
+};
+
+const ID_ARGUMENTS = ['id', 'slideId', 'overlayId', 'stageId', 'timerId', 'automationId', 'themeId', 'playlistId', 'entryId', 'assetId', 'ref'];
+
+/** "Delete stage" with a stage we can name is "Delete [Lobby]". Only for a title that is a verb and one noun. */
+function titleSentence(r: Reader, actionId: string, title: string): Sentence {
+  const setEnabled = SET_ENABLED_OBJECT[actionId];
+  if (setEnabled !== undefined) {
+    const { enabled } = r.args;
+    const verb = enabled === true ? 'Enable' : enabled === false ? 'Disable' : 'Toggle';
+    const target = r.object('overlayId') ?? r.quoted('name');
+    return (setEnabled === 'overlay' ? say`${verb} ${target}` : say`${verb} output ${target}`) ?? [`${verb} ${setEnabled}`];
+  }
+  const words = title.split(' ');
+  if (words.length === 2) {
+    for (const key of ID_ARGUMENTS) {
+      const target = r.object(key);
+      if (target) return [`${words[0]} `, target];
+    }
+    if (words[0] === 'Delete') {
+      const gone = r.reported(words[1] as ObjectKind);
+      if (gone) return ['Delete ', gone];
+    }
+  }
+  const phrase = [words[0], ...words.slice(1).map((word) => word.toLowerCase())].join(' ');
+  const name = firstText(r.args, ['name', 'title', 'label']);
+  return [name ? `${phrase} “${clip(name)}”` : phrase];
+}
+
+function imperative(part: ToolCallPart, names: ProjectNames): Sentence {
+  const metadata = ACTION_METADATA[part.actionId as ActionId] as ActionMetadata | undefined;
+  if (!metadata) return [`Run ${part.actionId}`];
+  const r = reader(part, names);
+  return SENTENCES[metadata.id]?.(r) ?? titleSentence(r, part.actionId, metadata.title);
+}
+
+/** The plain question a request asks: "Take slide 9 live?" */
+export function approvalQuestion(actionId: string, params: unknown, names: ProjectNames): string {
+  const part: ToolCallPart = {
+    type: 'tool_call', callId: '', actionId, arguments: params as ToolCallPart['arguments'],
+    status: 'awaiting_permission', result: null, error: null, startedAt: null, finishedAt: null,
+  };
+  return `${sentenceText(imperative(part, names))}?`;
+}
+
+// ---------------------------------------------------------------------------
+// Results
 // ---------------------------------------------------------------------------
 
 const OVERVIEW_COUNT_KEYS = [
-  'playlists',
-  'presentations',
-  'lyrics',
-  'slides',
-  'mediaAssets',
-  'themes',
-  'overlays',
-  'stages',
-  'automations',
-  'cues',
+  'playlists', 'presentations', 'lyrics', 'slides', 'mediaAssets',
+  'themes', 'overlays', 'stages', 'automations', 'cues',
 ] as const;
 
-/** camelCase count key -> lowercase noun, e.g. "mediaAssets" -> "media assets". */
-function humanizeCountKey(key: string): string {
-  return key.replace(/([A-Z])/g, ' $1').toLowerCase();
+function overviewRows(result: unknown): AgentChangeRow[] {
+  const counts = fields(fields(result).counts);
+  return OVERVIEW_COUNT_KEYS.flatMap((key) => {
+    const value = counts[key];
+    // camelCase count key -> lowercase noun, e.g. "mediaAssets" -> "media assets".
+    return typeof value === 'number' && value > 0
+      ? [{ label: countPhrase(value, key.replace(/([A-Z])/g, ' $1').toLowerCase()) }] : [];
+  });
 }
 
-function summarizeOverview(result: unknown): Pick<ToolCallSummary, 'settled' | 'items'> {
-  const items: string[] = [];
-  const counts = isPlainObject(result) ? result.counts : undefined;
-  if (isPlainObject(counts)) {
-    for (const key of OVERVIEW_COUNT_KEYS) {
-      const value = counts[key];
-      if (typeof value === 'number' && value > 0) {
-        const noun = humanizeCountKey(key);
-        items.push(`${value} ${value === 1 ? singularize(noun) : noun}`);
-      }
-    }
-  }
-  return { settled: 'Read project overview', items };
+function listRows(result: unknown[]): AgentChangeRow[] {
+  return result.flatMap((entry) => {
+    const record = fields(entry);
+    const label = firstText(record, ['name', 'title', 'label']);
+    const snippet = text(record.snippet);
+    return label ? [{ label, ...(snippet ? { after: snippet } : {}) }] : [];
+  });
 }
 
-function summarizeListResult(
-  actionId: string,
-  titleNoun: string,
-  result: unknown[],
-  nameDetail: NameDetail | null,
-): Pick<ToolCallSummary, 'settled' | 'items'> {
-  const noun = actionId === 'project.search' ? 'results' : titleNoun;
-  const items = result
-    .map((entry) => (isPlainObject(entry) ? firstNonEmptyString(entry, ['name', 'title', 'label']) : null))
-    .filter((label): label is string => label !== null);
-
-  const phrase = countPhrase(result.length, noun);
-  if (actionId === 'project.search' && nameDetail?.field === 'query') {
-    return { settled: `Found ${phrase} for “${nameDetail.value}”`, items };
+/** A finished lookup says what it found rather than what it did. */
+function foundSentence(part: ToolCallPart, title: string, names: ProjectNames): Sentence | null {
+  if (!Array.isArray(part.result)) {
+    return title.startsWith('Get ') && part.result === null ? [`Found no ${title.slice(4).toLowerCase()}`] : null;
   }
-  return { settled: `Found ${phrase}`, items };
+  if (part.actionId !== 'project.search') return [`Found ${countPhrase(part.result.length, title.slice(title.indexOf(' ') + 1).toLowerCase())}`];
+  if (part.result.length === 0) return say`Found nothing for ${text(fields(part.arguments).query) && `“${clip(String(fields(part.arguments).query))}”`}`;
+  if (part.result.length > 1) return null;
+  const match = fields(part.result[0]);
+  const found = findObject(names.snapshot, match.slideId ?? match.id);
+  const item = findSlideItem(names.snapshot, match.slideId ?? match.id);
+  return item ? say`Found ${found} in ${item.name}` : say`Found ${found}`;
 }
 
-function summarizeGetResult(objectNoun: string, result: unknown): Pick<ToolCallSummary, 'settled' | 'items'> {
-  if (result === null || result === undefined) return { settled: `Found no ${objectNoun}`, items: [] };
-  if (isPlainObject(result)) {
-    const label = firstNonEmptyString(result, ['name', 'title']);
-    return { settled: label ? `Read ${objectNoun} “${clip(label)}”` : `Read ${objectNoun}`, items: [] };
-  }
-  // A primitive result (e.g. `logs.getCurrentPath`'s path string) — nothing to quote, but still not an error.
-  return { settled: `Read ${objectNoun}`, items: [] };
+const INPUT_LABELS = { text: 'Text', notes: 'Notes', query: 'Search', name: 'Name', title: 'Title', label: 'Label', path: 'File' } as const;
+
+/** What went in, for a step whose result says nothing a person can read. */
+function inputRows(args: unknown): AgentChangeRow[] {
+  const record = fields(args);
+  return (Object.keys(INPUT_LABELS) as (keyof typeof INPUT_LABELS)[]).flatMap((key) => {
+    const value = text(record[key]);
+    return value ? [{ label: INPUT_LABELS[key], after: key === 'path' ? value.split(/[\\/]/).pop() ?? value : value }] : [];
+  });
 }
 
-function summarizeMutation(form: VerbForm, args: unknown, nameDetail: NameDetail | null): Pick<ToolCallSummary, 'settled' | 'items'> {
-  const arrayCount = findTopLevelArrayLength(args);
-  if (arrayCount !== null) {
-    return { settled: `${form.past} ${countPhrase(arrayCount, form.restLower)}`, items: [] };
-  }
-  return { settled: `${withRest(form.past, form.restLower)}${nameSuffix(nameDetail)}`, items: [] };
+const MAX_ROWS = 6;
+
+function resultRows(part: ToolCallPart): AgentChangeRow[] {
+  if (part.actionId === 'project.getOverview') return overviewRows(part.result);
+  if (Array.isArray(part.result)) return listRows(part.result);
+  return changeRowsOf(part.result);
 }
 
-function summarizeSettledOnSuccess(
-  part: ToolCallPart,
-  metadata: ActionMetadata,
-  form: VerbForm,
-  nameDetail: NameDetail | null,
-): Pick<ToolCallSummary, 'settled' | 'items'> {
-  if (part.actionId === 'project.getOverview') return summarizeOverview(part.result);
-  if (Array.isArray(part.result)) return summarizeListResult(part.actionId, form.restLower, part.result, nameDetail);
-  if (metadata.title.startsWith('Get ')) return summarizeGetResult(form.restLower, part.result);
-  return summarizeMutation(form, part.arguments, nameDetail);
+function stepIcon(actionId: string, sentence: Sentence): StepIcon {
+  const opening = typeof sentence[0] === 'string' ? sentence[0] : '';
+  if (ACTION_METADATA[actionId as ActionId]?.risk === 'broadcast') return 'live';
+  if (opening.startsWith('Change text')) return 'text';
+  if (/^(Search|List|Find)\b/.test(opening)) return 'search';
+  if (/^(Look|Read|Get|Render|Inspect)\b/.test(opening)) return 'look';
+  if (/^(Add|Create|Duplicate|Import|Paste)\b/.test(opening)) return 'add';
+  if (/^(Delete|Remove|Clear|Reclaim)\b/.test(opening)) return 'delete';
+  return ACTION_METADATA[actionId as ActionId]?.risk === 'filesystem' ? 'file' : 'edit';
 }
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-export function summarizeToolCall(part: ToolCallPart): ToolCallSummary {
-  const metadata = ACTION_METADATA[part.actionId as ActionId] as ActionMetadata | undefined;
-  if (!metadata) return summarizeUnknownAction(part);
-
-  const form = resolveVerbForm(part.actionId, metadata.title, part.arguments);
-  const nameDetail = extractNameDetail(part.arguments);
-  const suffix = nameSuffix(nameDetail);
-
-  const active =
-    part.status === 'awaiting_permission'
-      ? `Waiting to ${form.titleLower}${suffix}…`
-      : `${withRest(form.participle, form.restLower)}${suffix}…`;
-
-  if (part.status === 'failed') {
-    return { active, settled: `Couldn’t ${form.titleLower}${suffix}`, items: [], detail: part.error };
-  }
-  if (part.status === 'denied') {
-    return {
-      active,
-      settled: `Skipped ${withRest(lowerFirst(form.participle), form.restLower)}${suffix}`,
-      items: [],
-      detail: interlockDetail(part.error),
-    };
-  }
-  if (part.status === 'cancelled') {
-    return {
-      active,
-      settled: `Stopped ${withRest(lowerFirst(form.participle), form.restLower)}${suffix}`,
-      items: [],
-      detail: null,
-    };
-  }
-
-  const { settled, items } = summarizeSettledOnSuccess(part, metadata, form, nameDetail);
-  return { active, settled, items, detail: null };
-}
-
-function summarizeUnknownAction(part: ToolCallPart): ToolCallSummary {
-  const active = part.status === 'awaiting_permission' ? `Waiting to run ${part.actionId}…` : `Running ${part.actionId}…`;
-
-  if (part.status === 'failed') return { active, settled: `Couldn’t run ${part.actionId}`, items: [], detail: part.error };
-  if (part.status === 'denied') {
-    return { active, settled: `Skipped running ${part.actionId}`, items: [], detail: interlockDetail(part.error) };
-  }
-  if (part.status === 'cancelled') return { active, settled: `Stopped running ${part.actionId}`, items: [], detail: null };
-  return { active, settled: `Ran ${part.actionId}`, items: [], detail: null };
+export function summarizeToolCall(part: ToolCallPart, names: ProjectNames): ToolCallSummary {
+  const title = (ACTION_METADATA[part.actionId as ActionId] as ActionMetadata | undefined)?.title ?? '';
+  const plan = imperative(part, names);
+  const sentence = (part.status === 'succeeded' ? foundSentence(part, title, names) : null) ?? conjugate(plan, part.status);
+  const output = resultRows(part);
+  const rows = output.length > 0 ? output : inputRows(part.arguments);
+  return {
+    icon: stepIcon(part.actionId, plan),
+    sentence,
+    rows: rows.slice(0, MAX_ROWS).map(({ label, before, after }) => ({
+      label: clip(label),
+      ...(before === undefined ? {} : { before: clip(before, MAX_ROW_LENGTH) }),
+      ...(after === undefined ? {} : { after: clip(after, MAX_ROW_LENGTH) }),
+    })),
+    hiddenRows: Math.max(0, rows.length - MAX_ROWS),
+    // The user's own "Block" needs no explaining back to them.
+    error: part.status === 'failed' || (part.status === 'denied' && !/by the user/i.test(part.error ?? '')) ? part.error : null,
+  };
 }

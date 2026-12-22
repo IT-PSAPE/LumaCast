@@ -1,113 +1,196 @@
-import { Circle, Clock, Prohibit, Warning } from '@phosphor-icons/react';
-import { useState } from 'react';
-import type { AgentToolCallStatus } from '@lumacast/protocol';
-import { cn, Label, ListRow, CaretDown, CaretRight, Check, CircleNotch, Minus, X } from '@lumacast/ui';
-import { isToolCallSettled, summarizeToolCall, toolCallLabel, type ToolCallPart } from './tool-call-summary';
+// What the assistant did for one reply. While it works, a live line says what
+// is happening now, with the only spinner, and the current step lies open under
+// it. Once the reply has settled, all of it folds into one line.
+import {
+  Broadcast, Clock, Eye, FileText, FrameCorners, Image, ListBullets, MagnifyingGlass, MonitorPlay,
+  MusicNoteSimple, PaintBrush, PencilSimple, Presentation, SquaresFour, Tag, Timer, Trash, Warning, Lightning,
+} from '@phosphor-icons/react';
+import { useState, type ComponentType, type ReactNode } from 'react';
+import type { AgentChangeRow, NamedObject, ObjectKind } from '@lumacast/protocol';
+import { cn, CaretDown, CaretRight, Check, Minus, Plus, Spinner, TextT } from '@lumacast/ui';
+import type { AgentPermissionPrompt } from '../permission-queue';
+import { ApprovalRequest } from './agent-chat-approval';
+import { formatCount, formatDuration } from './agent-chat-format';
+import { isToolCallSettled, sentenceText, summarizeToolCall, type Sentence, type StepIcon, type ToolCallPart } from './tool-call-summary';
+import { useProjectNames } from './use-project-names';
 
-function formatStepDuration(milliseconds: number): string {
-  const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
-  if (totalSeconds < 1) return '<1s';
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m ${seconds}s`;
+type Glyph = ComponentType<{ className?: string }>;
+
+const STEP_ICONS: Record<StepIcon, Glyph> = {
+  search: MagnifyingGlass, look: Eye, text: TextT, add: Plus, delete: Trash, live: Broadcast, file: FileText, edit: PencilSimple,
+};
+
+const OBJECT_ICONS: Record<ObjectKind, Glyph> = {
+  lyric: MusicNoteSimple, presentation: Presentation, slide: FrameCorners, playlist: ListBullets, separator: Minus,
+  media: Image, overlay: SquaresFour, theme: PaintBrush, stage: MonitorPlay, automation: Lightning, timer: Timer, tag: Tag,
+};
+
+const SHIMMER = 'animate-chat-shimmer bg-size-[200%_100%] bg-clip-text text-transparent bg-[linear-gradient(90deg,var(--text-color-tertiary),var(--text-color-primary),var(--text-color-tertiary))] motion-reduce:animate-none motion-reduce:bg-none motion-reduce:text-secondary';
+
+// ─── Shared parts ────────────────────────────────────────────
+
+function Caret({ open }: { open: boolean }) {
+  const Icon = open ? CaretDown : CaretRight;
+  return <Icon aria-hidden="true" className="size-icon-sm shrink-0 text-tertiary" />;
 }
 
-function summarizeActivityGroup(parts: ToolCallPart[]): string {
-  const stepCount = `${parts.length} step${parts.length === 1 ? '' : 's'}`;
-  const startedAt = parts.map((part) => part.startedAt).filter((value): value is string => value != null);
-  const finishedAt = parts.map((part) => part.finishedAt).filter((value): value is string => value != null);
-  if (startedAt.length === 0 || finishedAt.length === 0) return stepCount;
-  const earliestStart = Math.min(...startedAt.map((value) => new Date(value).getTime()));
-  const latestFinish = Math.max(...finishedAt.map((value) => new Date(value).getTime()));
-  return `Worked for ${formatStepDuration(latestFinish - earliestStart)} · ${stepCount}`;
-}
+const LINE = 'flex max-w-full items-center gap-1.5 rounded-control py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
 
-// Expansion is captured once at mount and never reset on settling: a group
-// still running when it mounts opens immediately and stays open once it
-// settles (so the finished steps don't get yanked away mid-read); a settled
-// group loaded from history mounts collapsed. Only a click changes it after that.
-export function ActivityGroup({ parts }: { parts: ToolCallPart[] }) {
-  const [expanded, setExpanded] = useState(() => parts.some((part) => !isToolCallSettled(part.status)));
-  const allSettled = parts.every((part) => isToolCallSettled(part.status));
-  const anyUnsuccessful = parts.some((part) => part.status === 'failed' || part.status === 'denied');
-  const firstUnsettled = parts.find((part) => !isToolCallSettled(part.status)) ?? null;
-
-  const glyph = !allSettled && firstUnsettled ? (
-    <CircleNotch className="size-icon-md shrink-0 animate-spin text-brand" />
-  ) : anyUnsuccessful ? (
-    <Warning className="size-icon-md shrink-0 text-warning" />
-  ) : (
-    <Check className="size-icon-md shrink-0 text-success" />
+/** The line at the top of a reply's activity: a button when there is something under it. */
+function Line({ open, onToggle, children }: { open: boolean; onToggle: (() => void) | null; children: ReactNode }) {
+  if (!onToggle) return <div className={LINE}>{children}</div>;
+  return (
+    <button type="button" aria-expanded={open} onClick={onToggle} className={cn(LINE, 'cursor-pointer')}>
+      {children}
+      <Caret open={open} />
+    </button>
   );
-  const label = !allSettled && firstUnsettled ? toolCallLabel(firstUnsettled) : summarizeActivityGroup(parts);
+}
+
+function Steps({ children }: { children: ReactNode }) {
+  return <div className="ml-1.5 flex flex-col border-l border-secondary pl-3">{children}</div>;
+}
+
+function ObjectChip({ object }: { object: NamedObject }) {
+  const Icon = OBJECT_ICONS[object.kind];
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-control border border-secondary bg-surface-raised px-1.5 py-0.5 text-label-sm text-primary">
+      <Icon aria-hidden="true" className="size-icon-sm shrink-0" />
+      <span title={object.name} className="min-w-0 truncate">{object.name}</span>
+    </span>
+  );
+}
+
+function SentenceLine({ sentence }: { sentence: Sentence }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+      {sentence.map((part, index) => typeof part === 'string'
+        ? <span key={index} className="wrap-anywhere">{part}</span>
+        : <ObjectChip key={index} object={part} />)}
+    </span>
+  );
+}
+
+function ResultRow({ row }: { row: AgentChangeRow }) {
+  const detail = row.before === undefined ? row.after : `${row.before} → ${row.after || 'nothing'}`;
+  return (
+    <div className="flex min-w-0 gap-2 py-0.5 text-body-sm">
+      <span className="max-w-1/2 shrink-0 truncate text-tertiary">{row.label}</span>
+      {detail ? <span title={detail} className="min-w-0 truncate text-secondary">{detail}</span> : null}
+    </div>
+  );
+}
+
+// ─── Step ────────────────────────────────────────────────────
+
+function Step({ part, openByDefault = false }: { part: ToolCallPart; openByDefault?: boolean }) {
+  const names = useProjectNames();
+  // Null until clicked, so the running step can open and close by itself.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const summary = summarizeToolCall(part, names);
+  const failed = part.status === 'failed';
+  const hasDetail = summary.rows.length > 0 || summary.error !== null;
+  const open = hasDetail && (chosen ?? openByDefault);
+  const Icon = failed ? Warning : STEP_ICONS[summary.icon];
+  const tone = failed ? 'text-error' : open || !isToolCallSettled(part.status) ? 'text-primary' : 'text-secondary';
+  const content = (
+    <>
+      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', !failed && 'text-secondary')} />
+      <SentenceLine sentence={summary.sentence} />
+    </>
+  );
+  const line = cn(LINE, 'gap-2 text-body-md', tone);
 
   return (
-    <div className="w-full max-w-[85%] animate-chat-enter motion-reduce:animate-none">
-      <ListRow
-        as="button"
-        density="compact"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
-        className="w-full"
-      >
-        <ListRow.Leading>{glyph}</ListRow.Leading>
-        <ListRow.Content><Label.sm tone="primary">{label}</Label.sm></ListRow.Content>
-        <ListRow.Trailing>{expanded ? <CaretDown className="size-icon-sm" /> : <CaretRight className="size-icon-sm" />}</ListRow.Trailing>
-      </ListRow>
-      {expanded ? (
-        <div className="ml-1.5 flex flex-col gap-1 border-l border-secondary pl-3">
-          {parts.map((part) => <ActivityStepRow key={part.callId} part={part} />)}
+    <div className="animate-chat-enter motion-reduce:animate-none">
+      {hasDetail ? (
+        <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className={cn(line, 'cursor-pointer')}>
+          {content}
+          <Caret open={open} />
+        </button>
+      ) : <div className={line}>{content}</div>}
+      {open ? (
+        <div className="pb-1">
+          {summary.rows.map((row, index) => <ResultRow key={index} row={row} />)}
+          {summary.hiddenRows > 0 ? <div className="py-0.5 text-body-sm text-tertiary">and {summary.hiddenRows} more</div> : null}
+          {summary.error ? <div className="py-0.5 text-body-sm text-secondary wrap-anywhere">{summary.error}</div> : null}
         </div>
       ) : null}
     </div>
   );
 }
 
-function ActivityStepGlyph({ status }: { status: AgentToolCallStatus }) {
-  switch (status) {
-    case 'running':
-      return <CircleNotch className="size-icon-md shrink-0 animate-spin text-brand" />;
-    case 'awaiting_permission':
-      return <Clock className="size-icon-md shrink-0 text-warning" />;
-    case 'pending':
-      return <Circle className="size-icon-md shrink-0 text-tertiary" />;
-    case 'succeeded':
-      return <Check className="size-icon-md shrink-0 text-success" />;
-    case 'failed':
-      return <X className="size-icon-md shrink-0 text-error" />;
-    case 'denied':
-      return <Prohibit className="size-icon-md shrink-0 text-warning" />;
-    case 'cancelled':
-      return <Minus className="size-icon-md shrink-0 text-tertiary" />;
-    default:
-      return null;
-  }
-}
+// ─── While the reply runs ────────────────────────────────────
 
-const MAX_VISIBLE_ITEMS = 6;
-
-function ActivityStepRow({ part }: { part: ToolCallPart }) {
-  const summary = summarizeToolCall(part);
-  const label = toolCallLabel(part);
-  const visibleItems = summary.items.slice(0, MAX_VISIBLE_ITEMS);
-  const hiddenCount = summary.items.length - visibleItems.length;
+export function LiveActivity({ steps, prompt, writing }: { steps: ToolCallPart[]; prompt: AgentPermissionPrompt | null; writing: boolean }) {
+  const names = useProjectNames();
+  const [open, setOpen] = useState(true);
+  const current = steps.find((part) => !isToolCallSettled(part.status)) ?? null;
+  const now = current ? `${sentenceText(summarizeToolCall(current, names).sentence)}…` : writing ? 'Writing…' : 'Thinking…';
+  // The step that is running lies open; between steps, the last one stays so.
+  const openStep = current ?? steps.at(-1);
+  // A request and its step arrive separately, and share no id.
+  const asking = prompt ? steps.find((part) => part.status === 'awaiting_permission' && part.actionId === prompt.actionId) : undefined;
 
   return (
-    <div className="flex items-start gap-1.5 py-0.5 text-body-sm animate-chat-enter motion-reduce:animate-none">
-      <ActivityStepGlyph status={part.status} />
-      <div className="min-w-0 flex-1">
-        <span className="text-primary">{label}</span>
-        {visibleItems.length > 0 ? (
+    <div className="w-full">
+      <Line open={open || prompt !== null} onToggle={steps.length > 0 && !prompt ? () => setOpen(!open) : null}>
+        {prompt ? (
           <>
-            <span className="text-primary">:</span>
-            <span className="text-tertiary"> {visibleItems.join(', ')}{hiddenCount > 0 ? ` +${hiddenCount} more` : ''}</span>
+            <Clock aria-hidden="true" className="size-icon-md shrink-0 text-warning" />
+            <span className="text-label-sm text-primary">Waiting for you</span>
           </>
-        ) : null}
-        {summary.detail ? (
-          <div className={cn('text-body-sm', part.status === 'denied' ? 'text-warning' : 'text-error')}>{summary.detail}</div>
-        ) : null}
-      </div>
+        ) : (
+          <>
+            <Spinner tone="brand" size="md" className="size-3.5" />
+            <span className={cn('min-w-0 truncate text-body-md', SHIMMER)}>{now}</span>
+          </>
+        )}
+      </Line>
+      {/* A question is never hidden behind a closed list. */}
+      {(open && steps.length > 0) || prompt ? (
+        <Steps>
+          {steps.map((part) => (
+            <div key={part.callId}>
+              <Step part={part} openByDefault={part === openStep && part !== asking} />
+              {prompt && part === asking ? <ApprovalRequest key={prompt.requestId} prompt={prompt} /> : null}
+            </div>
+          ))}
+          {prompt && !asking ? <ApprovalRequest key={prompt.requestId} prompt={prompt} /> : null}
+        </Steps>
+      ) : null}
+    </div>
+  );
+}
+
+// ─── Once it has settled ─────────────────────────────────────
+
+function timeWorked(steps: ToolCallPart[]): string | null {
+  const times = (values: (string | null)[]) => values.filter((value): value is string => value !== null).map((value) => new Date(value).getTime());
+  const started = times(steps.map((part) => part.startedAt));
+  const finished = times(steps.map((part) => part.finishedAt));
+  if (started.length === 0 || finished.length === 0) return null;
+  return formatDuration(Math.max(...finished) - Math.min(...started));
+}
+
+export function SettledActivity({ steps, stopped }: { steps: ToolCallPart[]; stopped: boolean }) {
+  const [open, setOpen] = useState(false);
+  const failures = steps.filter((part) => part.status === 'failed').length;
+  const taken = steps.filter((part) => part.status !== 'cancelled').length;
+  const worked = timeWorked(steps);
+  const outcome = failures > 0 ? `${formatCount(failures, 'step')} failed` : formatCount(steps.length, 'step');
+  const label = stopped ? (taken > 0 ? `Stopped after ${formatCount(taken, 'step')}` : 'Stopped')
+    : worked ? `Worked for ${worked} · ${outcome}` : outcome;
+
+  return (
+    <div className="w-full">
+      <Line open={open} onToggle={steps.length > 0 ? () => setOpen(!open) : null}>
+        {stopped ? <Minus aria-hidden="true" className="size-icon-md shrink-0 text-tertiary" />
+          : failures > 0 ? <Warning aria-hidden="true" className="size-icon-md shrink-0 text-warning" />
+          : <Check aria-hidden="true" className="size-icon-md shrink-0 text-success" />}
+        <span className="text-label-sm text-primary">{label}</span>
+      </Line>
+      {open ? <Steps>{steps.map((part) => <Step key={part.callId} part={part} />)}</Steps> : null}
     </div>
   );
 }

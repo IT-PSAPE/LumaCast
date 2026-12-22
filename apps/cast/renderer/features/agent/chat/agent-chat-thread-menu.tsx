@@ -1,28 +1,18 @@
+import { PencilSimple, Trash } from '@phosphor-icons/react';
 import type { Id } from '@lumacast/kernel';
-import { Button, DropdownMenu, useConfirm, DotsThree } from '@lumacast/ui';
+import { Button, DropdownMenu, DotsThree } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
 
-export function HeaderMenu({ threadId, title, onRequestRename }: { threadId: Id; title: string; onRequestRename: () => void }) {
+/** Rename and delete, for a chat's header and its row in the list. Deleting asks nothing: it can be undone. */
+export function ThreadMenu({ threadId, title, size, onRequestRename }: { threadId: Id; title: string; size: 'md' | 'lg'; onRequestRename: () => void }) {
   const { actions } = useAgentChat();
-  const confirm = useConfirm();
-
-  async function handleDelete() {
-    const confirmed = await confirm({ title: `Delete "${title}"?`, confirmLabel: 'Delete', tone: 'danger' });
-    if (!confirmed) return;
-    await actions.deleteThread(threadId);
-  }
-
   return (
     <DropdownMenu
       align="end"
-      trigger={(
-        <Button.Icon label="Thread options" variant="ghost">
-          <DotsThree />
-        </Button.Icon>
-      )}
+      trigger={<Button.Icon label={`More for ${title}`} variant="ghost" size={size}><DotsThree /></Button.Icon>}
       entries={[
-        { id: 'rename', label: 'Rename', onSelect: onRequestRename },
-        { id: 'delete', label: 'Delete', onSelect: () => void handleDelete() },
+        { id: 'rename', label: 'Rename', icon: <PencilSimple />, onSelect: onRequestRename },
+        { id: 'delete', label: 'Delete', icon: <Trash />, danger: true, onSelect: () => void actions.deleteThread(threadId) },
       ]}
     />
   );

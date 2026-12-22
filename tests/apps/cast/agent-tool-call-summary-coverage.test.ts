@@ -1,101 +1,161 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { ACTION_METADATA } from '@lumacast/commands';
+import type { AgentCredentialStatus, AgentToolCallStatus, AppSnapshot } from '@lumacast/protocol';
 import {
-  isToolCallSettled, summarizeToolCall, toolCallLabel, type ToolCallPart,
+  approvalQuestion, isChange, isToolCallSettled, sentenceText, summarizeToolCall, VERB_FORMS, type ToolCallPart,
 } from '@renderer/features/agent/chat/tool-call-summary';
-import { formatRelativeTime, isConfigured } from '@renderer/features/agent/chat/agent-chat-format';
-import { createDefaultAgentConfig } from '@lumacast/protocol';
+import {
+  formatCount, formatDuration, formatThreadTime, groupThreadsByDay, isConfigured, threadDay,
+} from '@renderer/features/agent/chat/agent-chat-format';
 
-function call(actionId: string, overrides: Partial<ToolCallPart> = {}): ToolCallPart {
+const slide = (id: string, order: number, owner: object) => ({ id, order, presentationId: null, lyricId: null, ...owner });
+const snapshot = {
+  presentations: [{ id: 'talk', title: 'Welcome' }],
+  lyrics: [{ id: 'song', title: 'Morning Light' }],
+  slides: [
+    slide('s1', 0, { lyricId: 'song' }), slide('s2', 1, { lyricId: 'song' }), slide('s9', 8, { presentationId: 'talk' }),
+    slide('drawn', 0, { overlayId: 'lower' }),
+  ],
+  slideElements: [{ id: 'e1', slideId: 's1' }, { id: 'e2', slideId: 's2' }, { id: 'e3', slideId: 'drawn' }],
+  playlists: [{ id: 'sunday', name: 'Sunday' }],
+  playlistEntries: [{ id: 'row', kind: 'separator', playlistId: 'sunday', label: 'Worship' }],
+  overlays: [{ id: 'lower', name: 'Lower Third' }], mediaAssets: [{ id: 'sky', name: 'Sky.mp4' }],
+} as unknown as AppSnapshot;
+const names = { snapshot, selectedSlideId: 's9' };
+
+function call(actionId: string, args: unknown = {}, overrides: Partial<ToolCallPart> = {}): ToolCallPart {
   return {
-    type: 'tool_call', callId: 'call', actionId, arguments: {}, status: 'succeeded', result: null,
-    error: null, startedAt: null, finishedAt: null, ...overrides,
+    type: 'tool_call', callId: 'call', actionId, arguments: args as ToolCallPart['arguments'], status: 'succeeded',
+    result: null, error: null, startedAt: null, finishedAt: null, ...overrides,
   };
 }
+const say = (actionId: string, args: unknown = {}, overrides: Partial<ToolCallPart> = {}) =>
+  sentenceText(summarizeToolCall(call(actionId, args, overrides), names).sentence);
 
-afterEach(() => { vi.useRealTimers(); });
-
-describe('tool call narration', () => {
-  it('describes active, waiting and terminal actions without exposing raw arguments', () => {
-    const base = call('playlist.create', { arguments: { name: 'Sunday', secret: 'hidden' } });
-    expect(toolCallLabel({ ...base, status: 'pending' })).toBe('Creating playlist “Sunday”…');
-    expect(toolCallLabel({ ...base, status: 'running' })).toBe('Creating playlist “Sunday”…');
-    expect(toolCallLabel({ ...base, status: 'awaiting_permission' })).toBe('Waiting to create playlist “Sunday”…');
-    expect(toolCallLabel(base)).toBe('Created playlist “Sunday”');
-    expect(isToolCallSettled('awaiting_permission')).toBe(false);
-    expect(isToolCallSettled('cancelled')).toBe(true);
-    const longName = 'a'.repeat(45);
-    expect(toolCallLabel({ ...base, arguments: { name: longName } })).toBe('Created playlist “' + 'a'.repeat(40) + '…”');
-    expect(toolCallLabel({ ...base, arguments: ['unexpected'] })).toBe('Created playlist');
+describe('step sentences', () => {
+  it('names the real things and puts them on chips', () => {
+    expect(summarizeToolCall(call('element.updateMany', {
+      inputs: [{ id: 'e1', payload: { text: 'One' } }, { id: 'e2', payload: { text: 'Two' } }],
+    }), names)).toMatchObject({ icon: 'text', sentence: ['Changed text in ', { kind: 'lyric', name: 'Morning Light' }, ' on 2 slides'] });
+    expect(summarizeToolCall(call('slide.create', { presentationId: 'talk' }, { result: { rows: [{ label: 'Slide 10' }] } }), names))
+      .toMatchObject({ icon: 'add', sentence: ['Added ', { kind: 'slide', name: 'Slide 10' }, ' at the end'] });
+    expect(summarizeToolCall(call('slide.take'), names)).toMatchObject({ icon: 'live', sentence: ['Took ', { name: 'Slide 9' }, ' live'] });
+    expect(say('item.get', { ref: { type: 'lyric', id: 'song' } }, { result: {} })).toBe('Read Morning Light');
+    // An overlay is one slide, which nobody knows as "Slide 1".
+    expect(say('element.update', { id: 'e3', payload: { text: 'Hi' } })).toBe('Changed text on Lower Third');
+    expect(say('playlist.moveRow', { rowId: 'row' })).toBe('Moved Worship');
+    expect(say('media.import', { path: '/Users/someone/Desktop/loop.mp4' })).toBe('Imported loop.mp4');
   });
 
-  it('summarizes failures, user denials, safety interlocks and cancellations', () => {
-    expect(summarizeToolCall(call('playlist.delete', { status: 'failed', error: 'Missing playlist' }))).toMatchObject({
-      settled: 'Couldn’t delete playlist', detail: 'Missing playlist',
-    });
-    expect(summarizeToolCall(call('playlist.delete', { status: 'denied', error: 'Show interlock active' }))).toMatchObject({
-      settled: 'Skipped deleting playlist', detail: 'Blocked by the show-safety interlock',
-    });
-    expect(summarizeToolCall(call('playlist.delete', { status: 'denied', error: 'User denied' })).detail).toBeNull();
-    expect(toolCallLabel(call('playlist.delete', { status: 'cancelled' }))).toBe('Stopped deleting playlist');
-    expect(toolCallLabel(call('edit.undo', { status: 'running' }))).toBe('Undoing…');
+  it('uses the old name in a rename that already happened', () => {
+    expect(say('playlist.rename', { id: 'sunday', name: 'Evening' }, { status: 'running' })).toBe('Renaming Sunday to “Evening”');
+    expect(say('playlist.rename', { id: 'sunday', name: 'Evening' }, { result: { rows: [{ label: 'Name', before: 'Morning', after: 'Evening' }] } }))
+      .toBe('Renamed Morning to “Evening”');
   });
 
-  it('formats lists, searches, counts, and projected objects', () => {
-    expect(summarizeToolCall(call('playlist.list', { result: [] }))).toMatchObject({ settled: 'Found no playlists', items: [] });
-    expect(summarizeToolCall(call('playlist.list', { result: [{ name: 'Morning' }] }))).toMatchObject({ settled: 'Found 1 playlist', items: ['Morning'] });
-    expect(summarizeToolCall(call('playlist.list', { result: [{ title: 'A' }, { label: 'B' }, null] }))).toMatchObject({
-      settled: 'Found 3 playlists', items: ['A', 'B'],
-    });
-    expect(summarizeToolCall(call('project.search', { arguments: { query: 'hope' }, result: [{ name: 'Hope' }] }))).toMatchObject({
-      active: 'Searching project for “hope”…', settled: 'Found 1 result for “hope”', items: ['Hope'],
-    });
-    expect(toolCallLabel(call('playlist.get'))).toBe('Found no playlist');
-    expect(toolCallLabel(call('playlist.get', { result: { title: 'Sunday' } }))).toBe('Read playlist “Sunday”');
-    expect(toolCallLabel(call('playlist.get', { result: {} }))).toBe('Read playlist');
-    expect(toolCallLabel(call('playlist.get', { result: 'present' }))).toBe('Read playlist');
-    expect(summarizeToolCall(call('project.getOverview', { result: { counts: { playlists: 1, mediaAssets: 3, slides: 0, cues: '4' } } }))).toMatchObject({
-      settled: 'Read project overview', items: ['1 playlist', '3 media assets'],
-    });
-    expect(summarizeToolCall(call('project.getOverview', { result: [] }))).toMatchObject({ items: [] });
+  it.each<[AgentToolCallStatus, string]>([
+    ['pending', 'Deleting Sunday'], ['running', 'Deleting Sunday'], ['awaiting_permission', 'Delete Sunday'],
+    ['succeeded', 'Deleted Sunday'], ['failed', 'Couldn’t delete Sunday'], ['denied', 'Skipped deleting Sunday'], ['cancelled', 'Stopped deleting Sunday'],
+  ])('says a %s step in the right tense', (status, sentence) => {
+    expect(say('playlist.delete', { id: 'sunday' }, { status })).toBe(sentence);
   });
 
-  it('handles batches, toggle directions and unknown actions defensively', () => {
-    expect(toolCallLabel(call('element.createMany', { arguments: { elements: [1, 2] } }))).toBe('Created 2 elements');
-    expect(toolCallLabel(call('element.createMany', { arguments: { elements: [] } }))).toBe('Created no elements');
-    expect(toolCallLabel(call('overlay.setEnabled', { arguments: { enabled: true } }))).toBe('Enabled overlay');
-    expect(toolCallLabel(call('output.setEnabled', { arguments: { enabled: false }, status: 'running' }))).toBe('Disabling output…');
-    expect(toolCallLabel(call('output.setEnabled', { arguments: { enabled: 'yes' }, status: 'failed' }))).toBe('Couldn’t toggle output');
-    const unknown = call('future.action');
-    expect(toolCallLabel(unknown)).toBe('Ran future.action');
-    expect(toolCallLabel({ ...unknown, status: 'awaiting_permission' })).toBe('Waiting to run future.action…');
-    expect(summarizeToolCall({ ...unknown, status: 'failed', error: 'Unavailable' })).toMatchObject({ settled: 'Couldn’t run future.action', detail: 'Unavailable' });
-    expect(summarizeToolCall({ ...unknown, status: 'denied', error: 'interlock' })).toMatchObject({
-      settled: 'Skipped running future.action', detail: 'Blocked by the show-safety interlock',
-    });
-    expect(toolCallLabel({ ...unknown, status: 'cancelled' })).toBe('Stopped running future.action');
+  it('falls back to plain words when an id leads nowhere or the shape is unknown', () => {
+    expect(say('playlist.delete', { id: 'gone' })).toBe('Deleted playlist');
+    expect(say('playlist.delete', { id: 'gone' }, { result: { rows: [{ label: 'Old list' }] } })).toBe('Deleted Old list');
+    expect(say('slide.take', null, {})).toBe('Took slide 9 live');
+    expect(sentenceText(summarizeToolCall(call('playlist.delete', { id: 'sunday' }), { snapshot: null }).sentence)).toBe('Deleted playlist');
+    expect(say('playlist.create', ['unexpected'])).toBe('Created playlist');
+    expect(say('playlist.create', { name: 'a'.repeat(45) })).toBe(`Created “${'a'.repeat(40)}…”`);
+    expect(say('overlay.setEnabled', { enabled: true, overlayId: 'lower' })).toBe('Enabled Lower Third');
+    expect(say('output.setEnabled', { enabled: 'yes' }, { status: 'failed' })).toBe('Couldn’t toggle output');
+    expect(say('future.action')).toBe('Ran future.action');
+  });
+
+  it('knows how to conjugate the first word of every action title', () => {
+    const verbs = Object.keys(ACTION_METADATA).map((id) => sentenceText(
+      summarizeToolCall(call(id, {}, { status: 'awaiting_permission' }), { snapshot: null }).sentence,
+    ).split(' ')[0]);
+    expect([...new Set(verbs)].filter((verb) => !(verb in VERB_FORMS))).toEqual([]);
   });
 });
 
-describe('chat display formatting', () => {
-  it('requires a provider, model and matching credential', () => {
-    const config = { ...createDefaultAgentConfig(), provider: 'openai' as const, model: 'gpt-4' };
-    expect(isConfigured(null, [])).toBe(false);
-    expect(isConfigured({ ...config, model: null }, [])).toBe(false);
-    expect(isConfigured(config, [{ provider: 'anthropic', hasKey: true, keyHint: 'x' }])).toBe(false);
-    expect(isConfigured(config, [{ provider: 'openai', hasKey: false, keyHint: null }])).toBe(false);
-    expect(isConfigured(config, [{ provider: 'openai', hasKey: true, keyHint: 'x' }])).toBe(true);
+describe('step results', () => {
+  it('says what a lookup found', () => {
+    expect(say('playlist.list', {}, { result: [] })).toBe('Found no playlists');
+    expect(summarizeToolCall(call('playlist.list', {}, { result: [{ title: 'A' }, { label: 'B' }, null] }), names))
+      .toMatchObject({ sentence: ['Found 3 playlists'], rows: [{ label: 'A' }, { label: 'B' }] });
+    expect(say('playlist.get')).toBe('Found no playlist');
+    expect(say('project.search', { query: 'hope' }, { result: [] })).toBe('Found nothing for “hope”');
+    expect(say('project.search', { query: 'hope' }, { result: [{ slideId: 's2', name: 'Verse' }] })).toBe('Found slide 2 in Morning Light');
+    expect(summarizeToolCall(call('project.getOverview', {}, { result: { counts: { playlists: 1, mediaAssets: 3, slides: 0, cues: '4' } } }), names).rows)
+      .toEqual([{ label: '1 playlist' }, { label: '3 media assets' }]);
   });
 
-  it('formats recency across time units and clamps future dates', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
-    const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-    expect(formatRelativeTime(ago(-100))).toBe('just now');
-    expect(formatRelativeTime(ago(90))).toBe('2m ago');
-    expect(formatRelativeTime(ago(7200))).toBe('2h ago');
-    expect(formatRelativeTime(ago(172800))).toBe('2d ago');
-    expect(formatRelativeTime(ago(1209600))).toBe('2w ago');
-    expect(formatRelativeTime(ago(5184000))).toBe('2mo ago');
-    expect(formatRelativeTime(ago(31536000))).toBe('1y ago');
+  it('shows what changed, or what went in, and stays short', () => {
+    const rows = Array.from({ length: 9 }, (_, index) => ({ label: `Slide ${index + 1}`, before: 'teh', after: 'the' }));
+    const summary = summarizeToolCall(call('element.updateMany', {}, { result: { rows } }), names);
+    expect(summary.rows).toHaveLength(6);
+    expect(summary.hiddenRows).toBe(3);
+    expect(summary.rows[0]).toEqual({ label: 'Slide 1', before: 'teh', after: 'the' });
+    expect(summarizeToolCall(call('slide.updateNotes', { slideId: 's1', notes: 'n'.repeat(200) }), names).rows)
+      .toEqual([{ label: 'Notes', after: `${'n'.repeat(80)}…` }]);
+  });
+
+  it('explains a failure, but not the person’s own Block', () => {
+    const error = (status: AgentToolCallStatus, message: string) => summarizeToolCall(call('playlist.delete', {}, { status, error: message }), names).error;
+    expect(error('failed', 'Missing playlist')).toBe('Missing playlist');
+    expect(error('denied', 'Not allowed in Settings.')).toBe('Not allowed in Settings.');
+    expect(error('denied', 'Denied by the user.')).toBeNull();
+    expect(error('succeeded', 'ignored')).toBeNull();
+  });
+
+  it('tells steps that are over and steps that changed something apart', () => {
+    expect(isToolCallSettled('awaiting_permission')).toBe(false);
+    expect(isToolCallSettled('cancelled')).toBe(true);
+    expect(isChange(call('playlist.list'))).toBe(false);
+    expect(isChange(call('playlist.delete'))).toBe(true);
+    expect(isChange(call('future.action'))).toBe(true);
+  });
+});
+
+it('asks a plain question', () => {
+  expect(approvalQuestion('slide.take', {}, names)).toBe('Take slide 9 live?');
+  expect(approvalQuestion('slide.jumpTo', { index: 3 }, names)).toBe('Take slide 4 live?');
+  expect(approvalQuestion('playlist.delete', { id: 'sunday' }, names)).toBe('Delete Sunday?');
+  expect(approvalQuestion('playlist.delete', { id: 'gone' }, { snapshot: null })).toBe('Delete playlist?');
+});
+
+describe('chat display formatting', () => {
+  it('needs a model and a provider that is connected, by key or by app', () => {
+    const status = (connection: AgentCredentialStatus['connection']) =>
+      [{ provider: 'openai', connection, hasKey: connection === 'key', keyHint: null, keyRejected: false, app: null }] as AgentCredentialStatus[];
+    const choice = { provider: 'openai' as const, model: 'gpt-4' };
+    expect(isConfigured({ provider: null, model: null }, status('key'))).toBe(false);
+    expect(isConfigured({ ...choice, model: null }, status('key'))).toBe(false);
+    expect(isConfigured({ ...choice, provider: 'anthropic' }, status('key'))).toBe(false);
+    expect(isConfigured(choice, status(null))).toBe(false);
+    expect(isConfigured(choice, status('key'))).toBe(true);
+    expect(isConfigured(choice, status('app'))).toBe(true);
+  });
+
+  it('groups chats by the calendar and gives older ones a date', () => {
+    const now = new Date(2026, 5, 10, 1, 0);
+    const at = (...parts: [number, number, number, number, number]) => new Date(...parts).toISOString();
+    const today = at(2026, 5, 10, 0, 41);
+    const lateYesterday = at(2026, 5, 9, 23, 0);
+    const older = at(2025, 11, 24, 9, 0);
+    expect([today, lateYesterday, older].map((iso) => threadDay(iso, now))).toEqual(['Today', 'Yesterday', 'Earlier']);
+    const thread = (updatedAt: string) => ({ id: updatedAt, title: '', createdAt: updatedAt, updatedAt, messageCount: 0, provider: null, model: null });
+    expect(groupThreadsByDay([thread(today), thread(older)], now).map((group) => group.day)).toEqual(['Today', 'Earlier']);
+    expect(formatThreadTime(today, { now })).toMatch(/12:41/);
+    expect(formatThreadTime(lateYesterday, { now, withDay: true })).toMatch(/^Yesterday, .*11:00|^Yesterday, 23:00/);
+    expect(formatThreadTime(older, { now })).toMatch(/2025/);
+  });
+
+  it('counts and times in words', () => {
+    expect(formatCount(1, 'step')).toBe('1 step');
+    expect(formatCount(4, 'step')).toBe('4 steps');
+    expect([20, 6_100, 65_000].map(formatDuration)).toEqual(['1s', '6s', '1m 5s']);
   });
 });

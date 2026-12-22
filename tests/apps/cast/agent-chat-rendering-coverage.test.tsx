@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelVendor, AgentToolCallStatus } from '@lumacast/protocol';
-import { ActivityGroup } from '@renderer/features/agent/chat/agent-chat-activity';
+import { LiveActivity, SettledActivity } from '@renderer/features/agent/chat/agent-chat-activity';
 import { Markdown } from '@renderer/features/agent/chat/agent-chat-markdown';
 import type { ToolCallPart } from '@renderer/features/agent/chat/tool-call-summary';
+import type { AgentPermissionPrompt } from '@renderer/features/agent/permission-queue';
 import { ModelVendorLogo } from '@renderer/features/agent/model-vendor-logo';
+
+vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => ({ snapshot: null }) }));
+vi.mock('@renderer/contexts/slide-context', () => ({ useSlideData: () => ({ currentSlide: null }) }));
 
 function step(status: AgentToolCallStatus, overrides: Partial<ToolCallPart> = {}): ToolCallPart {
   return {
@@ -15,37 +19,81 @@ function step(status: AgentToolCallStatus, overrides: Partial<ToolCallPart> = {}
 }
 afterEach(cleanup);
 
-describe('agent activity rendering', () => {
-  it('expands while work runs and keeps the steps open after it settles', () => {
-    const { rerender } = render(<ActivityGroup parts={[step('running'), step('awaiting_permission'), step('pending')]} />);
+describe('activity while a reply runs', () => {
+  const live = (steps: ToolCallPart[], prompt: AgentPermissionPrompt | null = null, writing = false) =>
+    <LiveActivity steps={steps} prompt={prompt} writing={writing} />;
+  const lists = (names: string[]) => names.map((name) => ({ name }));
+
+  it('says what is happening now, with the only spinner', () => {
+    const { container, rerender } = render(live([]));
+    expect(screen.getByText('Thinking…')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(live([step('running')]));
     expect(screen.getByRole('button', { name: 'Listing playlists…' }).getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getAllByText('Listing playlists…')).toHaveLength(3);
-    rerender(<ActivityGroup parts={[
-      step('succeeded', { result: Array.from({ length: 8 }, (_, i) => ({ name: 'Playlist ' + i })), startedAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:01:05Z' }),
-      step('failed', { error: 'Connection lost' }),
-      step('denied', { error: 'interlock active' }),
-      step('cancelled'),
-    ]} />);
-    const toggle = screen.getByRole('button', { name: 'Worked for 1m 5s · 4 steps' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('Connection lost')).toBeTruthy();
-    expect(screen.getByText('Blocked by the show-safety interlock')).toBeTruthy();
-    expect(screen.getByText(/Playlist 0.*\+2 more/)).toBeTruthy();
-    fireEvent.click(toggle);
-    expect(screen.queryByText('Connection lost')).toBeNull();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelectorAll('[class*="animate-spin"]')).toHaveLength(1);
+    rerender(live([step('succeeded', { result: [] })], null, true));
+    expect(screen.getByText('Writing…')).toBeTruthy();
   });
 
+  it('keeps the current step open, closes it when the next one starts, and obeys a click', () => {
+    const first = step('succeeded', { callId: 'first', result: lists(['Morning']) });
+    const { rerender } = render(live([first]));
+    expect(screen.getByText('Morning')).toBeTruthy();
+    const second = step('running', { callId: 'second', actionId: 'playlist.create', arguments: { name: 'Evening' } });
+    rerender(live([first, second]));
+    expect(screen.queryByText('Morning')).toBeNull();
+    expect(screen.getByText('Evening')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Found 1 playlist' }));
+    expect(screen.getByText('Morning')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Creating “Evening”…/ }));
+    expect(screen.queryByText('Morning')).toBeNull();
+  });
+
+  it('waits for the person under the step that asks, and cannot be folded away', () => {
+    const prompt: AgentPermissionPrompt = { principal: { kind: 'in-app', threadId: 't' }, actionId: 'playlist.delete', params: {}, requestId: 'r' };
+    const { container, rerender } = render(live([step('awaiting_permission', { actionId: 'playlist.delete' })], prompt));
+    expect(screen.getByText('Waiting for you')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Delete playlist?' })).toBeTruthy();
+    expect(container.querySelector('[class*="animate-spin"]')).toBeNull();
+    // The request can arrive before its step does.
+    rerender(live([], prompt));
+    expect(screen.getByRole('group', { name: 'Delete playlist?' })).toBeTruthy();
+  });
+});
+
+describe('activity once a reply has settled', () => {
+  const at = (startedAt: string, finishedAt: string) => ({ startedAt: `2026-01-01T00:${startedAt}Z`, finishedAt: `2026-01-01T00:${finishedAt}Z` });
+
   it.each([
-    ['2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.100Z', 'Worked for <1s · 1 step'],
-    ['2026-01-01T00:00:00.000Z', '2026-01-01T00:00:12.000Z', 'Worked for 12s · 1 step'],
-    ['2026-01-01T00:00:00.000Z', '2026-01-01T00:01:05.000Z', 'Worked for 1m 5s · 1 step'],
-  ])('shows the elapsed time for a historical step', (startedAt, finishedAt, label) => {
-    render(<ActivityGroup parts={[step('succeeded', { startedAt, finishedAt, result: [] })]} />);
+    ['00:00.000', '00:00.100', 'Worked for 1s · 1 step'],
+    ['00:00.000', '00:12.000', 'Worked for 12s · 1 step'],
+    ['00:00.000', '01:05.000', 'Worked for 1m 5s · 1 step'],
+  ])('folds into one line that says how long it took', (startedAt, finishedAt, label) => {
+    render(<SettledActivity stopped={false} steps={[step('succeeded', { ...at(startedAt, finishedAt), result: [{ name: 'Morning' }] })]} />);
     const toggle = screen.getByRole('button', { name: label });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
-    expect(screen.getByText('Found no playlists')).toBeTruthy();
+    expect(screen.queryByText('Morning')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Found 1 playlist' }));
+    expect(screen.getByText('Morning')).toBeTruthy();
+  });
+
+  it('counts failures and explains them when opened', () => {
+    render(<SettledActivity stopped={false} steps={[
+      step('succeeded', { ...at('00:00.000', '00:06.000'), result: [] }),
+      step('failed', { actionId: 'playlist.delete', error: 'Connection lost' }),
+    ]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Worked for 6s · 1 step failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Couldn’t delete playlist' }));
+    expect(screen.getByText('Connection lost')).toBeTruthy();
+  });
+
+  it('says how far a stopped reply got', () => {
+    const { rerender } = render(<SettledActivity stopped steps={[step('succeeded', { result: [] }), step('failed'), step('cancelled')]} />);
+    expect(screen.getByRole('button', { name: 'Stopped after 2 steps' })).toBeTruthy();
+    rerender(<SettledActivity stopped steps={[]} />);
+    expect(screen.getByText('Stopped')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 

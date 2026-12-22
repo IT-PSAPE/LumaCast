@@ -1,24 +1,28 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfirmProvider } from '@lumacast/ui';
-import { createDefaultAgentConfig, type AgentThread, type AgentThreadEvent, type AgentModelInfo } from '@lumacast/protocol';
+import {
+  createDefaultAgentConfig, type AgentCredentialStatus, type AgentMessagePart, type AgentModelInfo, type AgentThread, type AgentThreadEvent,
+} from '@lumacast/protocol';
 import { AgentChatProvider } from '@renderer/features/agent/chat/agent-chat-context';
 import { AgentChatPopupGate } from '@renderer/features/agent/chat/agent-chat-popup-gate';
 import { AgentChatTrigger } from '@renderer/features/agent/chat/agent-chat-trigger';
+import { denyAllAgentPermissionPrompts, getQueue, requestAgentPermission } from '@renderer/features/agent/permission-queue';
 
 const gateway = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), setModel: vi.fn(),
-  send: vi.fn(), stop: vi.fn(), config: vi.fn(), credentials: vi.fn(), validate: vi.fn(), models: vi.fn(),
+  list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), restore: vi.fn(), setModel: vi.fn(),
+  send: vi.fn(), stop: vi.fn(), retry: vi.fn(), attach: vi.fn(), config: vi.fn(), credentials: vi.fn(), validate: vi.fn(), models: vi.fn(),
   listener: null as null | ((event: AgentThreadEvent) => void), settingsTab: vi.fn(), mode: vi.fn(),
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({
   castApi: {
+    platform: 'darwin', getPathForFile: (file: File) => '/dropped/' + file.name,
     agentListThreads: gateway.list, agentGetThread: gateway.get, agentCreateThread: gateway.create,
-    agentRenameThread: gateway.rename, agentDeleteThread: gateway.remove, agentSetThreadModel: gateway.setModel,
-    agentSendMessage: gateway.send, agentStopGeneration: gateway.stop, agentGetConfig: gateway.config,
-    agentGetCredentialStatus: gateway.credentials, agentValidateModel: gateway.validate,
-    agentListModels: gateway.models, onAgentThreadEvent: (listener: (event: AgentThreadEvent) => void) => {
+    agentRenameThread: gateway.rename, agentDeleteThread: gateway.remove, agentRestoreThread: gateway.restore,
+    agentSetThreadModel: gateway.setModel, agentSendMessage: gateway.send, agentStopGeneration: gateway.stop,
+    agentRetryMessage: gateway.retry, agentAttachFiles: gateway.attach, agentGetConfig: gateway.config,
+    agentGetCredentialStatus: gateway.credentials, agentValidateModel: gateway.validate, agentListModels: gateway.models,
+    onAgentThreadEvent: (listener: (event: AgentThreadEvent) => void) => {
       gateway.listener = listener;
       return () => { gateway.listener = null; };
     },
@@ -27,25 +31,50 @@ vi.mock('@renderer/runtime/cast-gateway', () => ({
 vi.mock('@renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ actions: { setSettingsTab: gateway.settingsTab, setWorkbenchMode: gateway.mode } }),
 }));
+vi.mock('@renderer/contexts/app-context', () => ({
+  useCast: () => ({ snapshot: { lyrics: [{ id: 'song', title: 'Morning Light' }], presentations: [], slides: [], slideElements: [] } }),
+}));
+vi.mock('@renderer/contexts/slide-context', () => ({ useSlideData: () => ({ currentSlide: null }) }));
 
 configure({ asyncUtilTimeout: 5000 });
 afterAll(() => { configure({ asyncUtilTimeout: 1000 }); });
 
 const date = '2026-01-02T00:00:00.000Z';
-const thread = (id: string): AgentThread => ({
-  id, title: 'Conversation ' + id, createdAt: date, updatedAt: date, messageCount: 0,
-  provider: null, model: null, messages: [],
+const thread = (id: string, messages: AgentThread['messages'] = []): AgentThread => ({
+  id, title: 'Conversation ' + id, createdAt: date, updatedAt: date, messageCount: messages.length,
+  provider: null, model: null, messages,
 });
 const model: AgentModelInfo = {
   id: 'gpt-4', label: 'GPT 4', vendor: 'openai', isFree: false,
   supportsTools: true, contextWindow: 8000, maxOutputTokens: 1000,
 };
+const credential = (overrides: Partial<AgentCredentialStatus> = {}): AgentCredentialStatus => ({
+  provider: 'openai', connection: 'key', hasKey: true, keyHint: '1234', keyRejected: false, app: null, ...overrides,
+});
+const step = (overrides: Partial<Extract<AgentMessagePart, { type: 'tool_call' }>> = {}) => ({
+  type: 'tool_call' as const, callId: 'step', actionId: 'playlist.delete', arguments: {}, status: 'succeeded' as const,
+  result: null, error: null, startedAt: null, finishedAt: null, ...overrides,
+});
+
 function mount() {
-  return render(<ConfirmProvider><AgentChatProvider><AgentChatTrigger /><AgentChatPopupGate /></AgentChatProvider></ConfirmProvider>);
+  return render(<AgentChatProvider><AgentChatTrigger /><AgentChatPopupGate /></AgentChatProvider>);
 }
 function emit(event: AgentThreadEvent) { act(() => { gateway.listener?.(event); }); }
+function start(threadId = 'a') { emit({ type: 'run_started', threadId, runId: 'run', assistantMessageId: 'answer' }); }
+function finish(reason: 'completed' | 'stopped' | 'error' = 'completed', threadId = 'a') { emit({ type: 'run_finished', threadId, runId: 'run', reason }); }
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const composer = () => screen.getByLabelText<HTMLTextAreaElement>('Message the assistant');
+const type = (value: string) => fireEvent.change(composer(), { target: { value } });
+const title = (text: string) => screen.findByText(text, { selector: '[data-rename-field="display"]' });
+
 async function openChat() {
-  fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  fireEvent.click(button(/^Assistant/));
+  await screen.findByLabelText('Message the assistant');
+}
+async function openThread(id: string) {
+  if (!screen.queryByRole('dialog', { name: 'Assistant' })) await openChat();
+  if (!screen.queryByLabelText('Search chats')) fireEvent.click(button('History'));
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Conversation ${id}.*message`) }));
   await screen.findByLabelText('Message the assistant');
 }
 
@@ -58,231 +87,289 @@ beforeEach(() => {
   gateway.list.mockResolvedValue([thread('a'), thread('b')]);
   gateway.get.mockImplementation(async ({ id }: { id: string }) => thread(id));
   gateway.create.mockResolvedValue(thread('new'));
-  gateway.rename.mockImplementation(async ({ id, title }: { id: string; title: string }) => ({ ...thread(id), title }));
+  gateway.rename.mockImplementation(async ({ id, title: name }: { id: string; title: string }) => ({ ...thread(id), title: name }));
   gateway.remove.mockResolvedValue(undefined);
+  gateway.restore.mockImplementation(async ({ id }: { id: string }) => thread(id));
+  gateway.setModel.mockImplementation(async ({ id, ...choice }: { id: string; provider: 'openai' | null; model: string | null }) => ({ ...thread(id), ...choice }));
   gateway.send.mockResolvedValue(undefined);
   gateway.stop.mockResolvedValue(undefined);
+  gateway.retry.mockResolvedValue({ runId: 'run' });
   gateway.config.mockResolvedValue({ ...createDefaultAgentConfig(), provider: 'openai', model: 'gpt-4' });
-  gateway.credentials.mockResolvedValue([{ provider: 'openai', hasKey: true, keyHint: '1234' }]);
+  gateway.credentials.mockResolvedValue([credential()]);
   gateway.validate.mockResolvedValue('valid');
   gateway.models.mockResolvedValue([model]);
 });
-afterEach(() => { cleanup(); document.getElementById('overlay-root')?.remove(); localStorage.clear(); });
+afterEach(() => {
+  cleanup();
+  denyAllAgentPermissionPrompts();
+  document.getElementById('overlay-root')?.remove();
+  localStorage.clear();
+});
 
-describe('agent chat interface', () => {
-  it('sends trimmed input, respects multiline and IME, and stops a streaming response', async () => {
+describe('status-bar button', () => {
+  it('says what the assistant is doing, and clears Done when the chat opens', async () => {
+    mount();
+    expect(button('Assistant').getAttribute('aria-expanded')).toBe('false');
+    start();
+    expect(button('Assistant, working').textContent).toBe('Working…');
+    finish('stopped');
+    expect(button('Assistant').textContent).toBe('Assistant');
+    start();
+    finish();
+    expect(button('Assistant, done').textContent).toBe('Done');
+    await openChat();
+    expect(button('Assistant').getAttribute('aria-pressed')).toBe('true');
+    expect(await title('Conversation a')).toBeTruthy();
+    fireEvent.click(button('Assistant'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(button('Assistant').textContent).toBe('Assistant');
+  }, 20000);
+
+  it('announces a request from this chat, not from another app, and opens it', async () => {
+    mount();
+    act(() => { void requestAgentPermission({ principal: { kind: 'mcp', appName: 'Other' }, actionId: 'slide.take', params: {}, requestId: 'theirs' }); });
+    expect(button('Assistant')).toBeTruthy();
+    start('b');
+    emit({ type: 'tool_call_updated', threadId: 'b', messageId: 'answer', part: step({ status: 'awaiting_permission' }) });
+    let answer!: ReturnType<typeof requestAgentPermission>;
+    act(() => { answer = requestAgentPermission({ principal: { kind: 'in-app', threadId: 'b' }, actionId: 'playlist.delete', params: {}, requestId: 'ours' }); });
+    expect(button('Assistant, needs approval').textContent).toBe('Needs Approval');
+    expect(screen.getByText('The assistant needs your approval').getAttribute('role')).toBe('status');
+    await openChat();
+    expect(await title('Conversation b')).toBeTruthy();
+    // Shown as soon as the reply it belongs to is on screen.
+    start('b');
+    expect(await screen.findByRole('group', { name: 'Delete playlist?' })).toBeTruthy();
+    expect(button('Assistant')).toBeTruthy();
+    // Closing the chat keeps the question.
+    fireEvent.click(button('Close'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(getQueue()).toHaveLength(2);
+    await openChat();
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow Once' }));
+    await expect(answer).resolves.toBe('allow-once');
+  }, 20000);
+});
+
+describe('writing and sending', () => {
+  it('sends trimmed input, respects multiline and IME, and stops with Escape', async () => {
     mount();
     await openChat();
-    expect(screen.getByText('Ask the assistant anything')).toBeTruthy();
-    const input = screen.getByLabelText('Message the assistant');
-    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(input, { target: { value: '  Hello\nworld  ' } });
-    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
-    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(screen.getByText('Ask about your show')).toBeTruthy();
+    expect((button('Send') as HTMLButtonElement).disabled).toBe(true);
+    type('  Hello\nworld  ');
+    fireEvent.keyDown(composer(), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(composer(), { key: 'Enter', isComposing: true });
     expect(gateway.send).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(composer(), { key: 'Enter' });
     await waitFor(() => expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: 'Hello\nworld' }));
-    expect(screen.getByText('Hello world').textContent).toContain('Hello');
-    emit({ type: 'run_started', threadId: 'new', runId: 'run', assistantMessageId: 'answer' });
+    start('new');
     expect(screen.getByText('Thinking…')).toBeTruthy();
+    expect(composer().placeholder).toBe('Reply while it works, or press Esc to stop');
     emit({ type: 'text_delta', threadId: 'new', messageId: 'answer', text: '**Hello** there' });
     expect(screen.getByText('Hello', { selector: 'strong' })).toBeTruthy();
-    fireEvent.change(input, { target: { value: 'Next question' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(gateway.send).toHaveBeenCalledTimes(1);
-    expect((input as HTMLTextAreaElement).value).toBe('Next question');
-    fireEvent.keyDown(input, { key: 'Escape' });
+    composer().focus();
+    fireEvent.keyDown(composer(), { key: 'Escape' });
     expect(gateway.stop).toHaveBeenCalledWith({ id: 'new' });
-    expect(screen.getByLabelText('Message the assistant')).toBeTruthy();
-    emit({ type: 'run_error', threadId: 'new', code: 'internal', message: 'Connection lost' });
-    expect(screen.getByText('Connection lost')).toBeTruthy();
-    emit({ type: 'run_finished', threadId: 'new', runId: 'run', reason: 'error' });
-    expect(screen.queryByText('Thinking…')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByLabelText('Message the assistant')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Assistant' })).toBeTruthy();
+    expect(composer()).toBeTruthy();
+    finish('stopped', 'new');
+    expect(screen.getByText('Stopped')).toBeTruthy();
+    expect(screen.queryByText('Writing…')).toBeNull();
+    fireEvent.keyDown(composer(), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }, 20000);
 
-  it('navigates threads, renames and confirms deletion', async () => {
+  it('closes instead of stopping when Escape was pressed elsewhere', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    mount();
+    await openThread('a');
+    start();
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(gateway.stop).not.toHaveBeenCalled();
+    outside.remove();
+  }, 20000);
+
+  it('shows a message sent during a reply as waiting, then sends it', async () => {
+    mount();
+    await openThread('a');
+    start();
+    type('And slide 9');
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    expect(composer().value).toBe('');
+    expect(screen.getByText('Sends when this reply finishes')).toBeTruthy();
+    expect(gateway.send).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(gateway.send).toHaveBeenCalledWith({ threadId: 'a', text: 'And slide 9' }));
+    expect(screen.queryByText('Sends when this reply finishes')).toBeNull();
+    expect(screen.getByText('And slide 9')).toBeTruthy();
+  }, 20000);
+
+  it('puts a suggestion in the text field instead of sending it', async () => {
     mount();
     await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    const row = await screen.findByRole('button', { name: /Conversation a/ });
-    act(() => row.focus());
-    fireEvent.keyDown(row, { key: ' ' });
-    fireEvent.keyUp(row, { key: ' ' });
-    await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
-    fireEvent.doubleClick(screen.getByText('Conversation a', { selector: '[data-rename-field="display"]' }));
-    const name = screen.getByRole('textbox', { name: 'Name' });
-    fireEvent.change(name, { target: { value: ' Sunday ' } });
-    fireEvent.keyDown(name, { key: 'Enter' });
-    await waitFor(() => expect(gateway.rename).toHaveBeenCalledWith({ id: 'a', title: 'Sunday' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    const updated = await screen.findByRole('button', { name: /Sunday/ });
-    const deleteThread = within(updated.parentElement!).getByRole('button', { name: 'Delete thread' });
-    act(() => deleteThread.focus());
-    fireEvent.keyDown(deleteThread, { key: ' ' });
-    expect(gateway.get).not.toHaveBeenCalledWith({ id: 'b' });
-    fireEvent.keyUp(deleteThread, { key: ' ' });
-    const dialog = await screen.findByRole('alertdialog', { name: /Delete "Sunday"/ });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(gateway.remove).not.toHaveBeenCalled();
-    fireEvent.click(deleteThread);
-    const confirm = await screen.findByRole('alertdialog');
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(gateway.remove).toHaveBeenCalledWith({ id: 'a' }));
-    expect(screen.queryByText('Sunday')).toBeNull();
-    expect(screen.getByText('Conversation b')).toBeTruthy();
+    fireEvent.click(button('Fix typos in Morning Light'));
+    expect(composer().value).toBe('Fix typos in Morning Light');
+    expect(document.activeElement).toBe(composer());
+    expect(gateway.send).not.toHaveBeenCalled();
   }, 20000);
 
-  it('opens settings when credentials are missing', async () => {
-    gateway.credentials.mockResolvedValue([]);
+  it('keeps unsent drafts with their chat, the new one included', async () => {
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
-    await screen.findByText('Assistant isn’t configured.');
-    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    await openChat();
+    type('New chat draft');
+    await openThread('a');
+    expect(composer().value).toBe('');
+    type('Draft A');
+    await openThread('b');
+    expect(composer().value).toBe('');
+    await openThread('a');
+    expect(composer().value).toBe('Draft A');
+    fireEvent.click(button('New chat'));
+    expect(composer().value).toBe('New chat draft');
+    expect(gateway.create).not.toHaveBeenCalled();
+    expect(gateway.send).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('restores a failed message for review without sending it again', async () => {
+    gateway.create.mockRejectedValueOnce(new Error('Disk full'));
+    mount();
+    await openChat();
+    type('Keep my message');
+    fireEvent.click(button('Send'));
+    await screen.findByText('Disk full');
+    expect(composer().value).toBe('');
+    fireEvent.click(button('Restore Draft'));
+    expect(composer().value).toBe('Keep my message');
+    expect(screen.queryByText('Disk full')).toBeNull();
+    expect(gateway.send).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('refreshes uncertain delivery before offering manual recovery', async () => {
+    gateway.send.mockRejectedValueOnce(new Error('Disconnected'));
+    mount();
+    await openThread('a');
+    type('Maybe sent');
+    fireEvent.click(button('Send'));
+    await screen.findByText(/Couldn’t confirm message delivery/);
+    gateway.get.mockResolvedValueOnce(thread('a', [{ id: 'persisted', role: 'user', parts: [{ type: 'text', text: 'Maybe sent' }], createdAt: date, usage: null }]));
+    fireEvent.click(button('Refresh Conversation'));
+    expect(await screen.findByText('Maybe sent')).toBeTruthy();
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+    fireEvent.click(button('Dismiss'));
+    expect(screen.queryByText(/Couldn’t confirm message delivery/)).toBeNull();
+  }, 20000);
+});
+
+describe('attached files', () => {
+  const file = new File(['x'], 'run-sheet.pdf');
+  const dataTransfer = { types: ['Files'], files: [file], dropEffect: 'none' };
+
+  it('takes dropped files for itself, and sends them with the message', async () => {
+    gateway.attach.mockResolvedValue({ attachments: [{ id: 'one', name: 'run-sheet.pdf' }], failed: [{ name: 'photo.png', message: 'Not a readable file.' }] });
+    const reachedWindow = vi.fn();
+    window.addEventListener('drop', reachedWindow);
+    window.addEventListener('dragover', reachedWindow);
+    mount();
+    await openThread('a');
+    const chat = screen.getByRole('dialog', { name: 'Assistant' });
+    fireEvent.dragOver(chat, { dataTransfer });
+    expect(screen.getByText('Drop to attach')).toBeTruthy();
+    fireEvent.drop(chat, { dataTransfer });
+    expect(screen.queryByText('Drop to attach')).toBeNull();
+    expect(gateway.attach).toHaveBeenCalledWith({ paths: ['/dropped/run-sheet.pdf'] });
+    expect(await screen.findByText('Couldn’t attach every file.')).toBeTruthy();
+    expect(screen.getByText('photo.png: Not a readable file.')).toBeTruthy();
+    expect(reachedWindow).not.toHaveBeenCalled();
+    window.removeEventListener('drop', reachedWindow);
+    window.removeEventListener('dragover', reachedWindow);
+
+    expect(button('Remove run-sheet.pdf')).toBeTruthy();
+    fireEvent.click(button('Send'));
+    await waitFor(() => expect(gateway.send).toHaveBeenCalledWith({ threadId: 'a', text: '', attachmentIds: ['one'] }));
+    expect(screen.queryByRole('button', { name: 'Remove run-sheet.pdf' })).toBeNull();
+    expect(screen.getByText('run-sheet.pdf')).toBeTruthy();
+  }, 20000);
+
+  it('asks for files with the paperclip and lets one be removed', async () => {
+    gateway.attach.mockResolvedValue({ attachments: [{ id: 'one', name: 'notes.md' }], failed: [] });
+    mount();
+    await openChat();
+    fireEvent.click(button('Attach files'));
+    expect(gateway.attach).toHaveBeenCalledWith({});
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove notes.md' }));
+    expect(screen.queryByText('notes.md')).toBeNull();
+    expect((button('Send') as HTMLButtonElement).disabled).toBe(true);
+  }, 20000);
+});
+
+describe('when something is wrong', () => {
+  async function fail(code: 'auth' | 'network' | 'invalid-model' | 'internal', message = 'Raw message', part?: ReturnType<typeof step>) {
+    mount();
+    await openThread('a');
+    start();
+    if (part) emit({ type: 'tool_call_updated', threadId: 'a', messageId: 'answer', part });
+    emit({ type: 'run_error', threadId: 'a', code, message });
+    finish('error');
+  }
+
+  it('opens Settings when nothing is connected', async () => {
+    gateway.credentials.mockResolvedValue([credential({ connection: null, hasKey: false, keyHint: null })]);
+    mount();
+    fireEvent.click(button('Assistant'));
+    await screen.findByText('Connect a model to start chatting.');
+    expect(screen.queryByLabelText('Message the assistant')).toBeNull();
+    fireEvent.click(button('Set Up Assistant'));
     expect(gateway.settingsTab).toHaveBeenCalledWith('assistant');
     expect(gateway.mode).toHaveBeenCalledWith('settings');
-    await waitFor(() => expect(screen.queryByText('Assistant isn’t configured.')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }, 20000);
 
-  it('retries failed model catalogs and shows model validation feedback', async () => {
-    gateway.models.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue([model]);
+  it('sends a refused key to Settings', async () => {
+    gateway.credentials.mockResolvedValue([credential({ keyRejected: true })]);
+    await fail('auth');
+    expect(screen.getByText('OpenAI didn’t accept your API key.')).toBeTruthy();
+    expect(screen.getByText('It may have been revoked or expired. Nothing in your show changed.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Fix in Settings' }));
+    expect(gateway.settingsTab).toHaveBeenCalledWith('assistant');
+  }, 20000);
+
+  it('blames the app, not a key, when chats run on it', async () => {
+    gateway.credentials.mockResolvedValue([credential({
+      connection: 'app', hasKey: false, keyHint: null, app: { name: 'Codex' } as AgentCredentialStatus['app'],
+    })]);
+    await fail('auth');
+    expect(await screen.findByText('Codex isn’t signed in.')).toBeTruthy();
+    expect(screen.queryByText(/API key/)).toBeNull();
+  }, 20000);
+
+  it('retries when the provider can’t be reached', async () => {
+    await fail('network');
+    expect(screen.getByText('Couldn’t reach OpenAI.')).toBeTruthy();
+    expect(screen.getByText('Check the internet connection. Nothing in your show changed.')).toBeTruthy();
+    fireEvent.click(button('Retry'));
+    await waitFor(() => expect(gateway.retry).toHaveBeenCalledWith({ id: 'a' }));
+    await waitFor(() => expect(screen.queryByText('Couldn’t reach OpenAI.')).toBeNull());
+  }, 20000);
+
+  it('does not claim the show is unchanged after a step went through', async () => {
+    await fail('internal', 'It broke.', step());
+    expect(screen.getByText('It broke.')).toBeTruthy();
+    expect(screen.queryByText(/Nothing in your show changed/)).toBeNull();
+    expect(button('Retry')).toBeTruthy();
+  }, 20000);
+
+  it('offers another model when the chosen one is gone, keeping the chat', async () => {
     gateway.validate.mockResolvedValue('not-found');
+    gateway.get.mockResolvedValue({ ...thread('a', [{ id: 'm', role: 'user', parts: [{ type: 'text', text: 'Earlier question' }], createdAt: date, usage: null }]), provider: 'openai', model: 'claude-3-opus' });
     mount();
-    await openChat();
-    await screen.findByRole('alert');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(gateway.models).toHaveBeenCalledWith({ provider: 'openai', baseUrl: null, refresh: true }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'New thread' }));
-    await screen.findByText(/Model gpt-4 is no longer available/);
-    expect(screen.getByRole('button', { name: 'Model' })).toBeTruthy();
-  }, 20000);
-
-  it('selects a model or restores the default and uses the thread options menu', async () => {
-    const alternative: AgentModelInfo = { ...model, id: 'gpt-5:free', label: 'GPT 5', isFree: true };
-    gateway.models.mockResolvedValue([model, alternative]);
-    gateway.setModel.mockImplementation(async ({ id, provider, model: selected }: { id: string; provider: 'openai' | null; model: string | null }) => ({
-      ...thread(id), provider, model: selected,
-    }));
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
-    const choice = await screen.findByRole('menuitem', { name: /GPT 5/ });
-    fireEvent.click(choice);
-    await waitFor(() => expect(gateway.setModel).toHaveBeenCalledWith({ id: 'a', provider: 'openai', model: 'gpt-5:free' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Default' }));
-    await waitFor(() => expect(gateway.setModel).toHaveBeenCalledWith({ id: 'a', provider: null, model: null }));
-    fireEvent.click(screen.getByRole('button', { name: 'Thread options' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
-    const name = await screen.findByRole('textbox', { name: 'Name' });
-    fireEvent.change(name, { target: { value: 'Discarded' } });
-    fireEvent.keyDown(name, { key: 'Escape' });
-    expect(gateway.rename).not.toHaveBeenCalled();
-    expect(screen.getByText('Conversation a', { selector: '[data-rename-field="display"]' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Thread options' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirm = await screen.findByRole('alertdialog');
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(gateway.remove).toHaveBeenCalledWith({ id: 'a' }));
-    expect(screen.getByText('Conversation b')).toBeTruthy();
-  }, 20000);
-
-  it('recovers a provider catalog inside the picker and keeps saved choices visible', async () => {
-    gateway.config.mockResolvedValue({
-      ...createDefaultAgentConfig(), provider: 'openai', model: 'gpt-4',
-      composerModels: { openai: ['gpt-4', 'saved-model'] },
-    });
-    gateway.credentials.mockResolvedValue([
-      { provider: 'openai', hasKey: true, keyHint: '1234' },
-      { provider: 'google', hasKey: true, keyHint: '5678' },
-    ]);
-    gateway.models.mockImplementation(async ({ provider }: { provider: string }) => {
-      if (provider === 'openai') throw new Error('Offline');
-      return [];
-    });
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Model' }));
-    const group = await screen.findByRole('group', { name: 'OpenAI' });
-    expect(within(group).getByRole('alert').getAttribute('title')).toBe('Offline');
-    expect(within(group).getByRole('menuitem', { name: /Saved Model/i })).toBeTruthy();
-    gateway.models.mockResolvedValue([model]);
-    fireEvent.click(within(group).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(gateway.models).toHaveBeenCalledWith({ provider: 'openai', baseUrl: null, refresh: true }));
-    await waitFor(() => expect(within(group).queryByRole('alert')).toBeNull());
-    expect(within(group).getByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
-    expect(screen.getByText('No models available.')).toBeTruthy();
-  }, 20000);
-
-  it('reloads a failed chat panel without disturbing the provider or selected thread', async () => {
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
-    fireEvent(window, new CustomEvent('cast:simulate-panel-error', { detail: 'Chat' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Reload panel' }));
-    await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByLabelText('Message the assistant')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Assistant' }).getAttribute('aria-pressed')).toBe('false');
-  }, 20000);
-
-  it('shows empty history and keeps tool activity grouped in the transcript', async () => {
-    gateway.list.mockResolvedValue([]);
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    expect(screen.getByText('No conversations yet')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to conversation' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New thread' }));
-    await screen.findByText('Conversation new', { selector: '[data-rename-field="display"]' });
-    emit({ type: 'run_started', threadId: 'new', runId: 'run', assistantMessageId: 'answer' });
-    const part = {
-      type: 'tool_call' as const, callId: 'list', actionId: 'playlist.list', arguments: {},
-      status: 'running' as const, result: null, error: null, startedAt: null, finishedAt: null,
-    };
-    emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part });
-    emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: { ...part, callId: 'other', status: 'denied', error: 'interlock' } });
-    expect(screen.queryByText('Thinking…')).toBeNull();
-    expect(screen.getByText('Blocked by the show-safety interlock')).toBeTruthy();
-    emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: { ...part, status: 'succeeded', result: [{ name: 'Morning' }] } });
-    expect(screen.getByText('Thinking…')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '2 steps' }));
-    expect(screen.queryByText('Blocked by the show-safety interlock')).toBeNull();
-  }, 20000);
-
-  it('restores a failed draft for manual review without sending it again', async () => {
-    gateway.create.mockRejectedValueOnce(new Error('Disk full'));
-    gateway.send.mockRejectedValueOnce(new Error('No API key is stored for openai.'));
-    mount();
-    await openChat();
-    const input = screen.getByLabelText('Message the assistant') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: 'Keep my message' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await screen.findByRole('alert');
-    expect(input.value).toBe('');
-    expect(gateway.send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
-    expect(input.value).toBe('Keep my message');
-    expect(gateway.send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: 'Keep my message' }));
-    await screen.findByRole('alert');
-    expect(screen.getByText('No API key is stored for openai.')).toBeTruthy();
-    expect(gateway.send).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Restore draft' }));
-    expect((screen.getByLabelText('Message the assistant') as HTMLTextAreaElement).value).toBe('Keep my message');
-    expect(gateway.send).toHaveBeenCalledTimes(1);
+    await openThread('a');
+    expect(await screen.findByText('Claude 3 Opus is no longer available.')).toBeTruthy();
+    expect(screen.getByText('Earlier question')).toBeTruthy();
+    fireEvent.click(button('Choose Model'));
+    expect(await screen.findByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
   }, 20000);
 
   it('offers retries for failed settings, history and conversation loads', async () => {
@@ -290,123 +377,155 @@ describe('agent chat interface', () => {
     gateway.list.mockRejectedValueOnce(new Error('History offline'));
     gateway.get.mockRejectedValueOnce(new Error('Conversation offline'));
     mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+    fireEvent.click(button('Assistant'));
     await screen.findByText('Couldn’t load assistant settings.');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(button('Retry'));
     await screen.findByLabelText('Message the assistant');
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    await screen.findByText('Couldn’t load conversations.');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Couldn’t load conversation.');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText('Conversation a', { selector: '[data-rename-field="display"]' });
+    fireEvent.click(button('History'));
+    await screen.findByText('Couldn’t load your chats.');
+    fireEvent.click(button('Retry'));
+    fireEvent.click(await screen.findByRole('button', { name: /Conversation a.*message/ }));
+    await screen.findByText('Couldn’t load this chat.');
+    fireEvent.click(button('Retry'));
+    expect(await title('Conversation a')).toBeTruthy();
   }, 20000);
 
-  it('keeps unsent drafts separate while switching conversations and views', async () => {
+  it('reloads a failed panel without losing the chat', async () => {
     mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    const inputA = await screen.findByLabelText('Message the assistant');
-    fireEvent.change(inputA, { target: { value: 'Draft A' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation b/ }));
-    const inputB = await screen.findByLabelText('Message the assistant') as HTMLTextAreaElement;
-    expect(inputB.value).toBe('');
-    fireEvent.change(inputB, { target: { value: 'Draft B' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    expect((await screen.findByLabelText('Message the assistant') as HTMLTextAreaElement).value).toBe('Draft A');
-    expect(gateway.send).not.toHaveBeenCalled();
-  }, 20000);
-
-  it('carries an unassigned draft into a newly created conversation after browsing history', async () => {
-    mount();
-    await openChat();
-    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'New conversation draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Unsent draft from a new conversation');
-    expect((screen.getByLabelText('Message the assistant') as HTMLTextAreaElement).value).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: 'New thread' }));
-    await screen.findByText('Conversation new', { selector: '[data-rename-field="display"]' });
-    expect((screen.getByLabelText('Message the assistant') as HTMLTextAreaElement).value).toBe('New conversation draft');
-    expect(screen.queryByText('Unsent draft from a new conversation')).toBeNull();
-    expect(gateway.send).not.toHaveBeenCalled();
-  }, 20000);
-
-  it('restores an unassigned draft to an existing thread only by choice', async () => {
-    mount();
-    await openChat();
-    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'Unassigned draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Unsent draft from a new conversation');
-    const input = screen.getByLabelText('Message the assistant') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: 'Existing draft' } });
-    expect((screen.getByRole('button', { name: 'Restore draft here' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(input, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Restore draft here' }));
-    expect(input.value).toBe('Unassigned draft');
-    expect(gateway.send).not.toHaveBeenCalled();
-  }, 20000);
-
-  it('discards an unassigned draft without sending or restoring it later', async () => {
-    mount();
-    await openChat();
-    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'Discard this draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    await screen.findByText('Unsent draft from a new conversation');
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(screen.queryByText('Discard this draft')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'New thread' }));
-    await screen.findByText('Conversation new', { selector: '[data-rename-field="display"]' });
-    expect((screen.getByLabelText('Message the assistant') as HTMLTextAreaElement).value).toBe('');
-    expect(gateway.send).not.toHaveBeenCalled();
-  }, 20000);
-
-  it('keeps the transcript still while scrolled up and resumes following at the bottom', async () => {
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'New thread' }));
-    await screen.findByText('Conversation new', { selector: '[data-rename-field="display"]' });
-    emit({ type: 'run_started', threadId: 'new', runId: 'run', assistantMessageId: 'answer' });
-    const log = screen.getByRole('log', { name: 'Conversation' });
-    Object.defineProperties(log, {
-      scrollHeight: { configurable: true, value: 500 },
-      clientHeight: { configurable: true, value: 100 },
-    });
-    log.scrollTop = 20;
-    fireEvent.scroll(log);
-    emit({ type: 'text_delta', threadId: 'new', messageId: 'answer', text: 'First' });
-    expect(log.scrollTop).toBe(20);
-    log.scrollTop = 400;
-    fireEvent.scroll(log);
-    emit({ type: 'text_delta', threadId: 'new', messageId: 'answer', text: ' second' });
-    expect(log.scrollTop).toBe(500);
-    expect(screen.getByText('First second')).toBeTruthy();
-  }, 20000);
-
-  it('refreshes uncertain delivery before offering manual draft recovery', async () => {
-    gateway.send.mockRejectedValueOnce(new Error('Disconnected'));
-    mount();
-    await openChat();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Conversation a/ }));
-    const input = await screen.findByLabelText('Message the assistant');
-    fireEvent.change(input, { target: { value: 'Maybe sent' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await screen.findByText(/Couldn’t confirm message delivery/);
-    gateway.get.mockResolvedValueOnce({
-      ...thread('a'), messageCount: 1,
-      messages: [{ id: 'persisted', role: 'user', parts: [{ type: 'text', text: 'Maybe sent' }], createdAt: date, usage: null }],
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh conversation' }));
-    expect(await screen.findByText('Maybe sent')).toBeTruthy();
-    expect(gateway.send).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText(/Couldn’t confirm message delivery/)).toBeNull();
+    await openThread('a');
+    fireEvent(window, new CustomEvent('cast:simulate-panel-error', { detail: 'Chat' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(button('Reload panel'));
+    expect(await title('Conversation a')).toBeTruthy();
   }, 20000);
 });
+
+describe('choosing a model', () => {
+  it('sets the chat’s own model, and follows the default again when that is chosen', async () => {
+    gateway.models.mockResolvedValue([model, { ...model, id: 'gpt-5:free', label: 'GPT 5', isFree: true }]);
+    mount();
+    await openThread('a');
+    fireEvent.click(await screen.findByRole('button', { name: 'Model: GPT 4' }));
+    expect(screen.queryByLabelText('Search models')).toBeNull();
+    fireEvent.click(await screen.findByRole('menuitem', { name: /GPT 5/ }));
+    await waitFor(() => expect(gateway.setModel).toHaveBeenCalledWith({ id: 'a', provider: 'openai', model: 'gpt-5:free' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Model: GPT 5' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /GPT 4.*Default/ }));
+    await waitFor(() => expect(gateway.setModel).toHaveBeenCalledWith({ id: 'a', provider: null, model: null }));
+  }, 20000);
+
+  it('groups connected providers, retries one that failed, and searches a long list', async () => {
+    gateway.credentials.mockResolvedValue([credential(), credential({ provider: 'google' }), credential({ provider: 'anthropic', connection: null })]);
+    gateway.models.mockImplementation(async ({ provider, refresh }: { provider: string; refresh?: boolean }) => {
+      if (provider === 'google') return Array.from({ length: 12 }, (_, index) => ({ ...model, id: `gemini-${index}`, label: `Gemini ${index}`, vendor: 'google' }));
+      if (!refresh) throw new Error('Offline');
+      return [model];
+    });
+    mount();
+    await openChat();
+    fireEvent.click(await screen.findByRole('button', { name: /^Model: / }));
+    const group = await screen.findByRole('group', { name: 'OpenAI' });
+    expect(screen.queryByRole('group', { name: 'Anthropic' })).toBeNull();
+    // The one in use stays on offer although the list failed to load.
+    expect(within(group).getByRole('menuitem', { name: /Default/ })).toBeTruthy();
+    fireEvent.click(await within(group).findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(gateway.models).toHaveBeenCalledWith({ provider: 'openai', baseUrl: null, refresh: true }));
+    fireEvent.change(await screen.findByLabelText('Search models', { selector: 'input' }), { target: { value: 'gemini 11' } });
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+    expect(screen.getByRole('menuitem', { name: 'Gemini 11' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Manage Models…' })).toBeTruthy();
+  }, 20000);
+});
+
+describe('history', () => {
+  it('renames in place, and Escape gives the old name back without closing the chat', async () => {
+    mount();
+    await openChat();
+    fireEvent.click(button('History'));
+    expect(screen.getByText('Chats')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Earlier' })).toBeTruthy();
+    fireEvent.doubleClick(await title('Conversation a'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Discarded' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Escape' });
+    expect(gateway.rename).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Assistant' })).toBeTruthy();
+    fireEvent.doubleClick(await title('Conversation a'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: ' Sunday ' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'Enter' });
+    await waitFor(() => expect(gateway.rename).toHaveBeenCalledWith({ id: 'a', title: 'Sunday' }));
+    expect(await title('Sunday')).toBeTruthy();
+    // Neither double-click opened the chat.
+    expect(gateway.get).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('tells one click on a name from a double-click', async () => {
+    mount();
+    await openChat();
+    fireEvent.click(button('History'));
+    const name = await title('Conversation a');
+    fireEvent.click(name, { detail: 1 });
+    expect(gateway.get).not.toHaveBeenCalled();
+    fireEvent.click(name, { detail: 2 });
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    expect(gateway.get).not.toHaveBeenCalled();
+    fireEvent.click(name, { detail: 1 });
+    await waitFor(() => expect(gateway.get).toHaveBeenCalledWith({ id: 'a' }));
+  }, 20000);
+
+  it('deletes without asking and undoes it', async () => {
+    mount();
+    await openThread('a');
+    fireEvent.click(button('More for Conversation a'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByText('Deleted “Conversation a”.')).toBeTruthy();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(gateway.remove).toHaveBeenCalledWith({ id: 'a' });
+    expect(screen.queryByText('Conversation a')).toBeNull();
+    fireEvent.click(button('Undo'));
+    expect(await title('Conversation a')).toBeTruthy();
+    expect(gateway.restore).toHaveBeenCalledWith({ id: 'a' });
+    expect(screen.queryByText('Deleted “Conversation a”.')).toBeNull();
+  }, 20000);
+
+  it('searches by name and says how many match', async () => {
+    mount();
+    await openChat();
+    fireEvent.click(button('History'));
+    const search = await screen.findByLabelText('Search chats', { selector: 'input' });
+    fireEvent.change(search, { target: { value: 'conversation' } });
+    expect(screen.getByText('2 chats match “conversation”.')).toBeTruthy();
+    fireEvent.change(search, { target: { value: ' B' } });
+    expect(screen.getByText('1 chat matches “B”.')).toBeTruthy();
+    expect(screen.queryByText('Conversation a')).toBeNull();
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(screen.getByText('No chats match “zzz”.')).toBeTruthy();
+  }, 20000);
+
+  it('says when there are no chats', async () => {
+    gateway.list.mockResolvedValue([]);
+    mount();
+    await openChat();
+    fireEvent.click(button('History'));
+    expect(await screen.findByText('No chats yet')).toBeTruthy();
+    expect(screen.queryByLabelText('Search chats')).toBeNull();
+  }, 20000);
+});
+
+it('keeps the transcript still while scrolled up and follows again at the bottom', async () => {
+  mount();
+  await openThread('a');
+  start();
+  const log = screen.getByRole('log', { name: 'Conversation' });
+  Object.defineProperties(log, {
+    scrollHeight: { configurable: true, value: 500 },
+    clientHeight: { configurable: true, value: 100 },
+  });
+  log.scrollTop = 20;
+  fireEvent.scroll(log);
+  emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'First' });
+  expect(log.scrollTop).toBe(20);
+  log.scrollTop = 400;
+  fireEvent.scroll(log);
+  emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: ' second' });
+  expect(log.scrollTop).toBe(500);
+}, 20000);
