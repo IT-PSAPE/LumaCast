@@ -23,8 +23,9 @@ your normal Documents folder. The CI launch check sets both paths.
 npm run dev --workspace apps/cast -- --user-data-dir=/tmp/cast-profile
 ```
 
-The assistant's saved key uses Electron safeStorage. On macOS, decrypting it
-can prompt for Keychain access. A scratch profile avoids loading that key.
+The assistant's provider keys, and the key other apps connect with, use
+Electron safeStorage. On macOS, decrypting them can prompt for Keychain
+access. A scratch profile avoids loading them.
 
 On Windows, the Cast build uses node-gyp and the Visual C++ build tools for
 the status bar sampler. CPU shows the application's share of all logical
@@ -58,10 +59,28 @@ already exists (by name and kind) or needs connecting; Settings › Import &
 Export lists what is still to connect. Older files open without their
 playlists. Files from this version need an updated copy of Cast.
 
-Changes to assistant permissions cancel running requests and clear previous
-session approvals. Editing playback schedules, trigger bindings or existing
-cues and automations requires both write and broadcast permission. A damaged
-configuration disables the assistant until you choose permissions again.
+## Assistant
+
+Open the assistant from the button at the right of the status bar, or with
+Mod+J. Set it up in **Settings › Assistant**.
+
+Connect a provider with an API key. OpenAI can also run on a ChatGPT plan
+through the Codex app-server when Codex is installed on this computer.
+LumaCast starts Codex without its shell, file and web tools and without the
+person's own Codex setup, so it can only use LumaCast's actions. See
+[codex-lockdown.ts](main/agent/provider-apps/codex-lockdown.ts).
+
+Each action is set to **Allow**, **Ask** or **Block**, separately for the chat
+and for other apps. A changed rule applies from the next action, also in a
+reply that is already running. **Always Allow** in a request changes the rule.
+If the configuration file is damaged, every action is blocked until you
+choose permissions again.
+
+Other apps on this computer can use LumaCast's actions over MCP. This is off
+until you turn it on. **Copy Instruction** copies text to paste into the other
+app. All apps share one key, and resetting it disconnects them. An action set
+to Ask is approved in the app that asked for it. An app that can't ask is
+refused.
 
 If the assistant can't confirm delivery, refresh the conversation before
 restoring the draft. Restoring a draft leaves it unsent.

@@ -24,7 +24,7 @@ import type {
   ProjectOverview,
   StageSummary,
 } from '@lumacast/protocol';
-import { createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
+import { DEFAULT_MCP_PORT, createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 
 declare global {
   interface Window {
@@ -282,15 +282,21 @@ const castApi = {
   agentGetThread: async () => null,
   agentCreateThread: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentDeleteThread: noop,
+  agentRestoreThread: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentRenameThread: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentSetThreadModel: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentSendMessage: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentRetryMessage: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentAttachFiles: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentStopGeneration: noop,
   agentGetConfig: async () => createDefaultAgentConfig(),
   agentUpdateConfig: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentSetPermissions: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentGetCredentialStatus: async () => [],
   agentSetCredential: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentDeleteCredential: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentUseProviderApp: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentSignInProviderApp: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentListModels: async () => [],
   agentValidateModel: async () => 'unknown' as const,
   agentGrantFilesystemRoot: async () => null,
@@ -301,15 +307,13 @@ const castApi = {
   agentGetMcpStatus: async (): Promise<AgentMcpStatus> => ({
     enabled: false,
     running: false,
-    port: null,
-    endpoint: null,
-    clients: [],
+    endpoint: `http://127.0.0.1:${DEFAULT_MCP_PORT}/mcp`,
+    apps: [],
     lastError: null,
   }),
   agentSetMcpEnabled: async () => { throw new Error('The assistant requires the desktop app.'); },
-  agentCreateMcpClient: async () => { throw new Error('The assistant requires the desktop app.'); },
-  agentRevokeMcpClient: async () => { throw new Error('The assistant requires the desktop app.'); },
-  agentUpdateMcpClientPermissions: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentCopyMcpInstruction: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentResetMcpKey: async () => { throw new Error('The assistant requires the desktop app.'); },
 
   // ── Read projections: cheap ones computed from `/snapshot`, the rest ───
   // either an empty list (list-shaped) or a clear error (single-item
