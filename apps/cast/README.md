@@ -89,6 +89,30 @@ Slide review accepts up to 256 slides per contact sheet. Slide images and
 contact sheets are limited to 8192 pixels per axis and 16,777,216 pixels
 in total. Split large requests into smaller groups.
 
+## Sessions
+
+Several operators can run one show from their own computers on the same local
+network. Open **Session** in the status bar. One person starts the session, and
+the others pick it from the list and join. Check that both screens show the
+same code before allowing someone in.
+
+Show, Stream and Automation each have one operator. Everyone can browse,
+prepare and edit. Ask for a role with **Request**; its operator accepts or
+declines, and the host can move a role at any time.
+
+Guests work on the host's project and media. Their own library is untouched and
+comes back when they leave. Displays and NDI outputs stay each computer's own.
+
+If the host drops out, another operator takes over with the show still on. A
+stream or recording on the lost computer does not carry on. Leaving as the host
+ends the session for everyone.
+
+Media is not encrypted between computers, so use a network you trust. The
+system may ask to allow local network access the first time.
+
+`npm run build:cast && npx playwright test tests/apps/cast/e2e/sessions.spec.ts`
+runs two copies with separate profiles.
+
 ## Outputs
 
 NDI requires the installed NDI runtime. Build the native addon with

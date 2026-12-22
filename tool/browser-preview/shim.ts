@@ -24,7 +24,7 @@ import type {
   ProjectOverview,
   StageSummary,
 } from '@lumacast/protocol';
-import { DEFAULT_MCP_PORT, createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
+import { DEFAULT_MCP_PORT, SESSION_OFF, createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 
 declare global {
   interface Window {
@@ -158,6 +158,13 @@ const castApi = {
   onAgentActionCancelled: noSubscription,
   onAgentThreadEvent: noSubscription,
   onAgentMcpStatus: noSubscription,
+  onSessionState: noSubscription,
+  onSessionLive: noSubscription,
+  onSessionProject: noSubscription,
+  onSessionPerform: noSubscription,
+  onSessionStream: noSubscription,
+  onSessionStreamFrame: noSubscription,
+  onSessionStreamWatched: noSubscription,
   requestNdiFrameTransport: noopVoid,
   requestNdiAudioTransport: noopVoid,
   publishNdiGpuScene: noopVoid,
@@ -314,6 +321,26 @@ const castApi = {
   agentSetMcpEnabled: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentCopyMcpInstruction: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentResetMcpKey: async () => { throw new Error('The assistant requires the desktop app.'); },
+
+  // ── Sessions: the preview is one read-only page, so it is never in one ──
+  sessionGetState: async () => SESSION_OFF,
+  sessionStart: async () => { throw new Error('Sessions require the desktop app.'); },
+  sessionJoin: async () => { throw new Error('Sessions require the desktop app.'); },
+  sessionSaveCopy: async () => false,
+  sessionSendLive: async () => ({ ok: false as const, reason: 'Sessions require the desktop app.' }),
+  sessionSendStream: async () => ({ ok: false as const, reason: 'Sessions require the desktop app.' }),
+  sessionDiscover: async () => ({ suggestedName: null }),
+  sessionLeave: async () => undefined,
+  sessionAnswerJoin: async () => undefined,
+  sessionAssignRole: async () => undefined,
+  sessionRequestRole: async () => undefined,
+  sessionAnswerRole: async () => undefined,
+  sessionDiscardCopy: async () => undefined,
+  sessionPerformed: async () => undefined,
+  sessionPublishLive: async () => undefined,
+  sessionPublishStream: async () => undefined,
+  sessionPublishStreamFrame: async () => undefined,
+  sessionWatchStream: async () => undefined,
 
   // ── Read projections: cheap ones computed from `/snapshot`, the rest ───
   // either an empty list (list-shaped) or a clear error (single-item
