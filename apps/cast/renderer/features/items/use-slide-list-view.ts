@@ -3,6 +3,7 @@ import type { Slide, SlideElement } from '@lumacast/composition';
 import type { SlideVisualState } from '../../types/ui';
 import { clamp, getSlideVisualState } from '../../utils/slides';
 import { useSlides } from '../../contexts/slide-context';
+import { useSessionLock } from '../../contexts/session/session-store';
 
 export interface OutlineSlideRow {
   slide: Slide;
@@ -20,6 +21,7 @@ interface OutlineViewModel {
 
 export function useOutlineView(): OutlineViewModel {
   const { slides, currentSlideIndex, browsedLiveSlideId, slideElementsById, activateSlide, setCurrentSlideIndex } = useSlides();
+  const showLocked = useSessionLock('show') !== null;
 
   const rows = useMemo(() => {
     return slides.map((slide, index) => {
@@ -37,8 +39,10 @@ export function useOutlineView(): OutlineViewModel {
 
   const selectSlide = useCallback((index: number) => {
     if (slides.length === 0) return;
-    activateSlide(clamp(index, 0, slides.length - 1));
-  }, [activateSlide, slides.length]);
+    // Someone else is showing slides: a click still selects and browses.
+    const open = showLocked ? setCurrentSlideIndex : activateSlide;
+    open(clamp(index, 0, slides.length - 1));
+  }, [activateSlide, setCurrentSlideIndex, showLocked, slides.length]);
 
   const openSlide = useCallback((index: number) => {
     if (slides.length === 0) return;

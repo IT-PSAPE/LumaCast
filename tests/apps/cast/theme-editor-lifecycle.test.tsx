@@ -79,6 +79,44 @@ describe('theme editor lifecycle', () => {
     expect(result.current.theme.themesByType[type].map((theme) => theme.name)).toEqual(['Renamed']);
   });
 
+  it('saves only this operator\'s theme changes over what others did meanwhile', async () => {
+    const input = (name: string) => decodeThemeCreateInput({ name, themeType: 'presentation', width: 1920, height: 1080, elements: [] }, context);
+    const [mine, theirs] = ['Mine', 'Theirs'].map((name) => repository.repository.createTheme(input(name)).upserts.presentationThemes![0].id);
+    snapshot = repository.repository.getSnapshot();
+    const { result } = renderHook(() => useThemeEditor(), { wrapper: Wrapper });
+    act(() => result.current.deleteTheme(mine));
+    act(() => result.current.createTheme('presentation'));
+    await act(async () => { await mutatePatch(async () => repository.repository.createTheme(input('Added by them'))); });
+    await act(async () => {
+      await mutatePatch(async () => repository.repository.updateTheme(decodeThemeUpdateInput({ id: theirs, themeType: 'presentation', name: 'Renamed by them' }, context)));
+    });
+    await act(async () => { await result.current.pushChanges(); });
+    expect(snapshot.presentationThemes.map((theme) => theme.name)).toEqual(['Renamed by them', 'Added by them', 'New Presentation Theme']);
+    expect(result.current.currentTheme?.name).toBe('New Presentation Theme');
+  });
+
+  it('keeps a theme and an element another operator added just before the first edit', async () => {
+    const input = (name: string) => decodeThemeCreateInput({ name, themeType: 'presentation', width: 1920, height: 1080, elements: [createTextElement('theme')] }, context);
+    const mine = repository.repository.createTheme(input('Mine')).upserts.presentationThemes![0];
+    snapshot = repository.repository.getSnapshot();
+    const { result } = renderHook(() => useThemeEditor(), { wrapper: Wrapper });
+    // What an open rename field or the canvas holds from before their change.
+    const { renameTheme, replaceThemeElements } = result.current;
+    const shown = result.current.currentTheme!.elements;
+    await act(async () => { await mutatePatch(async () => repository.repository.createTheme({ ...input('Theirs'), elements: [] })); });
+    await act(async () => {
+      await mutatePatch(async () => repository.repository.updateTheme(decodeThemeUpdateInput({
+        id: mine.id, themeType: 'presentation', elements: [...shown, { ...createTextElement('theme'), id: 'theirs' }],
+      }, context)));
+    });
+    act(() => renameTheme(mine.id, 'Renamed'));
+    act(() => replaceThemeElements(shown.map((row) => ({ ...row, x: 50 })), shown));
+    await act(async () => { await result.current.pushChanges(); });
+    expect(snapshot.presentationThemes.map((theme) => [theme.name, theme.elements.map((row) => row.id)]))
+      .toEqual([['Renamed', [shown[0].id, 'theirs']], ['Theirs', []]]);
+    expect(snapshot.presentationThemes[0].elements[0].x).toBe(50);
+  });
+
   it('resolves staged theme IDs before applying, syncing and detaching', async () => {
     snapshot = applyPatch(snapshot, repository.repository.createPresentation('Deck'));
     const itemRef = { type: 'presentation' as const, id: snapshot.presentations[0].id };
@@ -116,7 +154,7 @@ describe('theme editor lifecycle', () => {
 
   it('duplicates nested theme elements with distinct names and saves edits', async () => {
     const { result } = renderHook(() => useThemeEditor(), { wrapper: Wrapper });
-    act(() => result.current.replaceThemeElements([]));
+    act(() => result.current.replaceThemeElements([], []));
     act(() => result.current.createTheme('presentation'));
     const id = result.current.currentThemeId!;
     const child = createTextElement('theme');

@@ -3,6 +3,7 @@ import type { SlideTag, SlideTagColorKey } from '@lumacast/composition';
 import { Button, cn, useConfirm, Modal } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useCast } from '@renderer/contexts/app-context';
+import { useUnsavedWork } from '@renderer/contexts/use-project-switch';
 import { LABEL_COLOR_OPTIONS } from '@renderer/utils/label-colors';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -28,6 +29,7 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
   const [colorKey, setColorKey] = useState<SlideTagColorKey>('blue');
   const [busy, setBusy] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  useUnsavedWork(editor !== null && name !== (editor.tag?.name ?? ''));
 
   useEffect(() => {
     if (!editor) return;

@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
+import type { SlideElement } from '@lumacast/composition';
+import type { SnapshotPatch } from '@lumacast/protocol';
 import { useStagedCollection } from '../../hooks/use-staged-collection';
 import type { WorkbenchMode } from '../../types/ui';
-import { moveStagedItem } from '../../utils/staged-editor-utils';
+import { mergeItem, moveStagedItem } from '../../utils/staged-editor-utils';
 import { useStableActions } from '../use-stable-actions';
 import type { MutatePatch, SetStatusText } from './asset-editor-types';
+import { commitPatch } from '../committed-patch';
 import { createHistoryBatchId } from '../history-batch';
 
-export interface StagedAssetListSpec<T extends { id: Id }> {
+type StagedAsset = { id: Id; elements: SlideElement[] };
+
+export interface StagedAssetListSpec<T extends StagedAsset> {
   /** Lower-case singular, spelled into status messages ("Created overlay"). */
   noun: string;
   persistedItems: T[];
@@ -23,16 +27,17 @@ export interface StagedAssetListSpec<T extends { id: Id }> {
     create: (item: T) => Promise<SnapshotPatch>;
     update: (item: T) => Promise<SnapshotPatch>;
     setOrder: (id: Id, order: number) => Promise<SnapshotPatch>;
-    itemsOf: (snapshot: AppSnapshot) => T[];
+    /** The rows of this list among those a write changed, or in the whole project. */
+    itemsOf: (rows: SnapshotPatch['upserts']) => T[] | undefined;
   };
 }
 
 /**
  * The staged-edit machine shared by the overlay and stage editors: drafts live
  * in a staged copy of the persisted list and are pushed to main in one pass
- * (delete missing, create new, update changed) when the user leaves the editor.
+ * (delete removed, create new, update changed) when the user leaves the editor.
  */
-export function useStagedAssetList<T extends { id: Id }>({
+export function useStagedAssetList<T extends StagedAsset>({
   noun,
   persistedItems,
   workbenchMode,
@@ -45,6 +50,7 @@ export function useStagedAssetList<T extends { id: Id }>({
   const staged = useStagedCollection<T>({
     persistedItems,
     signatureOf,
+    combine: mergeItem,
     workbenchModeKey,
     currentWorkbenchMode: workbenchMode,
   });
@@ -53,24 +59,24 @@ export function useStagedAssetList<T extends { id: Id }>({
 
   const actions = useStableActions({
     updateItem: (id: Id, update: (item: T) => T) => {
-      staged.setStagedItems((current) => (current ?? persistedItems).map((item) => (item.id === id ? update(item) : item)));
+      staged.setStagedItems((current, persisted) => (current ?? persisted).map((item) => (item.id === id ? update(item) : item)));
     },
 
     /** Appends a new draft, selects it, and reports `message`. */
     addDraft: (draft: T, message: string) => {
-      staged.setStagedItems((current) => [...(current ?? persistedItems), draft]);
+      staged.setStagedItems((current, persisted) => [...(current ?? persisted), draft]);
       staged.setCurrentItemId(draft.id);
       setStatusText(message);
     },
 
     deleteCurrent: async () => {
       if (!staged.currentItemId) return;
-      staged.setStagedItems((current) => (current ?? persistedItems).filter((item) => item.id !== staged.currentItemId));
+      staged.setStagedItems((current, persisted) => (current ?? persisted).filter((item) => item.id !== staged.currentItemId));
       setStatusText(`Deleted ${noun}`);
     },
 
     deleteById: async (id: Id) => {
-      staged.setStagedItems((current) => (current ?? persistedItems).filter((item) => item.id !== id));
+      staged.setStagedItems((current, persisted) => (current ?? persisted).filter((item) => item.id !== id));
       if (staged.currentItemId === id) staged.setCurrentItemId(null);
       setStatusText(`Deleted ${noun}`);
     },
@@ -89,12 +95,13 @@ export function useStagedAssetList<T extends { id: Id }>({
     push: async () => {
       if (!staged.stagedItems || staged.isPushingChanges) return;
       const stagedItems = staged.stagedItems;
-      if (stagedItems.map(signatureOf).join() === persistedItems.map(signatureOf).join()) {
+      if (!staged.hasPendingChanges) {
         staged.setStagedItems(null);
         return;
       }
 
       staged.setIsPushingChanges(true);
+      const createdByDraftId = new Map<Id, T>();
       try {
         const history = { batchId: createHistoryBatchId(), label: `save ${noun} changes` };
         let resolvedCurrentId = staged.currentItemId;
@@ -104,19 +111,20 @@ export function useStagedAssetList<T extends { id: Id }>({
 
         for (const item of persistedItems) {
           if (stagedById.has(item.id)) continue;
-          knownItems = api.itemsOf(await mutatePatch(() => api.remove(item.id), history));
+          knownItems = api.itemsOf(await mutatePatch(() => api.remove(item.id), history)) ?? [];
         }
         for (const item of stagedItems) {
           if (persistedById.has(item.id)) continue;
-          const previousIds = new Set(knownItems.map((known) => known.id));
-          knownItems = api.itemsOf(await mutatePatch(() => api.create(item), history));
-          const created = knownItems.find((known) => !previousIds.has(known.id)) ?? null;
-          if (created && resolvedCurrentId === item.id) resolvedCurrentId = created.id;
+          const created = api.itemsOf((await commitPatch(mutatePatch, () => api.create(item), history)).upserts)?.[0];
+          if (!created) continue;
+          createdByDraftId.set(item.id, created);
+          knownItems = [...knownItems, created];
+          if (resolvedCurrentId === item.id) resolvedCurrentId = created.id;
         }
         for (const item of stagedItems) {
           const persisted = persistedById.get(item.id);
           if (!persisted || signatureOf(item) === signatureOf(persisted)) continue;
-          knownItems = api.itemsOf(await mutatePatch(() => api.update(item), history));
+          knownItems = api.itemsOf(await mutatePatch(() => api.update(item), history)) ?? [];
         }
 
         staged.setStagedItems(null);
@@ -124,6 +132,16 @@ export function useStagedAssetList<T extends { id: Id }>({
         if (!resolvedCurrentId || !stillExists) resolvedCurrentId = knownItems[0]?.id ?? null;
         staged.setCurrentItemId(resolvedCurrentId);
         setStatusText(`${capitalizedNoun} changes pushed`);
+      } catch (error) {
+        // What was created stays created. The draft continues from there, so a retry does not add it again.
+        if (createdByDraftId.size > 0) {
+          const createdIds = new Set([...createdByDraftId.values()].map((item) => item.id));
+          staged.setStagedItems((current) => current
+            ?.filter((item) => !createdIds.has(item.id))
+            .map((item) => createdByDraftId.get(item.id) ?? item) ?? null);
+          staged.setCurrentItemId((current) => (current && createdByDraftId.get(current)?.id) ?? current);
+        }
+        throw error;
       } finally {
         staged.setIsPushingChanges(false);
       }

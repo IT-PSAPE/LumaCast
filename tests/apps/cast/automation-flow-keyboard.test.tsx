@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { SESSION_OFF, type SessionState } from '@lumacast/protocol';
+import { useSessionStore } from '@renderer/contexts/session/session-store';
 import { AutomationEditorFlowCanvas } from '../../../apps/cast/renderer/screens/automation-editor/flow-canvas';
 
 const fixture = vi.hoisted(() => ({
@@ -101,6 +103,20 @@ it('removes a focused step only with an unmodified key', () => {
   expect(fixture.removePath).not.toHaveBeenCalled();
   expect(key(wait)).toBe(true);
   expect(fixture.removeStep).toHaveBeenCalledWith('wait');
+});
+
+it('names who controls Automation above the flow, not over it', () => {
+  useSessionStore.setState({ session: {
+    phase: 'active', selfId: 'ben', connection: 'connected',
+    roster: { hostId: 'ana', members: [{ id: 'ana', name: 'Ana', joinOrder: 0 }, { id: 'ben', name: 'Ben', joinOrder: 1 }], owners: { show: 'ana', stream: 'ana', automation: 'ana' } },
+  } as unknown as SessionState });
+  try {
+    const { container, getByRole } = render(<AutomationEditorFlowCanvas />);
+    expect(container.textContent).toContain('Ana controls Automation');
+    expect(getByRole('group', { name: 'Automation flow' }).textContent).not.toContain('Ana');
+  } finally {
+    useSessionStore.setState({ session: SESSION_OFF });
+  }
 });
 
 it('removes a path when the decision has more than the minimum', () => {

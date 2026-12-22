@@ -56,7 +56,7 @@ export interface ElementContextValue {
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
   createOverlay: () => Promise<void>;
   toggleOverlay: (overlayId: Id, enabled: boolean) => Promise<void>;
-  importMedia: (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => Promise<void>;
+  importMedia: (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => Promise<Id[] | undefined>;
   deleteMedia: (id: Id) => Promise<void>;
   changeMediaSrc: (id: Id, file: File) => Promise<void>;
 }

@@ -1,24 +1,49 @@
 import { create } from 'zustand';
+import type { Id } from '@lumacast/kernel';
 import { useShallow } from 'zustand/react/shallow';
 import { createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 import {
   applyPatch,
   invertPatch,
+  isPassingRefusal,
+  isSessionClient,
+  isSessionHost,
   SNAPSHOT_TABLE_KEYS,
+  type SessionProjectChange,
+  type SessionState,
   type SnapshotPatch,
 } from '@lumacast/protocol';
 import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState, PersistenceProgress } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { markErrorShown, readableError } from '@renderer/runtime/readable-error';
 import { rebaseMediaRows } from './media-library-adoption';
+import {
+  editedRowKeys, isEmptyPatch, mergePatches, onlyChangedRows, patchRowKeys, withoutConflicts, type RowKey,
+} from './project-history';
+import { notifySession } from './session/session-store';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
 export type HistoryEntry =
   | { kind: 'snapshot'; snapshot: AppSnapshot; label: string }
-  | { kind: 'patch'; undoPatch: SnapshotPatch; redoPatch: SnapshotPatch; label: string };
+  | {
+    kind: 'patch';
+    undoPatch: SnapshotPatch;
+    redoPatch: SnapshotPatch;
+    label: string;
+    /** In a session: the change in which this entry first wrote each row. */
+    writtenAt?: Map<RowKey, number>;
+  };
 
-export interface HistoryOptions { batchId?: string; label?: string }
+export interface HistoryOptions {
+  batchId?: string;
+  label?: string;
+  /** The caller puts the reason next to what failed, so the store does not say it too. */
+  callerShowsFailure?: boolean;
+  /** The project the edit was begun on, when that was before it was queued. */
+  project?: number;
+}
 
 type SnapshotChange =
   | { kind: 'snapshot' | 'recovery'; snapshot: AppSnapshot }
@@ -68,6 +93,8 @@ function describeChange(previous: AppSnapshot, next: AppSnapshot, changed: reado
 export interface AppStoreState {
   // Snapshot
   snapshot: AppSnapshot | null;
+  /** Which project is open. Joining, leaving or moving to another host's changes it; a takeover or a re-read does not. */
+  project: number;
   isLoadingSnapshot: boolean;
   snapshotLoadError: string | null;
   isRunningOperation: boolean;
@@ -90,15 +117,20 @@ export interface AppStoreState {
   ndiOutputState: NdiOutputState;
 
   // Actions
-  mutate: (action: () => Promise<AppSnapshot>) => Promise<AppSnapshot>;
+  mutate: (action: () => Promise<AppSnapshot>, begunOn?: number) => Promise<AppSnapshot>;
   mutatePatch: (action: () => Promise<SnapshotPatch>, history?: HistoryOptions) => Promise<AppSnapshot>;
   mutateWithResult: <T>(
     action: (current: AppSnapshot) => Promise<{ result: T; change?: SnapshotChange }>,
     batchId: string | null,
+    /** Null for work that saves nothing, so any project will do. */
+    begunOn?: number | null,
   ) => Promise<T>;
   applyPatchLocally: (patch: SnapshotPatch, source?: LocalPatchSource, previousSrc?: string) => Promise<AppSnapshot | null>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
+  /** Both are fed straight from main's events, never through the write queue: a write waits for them. */
+  handleSessionState: (state: SessionState) => void;
+  handleSessionProject: (change: SessionProjectChange) => void;
   setHistoryGuard: (guard: ((current: AppSnapshot, target: AppSnapshot) => boolean) | null) => void;
   runOperation: <T>(text: string, action: () => Promise<T>) => Promise<T>;
   setStatusText: (text: string) => void;
@@ -167,9 +199,12 @@ function pushUndoEntry(entry: HistoryEntry) {
   redoStack = [];
 }
 
+function stepPatch(entry: Extract<HistoryEntry, { kind: 'patch' }>, direction: 'undo' | 'redo', current: AppSnapshot): SnapshotPatch {
+  return withoutConflicts(current, direction === 'undo' ? entry.undoPatch : entry.redoPatch, rowsChangedByOthers(entry.writtenAt));
+}
+
 function historyTarget(entry: HistoryEntry, direction: 'undo' | 'redo', current: AppSnapshot): AppSnapshot {
-  return entry.kind === 'snapshot' ? entry.snapshot
-    : applyPatch(current, direction === 'undo' ? entry.undoPatch : entry.redoPatch);
+  return entry.kind === 'snapshot' ? entry.snapshot : applyPatch(current, stepPatch(entry, direction, current));
 }
 
 function canStep(entry: HistoryEntry | undefined, direction: 'undo' | 'redo'): boolean {
@@ -190,11 +225,52 @@ function historyState() {
 // Publishing the first entry immediately keeps undo available while the
 // agent waits for permission, and any intervening user edit starts a new run.
 let lastBatchId: string | null = null;
+/** A step that comes back to another history than it left must not join it. */
+let historyClears = 0;
+
+function recordEdit(
+  prev: AppSnapshot,
+  next: AppSnapshot,
+  change: SnapshotChange,
+  batchId: string | null,
+  explicitLabel?: string,
+  seq?: number,
+): void {
+  const changed = changedTables(prev, next, change);
+  if (changed.length === 0) return;
+  const top = batchId !== null && batchId === lastBatchId ? undoStack.at(-1) : undefined;
+  lastBatchId = batchId;
+  if (top) {
+    // A whole-project entry already restores everything from before the batch.
+    if (top.kind === 'snapshot') return;
+    if (change.kind !== 'patch') {
+      undoStack[undoStack.length - 1] = { kind: 'snapshot', snapshot: applyPatch(prev, top.undoPatch), label: top.label };
+      return;
+    }
+    const { patch } = change;
+    top.undoPatch = mergePatches(invertPatch(prev, patch), top.undoPatch);
+    top.redoPatch = mergePatches(top.redoPatch, patch);
+    if (seq !== undefined) {
+      for (const key of patchRowKeys(patch)) if (!top.writtenAt?.has(key)) top.writtenAt?.set(key, seq);
+    }
+    return;
+  }
+  const label = explicitLabel ?? describeChange(prev, next, changed);
+  if (change.kind !== 'patch') {
+    pushUndoEntry({ kind: 'snapshot', snapshot: prev, label });
+    return;
+  }
+  const { patch } = change;
+  pushUndoEntry({
+    kind: 'patch', undoPatch: invertPatch(prev, patch), redoPatch: patch, label,
+    ...(seq === undefined ? {} : { writtenAt: writtenAt(patch, seq) }),
+  });
+}
 
 function commitMutation(
   change: SnapshotChange,
   batchId: string | null,
-  set: (partial: Partial<AppStoreState>) => void,
+  set: SetState,
   explicitLabel?: string,
 ): AppSnapshot {
   const prev = snapshotMirror;
@@ -206,41 +282,289 @@ function commitMutation(
     next = change.snapshot;
   }
 
-  if (change.kind === 'recovery') {
-    // Backup recovery replaces the database and revokes all previous media grants.
-    undoStack.length = 0;
-    redoStack = [];
-    lastBatchId = null;
-  } else if (prev) {
-    const changed = changedTables(prev, next, change);
-    if (changed.length > 0) {
-      const label = explicitLabel ?? describeChange(prev, next, changed);
-      if (batchId === null && change.kind === 'patch') {
-        pushUndoEntry({ kind: 'patch', undoPatch: invertPatch(prev, change.patch), redoPatch: change.patch, label });
-      } else if (batchId === null || batchId !== lastBatchId) {
-        pushUndoEntry({ kind: 'snapshot', snapshot: prev, label });
-      }
-      lastBatchId = batchId;
-    }
-  }
+  // Backup recovery replaces the database and revokes all previous media grants.
+  if (change.kind === 'recovery') clearHistory();
+  else if (prev) recordEdit(prev, next, change, batchId, explicitLabel);
   snapshotMirror = next;
   set({ snapshot: next, ...historyState() });
   return next;
 }
 
-function syncHistoryFlags(set: (partial: Partial<AppStoreState>) => void) {
+// ─── Session changes ────────────────────────────────────────────────
+//
+// In a session the host numbers every committed change, and this store applies
+// each one once, in that order, as main reports it. A write's own result only
+// says which number it got: its undo step is claimed from the change already
+// applied under that number.
+
+type SetState = (partial: Partial<AppStoreState>) => void;
+interface AppliedChange { before: AppSnapshot; after: AppSnapshot; patch: SnapshotPatch; edited: RowKey[] }
+interface ProjectRead { reset: AppSnapshot | null; patches: SnapshotPatch[] }
+
+const CLAIM_LIMIT = 256;
+const CHANGE_ARRIVAL_TIMEOUT_MS = 10_000;
+
+let sessionPhase: SessionState['phase'] | 'unknown' = 'unknown';
+let sessionId: string | null = null;
+let sessionEpoch: number | null = null;
+let appliedSeq: number | null = null;
+/** This machine shows a copy of someone else's project, so leaving means reading its own again. */
+let showsCopy = false;
+let awaitingCopy = false;
+/** Bumped when the database behind the mirror, or its numbering, becomes a different one. */
+let projectGeneration = 0;
+/** See `AppStoreState.project`. Unlike the generation, it says whether an edit still belongs here. */
+let project = 0;
+/** The next copy to arrive is of a project not shown yet, rather than a fresh one of the same. */
+let copyIsNew = false;
+/** The session is over, but its project stays on screen until this machine's own has been read. */
+let ownProjectUnread = false;
+let dropTold = false;
+/** Slide elements deleted in this session, except by this window's own writes once those are claimed. */
+const removedByOthers = new Set<Id>();
+/** Deleted elements that had unsaved edits here, until it is known whose deletion it was. */
+const lostEdits = new Set<Id>();
+let isStoreBusy = false;
+const earlyChanges = new Map<number, SnapshotPatch>();
+/** Applied changes no write has claimed: other operators' work, or this one's with its result still on the way. */
+const unclaimed = new Map<number, AppliedChange>();
+/** Latest change per row among those too old to be claimed. */
+const settledByOthers = new Map<RowKey, number>();
+const seqWaiters = new Set<{ seq: number; resolve: (arrived: boolean) => void; reject: (error: Error) => void }>();
+const seqListeners = new Set<() => void>();
+/** Reads in progress. What arrives meanwhile is replayed over the result, which may predate it. */
+const projectReads = new Set<ProjectRead>();
+
+/** The last content change applied from the session's order, or null before the first one and outside a session. */
+export const getAppliedSessionSeq = (): number | null => appliedSeq;
+
+export function subscribeAppliedSessionSeq(listener: () => void): () => void {
+  seqListeners.add(listener);
+  return () => { seqListeners.delete(listener); };
+}
+
+/**
+ * Whether the project on screen includes the session's change `seq`. A project
+ * read directly from the session's database, as after a window reload, has no
+ * number yet and counts as current.
+ */
+export function hasSessionContent(seq: number): boolean {
+  if (appliedSeq !== null) return appliedSeq >= seq;
+  return sessionPhase === 'active' && !awaitingCopy && snapshotMirror !== null;
+}
+
+function writtenAt(patch: SnapshotPatch, seq: number): Map<RowKey, number> {
+  return new Map(patchRowKeys(patch).map((key) => [key, seq]));
+}
+
+const writesAreNumbered = () => sessionPhase === 'active' || appliedSeq !== null;
+
+function clearHistory() {
+  historyClears += 1;
+  undoStack.length = 0;
+  redoStack = [];
+  lastBatchId = null;
+}
+
+function rowsChangedByOthers(since: Map<RowKey, number> | undefined): ReadonlySet<RowKey> {
+  const rows = new Set<RowKey>();
+  if (!since || since.size === 0) return rows;
+  const start = Math.min(...since.values());
+  const add = (key: RowKey, seq: number) => { if (seq > (since.get(key) ?? start)) rows.add(key); };
+  for (const [key, seq] of settledByOthers) add(key, seq);
+  for (const [seq, change] of unclaimed) {
+    if (seq > start) for (const key of change.edited) add(key, seq);
+  }
+  return rows;
+}
+
+const PROJECT_CHANGED = 'The project changed, so the last edit was not saved.';
+
+/** Tells the operator, once per change of project, that something they did in the last one is gone. */
+export function tellEditDropped(): void {
+  if (dropTold) return;
+  dropTold = true;
+  notifySession(PROJECT_CHANGED);
+}
+
+/** Tells the operator, once, when any of these elements they were editing was deleted by someone else. */
+export function tellEditRemoved(elementIds: readonly Id[]): void {
+  for (const id of elementIds) if (removedByOthers.has(id)) lostEdits.add(id);
+  if (lostEdits.size > 0) queueMicrotask(reportLostEdits);
+}
+
+function reportLostEdits() {
+  // The deletion may be this window's own, whose write has yet to claim it.
+  if (isStoreBusy) return;
+  const lost = [...lostEdits].filter((id) => removedByOthers.delete(id));
+  lostEdits.clear();
+  if (lost.length > 0) notifySession('Another operator deleted what you were editing.');
+}
+
+function openOtherProject() {
+  project += 1;
+  dropTold = false;
+  removedByOthers.clear();
+  lostEdits.clear();
+}
+
+function requireProject(begunOn: number) {
+  if (begunOn === project) return;
+  const error = new Error(PROJECT_CHANGED);
+  tellEditDropped();
+  markErrorShown(error);
+  throw error;
+}
+
+/** For work done in steps: the result throws once the project it was begun on is no longer the one open. */
+export function holdProject(): () => void {
+  const begunOn = project;
+  return () => requireProject(begunOn);
+}
+
+/** What was done to the old project's rows while its replacement was being read is no edit of the new one. */
+function ownProjectRead() {
+  if (!ownProjectUnread) return;
+  ownProjectUnread = false;
+  project += 1;
+}
+
+function startNumbering(epoch: number | null, seq: number | null) {
+  if (sessionEpoch !== epoch || epoch === null) {
+    projectGeneration += 1;
+    for (const waiter of seqWaiters) waiter.reject(new Error('The session changed while this was being saved'));
+    seqWaiters.clear();
+  }
+  sessionEpoch = epoch;
+  appliedSeq = seq;
+  unclaimed.clear();
+  settledByOthers.clear();
+  clearHistory();
+}
+
+function announceSeq() {
+  for (const waiter of seqWaiters) {
+    if (appliedSeq === null || waiter.seq > appliedSeq) continue;
+    seqWaiters.delete(waiter);
+    waiter.resolve(true);
+  }
+  for (const listener of seqListeners) listener();
+}
+
+function applyNextChanges() {
+  for (let seq = (appliedSeq ?? 0) + 1; earlyChanges.has(seq); seq += 1) {
+    const incoming = earlyChanges.get(seq)!;
+    earlyChanges.delete(seq);
+    appliedSeq = seq;
+    for (const read of projectReads) read.patches.push(incoming);
+    if (!snapshotMirror) continue;
+    const before = snapshotMirror;
+    const after = applyPatch(before, incoming);
+    snapshotMirror = after;
+    const patch = onlyChangedRows(before, incoming);
+    for (const id of patch.deletes.slideElements ?? []) removedByOthers.add(id);
+    for (const element of patch.upserts.slideElements ?? []) removedByOthers.delete(element.id);
+    unclaimed.set(seq, { before, after, patch, edited: editedRowKeys(before, patch) });
+    if (unclaimed.size <= CLAIM_LIMIT) continue;
+    const [oldest, change] = unclaimed.entries().next().value!;
+    unclaimed.delete(oldest);
+    for (const key of change.edited) settledByOthers.set(key, oldest);
+  }
+}
+
+/** False when the change never came. Rejects when the session it was numbered in is over. */
+function waitForSeq(seq: number): Promise<boolean> {
+  if (appliedSeq !== null && appliedSeq >= seq) return Promise.resolve(true);
+  return new Promise<boolean>((resolve, reject) => {
+    const waiter = { seq, resolve, reject };
+    seqWaiters.add(waiter);
+    setTimeout(() => {
+      if (seqWaiters.delete(waiter)) resolve(false);
+    }, CHANGE_ARRIVAL_TIMEOUT_MS);
+  });
+}
+
+function startProjectRead(): ProjectRead {
+  const read: ProjectRead = { reset: null, patches: [] };
+  projectReads.add(read);
+  return read;
+}
+
+const finishProjectRead = (read: ProjectRead, loaded: AppSnapshot) => read.patches.reduce(applyPatch, read.reset ?? loaded);
+
+/** Replaces the mirror with the database's own state. Runs inside the write queue, so no write is lost between. */
+async function rereadProject(set: SetState): Promise<void> {
+  const read = startProjectRead();
+  try {
+    snapshotMirror = finishProjectRead(read, await castApi.getSnapshot());
+    ownProjectRead();
+    set({ snapshot: snapshotMirror, project, snapshotLoadError: null, ...historyState() });
+  } catch (error) {
+    if (read.reset) return;
+    console.error('[AppStore] Failed to reload the project:', error);
+    snapshotMirror = null;
+    set({ snapshot: null, snapshotLoadError: error instanceof Error ? error.message : String(error), statusText: 'Failed to load data' });
+  } finally {
+    projectReads.delete(read);
+  }
+}
+
+/** Waits until a write's change has been applied, then takes it out of the unclaimed ones. */
+async function claimChange(patch: SnapshotPatch, set: SetState): Promise<AppliedChange | undefined> {
+  // Only committed writes are numbered, and one that changed nothing commits nothing.
+  if (isEmptyPatch(patch)) return undefined;
+  if (!await waitForSeq(patch.version)) {
+    // Changes went missing. Start again from the database, which has them.
+    earlyChanges.clear();
+    startNumbering(sessionEpoch, null);
+    await rereadProject(set);
+    return undefined;
+  }
+  const change = unclaimed.get(patch.version);
+  unclaimed.delete(patch.version);
+  for (const id of change?.patch.deletes.slideElements ?? []) removedByOthers.delete(id);
+  return change;
+}
+
+async function settleWrite(
+  change: SnapshotChange,
+  startedIn: number,
+  batchId: string | null,
+  set: SetState,
+  label?: string,
+): Promise<AppSnapshot> {
+  if (startedIn !== projectGeneration) {
+    // It was saved, but to a project that is no longer numbered, or shown, the same way.
+    await rereadProject(set);
+  } else if (!writesAreNumbered()) {
+    return commitMutation(change, batchId, set, label);
+  } else if (change.kind === 'patch') {
+    const applied = await claimChange(change.patch, set);
+    if (applied) {
+      recordEdit(applied.before, applied.after, { kind: 'patch', patch: applied.patch }, batchId, label, change.patch.version);
+      set(historyState());
+    }
+  }
+  if (!snapshotMirror) throw new Error('Project snapshot is not loaded');
+  return snapshotMirror;
+}
+
+function syncHistoryFlags(set: SetState) {
   set(historyState());
 }
 
-function isNoopDerivativePatch(patch: SnapshotPatch): boolean {
-  return Object.values(patch.upserts).every((rows) => rows === undefined || rows.length === 0)
-    && Object.values(patch.deletes).every((ids) => ids === undefined || ids.length === 0);
-}
-
 function guardDerivativePatch(snapshot: AppSnapshot, patch: SnapshotPatch): SnapshotPatch | null {
+  const currentById = new Map(snapshot.mediaAssets.map((asset) => [asset.id, asset]));
+  if (writesAreNumbered()) {
+    // The row may be older than changes already applied. Only the thumbnail is this machine's own.
+    const mediaAssets = (patch.upserts.mediaAssets ?? []).flatMap((asset) => {
+      const current = currentById.get(asset.id);
+      return current?.src === asset.src ? [{ ...current, thumbnailSrc: asset.thumbnailSrc }] : [];
+    });
+    return mediaAssets.length > 0 ? { version: patch.version, upserts: { mediaAssets }, deletes: {} } : null;
+  }
   if (!patch.upserts.mediaAssets && !patch.deletes.mediaAssets) return patch;
 
-  const currentById = new Map(snapshot.mediaAssets.map((asset) => [asset.id, asset]));
   let nextUpserts = patch.upserts;
   let nextDeletes = patch.deletes;
 
@@ -263,7 +587,7 @@ function guardDerivativePatch(snapshot: AppSnapshot, patch: SnapshotPatch): Snap
   const guarded = nextUpserts === patch.upserts && nextDeletes === patch.deletes
     ? patch
     : { ...patch, upserts: nextUpserts, deletes: nextDeletes };
-  return isNoopDerivativePatch(guarded) ? null : guarded;
+  return isEmptyPatch(guarded) ? null : guarded;
 }
 
 function applyLocalPatch(
@@ -305,7 +629,16 @@ function applyLocalPatch(
 }
 
 function enqueueStoreWork<T>(work: () => Promise<T>): Promise<T> {
-  const queued = mutateQueue.then(work, work);
+  const run = async () => {
+    isStoreBusy = true;
+    try {
+      return await work();
+    } finally {
+      isStoreBusy = false;
+      reportLostEdits();
+    }
+  };
+  const queued = mutateQueue.then(run, run);
   mutateQueue = queued.then(() => undefined, () => undefined);
   return queued;
 }
@@ -329,15 +662,40 @@ function withCurrentThumbnails<T extends SnapshotPatch['upserts']>(rows: T, curr
   return { ...rows, mediaAssets };
 }
 
+/** Main answers with the database's own words, but only as text. */
+function refusedByDatabase(error: unknown): boolean {
+  return /\bconstraint\b/i.test(readableError(error));
+}
+
+/**
+ * Refusals from main/session that end by themselves: something is live, or the host cannot be reached.
+ * If the host did save a change before it was lost, that change comes back as another operator's, and
+ * the undo is then skipped instead of being applied twice.
+ */
+const refusedForNow = (error: unknown) => isPassingRefusal(readableError(error));
+
+/** Says a failure once: main's own sentence as a notice in a session, `fallback` in the status bar otherwise. */
+function reportFailure(error: unknown, inSession: boolean, fallback: string, set: SetState) {
+  if (refusedByDatabase(error) || !(inSession || refusedForNow(error))) {
+    set({ statusText: fallback });
+    return;
+  }
+  notifySession(readableError(error));
+  markErrorShown(error);
+}
+
 /**
  * Pops one entry off the `direction` stack, applies it in main and to the
  * mirror, and pushes its counterpart onto the opposite stack. A failed step
- * puts the entry back so the user can retry.
+ * puts the entry back so the user can retry, unless it can never succeed.
  */
-async function stepHistory(direction: 'undo' | 'redo', set: (partial: Partial<AppStoreState>) => void): Promise<void> {
+async function stepHistory(direction: 'undo' | 'redo', set: SetState): Promise<void> {
   const opposite = direction === 'undo' ? 'redo' : 'undo';
   const label = direction === 'undo' ? 'Undo' : 'Redo';
+  const begunOn = project;
   await enqueueStoreWork(async () => {
+    // The step it was meant for went with the project's history.
+    if (begunOn !== project) return;
     const target = historyStack(direction).at(-1);
     const current = snapshotMirror;
     if (!target || !current) {
@@ -349,34 +707,65 @@ async function stepHistory(direction: 'undo' | 'redo', set: (partial: Partial<Ap
       syncHistoryFlags(set);
       return;
     }
+    const startedIn = projectGeneration;
+    const clearsBefore = historyClears;
+    const numbered = writesAreNumbered();
+    const skipped = () => set({ statusText: `${label} skipped, the project has changed since` });
+    const batchBefore = lastBatchId;
     historyStack(direction).pop();
+    lastBatchId = null;
     try {
-      let nextSnapshot: AppSnapshot;
-      if (target.kind === 'patch') {
-        const saved = direction === 'undo' ? target.undoPatch : target.redoPatch;
-        const patch = { ...saved, upserts: withCurrentThumbnails(saved.upserts, current) };
-        nextSnapshot = applyPatch(current, patch);
-        await castApi.applySnapshotPatch(patch);
-      } else {
-        nextSnapshot = withCurrentThumbnails(target.snapshot, current);
+      let counterpart: HistoryEntry | null = { kind: 'snapshot', snapshot: current, label: target.label };
+      if (target.kind === 'snapshot') {
+        const nextSnapshot = withCurrentThumbnails(target.snapshot, current);
         await castApi.restoreFromSnapshot(nextSnapshot);
+        if (startedIn === projectGeneration) snapshotMirror = nextSnapshot;
+      } else {
+        const saved = stepPatch(target, direction, current);
+        if (isEmptyPatch(saved)) {
+          skipped();
+          return;
+        }
+        const patch = { ...saved, upserts: withCurrentThumbnails(saved.upserts, current) };
+        const committed = await castApi.applySnapshotPatch(patch);
+        counterpart = target;
+        if (startedIn === projectGeneration && numbered) {
+          const applied = await claimChange(committed, set);
+          const inverse = applied && invertPatch(applied.before, applied.patch);
+          counterpart = applied && inverse ? {
+            kind: 'patch', label: target.label, writtenAt: writtenAt(applied.patch, committed.version),
+            undoPatch: direction === 'undo' ? applied.patch : inverse,
+            redoPatch: direction === 'undo' ? inverse : applied.patch,
+          } : null;
+        } else if (startedIn === projectGeneration) {
+          snapshotMirror = applyPatch(current, patch);
+        }
       }
-      historyStack(opposite).push(target.kind === 'patch' ? target : { kind: 'snapshot', snapshot: current, label: target.label });
+      if (startedIn !== projectGeneration) {
+        await rereadProject(set);
+        return;
+      }
+      if (counterpart) historyStack(opposite).push(counterpart);
       if (historyStack(opposite).length > UNDO_STACK_LIMIT) historyStack(opposite).shift();
-      lastBatchId = null;
-      snapshotMirror = nextSnapshot;
-      set({ snapshot: nextSnapshot });
+      set({ snapshot: snapshotMirror });
     } catch (error) {
-      historyStack(direction).push(target);
       console.error(`[AppStore] ${label} failed:`, error);
-      set({ statusText: `${label} failed` });
+      if (refusedByDatabase(error)) {
+        skipped();
+        return;
+      }
+      reportFailure(error, numbered, `${label} failed`, set);
+      // In a session anything else may have gone through all the same, or be refused every time.
+      if ((numbered && !refusedForNow(error)) || clearsBefore !== historyClears) return;
+      historyStack(direction).push(target);
+      lastBatchId = batchBefore;
     } finally {
       syncHistoryFlags(set);
     }
   });
 }
 
-async function flushDeferredLocalPatches(set: (partial: Partial<AppStoreState>) => void): Promise<AppSnapshot | null> {
+async function flushDeferredLocalPatches(set: SetState): Promise<AppSnapshot | null> {
   if (!snapshotMirror || deferredLocalPatches.length === 0) return snapshotMirror;
   let next = snapshotMirror;
   const pending = deferredLocalPatches;
@@ -396,6 +785,7 @@ const initialSystemPref = readSystemPref();
 
 export const useAppStore = create<AppStoreState>()((set, get) => ({
   snapshot: null,
+  project,
   isLoadingSnapshot: true,
   snapshotLoadError: null,
   isRunningOperation: false,
@@ -414,13 +804,16 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   ndiOutputConfigs: createDefaultNdiOutputConfigs(),
   ndiOutputState: ndiOutputRecord(() => false),
 
-  mutate: (action) => {
+  mutate: (action, begunOn = project) => {
     const run = async () => {
+      requireProject(begunOn);
+      const startedIn = projectGeneration;
+      const numbered = writesAreNumbered();
       try {
-        return commitMutation({ kind: 'snapshot', snapshot: await action() }, null, set);
+        return await settleWrite({ kind: 'snapshot', snapshot: await action() }, startedIn, null, set);
       } catch (error) {
         console.error('[AppStore] Mutation failed:', error);
-        set({ statusText: 'Operation failed' });
+        reportFailure(error, numbered, 'Operation failed', set);
         throw error;
       }
     };
@@ -428,22 +821,29 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   },
 
   mutatePatch: (action, history) => {
+    const begunOn = history?.project ?? project;
     const run = async (): Promise<AppSnapshot> => {
+      requireProject(begunOn);
+      const startedIn = projectGeneration;
+      const numbered = writesAreNumbered();
       try {
-        return commitMutation({ kind: 'patch', patch: await action() }, history?.batchId ?? null, set, history?.label);
+        return await settleWrite({ kind: 'patch', patch: await action() }, startedIn, history?.batchId ?? null, set, history?.label);
       } catch (error) {
         console.error('[AppStore] Patch mutation failed:', error);
-        set({ statusText: 'Operation failed' });
+        if (history?.callerShowsFailure) set({ statusText: 'Operation failed' });
+        else reportFailure(error, numbered, 'Operation failed', set);
         throw error;
       }
     };
     return enqueueStoreWork(run);
   },
 
-  mutateWithResult: (action, batchId) => enqueueStoreWork(async () => {
+  mutateWithResult: (action, batchId, begunOn = project) => enqueueStoreWork(async () => {
+    if (begunOn !== null) requireProject(begunOn);
     if (!snapshotMirror) throw new Error('Project snapshot is not loaded');
+    const startedIn = projectGeneration;
     const { result, change } = await action(snapshotMirror);
-    if (change) commitMutation(change, batchId, set);
+    if (change) await settleWrite(change, startedIn, batchId, set);
     return result;
   }),
 
@@ -465,6 +865,95 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   undo: () => stepHistory('undo', set),
 
   redo: () => stepHistory('redo', set),
+
+  handleSessionState: (state) => {
+    const previous = sessionPhase;
+    sessionPhase = state.phase;
+    if (state.phase === 'joining') copyIsNew = true;
+    else if (state.phase === 'off' || isSessionHost(state)) copyIsNew = false;
+    if (state.phase === 'active' && (previous !== 'active' || sessionId !== state.sessionId)) {
+      const copying = previous === 'joining' && isSessionClient(state);
+      awaitingCopy = copying && appliedSeq === null;
+      // A window that opens mid-session on its host shows a copy only if that machine took over, which raises the epoch.
+      showsCopy = previous === 'unknown' && !(isSessionHost(state) && state.epoch === 1);
+      if (previous === 'active') openOtherProject();
+      sessionId = state.sessionId;
+      if (appliedSeq === null) projectGeneration += 1;
+      clearHistory();
+      set({ project, ...historyState() });
+    }
+    if (state.phase === 'active' && sessionEpoch !== null && state.epoch > sessionEpoch) {
+      // Someone took over. Their machine carries on with the copy it has; everyone else is sent a new one.
+      earlyChanges.clear();
+      startNumbering(state.epoch, null);
+      awaitingCopy = isSessionClient(state);
+      syncHistoryFlags(set);
+    }
+    if (isSessionHost(state)) awaitingCopy = false;
+    if (isSessionClient(state)) showsCopy = true;
+    if (state.phase === 'off' && (previous === 'active' || appliedSeq !== null)) {
+      const leaves = showsCopy || previous === 'joining';
+      const reread = leaves || earlyChanges.size > 0 || seqWaiters.size > 0;
+      earlyChanges.clear();
+      startNumbering(null, null);
+      sessionId = null;
+      showsCopy = false;
+      awaitingCopy = false;
+      if (leaves) {
+        openOtherProject();
+        ownProjectUnread = true;
+      }
+      if (reread) {
+        // A first load still running may be reading the copy.
+        snapshotInactivityWatchdog?.dispose();
+        snapshotInactivityWatchdog = null;
+        set({ isLoadingSnapshot: false, project });
+        void enqueueStoreWork(() => rereadProject(set));
+      }
+      syncHistoryFlags(set);
+      announceSeq();
+    }
+  },
+
+  handleSessionProject: (change) => {
+    if (change.kind === 'reset') {
+      for (const read of projectReads) Object.assign(read, { reset: change.snapshot, patches: [] });
+      const before = snapshotMirror;
+      snapshotMirror = change.snapshot;
+      if (copyIsNew) {
+        openOtherProject();
+      } else if (sessionPhase === 'active' && before) {
+        const kept = new Set(change.snapshot.slideElements.map((element) => element.id));
+        for (const element of before.slideElements) if (!kept.has(element.id)) removedByOthers.add(element.id);
+      }
+      copyIsNew = false;
+      ownProjectUnread = false;
+      startNumbering(change.epoch, change.seq);
+      awaitingCopy = false;
+      for (const seq of earlyChanges.keys()) if (seq <= change.seq) earlyChanges.delete(seq);
+    } else {
+      if (sessionEpoch !== null && change.epoch < sessionEpoch) return;
+      // The copy comes first; anything before it belongs to no project shown here.
+      const unnumbered = appliedSeq === null && sessionEpoch === null;
+      if (unnumbered && (sessionPhase === 'off' || sessionPhase === 'joining' || awaitingCopy)) return;
+      awaitingCopy = false;
+      if (appliedSeq === null || change.epoch !== sessionEpoch) {
+        // The first change since hosting began or this window opened, or since this machine took over.
+        earlyChanges.clear();
+        if (sessionEpoch === null || change.epoch === sessionEpoch) {
+          sessionEpoch = change.epoch;
+          appliedSeq = change.seq - 1;
+        } else {
+          startNumbering(change.epoch, change.seq - 1);
+        }
+      }
+      if (change.seq <= appliedSeq!) return;
+      earlyChanges.set(change.seq, change.patch);
+    }
+    applyNextChanges();
+    set({ snapshot: snapshotMirror, project, ...historyState(), ...(change.kind === 'reset' ? { snapshotLoadError: null } : {}) });
+    announceSeq();
+  },
 
   setHistoryGuard: (guard) => {
     historyGuard = guard;
@@ -524,6 +1013,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     });
     snapshotInactivityWatchdog?.dispose();
     snapshotInactivityWatchdog = watchdog;
+    const read = startProjectRead();
     try {
       const loaded = await Promise.race<AppSnapshot>([
         castApi.getSnapshot(),
@@ -533,12 +1023,13 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
         // A remount can start a second load before the first returns. Only
         // the current load may consume patches deferred during startup.
         if (snapshotInactivityWatchdog !== watchdog) return;
-        snapshotMirror = loaded;
+        snapshotMirror = finishProjectRead(read, loaded);
+        ownProjectRead();
         await flushDeferredLocalPatches(set);
-        set({ snapshot: snapshotMirror, statusText: 'Ready', statusTextSource: 'default' });
+        set({ snapshot: snapshotMirror, project, statusText: 'Ready', statusTextSource: 'default' });
       });
     } catch (error) {
-      if (snapshotInactivityWatchdog !== watchdog) return;
+      if (snapshotInactivityWatchdog !== watchdog || read.reset) return;
       const message = error instanceof Error ? error.message : String(error);
       console.error('[AppStore] Failed to load snapshot:', error);
       snapshotMirror = null;
@@ -550,6 +1041,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
         statusTextSource: 'default',
       });
     } finally {
+      projectReads.delete(read);
       watchdog.dispose();
       if (snapshotInactivityWatchdog === watchdog) {
         snapshotInactivityWatchdog = null;

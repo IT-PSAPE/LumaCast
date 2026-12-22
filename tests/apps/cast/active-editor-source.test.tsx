@@ -50,7 +50,7 @@ describe('active editor source', () => {
     const { result, rerender } = renderHook(useActiveEditorSource);
     expect(result.current).toMatchObject({ entityId: 'slide', hasSource: true, createCapabilities: { text: true } });
     result.current.replaceElements([element]);
-    expect(fixture.replaceSlide).toHaveBeenCalledWith('slide', [element]);
+    expect(fixture.replaceSlide).toHaveBeenCalledWith('slide', [element], [element]);
     fixture.itemType = 'lyric';
     fixture.slide = { ...slide, id: 'blank', runtimeBlank: 'start' };
     fixture.live = new Map([['blank', [element]]]);
@@ -73,7 +73,7 @@ describe('active editor source', () => {
     expect(result.current.frame).toMatchObject({ width: 1920, height: 1080, background: { type: 'color' } });
     expect(result.current.elements[0]).toMatchObject({ slideId: '__overlay__', layer: 'content' });
     result.current.replaceElements([element]);
-    expect(fixture.updateOverlay).toHaveBeenCalledWith({ id: 'overlay', elements: [element] });
+    expect(fixture.updateOverlay).toHaveBeenCalledWith({ id: 'overlay', elements: [element] }, [expect.objectContaining({ id: element.id })]);
     fixture.overlay = null;
     rerender();
     result.current.replaceElements([]);
@@ -85,13 +85,13 @@ describe('active editor source', () => {
     rerender();
     expect(result.current).toMatchObject({ entityId: 'theme', frame: { width: 1280, height: 720 }, createCapabilities: { text: false } });
     result.current.replaceElements([]);
-    expect(fixture.replaceTheme).toHaveBeenCalledWith([]);
+    expect(fixture.replaceTheme).toHaveBeenCalledWith([], [element]);
     fixture.mode = 'stage-editor';
     fixture.stage = { id: 'stage', width: 640, height: 480, elements: [element] } as Stage;
     rerender();
     expect(result.current).toMatchObject({ entityId: 'stage', frame: { width: 640, height: 480 }, createCapabilities: { text: true } });
     result.current.replaceElements([element]);
-    expect(fixture.replaceStage).toHaveBeenCalledWith([element]);
+    expect(fixture.replaceStage).toHaveBeenCalledWith([element], [element]);
     fixture.mode = 'show';
     rerender();
     expect(result.current).toMatchObject({ hasSource: false, editable: false, frame: null });

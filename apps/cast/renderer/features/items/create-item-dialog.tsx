@@ -5,6 +5,7 @@ import { getPlaylistEntryItemRef } from '@lumacast/composition';
 import { Button, Select, Modal, Field } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
+import { useUnsavedWork } from '../../contexts/use-project-switch';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useNavigation } from '../../contexts/navigation-context';
 
@@ -45,6 +46,7 @@ export function CreateItemDialog({ isOpen, onClose }: CreateItemDialogProps) {
   const [position, setPosition] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  useUnsavedWork(isOpen && name !== '');
 
   // Reset form whenever the dialog reopens.
   useEffect(() => {

@@ -43,11 +43,11 @@ describe('canvas drafts across slides', () => {
     });
     expect(result.current.effectiveElements[0].x).toBe(50);
     rerender({ source: itemSource('b', [b]) });
-    expect(fixture.replaceSlideElements).toHaveBeenCalledWith('a', [expect.objectContaining({ id: a.id, x: 50 })]);
+    expect(fixture.replaceSlideElements).toHaveBeenCalledWith('a', [expect.objectContaining({ id: a.id, x: 50 })], [a]);
     expect(result.current.draftElements).toEqual({});
     act(() => result.current.setDraftElements((current) => ({ ...current, [b.id]: { y: 30 } })));
     rerender({ source: { mode: 'show', elements: [] } as unknown as ActiveEditorSource });
-    expect(fixture.replaceSlideElements).toHaveBeenLastCalledWith('b', [expect.objectContaining({ id: b.id, y: 30 })]);
+    expect(fixture.replaceSlideElements).toHaveBeenLastCalledWith('b', [expect.objectContaining({ id: b.id, y: 30 })], [b]);
     expect(result.current.isDeckEdit).toBe(false);
     expect(result.current.draftElements).toEqual({});
     act(() => result.current.setCanvasInteracting(false));
@@ -97,7 +97,7 @@ function useDeckHarness(initial: Record<string, SlideElement[]>, linked = false)
     presentationsById: presentations, lyricsById: new Map(), themeForItem: () => linked ? theme : null,
     pushDeckChangesRef: pushRef, mutatePatch: mutate as never, setStatusText: () => {},
   });
-  return { deck, stored, setMode, setFail, pushRef, theme };
+  return { deck, stored, setStored, setMode, setFail, pushRef, theme };
 }
 
 describe('deck staging', () => {
@@ -106,7 +106,7 @@ describe('deck staging', () => {
     const b = createTextElement('a');
     const c = createTextElement('a');
     const { result } = renderHook(() => useDeckHarness({ a: [a, b] }));
-    act(() => result.current.deck.replaceSlideElements('a', [{ ...a, x: 99 }, c]));
+    act(() => result.current.deck.replaceSlideElements('a', [{ ...a, x: 99 }, c], [a, b]));
     expect(result.current.deck.hasPendingChanges).toBe(true);
     act(() => result.current.setFail(true));
     await act(async () => { await expect(result.current.deck.pushChanges()).rejects.toThrow('Write failed'); });
@@ -126,15 +126,27 @@ describe('deck staging', () => {
     expect(resolved[0].sourceThemeElementId).toBe(result.current.theme.elements[0].id);
     expect(result.current.deck.getSlideElements('a')).toBe(resolved);
     const next = [{ ...resolved[0], x: 123 }];
-    act(() => result.current.deck.replaceSlideElements('a', next));
+    act(() => result.current.deck.replaceSlideElements('a', next, resolved));
     expect(result.current.deck.getSlideElements('a')[0].x).toBe(123);
     expect(result.current.deck.hasPendingChanges).toBe(true);
+  });
+
+  it('keeps both operators\' changes to an element linked to a theme', async () => {
+    const { result } = renderHook(() => useDeckHarness({ a: [] }, true));
+    const shown = result.current.deck.getSlideElements('a');
+    const theirs = { ...shown[0], x: 300, themeOverrideKeys: ['x'] };
+    act(() => result.current.deck.replaceSlideElements('a', [{ ...shown[0], y: 123 }], shown));
+    act(() => result.current.setStored({ a: [theirs] }));
+    expect(result.current.deck.getSlideElements('a')[0]).toMatchObject({ x: 300, y: 123, themeOverrideKeys: ['x', 'y'] });
+    await act(async () => { await result.current.deck.pushChanges(); });
+    expect(fixture.api.createElement).not.toHaveBeenCalled();
+    expect(fixture.api.updateElement).toHaveBeenCalledWith({ id: shown[0].id, y: 123, themeOverrideKeys: ['x', 'y'] });
   });
 
   it('auto-pushes staged slides when leaving the editor', async () => {
     const a = createTextElement('a');
     const { result } = renderHook(() => useDeckHarness({ a: [a] }));
-    act(() => result.current.deck.replaceSlideElements('a', [{ ...a, x: 71 }]));
+    act(() => result.current.deck.replaceSlideElements('a', [{ ...a, x: 71 }], [a]));
     await act(async () => { result.current.setMode('show'); });
     await vi.waitFor(() => expect(result.current.stored.a[0].x).toBe(71));
     expect(result.current.deck.hasPendingChanges).toBe(false);

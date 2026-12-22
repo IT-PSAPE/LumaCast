@@ -72,8 +72,9 @@ describe('media picker', { timeout: 30000 }, () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('opens the nested uploader and selects newly imported assets while retaining existing selection', async () => {
+  it('opens the nested uploader and selects only what it imported, while retaining existing selection', async () => {
     const first = asset('First', 'image');
+    const fromSomeoneElse = asset('From someone else', 'image');
     const imported = asset('Imported', 'image');
     const confirm = vi.fn();
     const importAssets = vi.fn();
@@ -81,7 +82,8 @@ describe('media picker', { timeout: 30000 }, () => {
       const [assets, setAssets] = useState([first]);
       return <MediaPickerDialog assets={assets} kind="image" onConfirm={confirm} onClose={() => {}} onImportAssets={async (files, kind) => {
         importAssets(files, kind);
-        setAssets([first, imported]);
+        setAssets([first, fromSomeoneElse, imported]);
+        return [imported.id];
       }} />;
     }
     render(<Picker />);

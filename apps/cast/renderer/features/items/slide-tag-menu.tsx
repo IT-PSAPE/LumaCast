@@ -46,7 +46,7 @@ export function SlideTagMenu({ slideIds }: { slideIds: Id[] }) {
               ))}
             </ContextMenu.Submenu>
             <ContextMenu.Separator />
-            <ContextMenu.Item variant="destructive" onSelect={() => { void manager.remove(tag); }}>Delete</ContextMenu.Item>
+            <ContextMenu.Item variant="destructive" onSelect={() => { void manager.remove(tag).catch(() => undefined); }}>Delete</ContextMenu.Item>
           </ContextMenu.Submenu>
         ))}
       </ContextMenu.Submenu>

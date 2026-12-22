@@ -29,20 +29,20 @@ export function useActiveEditorSource(): ActiveEditorSource {
   const { state: { workbenchMode } } = useWorkbench();
 
   return useMemo<ActiveEditorSource>(() => {
+    // Edits are built from the elements given here. They say so when they are staged,
+    // so that what others add in the meantime is not taken for removed.
     if (workbenchMode === 'item-editor') {
+      const shown = !currentSlide ? []
+        : currentSlide.runtimeBlank ? liveSlideElementsBySlideId.get(currentSlide.id) ?? [] : getSlideElements(currentSlide.id);
       return {
         mode: workbenchMode,
         entityId: currentSlide?.id ?? null,
         hasSource: Boolean(currentSlide),
         frame: currentSlide,
-        elements: currentSlide
-          ? currentSlide.runtimeBlank
-            ? liveSlideElementsBySlideId.get(currentSlide.id) ?? []
-            : getSlideElements(currentSlide.id)
-          : [],
+        elements: shown,
         replaceElements: (elements) => {
           if (!currentSlide || currentSlide.runtimeBlank) return;
-          replaceSlideElements(currentSlide.id, elements);
+          replaceSlideElements(currentSlide.id, elements, shown);
         },
         historyKey: currentSlide?.id ?? null,
         emptyStateLabel: 'No slide selected.',
@@ -62,6 +62,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
     }
 
     if (workbenchMode === 'overlay-editor') {
+      const shown = currentOverlay ? overlayToLayerElements(currentOverlay) : [];
       return {
         mode: workbenchMode,
         entityId: currentOverlay?.id ?? null,
@@ -75,10 +76,10 @@ export function useActiveEditorSource(): ActiveEditorSource {
         frame: currentOverlay
           ? { width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: currentOverlay.background ?? null }
           : null,
-        elements: currentOverlay ? overlayToLayerElements(currentOverlay) : [],
+        elements: shown,
         replaceElements: (elements) => {
           if (!currentOverlay) return;
-          updateOverlayDraft({ id: currentOverlay.id, elements });
+          updateOverlayDraft({ id: currentOverlay.id, elements }, shown);
         },
         historyKey: currentOverlay?.id ?? null,
         emptyStateLabel: 'No overlay selected.',
@@ -96,6 +97,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
     }
 
     if (workbenchMode === 'theme-editor') {
+      const shown = currentTheme?.elements ?? [];
       return {
         mode: workbenchMode,
         entityId: currentTheme?.id ?? null,
@@ -103,9 +105,9 @@ export function useActiveEditorSource(): ActiveEditorSource {
         frame: currentTheme
           ? { width: currentTheme.width, height: currentTheme.height, background: currentTheme.background ?? null }
           : null,
-        elements: currentTheme?.elements ?? [],
+        elements: shown,
         replaceElements: (elements) => {
-          replaceThemeElements(elements);
+          replaceThemeElements(elements, shown);
         },
         historyKey: currentTheme?.id ?? null,
         emptyStateLabel: 'No theme selected.',
@@ -124,6 +126,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
     }
 
     if (workbenchMode === 'stage-editor') {
+      const shown = currentStage?.elements ?? [];
       return {
         mode: workbenchMode,
         entityId: currentStage?.id ?? null,
@@ -131,9 +134,9 @@ export function useActiveEditorSource(): ActiveEditorSource {
         frame: currentStage
           ? { width: currentStage.width, height: currentStage.height, background: currentStage.background ?? null }
           : null,
-        elements: currentStage?.elements ?? [],
+        elements: shown,
         replaceElements: (elements) => {
-          replaceStageElements(elements);
+          replaceStageElements(elements, shown);
         },
         historyKey: currentStage?.id ?? null,
         emptyStateLabel: 'No stage selected.',

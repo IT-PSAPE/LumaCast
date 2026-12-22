@@ -161,10 +161,14 @@ it('saves new and existing lyrics without changing an existing browse selection'
 it('routes playlist and item mutations to the correct operations and propagates failures', async () => {
   const { result } = renderWorkflow();
   const base = makeSnapshot();
+  const newList = { ...playlist, id: 'new-list', name: 'New Playlist', order: 2 };
+  const newSeparator = { ...separator, id: 'new-separator', order: 4 };
+  // Another operator's playlist arrives with ours, ahead of it.
   const next = {
     ...base,
-    playlists: [...base.playlists, { ...playlist, id: 'new-list', name: 'New Playlist', order: 2 }],
-    playlistEntries: [...base.playlistEntries, { ...separator, id: 'new-separator', order: 4 }],
+    playlists: [...base.playlists, { ...playlist, id: 'from-someone-else', order: 2 }, newList],
+    playlistEntries: [...base.playlistEntries, newSeparator],
+    upserts: { playlists: [newList], playlistEntries: [newSeparator] },
   };
   for (const api of Object.values(mocks.api)) api.mockResolvedValue(next);
   await act(async () => result.current.nav.createPlaylist());
@@ -201,8 +205,9 @@ it('routes playlist and item mutations to the correct operations and propagates 
   expect(mocks.api.moveLyric).toHaveBeenCalledWith('song', 'down');
   expect(mocks.api.deletePresentation).toHaveBeenCalledWith('deck');
   expect(mocks.api.deleteLyric).toHaveBeenCalledWith('song');
-  const added = { ...deckRow, id: 'added', order: 5 };
-  mocks.api.addItemToPlaylist.mockResolvedValueOnce({ ...next, playlistEntries: [...next.playlistEntries, added] });
+  const added = { ...deckRow, id: 'added', order: 5, createdAt: '2030-01-01T00:00:00.000Z' };
+  const rows = [added, ...next.playlistEntries];
+  mocks.api.addItemToPlaylist.mockResolvedValueOnce({ ...next, playlistEntries: rows, upserts: { playlistEntries: rows } });
   await act(async () => {
     expect(await result.current.nav.addItemToPlaylist('list', presentation, 5)).toBe('added');
   });
@@ -281,7 +286,7 @@ it('edits stored slides around runtime blanks and preserves selection after chan
   expect(mocks.api.setSlideOrder).not.toHaveBeenCalled();
   expect(mocks.api.updateSlideNotes).not.toHaveBeenCalled();
   const next = { ...makeSnapshot(), slides: [firstSlide, secondSlide, songSlide, makeSlide('verse-two', 1, 'lyric')] };
-  mocks.api.createSlide.mockResolvedValue(next);
+  mocks.api.createSlide.mockResolvedValue({ ...next, upserts: { slides: [next.slides[3]] } });
   await act(async () => result.current.slides.createSlide());
   expect(mocks.api.createSlide).toHaveBeenCalledWith({ presentationId: null, lyricId: 'song' });
   expect(result.current.slides.currentSlideIndex).toBe(2);
@@ -403,8 +408,9 @@ it('releases an in-flight creation after persistence fails and selects a created
   await act(async () => result.current.nav.createItem({ type: 'presentation', name: 'Outline' }));
   expect(mocks.api.createItem).toHaveBeenCalledTimes(2);
   const snapshot = makeSnapshot();
+  const divider = { ...separator, id: 'new-divider', order: 4 };
   mocks.api.createSeparator.mockResolvedValueOnce({
-    ...snapshot, playlistEntries: [...snapshot.playlistEntries, { ...separator, id: 'new-divider', order: 4 }],
+    ...snapshot, playlistEntries: [...snapshot.playlistEntries, divider], upserts: { playlistEntries: [divider] },
   });
   await act(async () => result.current.nav.createSeparator());
   expect(result.current.nav.recentlyCreatedId).toBe('new-divider');

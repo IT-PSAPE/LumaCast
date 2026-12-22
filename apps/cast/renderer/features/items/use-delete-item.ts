@@ -13,6 +13,7 @@ export function useDeleteItem(itemRef: ItemRef, title: string) {
       confirmLabel: 'Delete',
       tone: 'danger',
     });
-    if (ok) await deleteItem(itemRef);
+    // mutatePatch has already said why, so absorb the rethrow here.
+    if (ok) await deleteItem(itemRef).catch(() => undefined);
   };
 }

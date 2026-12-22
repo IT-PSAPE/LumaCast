@@ -6,6 +6,7 @@ import { LYRIC_SAVE_CONFLICT_MESSAGE } from '@lumacast/protocol';
 import DocEditor, { type DocEditorHandle, type LyricDocument } from '../../components/form/doc-editor';
 import { isEditorComposition, isEditorMod } from '../../components/form/doc-keyboard';
 import { useNavigation } from '../../contexts/navigation-context';
+import { useOpenProject } from '../../contexts/use-project-switch';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
 import { LyricEditorPreview } from './lyric-editor-preview';
@@ -41,7 +42,10 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   const confirm = useConfirm();
   const opening = useLyricEditorOpening(mode);
   const isNew = opening.lyricId === null;
-  const isMissing = opening.lyricId !== null && !lyricsById.has(opening.lyricId);
+  const project = useOpenProject();
+  const [openedOn] = useState(project);
+  const isOtherProject = project !== openedOn;
+  const isMissing = isOtherProject || (opening.lyricId !== null && !lyricsById.has(opening.lyricId));
 
   const editorRef = useRef<DocEditorHandle>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
@@ -185,7 +189,7 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
               <Banner tone="error" size="sm">
                 <Banner.Icon />
                 <Banner.Content>
-                  <Banner.Title>{isMissing ? 'Lyric deleted elsewhere' : error === 'conflict' ? 'Lyric changed elsewhere' : 'Could not save the lyrics'}</Banner.Title>
+                  <Banner.Title>{isOtherProject ? 'The project changed' : isMissing ? 'Lyric deleted elsewhere' : error === 'conflict' ? 'Lyric changed elsewhere' : 'Could not save the lyrics'}</Banner.Title>
                   <Banner.Description>{isMissing || error === 'conflict' ? 'Your edits are still here. Copy them before closing the editor.' : 'Nothing is lost. Save again to retry.'}</Banner.Description>
                 </Banner.Content>
                 {error === 'failed' && !isMissing ? <Banner.Dismiss label="Dismiss" onClick={() => setError(null)} /> : null}

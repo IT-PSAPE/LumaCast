@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useResetOnProjectSwitch } from '../use-project-switch';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
 import type { ElementInspectorDraft } from '../../types/ui';
 import { clamp } from '../../utils/slides';
 import { hasGeometryChange, payloadSignature } from '../../utils/element-context-utils';
+import { mergeElement } from '../../utils/staged-editor-utils';
 
 interface UseElementInspectorSyncInput {
   selectedElementId: Id | null;
@@ -111,6 +113,16 @@ export function useElementInspectorSync({
   const lastSelectedSyncKeyRef = useRef('');
   const wasCanvasInteractingRef = useRef(false);
   const lastCanvasInteractionEndRef = useRef(0);
+  useResetOnProjectSwitch(() => {
+    setElementDraft(null);
+    setElementPayloadDraft(null);
+    setDraftOwnerElementId(null);
+    lastAutoSaveKeyRef.current = '';
+    previousSelectedIdRef.current = null;
+    previousSourceKeyRef.current = null;
+    previousSyncedBaseElementRef.current = null;
+    lastSelectedSyncKeyRef.current = '';
+  });
   const selectedBaseElement = selectedElementId
     ? baseElements.find((element) => element.id === selectedElementId) ?? null
     : null;
@@ -154,7 +166,10 @@ export function useElementInspectorSync({
     if (!selectionChanged && previousBase?.id === selectedBaseElement.id) {
       setElementDraft((current) => mergeInspectorDraftWithBase(current, previousBase, selectedBaseElement, isMultiSelection));
       setElementPayloadDraft((current) => {
-        if (current && payloadSignature(current) !== payloadSignature(previousBase.payload)) return current;
+        if (current && payloadSignature(current) !== payloadSignature(previousBase.payload)) {
+          if (payloadSignature(previousBase.payload) === payloadSignature(selectedBaseElement.payload)) return current;
+          return mergeElement(previousBase, { ...previousBase, payload: current }, selectedBaseElement).payload;
+        }
         return JSON.parse(JSON.stringify(selectedBaseElement.payload)) as SlideElement['payload'];
       });
     } else {

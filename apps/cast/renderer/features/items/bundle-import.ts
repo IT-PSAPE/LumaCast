@@ -9,6 +9,7 @@ import type {
   BundlePendingConnection,
 } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
+import { holdProject, tellEditDropped, useAppStore } from '../../contexts/app-store';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 /** The dialog that shows only when an import hits a snag: things that already exist, or things to connect. */
@@ -51,6 +52,13 @@ function setState(next: Partial<BundleImportState>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
+
+// The choices were made against what the last project had in it.
+useAppStore.subscribe((app, before) => {
+  if (app.project === before.project) return;
+  if (state.review) tellEditDropped();
+  setState({ review: null, lastImport: null, error: null });
+});
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -125,6 +133,7 @@ export function useBundleImport() {
 
   async function finalize(filePath: string, review: ImportReview | null) {
     setState({ busy: true, error: null });
+    const requireProject = holdProject();
     try {
       const decisions = review ? Object.entries(review.decisions).map(([key, action]) => ({ key, action })) : [];
       const connections = review ? Object.values(review.choices).map(({ label: _label, ...choice }) => choice) : [];
@@ -134,8 +143,9 @@ export function useBundleImport() {
         const imported: ImportedConnection[] = result.pending.map((connection) => (connection.mediaAssetId
           ? { ...connection, assetSrcAtImport: srcByAssetId.get(connection.mediaAssetId) ?? '' }
           : connection));
-        return { result: imported, change: { kind: 'snapshot', snapshot: result.snapshot } };
+        return { result: imported, change: { kind: 'patch', patch: result.patch } };
       }, null);
+      requireProject();
       const fileName = bundleFileName(filePath);
       setState({ review: null, lastImport: { fileName, pending } });
       setStatusText(`${fileName} was added.`);
@@ -151,8 +161,10 @@ export function useBundleImport() {
     if (state.busy) return;
     setState({ busy: true, error: null });
     let inspection: BundleInspection;
+    const requireProject = holdProject();
     try {
       inspection = await castApi.inspectImportBundle(filePath);
+      requireProject();
     } catch (error) {
       setState({ busy: false, error: error instanceof Error ? error.message : 'This file could not be read.' });
       return;

@@ -104,7 +104,7 @@ describe('canvas provider workflows', () => {
     act(() => publish({ ...editor([a], 'item-editor'), meta: { slideId: 'a' } } as unknown as ActiveEditorSource));
     act(() => result.current.actions.setDraftElements({ [a.id]: { x: 42 } }));
     act(() => publish({ ...editor([], 'stage-editor'), historyKey: 'stage' } as ActiveEditorSource));
-    expect(fixture.replaceSlide).toHaveBeenCalledWith('a', [expect.objectContaining({ id: a.id, x: 42 })]);
+    expect(fixture.replaceSlide).toHaveBeenCalledWith('a', [expect.objectContaining({ id: a.id, x: 42 })], [a]);
   });
 
   it('persists single and multiple updates when the source is read-only', async () => {

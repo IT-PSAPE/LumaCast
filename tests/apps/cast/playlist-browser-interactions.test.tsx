@@ -307,8 +307,9 @@ it('handles failed creation and opens the newly created separator for editing', 
   fireEvent.click(screen.getByRole('button', { name: 'New separator' }));
   await waitFor(() => expect(api.createSeparator).toHaveBeenCalled());
   const snapshot = makeSnapshot();
+  const divider = { ...separator, id: 'new-divider', label: 'New Separator', order: 4 };
   api.createSeparator.mockResolvedValueOnce({
-    ...snapshot, playlistEntries: [...snapshot.playlistEntries, { ...separator, id: 'new-divider', label: 'New Separator', order: 4 }],
+    ...snapshot, playlistEntries: [...snapshot.playlistEntries, divider], upserts: { playlistEntries: [divider] },
   });
   fireEvent.click(screen.getByRole('button', { name: 'New separator' }));
   const input = await screen.findByRole('textbox', { name: 'Name' });

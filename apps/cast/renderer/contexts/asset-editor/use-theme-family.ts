@@ -3,13 +3,14 @@ import { createDefaultThemeElements } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { SlideBackground, SlideElement, ThemeOwnerType, GroupElementPayload } from '@lumacast/composition';
 import type { EditorThemeSource } from '@lumacast/canvas';
-import type { AppSnapshot } from '@lumacast/protocol';
+import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
 import type { WorkbenchMode } from '../../types/ui';
-import { cloneElements, moveStagedItem } from '../../utils/staged-editor-utils';
+import { cloneElements, mergeItem, moveStagedItem, rebaseElements } from '../../utils/staged-editor-utils';
 import { createId } from '../../utils/create-id';
 import { useStagedCollection } from '../../hooks/use-staged-collection';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import type { HistoryOptions } from '../app-store';
+import { commitPatch } from '../committed-patch';
 import { createHistoryBatchId } from '../history-batch';
 
 function generateDeterministicCopyName(baseName: string, existingNames: Set<string>): string {
@@ -50,8 +51,8 @@ export interface ThemeFamilyState {
   redoDraft: () => void;
   withHistoryBatch: <R>(batchId: string | undefined, action: () => R) => R;
   setCurrentThemeId: (themeId: Id | null) => void;
-  updateThemeDraft: (input: ThemeDraftInput) => void;
-  replaceThemeElements: (elements: SlideElement[]) => void;
+  updateThemeDraft: (input: ThemeDraftInput, from?: SlideElement[]) => void;
+  replaceThemeElements: (elements: SlideElement[], from: SlideElement[]) => void;
   createTheme: () => void;
   duplicateTheme: (themeId: Id) => void;
   deleteTheme: (themeId: Id) => void;
@@ -66,6 +67,8 @@ export function pickThemeArray(snapshot: AppSnapshot, themeType: ThemeOwnerType)
   return snapshot.overlayThemes;
 }
 
+const THEME_TABLES = { presentation: 'presentationThemes', lyric: 'lyricThemes', overlay: 'overlayThemes' } as const;
+
 export function defaultThemeName(themeType: ThemeOwnerType): string {
   if (themeType === 'lyric') return 'New Lyric Theme';
   if (themeType === 'overlay') return 'New Overlay Theme';
@@ -76,39 +79,40 @@ export function useThemeFamily(
   themeType: ThemeOwnerType,
   persistedThemes: EditorThemeSource[],
   workbenchMode: WorkbenchMode,
-  mutatePatch: (action: () => Promise<import('@lumacast/protocol').SnapshotPatch>, history?: HistoryOptions) => Promise<AppSnapshot>,
+  mutatePatch: (action: () => Promise<SnapshotPatch>, history?: HistoryOptions) => Promise<AppSnapshot>,
   setStatusText: (text: string) => void,
   tempToPersistedIdMapRef: React.MutableRefObject<Map<Id, Id>>,
 ): ThemeFamilyState {
   const staged = useStagedCollection<EditorThemeSource>({
     persistedItems: persistedThemes,
     signatureOf: themeSignature,
+    combine: mergeItem,
     workbenchModeKey: 'theme-editor',
     currentWorkbenchMode: workbenchMode,
   });
 
   const themes = staged.items;
 
-  const updateThemeDraft = useCallback((input: ThemeDraftInput) => {
-    staged.setStagedItems((current) => {
-      const source = current ?? persistedThemes;
+  const updateThemeDraft = useCallback((input: ThemeDraftInput, from?: SlideElement[]) => {
+    staged.setStagedItems((current, persisted) => {
+      const source = current ?? persisted;
       return source.map((theme) => (
         theme.id === input.id
           ? {
             ...theme,
             name: input.name ?? theme.name,
             background: 'background' in input ? input.background : theme.background,
-            elements: input.elements ? cloneElements(input.elements) : theme.elements,
+            elements: input.elements ? rebaseElements(input.elements, from ?? theme.elements, theme.elements) : theme.elements,
             updatedAt: new Date().toISOString(),
           }
           : theme
       ));
     });
-  }, [persistedThemes, staged]);
+  }, [staged]);
 
-  const replaceThemeElements = useCallback((elements: SlideElement[]) => {
+  const replaceThemeElements = useCallback((elements: SlideElement[], from: SlideElement[]) => {
     if (!staged.currentItemId) return;
-    updateThemeDraft({ id: staged.currentItemId, elements });
+    updateThemeDraft({ id: staged.currentItemId, elements }, from);
   }, [staged.currentItemId, updateThemeDraft]);
 
   const createTheme = useCallback(() => {
@@ -126,10 +130,10 @@ export function useThemeFamily(
       createdAt: now,
       updatedAt: now,
     };
-    staged.setStagedItems((current) => [...(current ?? persistedThemes), draft]);
+    staged.setStagedItems((current, persisted) => [...(current ?? persisted), draft]);
     staged.setCurrentItemId(draft.id);
     setStatusText('Created theme');
-  }, [persistedThemes, setStatusText, staged, themeType, themes]);
+  }, [setStatusText, staged, themeType, themes]);
 
   const duplicateTheme = useCallback((themeId: Id) => {
     const sourceTheme = themes.find((t) => t.id === themeId) ?? null;
@@ -172,20 +176,20 @@ export function useThemeFamily(
       elements: cloneElementsRecursive(clonedTheme.elements, newSlideId),
       createdAt: now, updatedAt: now,
     };
-    staged.setStagedItems((current) => [...(current ?? persistedThemes), duplicate]);
+    staged.setStagedItems((current, persisted) => [...(current ?? persisted), duplicate]);
     staged.setCurrentItemId(duplicate.id);
     setStatusText('Duplicated theme');
-  }, [persistedThemes, setStatusText, staged, themes]);
+  }, [setStatusText, staged, themes]);
 
   const renameTheme = useCallback((themeId: Id, name: string) => {
     updateThemeDraft({ id: themeId, name });
   }, [updateThemeDraft]);
 
   const deleteTheme = useCallback((themeId: Id) => {
-    staged.setStagedItems((current) => (current ?? persistedThemes).filter((t) => t.id !== themeId));
+    staged.setStagedItems((current, persisted) => (current ?? persisted).filter((t) => t.id !== themeId));
     staged.setCurrentItemId((current) => (current === themeId ? null : current));
     setStatusText('Deleted theme');
-  }, [persistedThemes, setStatusText, staged]);
+  }, [setStatusText, staged]);
 
   const reorderTheme = useCallback(async (themeId: Id, newOrder: number) => {
     // Keep an open staged buffer in step with the write so the visible list
@@ -205,14 +209,13 @@ export function useThemeFamily(
     const doPush = async (): Promise<Id | null> => {
       const stagedThemes = staged.stagedItems;
       if (!stagedThemes) return staged.currentItemId;
-      const stagedSig = stagedThemes.map(themeSignature).join();
-      const persistedSig = persistedThemes.map(themeSignature).join();
-      if (stagedSig === persistedSig) {
+      if (!staged.hasPendingChanges) {
         staged.setStagedItems(null);
         return staged.currentItemId;
       }
 
       staged.setIsPushingChanges(true);
+      const createdByDraftId = new Map<Id, EditorThemeSource>();
       try {
         const history = { batchId: createHistoryBatchId(), label: 'save theme changes' };
         let resolvedCurrentThemeId = staged.currentItemId;
@@ -227,15 +230,15 @@ export function useThemeFamily(
         }
         for (const theme of stagedThemes) {
           if (persistedById.has(theme.id)) continue;
-          const previousIds = new Set(knownThemes.map((item) => item.id));
-          const next = await mutatePatch(() => castApi.createTheme({
+          const committed = await commitPatch(mutatePatch, () => castApi.createTheme({
             name: theme.name, themeType, width: theme.width, height: theme.height,
             background: theme.background,
             elements: cloneElements(theme.elements),
           }), history);
-          knownThemes = pickThemeArray(next, themeType);
-          const createdTheme = knownThemes.find((item) => !previousIds.has(item.id)) ?? null;
+          const createdTheme = committed.upserts[THEME_TABLES[themeType]]?.[0];
           if (createdTheme) {
+            createdByDraftId.set(theme.id, createdTheme);
+            knownThemes = [...knownThemes, createdTheme];
             tempToPersistedIdMapRef.current.set(theme.id, createdTheme.id);
             if (resolvedCurrentThemeId === theme.id) resolvedCurrentThemeId = createdTheme.id;
           }
@@ -258,6 +261,16 @@ export function useThemeFamily(
         staged.setCurrentItemId(resolvedCurrentThemeId);
         setStatusText('Theme changes pushed');
         return resolvedCurrentThemeId;
+      } catch (error) {
+        // What was created stays created. The draft continues from there, so a retry does not add it again.
+        if (createdByDraftId.size > 0) {
+          const createdIds = new Set([...createdByDraftId.values()].map((theme) => theme.id));
+          staged.setStagedItems((current) => current
+            ?.filter((theme) => !createdIds.has(theme.id))
+            .map((theme) => createdByDraftId.get(theme.id) ?? theme) ?? null);
+          staged.setCurrentItemId((current) => (current && createdByDraftId.get(current)?.id) ?? current);
+        }
+        throw error;
       } finally {
         staged.setIsPushingChanges(false);
       }

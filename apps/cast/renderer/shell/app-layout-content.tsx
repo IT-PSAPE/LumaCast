@@ -5,6 +5,7 @@ import { AskAssistantProvider } from '../contexts/ask-assistant-context';
 import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
 import { AppToolbar } from '../features/workbench';
+import { useOpenProject } from '../contexts/use-project-switch';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
@@ -15,6 +16,7 @@ import { Button } from '@lumacast/ui';
 
 export function AppLayoutContent() {
   const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
+  const project = useOpenProject();
   const { open: openCommandPalette } = useCommandPalette();
   useAppMenu();
   const { actions: assistant } = useAgentChat();
@@ -32,7 +34,8 @@ export function AppLayoutContent() {
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <AskAssistantProvider value={askAssistant}>
-            <WorkbenchScreenRouter />
+            {/* A name or dialog left open belongs to the project it was opened on. */}
+            <WorkbenchScreenRouter key={project} />
             {/* A sibling, not a wrapper: mounting Stream never remounts LumaCast. */}
             <OutputShortcuts />
             <StreamHost />

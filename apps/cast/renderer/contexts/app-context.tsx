@@ -45,7 +45,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setMediaDerivativeStatusText = useAppStore((s) => s.setMediaDerivativeStatusText);
   const applyPatchLocally = useAppStore((s) => s.applyPatchLocally);
   const handlePersistenceProgress = useAppStore((s) => s.handlePersistenceProgress);
+  const handleSessionState = useAppStore((s) => s.handleSessionState);
+  const handleSessionProject = useAppStore((s) => s.handleSessionProject);
   const resolvedTheme = useAppStore((s) => s.resolvedTheme);
+
+  // Before the first load, so no change made while it runs is missed.
+  useEffect(() => {
+    let heard = false;
+    const unsubscribeState = castApi.onSessionState?.((state) => {
+      heard = true;
+      handleSessionState(state);
+    });
+    const unsubscribeProject = castApi.onSessionProject?.(handleSessionProject);
+    void castApi.sessionGetState?.().then((state) => {
+      if (!heard) handleSessionState(state);
+    }).catch((error) => {
+      console.error('[AppProvider] Failed to get the session state:', error);
+    });
+    return () => {
+      heard = true;
+      unsubscribeState?.();
+      unsubscribeProject?.();
+    };
+  }, [handleSessionProject, handleSessionState]);
+
   // Initial snapshot load.
   useEffect(() => {
     void retrySnapshotLoad();
@@ -149,8 +172,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
 // ─── Hooks ──────────────────────────────────────────────────────────
 
+/** Its writes belong to the project of the render they came from, however long the caller holds on to them. */
 export function useCast(): CastSlice {
-  return useAppStore(
+  const project = useAppStore((s) => s.project);
+  const slice = useAppStore(
     useShallow((s) => ({
       snapshot: s.snapshot,
       isLoadingSnapshot: s.isLoadingSnapshot,
@@ -170,6 +195,13 @@ export function useCast(): CastSlice {
       retrySnapshotLoad: s.retrySnapshotLoad,
     })),
   );
+  const { mutate, mutatePatch, mutateWithResult } = slice;
+  const writes = useMemo<Pick<CastSlice, 'mutate' | 'mutatePatch' | 'mutateWithResult'>>(() => ({
+    mutate: (action) => mutate(action, project),
+    mutatePatch: (action, history) => mutatePatch(action, { ...history, project }),
+    mutateWithResult: (action, batchId) => mutateWithResult(action, batchId, project),
+  }), [mutate, mutatePatch, mutateWithResult, project]);
+  return useMemo(() => ({ ...slice, ...writes }), [slice, writes]);
 }
 
 export function useTheme(): ThemeSlice {
