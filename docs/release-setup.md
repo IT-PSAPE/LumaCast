@@ -172,6 +172,11 @@ origin requires a new build. For direct local sign-in, set the matching ID and
 secret in the ignored root `.env.local` for development or preview. A runtime
 credential takes precedence and is sent only to Google.
 
+To check a packaged build, set the same public client ID and origin and run
+`node tool/ci/packaged-youtube.mjs <path-to-executable>`. This sends a deliberately
+invalid code to the service, then uses local fixtures to test channel lookup,
+encrypted storage, token refresh and scheduled streams in a temporary profile.
+
 Check Settings → Channels after connecting a test account. Confirm the channel
 appears, then verify scheduled streams still load after token refresh. Opening
 DevTools can prompt a blocked local workspace discovery request. The callback
