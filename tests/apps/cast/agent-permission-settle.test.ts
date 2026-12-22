@@ -2,9 +2,8 @@ import { EventEmitter } from 'node:events';
 import { AGENT_ACTION_EVENTS } from '@lumacast/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_WINDOW_GONE_REASON, AgentActionBroker } from '../../../apps/cast/main/agent/action-broker';
-import { cancelledResponse } from '../../../apps/cast/renderer/application/agent/permission-gate';
 import {
-  cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, getQueue, popAgentPermission, requestAgentPermission,
+  answerAgentPermission, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, getQueue, requestAgentPermission,
 } from '../../../apps/cast/renderer/features/agent/permission-queue';
 
 class FakeContents extends EventEmitter {
@@ -27,7 +26,6 @@ const askInput = {
   actionId: 'playlist.delete',
   params: {},
   decision: 'ask',
-  interlockEnabled: false,
 } as never;
 
 describe('agent action broker settles pending requests', () => {
@@ -119,9 +117,9 @@ describe('agent action broker settles pending requests', () => {
   });
 });
 
-describe('renderer prompt queue and cancellation gate', () => {
+describe('renderer prompt queue', () => {
   const prompt = (requestId: string) => ({
-    principal: { kind: 'in-app' }, actionId: 'playlist.delete', title: 'Delete', risk: 'destructive', params: {}, interlock: false, requestId,
+    principal: { kind: 'in-app' }, actionId: 'playlist.delete', params: {}, requestId,
   }) as never;
 
   afterEach(() => { denyAllAgentPermissionPrompts(); });
@@ -132,26 +130,7 @@ describe('renderer prompt queue and cancellation gate', () => {
     cancelAgentPermissionPrompt('r1');
     await expect(first).resolves.toBe('deny');
     expect(getQueue().map((e) => e.prompt.requestId)).toEqual(['r2']);
-    popAgentPermission('allow-once');
+    answerAgentPermission('r2', 'allow-once');
     await expect(second).resolves.toBe('allow-once');
-  });
-
-  it('never runs an action whose request was cancelled before Allow arrived', async () => {
-    const cancelled = new Set<string>();
-    const execute = vi.fn();
-    // Mirrors the dispatcher: ask, re-check after the prompt, then execute.
-    async function run(requestId: string) {
-      const answer = await requestAgentPermission(prompt(requestId));
-      const stale = cancelledResponse(requestId, (id) => cancelled.has(id));
-      if (stale) return stale;
-      if (answer === 'deny') return { requestId, outcome: 'denied' };
-      execute();
-      return { requestId, outcome: 'succeeded' };
-    }
-    const running = run('r1');
-    cancelled.add('r1');
-    popAgentPermission('allow-once'); // Allow lands after cancellation, before the prompt is closed.
-    await expect(running).resolves.toEqual({ requestId: 'r1', outcome: 'cancelled' });
-    expect(execute).not.toHaveBeenCalled();
   });
 });

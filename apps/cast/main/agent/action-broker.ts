@@ -40,9 +40,9 @@ interface PendingRequest {
  * a tool result, so a uniform value is worth more than a thrown error at every
  * call site.
  *
- * The broker owns no permission logic. Main resolves the principal's matrix
- * before calling `request`; the renderer enforces the interlock and runs the
- * prompt. The broker only correlates requests with responses.
+ * The broker owns no permission logic. Main resolves the principal's rule for
+ * the action before calling `request`; the renderer runs the prompt. The
+ * broker only correlates requests with responses.
  */
 export class AgentActionBroker {
   private readonly pending = new Map<string, PendingRequest>();

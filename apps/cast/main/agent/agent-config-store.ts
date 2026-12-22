@@ -1,14 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentConfig, AgentConfigUpdate } from '@lumacast/protocol';
-import { agentProviderBaseUrl, CodecError, createDefaultAgentConfig, decodeAgentConfig, matrixForTier, type CodecContext } from '@lumacast/protocol';
+import type { AgentConfig, AgentConfigUpdate, AgentPermissionRules, AgentRuleSet } from '@lumacast/protocol';
+import { agentProviderBaseUrl, applyPermissionRules, blockedPermissions, CodecError, createDefaultAgentConfig, decodeAgentConfig, type CodecContext } from '@lumacast/protocol';
 
 const CONFIG_FILE = 'agent-config.json';
 
 function disabledConfig(): AgentConfig {
-  const config = createDefaultAgentConfig();
-  config.inApp.matrix = matrixForTier('off');
-  return config;
+  return { ...createDefaultAgentConfig(), permissions: blockedPermissions() };
 }
 
 function agentConfigContext(operation: string): CodecContext {
@@ -17,7 +15,7 @@ function agentConfigContext(operation: string): CodecContext {
 
 /**
  * Persists the LLM agent's provider/model selection, custom instructions,
- * and permission grants to `<userData>/agent-config.json`. Lives in
+ * and permission rules to `<userData>/agent-config.json`. Lives in
  * `apps/cast/main` (not `@lumacast/protocol` or another headless package) because
  * it touches Node's `fs` directly — the same split `NdiConfigStore`
  * (`packages/engine/src/ndi-config-store.ts`) uses for its own persisted
@@ -25,10 +23,10 @@ function agentConfigContext(operation: string): CodecContext {
  *
  * Unlike `NdiConfigStore`'s per-field healing (its file is compatibility-
  * tolerant operator preferences), a corrupt or invalid agent-config file is
- * not healed field by field: this file also carries permission grants, so a
- * partially-trusted merge could silently resurrect a stale grant. Instead a
+ * not healed field by field: this file also carries permission rules, so a
+ * partially-trusted merge could silently resurrect a stale one. Instead a
  * failed decode disables the assistant and preserves the bad file as
- * `<file>.bak`. First-run settings would grant unrestricted access.
+ * `<file>.bak`. First-run settings would let it edit without asking.
  */
 export class AgentConfigStore {
   private readonly filePath: string;
@@ -87,7 +85,7 @@ export class AgentConfigStore {
     const next: AgentConfig = {
       ...current,
       ...patch,
-      version: 1,
+      version: 2,
       providerBaseUrls,
       mcp: { ...current.mcp, ...patch.mcp },
     };
@@ -96,6 +94,12 @@ export class AgentConfigStore {
     }
     this.save(next);
     return next;
+  }
+
+  /** Changes some of one rule set's rules. "Always Allow" and Settings both save through here. */
+  setPermissions(ruleSet: AgentRuleSet, rules: AgentPermissionRules): AgentConfig {
+    const { permissions } = this.load();
+    return this.update({ permissions: { ...permissions, [ruleSet]: applyPermissionRules(ruleSet, permissions[ruleSet], rules) } });
   }
 
   private ensureDir(): void {
