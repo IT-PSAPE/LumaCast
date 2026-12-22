@@ -4,6 +4,7 @@ import type { MediaAsset } from '@lumacast/composition';
 import type { MediaTransportValue } from '../../contexts/playback/playback-types';
 import { useAudio, useVideo, usePresentationLayerActions } from '../../contexts/playback/playback-context';
 import { useWorkbench } from '../../contexts/workbench-context';
+import { useSessionLock } from '../../contexts/session/session-store';
 import { MediaTrack } from './media-track';
 import { AddMarkerButton, SyncButton, SyncMoreMenu, useMediaSync } from './media-sync-editor';
 import { MediaTransport } from './media-transport-controls';
@@ -38,6 +39,9 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
   const { overlayStack } = useWorkbench();
   const scope = kind === 'Audio' ? 'audio-focus' : 'video-focus';
   const sync = useMediaSync(kind === 'Audio' ? 'audio' : 'video', asset?.id ?? null, player);
+  const locked = useSessionLock('show') !== null;
+  // While the clip is turning slides, its markers are live too.
+  const markersLocked = locked && sync.enabled;
   const safeDuration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [draftTime, setDraftTime] = useState(0);
@@ -46,7 +50,7 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
 
   function handleMarkerShortcut(event: KeyboardEvent) {
     if (overlayOpen) return;
-    if (!asset || !sync.assetId || !canRecordMarker(event, scope)) return;
+    if (markersLocked || !asset || !sync.assetId || !canRecordMarker(event, scope)) return;
     event.preventDefault();
     sync.record();
   }
@@ -88,6 +92,7 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
   return (
     <MediaTransport
       kind={kind}
+      locked={locked}
       name={asset?.name ?? null}
       mediaId={asset?.id ?? null}
       isPlaying={player.isPlaying}
@@ -104,11 +109,11 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
       onVolumeChange={player.setVolume}
       shortcutsScope={scope}
       shortcutsEnabled={!overlayOpen}
-      sync={<SyncButton controller={sync} />}
+      sync={<SyncButton controller={sync} locked={locked} />}
       actions={(
         <>
-          <AddMarkerButton controller={sync} disabled={!asset} />
-          <SyncMoreMenu controller={sync} disabled={!asset} />
+          <AddMarkerButton controller={sync} disabled={markersLocked || !asset} />
+          <SyncMoreMenu controller={sync} disabled={markersLocked || !asset} />
         </>
       )}
       track={(
@@ -119,6 +124,7 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
           duration={safeDuration}
           currentTime={shownTime}
           disabled={!asset}
+          locked={locked}
           controller={sync}
           onSeek={handleSeek}
           onScrubStart={handleScrubStart}

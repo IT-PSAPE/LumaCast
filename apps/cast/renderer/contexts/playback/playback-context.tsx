@@ -7,6 +7,8 @@ import { useObservabilityPort } from '../observability-port';
 import { useAudioPlayback } from './use-audio-playback';
 import { useLayerPlayback } from './use-layer-playback';
 import { useVideoPlayback } from './use-video-playback';
+import { useGatedAudio, useGatedLayerCommands, useGatedStage, useGatedVideo } from './gated-playback';
+import { usePlaybackLivePort } from './use-playback-live-port';
 import type {
   AudioValue, LayersValue, PlaybackCommandPort, PlaybackContextValue, PresentationLayerActionsValue,
   PresentationMediaLayerValue, PresentationOverlayLayerValue, PresentationRenderLayerValue,
@@ -43,25 +45,54 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const { currentOutputItemRef, outputArmVersion, clearOutputItem } = useNavigation();
   const { mediaAssets, mediaAssetsById, overlaysById } = useProjectContent();
 
+  // `raw*` pass no session gate. Automations, the host's own runtimes and the session bridge use them.
   const {
-    layers, mediaLayer, overlayLayer, layerActions,
+    layers: rawLayers, mediaLayer: rawMediaLayer, overlayLayer: rawOverlayLayer,
     contentLayerVisible, mediaLayerAsset, videoLayerAsset, activeOverlays, activeOverlayPlayback,
-    setVideoLayerAssetId,
+    setVideoLayerAssetId, readLive, applyLive,
   } = useLayerPlayback({ setStatusText, record, currentOutputItemRef, outputArmVersion, clearOutputItem, mediaAssetsById, overlaysById });
 
-  const audio = useAudioPlayback({ mediaAssets, setStatusText });
-  const { video, videoLayerPlayback } = useVideoPlayback({
-    mediaAssets, videoLayerAsset, videoLayerAssetId: mediaLayer.videoLayerAssetId, setVideoLayerAssetId, setStatusText,
+  const rawAudio = useAudioPlayback({ mediaAssets, setStatusText });
+  const { video: rawVideo, videoLayerPlayback, requestedPlay, host: videoHost } = useVideoPlayback({
+    mediaAssets, videoLayerAsset, videoLayerAssetId: rawLayers.videoLayerAssetId, setVideoLayerAssetId, setStatusText,
   });
 
   // ── Stage selection ──
 
   const [currentStageId, setCurrentStageId] = useState<Id | null>(null);
 
-  const stage = useMemo<StageValue>(() => ({
+  const rawStage = useMemo<StageValue>(() => ({
     currentStageId,
     setCurrentStageId,
   }), [currentStageId]);
+
+  // ── What operators use ──
+
+  const layerCommands = useGatedLayerCommands(rawLayers);
+  const layers = useMemo<LayersValue>(() => ({ ...rawLayers, ...layerCommands }), [layerCommands, rawLayers]);
+  const mediaLayer = useMemo<PresentationMediaLayerValue>(() => ({
+    ...rawMediaLayer, setMediaLayerAsset: layerCommands.setMediaLayerAsset,
+  }), [layerCommands, rawMediaLayer]);
+  const overlayLayer = useMemo<PresentationOverlayLayerValue>(() => ({
+    ...rawOverlayLayer,
+    activateOverlay: layerCommands.activateOverlay,
+    clearOverlay: layerCommands.clearOverlay,
+    setOverlayMode: layerCommands.setOverlayMode,
+    clearAllOverlays: layerCommands.clearAllOverlays,
+  }), [layerCommands, rawOverlayLayer]);
+  const layerActions = useMemo<PresentationLayerActionsValue>(() => ({
+    showContentLayer: layerCommands.showContentLayer,
+    clearLayer: layerCommands.clearLayer,
+    clearAllLayers: layerCommands.clearAllLayers,
+  }), [layerCommands]);
+  const audio = useGatedAudio(rawAudio);
+  const video = useGatedVideo(rawVideo, rawLayers.videoLayerAssetId, requestedPlay);
+  const stage = useGatedStage(rawStage);
+
+  usePlaybackLivePort({
+    layers: rawLayers, audio: rawAudio, video: rawVideo, audioHost: rawAudio.host, videoHost, stage: rawStage,
+    readLayers: readLive, applyLayers: applyLive, mediaAssetsById, overlaysById,
+  });
 
   const renderLayer = useMemo<PresentationRenderLayerValue>(() => ({
     contentLayerVisible,
@@ -76,30 +107,15 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   // ── Authoritative command port ──
 
+  const { activateOverlay, clearOverlay, clearAllOverlays, setMediaLayerAsset, clearLayer, clearAllLayers } = rawLayers;
+  const { armAudio, clearAudio } = rawAudio;
+  const { armVideo, clearVideo } = rawVideo;
   const playbackCommands = useMemo<PlaybackCommandPort>(() => ({
-    activateOverlay: overlayLayer.activateOverlay,
-    clearOverlay: overlayLayer.clearOverlay,
-    clearAllOverlays: overlayLayer.clearAllOverlays,
-    setMediaLayerAsset: mediaLayer.setMediaLayerAsset,
-    armVideo: video.armVideo,
-    clearVideo: video.clearVideo,
-    armAudio: audio.armAudio,
-    clearAudio: audio.clearAudio,
-    setCurrentStageId: stage.setCurrentStageId,
-    clearLayer: layerActions.clearLayer,
-    clearAllLayers: layerActions.clearAllLayers,
+    activateOverlay, clearOverlay, clearAllOverlays, setMediaLayerAsset, armVideo, clearVideo, armAudio, clearAudio,
+    setCurrentStageId, clearLayer, clearAllLayers,
   }), [
-    audio.armAudio,
-    audio.clearAudio,
-    layerActions.clearAllLayers,
-    layerActions.clearLayer,
-    mediaLayer.setMediaLayerAsset,
-    overlayLayer.activateOverlay,
-    overlayLayer.clearAllOverlays,
-    overlayLayer.clearOverlay,
-    stage.setCurrentStageId,
-    video.armVideo,
-    video.clearVideo,
+    activateOverlay, armAudio, armVideo, clearAllLayers, clearAllOverlays, clearAudio, clearLayer, clearOverlay, clearVideo,
+    setMediaLayerAsset,
   ]);
 
   // ── Combined value ──

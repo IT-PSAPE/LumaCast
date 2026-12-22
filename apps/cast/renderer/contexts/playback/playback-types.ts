@@ -1,5 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay } from '@lumacast/composition';
+import type { SessionTransportState } from '@lumacast/protocol';
 import type { OverlayPlaybackMode, OverlayPlaybackState, PresentationLayerKey } from '@lumacast/playback';
 
 export type { PresentationLayerKey };
@@ -101,6 +102,15 @@ export interface MediaTransportValue {
   toggleLoop: () => void;
   toggleMuted: () => void;
   togglePlayback: () => void;
+}
+
+/** The ungated half of a transport that a session needs: exact values in, a clock sample out. */
+export interface HostTransportControls {
+  setLoop: (loop: boolean) => void;
+  setMuted: (muted: boolean) => void;
+  read: () => SessionTransportState;
+  /** Mirrors the host's transport. `sampledAtMs` is already on this machine's clock. */
+  apply: (state: SessionTransportState) => void;
 }
 
 export interface AudioValue extends MediaTransportValue {

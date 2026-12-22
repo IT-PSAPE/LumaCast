@@ -12,6 +12,8 @@ import {
   type ScheduleRuntime,
 } from '@lumacast/automation';
 import { useCast } from './app-context';
+import { admitLive, useFollowsHost } from './session/session-store';
+import { PERFORMED, useLivePort, type LivePort } from './session/live-ports';
 import { useNavigation } from './navigation-context';
 import { useLatest } from '../hooks/use-latest';
 import { itemRefsEqual } from '../utils/navigation-context-utils';
@@ -60,6 +62,12 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
 
   const [syncSuspended, setSyncSuspended] = useState(false);
 
+  // On a session client the host's schedule moves the slides. This one only
+  // shows whether the host's is suspended, and picks up from there on takeover.
+  const follows = useFollowsHost();
+  const hostSuspendedRef = useRef(false);
+  const adoptedLiveSlideRef = useRef(false);
+
   // Only one clock can drive Program. A new playback start takes priority,
   // but pausing, scrubbing or changing tabs never hands off to another clip.
   const [preferred, setPreferred] = useState<MediaSyncSchedule['kind']>('audio-sync');
@@ -107,6 +115,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
       () => ({
         slides: {
           activateSlide(itemRef: ItemRef, slideId: Id) {
+            // Straight after a takeover the marker's slide is usually live already.
+            // Taking it again would run its automations a second time.
+            const adopted = adoptedLiveSlideRef.current && slidesRef.current.liveSlide?.id === slideId;
+            adoptedLiveSlideRef.current = false;
+            if (adopted) return;
             const active = runtimeRef.current?.getActiveSchedule();
             if (active && active.kind !== 'slide-timing') {
               if (heldAssetRef.current === mediaSyncAssetId(active)) return;
@@ -138,11 +151,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // ── Persistence (storage worker owns the tables) ──
 
   const saveSchedule = useCallback(async (schedule: PlaybackSchedule) => {
-    await mutatePatch(() => castApi.savePlaybackSchedule(schedule));
+    await mutatePatch(() => castApi.savePlaybackSchedule(schedule), { callerShowsFailure: true });
   }, [mutatePatch]);
 
   const deleteSchedule = useCallback(async (id: Id) => {
-    await mutatePatch(() => castApi.deletePlaybackSchedule(id));
+    await mutatePatch(() => castApi.deletePlaybackSchedule(id), { callerShowsFailure: true });
   }, [mutatePatch]);
 
   // Open the deck as the Deck bin does, including before a delayed first
@@ -152,14 +165,14 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   });
   const linkedType = sync?.itemRef?.type;
   const linkedId = sync?.itemRef?.id;
-  const follow = workbenchMode === 'show' && !syncSuspended && transport.isPlaying;
+  const follow = !follows && workbenchMode === 'show' && !syncSuspended && transport.isPlaying;
   useEffect(() => {
     if (follow && linkedType && linkedId) browse.current({ type: linkedType, id: linkedId });
   }, [browse, follow, activeAssetId, linkedType, linkedId]);
 
   // Follow a marker only in the visible Show deck. Background playback must
   // not move an editor's selection or change the operator's playlist cursor.
-  const visibleMarker = workbenchMode === 'show' && !syncSuspended && isDetachedDeckBrowser
+  const visibleMarker = !follows && workbenchMode === 'show' && !syncSuspended && isDetachedDeckBrowser
     && linkedId && currentOutputItemRef?.id === linkedId && currentOutputItemRef.type === linkedType
     ? slides.browsedLiveSlideId : null;
   useLayoutEffect(() => {
@@ -177,15 +190,23 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // clears the suspended UI state.
   const lastSignatureRef = useRef<string | null>(null);
   useLayoutEffect(() => {
+    if (follows) {
+      runtime.stop();
+      // Matches no schedule, not even "none", so taking over always starts afresh.
+      lastSignatureRef.current = '';
+      return;
+    }
     const signature = selectedSchedule ? JSON.stringify(selectedSchedule) : null;
     if (signature === lastSignatureRef.current) return;
+    adoptedLiveSlideRef.current = lastSignatureRef.current === '';
     lastSignatureRef.current = signature;
     runtime.setActiveSchedule(selectedSchedule, { liveSlideId: slidesRef.current.liveSlide?.id ?? null });
-    if (activeAssetId && heldAssetRef.current === activeAssetId) {
+    if (activeAssetId && (hostSuspendedRef.current || heldAssetRef.current === activeAssetId)) {
       runtime.onManualSlide({ liveSlideId: null });
     }
+    hostSuspendedRef.current = false;
     setSyncSuspended(runtime.isSuspended());
-  }, [selectedSchedule, activeAssetId, runtime, slidesRef]);
+  }, [selectedSchedule, activeAssetId, follows, runtime, slidesRef]);
 
   // ── Manual activation detection ──
   //
@@ -212,6 +233,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // releases the hold, including Clear All followed by rearming the same clip.
   const previousOutput = useRef({ item: currentOutputItemRef, assetId: activeAssetId });
   useLayoutEffect(() => {
+    if (follows) {
+      heldAssetRef.current = null;
+      previousOutput.current = { item: currentOutputItemRef, assetId: activeAssetId };
+      return;
+    }
     const previous = previousOutput.current;
     const armed = (id: Id | null) => id && (id === audio.currentAudioAssetId || id === video.currentVideoAssetId);
     if (currentOutputItemRef || !armed(heldAssetRef.current)) heldAssetRef.current = null;
@@ -223,20 +249,21 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
     // before the live selection clears. Preserve its owner until that clear.
     const owner = activeAssetId ?? (currentOutputItemRef && armed(previous.assetId) ? previous.assetId : null);
     previousOutput.current = { item: currentOutputItemRef, assetId: owner };
-  }, [currentOutputItemRef, activeAssetId, audio.currentAudioAssetId, video.currentVideoAssetId, runtime]);
+  }, [currentOutputItemRef, activeAssetId, audio.currentAudioAssetId, video.currentVideoAssetId, follows, runtime]);
 
   // ── Clock tick (bounded work, no rerenders) ──
 
   useEffect(() => {
+    if (follows) return undefined;
     const intervalId = window.setInterval(() => {
       runtime.tick();
     }, TICK_INTERVAL_MS);
     return () => { window.clearInterval(intervalId); };
-  }, [runtime]);
+  }, [follows, runtime]);
 
   // ── Resume sync ──
 
-  const resumeSync = useCallback((kind?: MediaSyncSchedule['kind']) => {
+  const runResume = useCallback((kind: MediaSyncSchedule['kind'] | null, mayBrowse: boolean) => {
     const selected = selectedScheduleRef.current;
     if (kind && selected?.kind !== kind) {
       heldAssetRef.current = null;
@@ -251,11 +278,29 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
     // Explicit resume clears suspend and may restore cleared output on the
     // next runtime tick (the playhead re-resolves the current marker).
     heldAssetRef.current = null;
-    if (workbenchMode === 'show' && !transportRef.current.isPlaying && selected.kind !== 'slide-timing' && selected.itemRef) {
+    if (mayBrowse && workbenchMode === 'show' && !transportRef.current.isPlaying && selected.kind !== 'slide-timing' && selected.itemRef) {
       browse.current(selected.itemRef);
     }
     runtime.resume({ liveSlideId: slidesRef.current.liveSlide?.id ?? null });
   }, [browse, runtime, selectedScheduleRef, slidesRef, transportRef, workbenchMode]);
+
+  const resumeSync = useCallback((kind?: MediaSyncSchedule['kind']) => {
+    if (admitLive({ type: 'schedule.resume', kind: kind ?? null })) runResume(kind ?? null, true);
+  }, [runResume]);
+
+  useLivePort('schedules', useMemo<LivePort>(() => ({
+    read: () => ({ scheduleSuspended: syncSuspended }),
+    apply({ scheduleSuspended }) {
+      hostSuspendedRef.current = scheduleSuspended;
+      setSyncSuspended(scheduleSuspended);
+    },
+    perform(intent) {
+      if (intent.type !== 'schedule.resume') return undefined;
+      // Another operator resuming must not move what this one is browsing.
+      runResume(intent.kind, false);
+      return PERFORMED;
+    },
+  }), [runResume, syncSuspended]));
 
   // ── Cleanup on unmount ──
 

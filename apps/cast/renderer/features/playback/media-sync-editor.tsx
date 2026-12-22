@@ -408,7 +408,7 @@ const SYNC_TITLES: Record<SyncButtonState, string> = {
 };
 
 /** One labelled button: Sync, Synced (on), or Sync in primary when out of sync. */
-export function SyncButton({ controller }: { controller: MediaSyncController }) {
+export function SyncButton({ controller, locked = false }: { controller: MediaSyncController; locked?: boolean }) {
   const state = syncButtonState(controller);
   function handleClick() {
     if (state === 'ready') controller.setEnabled(true);
@@ -420,7 +420,7 @@ export function SyncButton({ controller }: { controller: MediaSyncController }) 
       size="md"
       variant={state === 'out-of-sync' ? 'primary' : 'default'}
       pressed={state === 'synced'}
-      disabled={state === 'unavailable'}
+      disabled={locked || state === 'unavailable'}
       title={SYNC_TITLES[state]}
       onClick={handleClick}
     >
@@ -486,10 +486,11 @@ interface MarkerRowProps {
   marker: MediaSlideMarker;
   index: number;
   controller: MediaSyncController;
+  disabled?: boolean;
 }
 
 /** The marker popover: its number, time in seconds, timecode, slide, and Remove. Clicking the marker already seeks. */
-export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
+export function MarkerRow({ marker, index, controller, disabled = false }: MarkerRowProps) {
   const seconds = marker.timeMs / 1000;
   const hasSlides = Boolean(controller.itemRef) && controller.boundSlides.some((slide) => !slide.runtimeBlank);
   // Raw editable text: while typing the input shows exactly what the user
@@ -526,6 +527,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         min={0}
         step={0.01}
         value={display}
+        disabled={disabled}
         onChange={handleChange}
         onBlur={handleBlur}
         onKeyDown={(event) => {
@@ -541,7 +543,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         size="sm"
         value={marker.slideId}
         placeholder="Unassigned"
-        disabled={!hasSlides}
+        disabled={disabled || !hasSlides}
         onValueChange={(slideId) => { if (slideId) controller.setMarkerSlide(marker.id, slideId); }}
         className="min-w-0 flex-1"
       >
@@ -549,7 +551,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
           <Select.Option key={slide.id} value={slide.id}>{`Slide ${slideIndex + 1}`}</Select.Option>
         ))}
       </Select>
-      <Button.Icon size="md" variant="danger" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
+      <Button.Icon size="md" variant="danger" label="Remove marker" disabled={disabled} onClick={() => controller.removeMarker(marker.id)}>
         <Trash />
       </Button.Icon>
     </div>

@@ -8,6 +8,7 @@ import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
+import { useSessionLock } from '@renderer/contexts/session/session-store';
 import { filterByText } from '../../utils/filter-by-text';
 import { formatDurationInput, parseDurationSeconds } from './timer-duration-input';
 
@@ -19,6 +20,7 @@ export function TimersPanel() {
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [editTarget, setEditTarget] = useState<{ id: Id } | null>(null);
   const rowIdPrefix = useId();
+  const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();
 
   const filtered = useMemo(
@@ -101,8 +103,8 @@ export function TimersPanel() {
               ))}
             </DropdownMenu.Submenu>
             <DropdownMenu.Separator />
-            <DropdownMenu.Item label="Reset all" icon={<ArrowCounterClockwise />} onSelect={resetAll} />
-            <DropdownMenu.Item label="Pause all" icon={<Pause />} onSelect={pauseAll} />
+            <DropdownMenu.Item label="Reset all" icon={<ArrowCounterClockwise />} disabled={showLocked} onSelect={resetAll} />
+            <DropdownMenu.Item label="Pause all" icon={<Pause />} disabled={showLocked} onSelect={pauseAll} />
           </DropdownMenu>
         </div>
       </Panel.Subheader>
@@ -118,6 +120,7 @@ export function TimersPanel() {
                 <TimerRow
                   rowId={`${rowIdPrefix}-${timer.id}`}
                   timer={timer}
+                  locked={showLocked}
                   runStatus={runStates[timer.id]?.status ?? 'idle'}
                   reading={readings[timer.id] ?? null}
                   onToggle={() => toggle(timer.id)}
@@ -141,6 +144,8 @@ export function TimersPanel() {
 interface TimerRowProps {
   rowId: string;
   timer: Timer;
+  /** Another operator runs the timers. Their settings stay editable. */
+  locked: boolean;
   runStatus: TimerRunState['status'];
   reading: TimerReading | null;
   onToggle: () => void;
@@ -151,7 +156,7 @@ interface TimerRowProps {
   onDelete: () => void;
 }
 
-function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
+function TimerRow({ rowId, timer, locked, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
   const renameRef = useRef<RenameFieldHandle>(null);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete });
   const isCountdownToTime = timer.kind === 'countdown-to-time';
@@ -179,7 +184,7 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
               event.stopPropagation();
               if (event.repeat) return;
               if (event.key === 'F2') renameRef.current?.startEditing();
-              else if (!isCountdownToTime) onToggle();
+              else if (!locked && !isCountdownToTime) onToggle();
             }
           }}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -205,12 +210,12 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
           </span>
           <Button.Icon
             label={runStatus === 'running' ? 'Pause' : 'Start'}
-            disabled={isCountdownToTime}
+            disabled={locked || isCountdownToTime}
             onClick={onToggle}
           >
             {runStatus === 'running' ? <Pause /> : <Play />}
           </Button.Icon>
-          <Button.Icon label="Reset" variant="ghost" onClick={onReset}>
+          <Button.Icon label="Reset" variant="ghost" disabled={locked} onClick={onReset}>
             <ArrowCounterClockwise />
           </Button.Icon>
         </div>

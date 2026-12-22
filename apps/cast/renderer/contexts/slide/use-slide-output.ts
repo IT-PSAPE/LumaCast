@@ -1,7 +1,8 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef } from '@lumacast/composition';
+import type { SessionLiveIntent } from '@lumacast/protocol';
 import { clamp } from '../../utils/slides';
 import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { buildNdiTakeScopeKey } from '../../utils/ndi-take-correlation';
@@ -9,12 +10,16 @@ import { dispatchAutomationLiveSlideEvent, dispatchAutomationTriggerEvent } from
 import { useCast } from '../app-context';
 import { useNavigation } from '../navigation-context';
 import { itemRefKey, useProjectContent } from '../use-project-content';
+import { PERFORMED, performRefused, useLivePort, type LivePort } from '../session/live-ports';
+import { admitLive, getSession } from '../session/session-store';
 import { classifyTakeReason, noteOutputTakeIntent, resolveSlideIndex } from './slide-helpers';
 import type { SlideSelectionState } from './use-slide-selection';
 
+type TakeIntent = Extract<SessionLiveIntent, { type: 'slide.take' }>;
+
 /** Commands that arm / take slides on the live output and step through them. */
 export function useSlideOutput(sel: SlideSelectionState) {
-  const { setStatusText } = useCast();
+  const { setStatusText, snapshot } = useCast();
   const {
     currentItemRef,
     currentPlaylistItemRef,
@@ -28,131 +33,83 @@ export function useSlideOutput(sel: SlideSelectionState) {
   } = useNavigation();
   const { slidesForItemRef } = useProjectContent();
   const {
-    slides, currentSlideIndex, liveSlideIndex, selectionKey, playlistIndices,
+    slides, currentSlideIndex, liveSlideId, liveSlideIndex, selectionKey, playlistIndices,
     canDriveOutput, isOutputArmedOnCurrent, updateVisibleSelectedSlideIndex, updateLiveSelection, setCurrentSlideIndex,
   } = sel;
+
+  /** Puts one exact slide live. Works for a slide of any item, not only the one browsed here. */
+  const runTake = useCallback(({ itemRef, slideId, playlistEntryId, kind }: TakeIntent): boolean => {
+    const itemSlides = slidesForItemRef(itemRef);
+    const index = itemSlides.findIndex((slide) => slide.id === slideId);
+    if (index < 0) return false;
+    dispatchAutomationLiveSlideEvent(slideId);
+    updateLiveSelection(itemRefKey(itemRef), slideId);
+    // A direct (rowless) item opened from the Deck bin arms the item itself.
+    if (playlistEntryId) armOutputPlaylistEntry(playlistEntryId);
+    else armOutputItem(itemRef);
+
+    noteOutputTakeIntent({
+      kind,
+      slideId,
+      outputScopeKey: buildNdiTakeScopeKey(playlistEntryId, itemRef),
+      reason: classifyTakeReason({
+        targetEntryId: playlistEntryId,
+        targetItemRef: itemRef,
+        targetIndex: index,
+        currentOutputEntryId: currentOutputPlaylistEntryId,
+        currentOutputItemRef,
+        currentLiveIndex: liveSlideIndex,
+      }),
+    });
+    dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: slideId });
+    if (kind === 'take') dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: slideId });
+    setStatusText(`Live slide ${index + 1} of ${itemSlides.length}`);
+    return true;
+  }, [
+    armOutputItem, armOutputPlaylistEntry, currentOutputItemRef, currentOutputPlaylistEntryId, liveSlideIndex,
+    setStatusText, slidesForItemRef, updateLiveSelection,
+  ]);
+
+  /** The gate for every operator take. `goNext` and `goPrev` often only browse, so it sits here and not around them. */
+  const takeBrowsed = useCallback((index: number, kind: TakeIntent['kind']) => {
+    const slideId = slides[index]?.id;
+    if (!currentItemRef || !slideId) return;
+    let playlistEntryId: Id | null = null;
+    if (canDriveOutput && currentPlaylistEntryId) playlistEntryId = currentPlaylistEntryId;
+    else if (!isDetachedDeckBrowser) return;
+    const intent: TakeIntent = { type: 'slide.take', itemRef: currentItemRef, slideId, playlistEntryId, kind };
+    if (admitLive(intent)) runTake(intent);
+  }, [canDriveOutput, currentItemRef, currentPlaylistEntryId, isDetachedDeckBrowser, runTake, slides]);
 
   const activateSlide = useCallback((index: number) => {
     if (!selectionKey || !currentItemRef || slides.length === 0) return;
     const nextIndex = clamp(index, 0, slides.length - 1);
     updateVisibleSelectedSlideIndex(selectionKey, nextIndex);
-
-    let armedEntryId: Id | null = null;
-    if (canDriveOutput && currentPlaylistEntryId) {
-      dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
-      armedEntryId = currentPlaylistEntryId;
-      updateLiveSelection(itemRefKey(currentItemRef), slides[nextIndex]?.id ?? null);
-      armOutputPlaylistEntry(currentPlaylistEntryId);
-    } else if (isDetachedDeckBrowser) {
-      dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
-      // Direct (rowless) item opened from the Deck bin: arm the output item
-      // directly, mirroring activateScheduledSlide's rowless fallback below —
-      // there is no playlist entry to arm instead.
-      updateLiveSelection(itemRefKey(currentItemRef), slides[nextIndex]?.id ?? null);
-      armOutputItem(currentItemRef);
-    } else {
-      return;
-    }
-
-    const activatedSlideId = slides[nextIndex]?.id;
-    if (activatedSlideId) {
-      noteOutputTakeIntent({
-        kind: 'activate',
-        slideId: activatedSlideId,
-        outputScopeKey: buildNdiTakeScopeKey(armedEntryId, currentItemRef),
-        reason: classifyTakeReason({
-          targetEntryId: armedEntryId,
-          targetItemRef: currentItemRef,
-          targetIndex: nextIndex,
-          currentOutputEntryId: currentOutputPlaylistEntryId,
-          currentOutputItemRef,
-          currentLiveIndex: liveSlideIndex,
-        }),
-      });
-      dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: activatedSlideId });
-    }
-    setStatusText(`Live slide ${nextIndex + 1} of ${slides.length}`);
-  }, [
-    armOutputItem, armOutputPlaylistEntry, canDriveOutput, currentPlaylistEntryId, currentItemRef,
-    currentOutputItemRef, currentOutputPlaylistEntryId, isDetachedDeckBrowser, liveSlideIndex,
-    selectionKey, setStatusText, slides, updateLiveSelection, updateVisibleSelectedSlideIndex,
-  ]);
+    takeBrowsed(nextIndex, 'activate');
+  }, [currentItemRef, selectionKey, slides.length, takeBrowsed, updateVisibleSelectedSlideIndex]);
 
   const takeSlide = useCallback(() => {
-    if (!currentItemRef || slides.length === 0 || currentSlideIndex < 0) return;
-
-    let armedEntryId: Id | null = null;
-    if (canDriveOutput && currentPlaylistEntryId) {
-      dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
-      armedEntryId = currentPlaylistEntryId;
-      updateLiveSelection(itemRefKey(currentItemRef), slides[currentSlideIndex]?.id ?? null);
-      armOutputPlaylistEntry(currentPlaylistEntryId);
-    } else if (isDetachedDeckBrowser) {
-      dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
-      // Direct (rowless) item opened from the Deck bin: arm the output item
-      // directly, mirroring activateScheduledSlide's rowless fallback below —
-      // there is no playlist entry to arm instead.
-      updateLiveSelection(itemRefKey(currentItemRef), slides[currentSlideIndex]?.id ?? null);
-      armOutputItem(currentItemRef);
-    } else {
-      return;
-    }
-
-    const takenSlideId = slides[currentSlideIndex]?.id;
-    if (takenSlideId) {
-      noteOutputTakeIntent({
-        kind: 'take',
-        slideId: takenSlideId,
-        outputScopeKey: buildNdiTakeScopeKey(armedEntryId, currentItemRef),
-        reason: classifyTakeReason({
-          targetEntryId: armedEntryId,
-          targetItemRef: currentItemRef,
-          targetIndex: currentSlideIndex,
-          currentOutputEntryId: currentOutputPlaylistEntryId,
-          currentOutputItemRef,
-          currentLiveIndex: liveSlideIndex,
-        }),
-      });
-      dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: takenSlideId });
-      dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: takenSlideId });
-    }
-    setStatusText(`Live slide ${currentSlideIndex + 1} of ${slides.length}`);
-  }, [
-    armOutputItem, armOutputPlaylistEntry, canDriveOutput, currentPlaylistEntryId, currentItemRef,
-    currentSlideIndex, currentOutputItemRef, currentOutputPlaylistEntryId, isDetachedDeckBrowser,
-    liveSlideIndex, setStatusText, slides, updateLiveSelection,
-  ]);
+    if (currentSlideIndex >= 0) takeBrowsed(currentSlideIndex, 'take');
+  }, [currentSlideIndex, takeBrowsed]);
 
   const armCurrentPlaylistSelection = useCallback(() => {
     if (!currentPlaylistItemRef || !currentPlaylistEntryId) return;
     const contentSlides = slidesForItemRef(currentPlaylistItemRef);
     const nextIndex = resolveSlideIndex(currentPlaylistEntryId, playlistIndices, contentSlides.length);
-    dispatchAutomationLiveSlideEvent(contentSlides[nextIndex]?.id ?? null);
-    updateLiveSelection(itemRefKey(currentPlaylistItemRef), contentSlides[nextIndex]?.id ?? null);
-    if (contentSlides.length > 0) {
-      const activatedSlideId = contentSlides[nextIndex]?.id;
-      if (activatedSlideId) {
-        noteOutputTakeIntent({
-          kind: 'activate',
-          slideId: activatedSlideId,
-          outputScopeKey: buildNdiTakeScopeKey(currentPlaylistEntryId, currentPlaylistItemRef),
-          reason: classifyTakeReason({
-            targetEntryId: currentPlaylistEntryId,
-            targetItemRef: currentPlaylistItemRef,
-            targetIndex: nextIndex,
-            currentOutputEntryId: currentOutputPlaylistEntryId,
-            currentOutputItemRef,
-            currentLiveIndex: liveSlideIndex,
-          }),
-        });
-        dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: activatedSlideId });
-      }
+    const slideId = contentSlides[nextIndex]?.id;
+    if (!slideId) {
+      // An empty item can still be armed here, but there is no slide to ask a host for.
+      if (getSession().phase === 'active') return;
+      dispatchAutomationLiveSlideEvent(null);
+      updateLiveSelection(itemRefKey(currentPlaylistItemRef), null);
+      armOutputPlaylistEntry(currentPlaylistEntryId);
+      return;
     }
-    armOutputPlaylistEntry(currentPlaylistEntryId);
-  }, [
-    armOutputPlaylistEntry, currentOutputItemRef, currentOutputPlaylistEntryId, currentPlaylistItemRef,
-    currentPlaylistEntryId, liveSlideIndex, playlistIndices, slidesForItemRef, updateLiveSelection,
-  ]);
+    const intent: TakeIntent = {
+      type: 'slide.take', itemRef: currentPlaylistItemRef, slideId, playlistEntryId: currentPlaylistEntryId, kind: 'activate',
+    };
+    if (admitLive(intent)) runTake(intent);
+  }, [armOutputPlaylistEntry, currentPlaylistEntryId, currentPlaylistItemRef, playlistIndices, runTake, slidesForItemRef, updateLiveSelection]);
 
   // Shared by both the keyboard shortcut and the app-menu command so the two
   // never diverge: advance the live output only when it is already armed on
@@ -233,6 +190,25 @@ export function useSlideOutput(sel: SlideSelectionState) {
     }
     return true;
   }, [armOutputItem, armOutputPlaylistEntry, currentPlaylistRows, updateLiveSelection, slidesForItemRef]);
+
+  useLivePort('slide', useMemo<LivePort>(() => ({
+    read: () => ({
+      slide: currentOutputItemRef && {
+        itemRef: currentOutputItemRef, slideId: liveSlideId, playlistEntryId: currentOutputPlaylistEntryId,
+      },
+    }),
+    apply({ slide }) {
+      if (slide) updateLiveSelection(itemRefKey(slide.itemRef), slide.slideId);
+    },
+    perform(intent) {
+      if (intent.type !== 'slide.take') return undefined;
+      // The row may have been removed on the way here. The slide can still go live without it.
+      const rowExists = snapshot?.playlistEntries.some((row) => (
+        row.id === intent.playlistEntryId && row.kind === 'item' && itemRefsEqual(getPlaylistEntryItemRef(row), intent.itemRef)
+      ));
+      return runTake(rowExists ? intent : { ...intent, playlistEntryId: null }) ? PERFORMED : performRefused('That slide is no longer in the project');
+    },
+  }), [currentOutputItemRef, currentOutputPlaylistEntryId, liveSlideId, runTake, snapshot, updateLiveSelection]));
 
   return { activateSlide, takeSlide, armCurrentPlaylistSelection, goNext, goPrev, activateScheduledSlide, restoreLiveSlide };
 }

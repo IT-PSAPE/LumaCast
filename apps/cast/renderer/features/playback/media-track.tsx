@@ -11,13 +11,15 @@ interface Props {
   duration: number;
   currentTime: number;
   disabled: boolean;
+  /** Another operator controls the clip: markers still open, and nothing seeks. */
+  locked?: boolean;
   controller: MediaSyncController;
   onSeek: (seconds: number) => void;
   onScrubStart: () => void;
   onScrubEnd: () => void;
 }
 
-export function MediaTrack({ kind, src, duration, currentTime, disabled, controller, onSeek, onScrubStart, onScrubEnd }: Props) {
+export function MediaTrack({ kind, src, duration, currentTime, disabled, locked = false, controller, onSeek, onScrubStart, onScrubEnd }: Props) {
   const [selection, setSelection] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const marker = controller.markers.find((entry) => entry.id === selection?.id);
   const progress = duration > 0 ? Math.max(0, Math.min(100, currentTime / duration * 100)) : 0;
@@ -35,7 +37,7 @@ export function MediaTrack({ kind, src, duration, currentTime, disabled, control
             min={0}
             max={duration > 0 ? duration : 0.01}
             step={0.01}
-            disabled={disabled || duration <= 0}
+            disabled={locked || disabled || duration <= 0}
             onValueChange={onSeek}
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
@@ -46,7 +48,7 @@ export function MediaTrack({ kind, src, duration, currentTime, disabled, control
           const slideIndex = controller.boundSlides.findIndex((slide) => slide.id === entry.slideId);
           const label = `Marker ${index + 1}, ${formatPlaybackTime(entry.timeMs / 1000)}, ${slideIndex >= 0 ? `Slide ${slideIndex + 1}` : 'Unassigned'}`;
           return <button key={entry.id} type="button" aria-label={label} title={label} aria-expanded={selection?.id === entry.id}
-            onClick={(event) => { controller.seekToMarker(entry.timeMs); setSelection({ id: entry.id, anchor: event.currentTarget }); }}
+            onClick={(event) => { if (!locked) controller.seekToMarker(entry.timeMs); setSelection({ id: entry.id, anchor: event.currentTarget }); }}
             className="absolute top-0 h-full w-5 border-l border-brand-solid text-left"
             style={{ left: `clamp(0px, ${Math.min(100, entry.timeMs / 1000 / duration * 100)}%, calc(100% - 20px))` }}>
             <span className="absolute left-0 top-0 rounded-br-hairline bg-brand-solid px-1 text-caption text-on-solid">{slideIndex >= 0 ? slideIndex + 1 : '•'}</span>
@@ -55,7 +57,7 @@ export function MediaTrack({ kind, src, duration, currentTime, disabled, control
       </div>
       <Popover.Root anchor={selection?.anchor ?? null} open={Boolean(marker)} onOpenChange={(nextOpen) => { if (!nextOpen) setSelection(null); }}>
         <Popover.Content placement="top" className="w-80 max-w-none p-2">
-          {marker ? <div data-shortcuts-scope="ignore"><MarkerRow marker={marker} index={controller.markers.indexOf(marker)} controller={controller} /></div> : null}
+          {marker ? <div data-shortcuts-scope="ignore"><MarkerRow marker={marker} index={controller.markers.indexOf(marker)} controller={controller} disabled={locked && controller.enabled} /></div> : null}
         </Popover.Content>
       </Popover.Root>
     </div>

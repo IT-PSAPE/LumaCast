@@ -33,6 +33,8 @@ function useIsNarrow(ref: RefObject<HTMLElement | null>, below: number): boolean
 
 export interface MediaTransportProps {
   kind: 'Video' | 'Audio';
+  /** Another operator controls the clip. */
+  locked?: boolean;
   /** The picked clip's name; null while nothing is picked. */
   name: string | null;
   /** Identifies the picked clip, including when two clips share a name. */
@@ -64,7 +66,7 @@ export interface MediaTransportProps {
 }
 
 export function MediaTransport({
-  kind, name, mediaId, isPlaying, loopEnabled, muted, volume, currentTime, duration,
+  kind, locked = false, name, mediaId, isPlaying, loopEnabled, muted, volume, currentTime, duration,
   onTogglePlayback, onSeek, onToggleLoop, onStop, onToggleMuted, onVolumeChange,
   sync, actions, track, error, shortcutsScope, shortcutsEnabled = true,
 }: MediaTransportProps) {
@@ -72,6 +74,7 @@ export function MediaTransport({
   const compact = useIsNarrow(rootRef, COMPACT_TRANSPORT_WIDTH);
   const noun = kind.toLowerCase();
   const hasMedia = name !== null;
+  const disabled = locked || !hasMedia;
   const position = formatPlaybackTime(hasMedia ? currentTime : 0);
   const length = formatPlaybackTime(hasMedia ? duration : 0);
   const soundIcon = muted ? <SpeakerX /> : <SpeakerHigh />;
@@ -83,7 +86,7 @@ export function MediaTransport({
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (!target || !event.currentTarget.contains(target) || target.closest('input, textarea, select, [contenteditable="true"]')
       || controlOwnsShortcutKey(event.nativeEvent, target)) return;
-    if (!hasMedia) return;
+    if (disabled) return;
 
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       if (duration <= 0 || !Number.isFinite(currentTime)) return;
@@ -118,13 +121,13 @@ export function MediaTransport({
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex shrink-0 items-center gap-1">
-          <Button.Icon size="md" variant="primary" label={isPlaying ? 'Pause' : 'Play'} disabled={!hasMedia} onClick={onTogglePlayback}>
+          <Button.Icon size="md" variant="primary" label={isPlaying ? 'Pause' : 'Play'} disabled={disabled} onClick={onTogglePlayback}>
             {isPlaying ? <Pause /> : <Play />}
           </Button.Icon>
-          <Button.Icon size="md" pressed={loopEnabled} label={`Loop ${noun}`} onClick={onToggleLoop}>
+          <Button.Icon size="md" pressed={loopEnabled} label={`Loop ${noun}`} disabled={locked} onClick={onToggleLoop}>
             <Repeat />
           </Button.Icon>
-          <Button.Icon size="md" label={`Stop ${noun}`} title="Take it off Program" disabled={!hasMedia} onClick={onStop}>
+          <Button.Icon size="md" label={`Stop ${noun}`} title="Take it off Program" disabled={disabled} onClick={onStop}>
             <Stop />
           </Button.Icon>
         </div>
@@ -139,17 +142,17 @@ export function MediaTransport({
           {compact ? (
             <Popover.Root>
               <Popover.Trigger
-                render={<Button.Icon size="md" label={`${kind} sound`} title={`${Math.round(volume * 100)}%`} disabled={!hasMedia}>{soundIcon}</Button.Icon>}
+                render={<Button.Icon size="md" label={`${kind} sound`} title={`${Math.round(volume * 100)}%`} disabled={disabled}>{soundIcon}</Button.Icon>}
               />
               <Popover.Content placement="bottom-end" className="flex items-center gap-1 p-1.5">
-                <Button.Icon size="md" label={muteLabel} onClick={onToggleMuted}>{soundIcon}</Button.Icon>
-                <VolumeControl kind={kind} volume={volume} disabled={!hasMedia} onChange={onVolumeChange} />
+                <Button.Icon size="md" label={muteLabel} disabled={disabled} onClick={onToggleMuted}>{soundIcon}</Button.Icon>
+                <VolumeControl kind={kind} volume={volume} disabled={disabled} onChange={onVolumeChange} />
               </Popover.Content>
             </Popover.Root>
           ) : (
             <>
-              <Button.Icon size="md" label={muteLabel} disabled={!hasMedia} onClick={onToggleMuted}>{soundIcon}</Button.Icon>
-              <VolumeControl kind={kind} volume={volume} disabled={!hasMedia} onChange={onVolumeChange} />
+              <Button.Icon size="md" label={muteLabel} disabled={disabled} onClick={onToggleMuted}>{soundIcon}</Button.Icon>
+              <VolumeControl kind={kind} volume={volume} disabled={disabled} onChange={onVolumeChange} />
             </>
           )}
           {actions}

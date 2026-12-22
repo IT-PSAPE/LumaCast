@@ -5,6 +5,7 @@ import { clamp } from '../../utils/slides';
 import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { useIndexedSelection } from '../../hooks/use-indexed-selection';
 import { useNavigation } from '../navigation-context';
+import { useFollowsHost } from '../session/session-store';
 import { itemRefKey, useProjectContent } from '../use-project-content';
 import { NO_SLIDE_SELECTED, resolveSlideIndex } from './slide-helpers';
 
@@ -53,17 +54,19 @@ export function useSlideSelection() {
   // Slides belong to the item, so the live selection remains valid if its
   // playlist row is removed or the operator browses a different playlist.
   const liveItemKey = currentOutputItemRef ? itemRefKey(currentOutputItemRef) : null;
-  const liveSlideId = liveItemKey ? liveSlideIdsByItem[liveItemKey] : null;
+  const liveSlideId = (liveItemKey ? liveSlideIdsByItem[liveItemKey] : null) ?? null;
   const liveSlideIndex = liveSlideId ? outputSlides.findIndex((slide) => slide.id === liveSlideId) : NO_SLIDE_SELECTED;
+  // On a session client only the host decides that something stopped being live.
+  const follows = useFollowsHost();
   useLayoutEffect(() => {
-    if (!liveItemKey || !liveSlideId || liveSlideIndex !== NO_SLIDE_SELECTED) return;
+    if (follows || !liveItemKey || !liveSlideId || liveSlideIndex !== NO_SLIDE_SELECTED) return;
     // Clear the output scope as well as the slide. Schedules follow that
     // scope, and restoring a deleted slide must not take it implicitly.
     clearOutputItem();
     setLiveSlideIdsByItem((current) => current[liveItemKey] === liveSlideId
       ? { ...current, [liveItemKey]: null }
       : current);
-  }, [clearOutputItem, liveItemKey, liveSlideId, liveSlideIndex]);
+  }, [clearOutputItem, follows, liveItemKey, liveSlideId, liveSlideIndex]);
 
   const currentSlide = slides[currentSlideIndex] ?? null;
   const liveSlide = outputSlides[liveSlideIndex] ?? null;
@@ -139,7 +142,7 @@ export function useSlideSelection() {
   const browsedLiveSlideId = isOutputOnCurrentScope ? liveSlide?.id ?? null : null;
 
   return {
-    slides, currentSlideIndex, liveSlideIndex, currentSlide, liveSlide, nextLiveSlide,
+    slides, currentSlideIndex, liveSlideId, liveSlideIndex, currentSlide, liveSlide, nextLiveSlide,
     liveElements, nextLiveElements, slideElementsById,
     selectionKey, playlistIndices: playlistSelection.indices,
     canDriveOutput, isOutputArmedOnCurrent, browsedLiveSlideId,

@@ -4,7 +4,10 @@ import type { MediaAsset } from '@lumacast/composition';
 import { getLayerVideoElement, retainVideoSource, subscribeToVideoPool, type VideoLayerHandle } from '@lumacast/canvas';
 import { addNdiAudioElement, removeNdiAudioElement } from '../../runtime/ndi-audio-capture';
 import { resolveAdjacentAssetAllowingUnset } from '@lumacast/playback';
-import type { VideoValue } from './playback-types';
+import type { HostTransportControls, VideoValue } from './playback-types';
+import { useHostTransport } from './follow-host-transport';
+import { followsHost } from '../session/session-store';
+import { notifyLiveChange } from '../session/live-ports';
 
 /** Transport for the armed layer video (retained via the canvas video pool). */
 export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAssetId, setVideoLayerAssetId, setStatusText }: {
@@ -39,13 +42,19 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   }, [layerVideoElement, videoVolume]);
   const [videoLoopEnabled, setVideoLoopEnabled] = useState(true);
   const [videoRequestedPlay, setVideoRequestedPlay] = useState(false);
+
+  // In a session, only the host is heard. A client plays the same file silently.
+  const {
+    follows, transport: hostTransport, receive: receiveHostTransport, catchUp, forget: forgetHostPosition, readOwed,
+  } = useHostTransport(videoLayerAssetId, () => setVideoRequestedPlay(false));
+
   const videoLayerPlayback = useMemo(() => ({
     autoplay: videoRequestedPlay,
     loop: videoLoopEnabled,
-    muted: videoMuted,
+    muted: videoMuted || follows,
     volume: videoVolume,
     playbackRate: 1,
-  }), [videoLoopEnabled, videoMuted, videoVolume, videoRequestedPlay]);
+  }), [follows, videoLoopEnabled, videoMuted, videoVolume, videoRequestedPlay]);
 
   // Keep the armed layer video alive even if the currently visible surface
   // changes and temporarily unmounts the SceneStage that was using it. The
@@ -106,7 +115,9 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     }
     function handlePlay() { setVideoIsPlaying(true); }
     function handlePause() { setVideoIsPlaying(false); }
+    function handleLoadedMetadata() { catchUp(el); }
     function handleEnded() {
+      if (followsHost()) return;
       // When loop is on the element auto-restarts and 'ended' won't fire.
       // When loop is off, drop the play intent so the toggle button reflects
       // the natural stop instead of staying armed in a "playing" state.
@@ -120,6 +131,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     el.addEventListener('playing', handlePlay);
     el.addEventListener('pause', handlePause);
     el.addEventListener('ended', handleEnded);
+    el.addEventListener('loadedmetadata', handleLoadedMetadata);
+    for (const type of ['playing', 'pause', 'seeked']) el.addEventListener(type, notifyLiveChange);
 
     setVideoCurrentTime(el.currentTime);
     setVideoDuration(Number.isFinite(el.duration) ? el.duration : 0);
@@ -132,8 +145,10 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
       el.removeEventListener('playing', handlePlay);
       el.removeEventListener('pause', handlePause);
       el.removeEventListener('ended', handleEnded);
+      el.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      for (const type of ['playing', 'pause', 'seeked']) el.removeEventListener(type, notifyLiveChange);
     };
-  }, [layerVideoElement]);
+  }, [catchUp, layerVideoElement]);
 
   useEffect(() => {
     if (!layerVideoElement) return;
@@ -141,7 +156,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
       if (layerVideoElement.paused) {
         let currentRequest = true;
         void layerVideoElement.play().catch(() => {
-          if (currentRequest) setVideoRequestedPlay(false);
+          if (currentRequest && !followsHost()) setVideoRequestedPlay(false);
         });
         return () => { currentRequest = false; };
       }
@@ -151,6 +166,21 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
       layerVideoElement.pause();
     }
   }, [layerVideoElement, videoRequestedPlay]);
+
+  useEffect(() => {
+    if (layerVideoElement) catchUp(layerVideoElement);
+  }, [catchUp, follows, hostTransport, layerVideoElement]);
+
+  // Becoming the host: this element now decides, so settle whatever it could
+  // not act on while it followed.
+  const followedRef = useRef(follows);
+  useEffect(() => {
+    const tookOver = followedRef.current && !follows;
+    followedRef.current = follows;
+    if (!tookOver || !layerVideoElement || !videoRequestedPlay || !layerVideoElement.paused) return;
+    if (layerVideoElement.ended) setVideoRequestedPlay(false);
+    else void layerVideoElement.play().catch(() => setVideoRequestedPlay(false));
+  }, [follows, layerVideoElement, videoRequestedPlay]);
 
   const armVideo = useCallback((assetId: Id) => {
     const asset = videoAssets.find((a) => a.id === assetId);
@@ -191,9 +221,10 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     if (!layerVideoElement) return;
     const max = Number.isFinite(layerVideoElement.duration) ? layerVideoElement.duration : time;
     const safe = Number.isFinite(time) ? Math.min(Math.max(time, 0), max) : 0;
+    forgetHostPosition();
     layerVideoElement.currentTime = safe;
     setVideoCurrentTime(safe);
-  }, [layerVideoElement]);
+  }, [forgetHostPosition, layerVideoElement]);
 
   const playAdjacentVideo = useCallback((direction: 1 | -1) => {
     const nextAsset = resolveAdjacentAssetAllowingUnset(videoAssets, videoLayerAssetId, direction);
@@ -226,7 +257,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     currentVideoAssetId: videoLayerAsset?.id ?? null,
     currentTime: videoCurrentTime,
     duration: videoDuration,
-    isPlaying: videoIsPlaying,
+    isPlaying: follows ? videoRequestedPlay && videoLayerAsset !== null : videoIsPlaying,
     loopEnabled: videoLoopEnabled,
     muted: videoMuted,
     volume: videoVolume,
@@ -241,8 +272,24 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     toggleLoop: toggleVideoLoop,
     toggleMuted: toggleVideoMuted,
     togglePlayback: toggleVideoPlayback,
-  }), [getCurrentTime, isPlaybackRunning, armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
+  }), [follows, videoRequestedPlay, getCurrentTime, isPlaybackRunning, armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
 
+  const host = useMemo<HostTransportControls>(() => ({
+    setLoop: setVideoLoopEnabled,
+    setMuted: setVideoMuted,
+    read: () => ({
+      assetId: videoLayerAssetId, playing: videoRequestedPlay, loop: videoLoopEnabled, muted: videoMuted, volume: videoVolume,
+      ...(readOwed() || { positionSeconds: getCurrentTime(), sampledAtMs: Date.now() }),
+    }),
+    apply: (state) => {
+      setVideoLayerAssetId(state.assetId);
+      setVideoRequestedPlay(state.playing);
+      setVideoLoopEnabled(state.loop);
+      setVideoMuted(state.muted);
+      setVideoVolume(state.volume);
+      receiveHostTransport(state);
+    },
+  }), [getCurrentTime, readOwed, receiveHostTransport, setVideoLayerAssetId, videoLayerAssetId, videoLoopEnabled, videoMuted, videoRequestedPlay, videoVolume]);
 
-  return { video, videoLayerPlayback };
+  return { video, videoLayerPlayback, requestedPlay: videoRequestedPlay, host };
 }

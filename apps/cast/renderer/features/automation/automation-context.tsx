@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import {
   copySteps,
@@ -26,11 +26,14 @@ import { getSlideItemRef } from '@lumacast/composition';
 import type { ItemRef } from '@lumacast/composition';
 import { useCast } from '@renderer/contexts/app-context';
 import type { HistoryOptions } from '@renderer/contexts/app-store';
+import { commitPatch } from '@renderer/contexts/committed-patch';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { usePlaybackCommands } from '@renderer/contexts/playback/playback-context';
 import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type AutomationLiveSlideEventDetail, type AutomationTriggerEventDetail } from '@renderer/utils/automation-events';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { admitLive, getSession, useFollowsHost, useSessionStore } from '@renderer/contexts/session/session-store';
+import { notifyLiveChange, PERFORMED, performRefused, useLivePort, type LivePort } from '@renderer/contexts/session/live-ports';
 import { createAutomationProgressStore, type AutomationProgressStore } from './automation-progress';
 
 // The runtime's ports are structurally-typed (issue #219 W8): the runtime
@@ -85,6 +88,61 @@ interface AutomationContextValue {
   };
 }
 
+interface SessionProgressStore extends AutomationProgressStore {
+  /** Shows the host's runs instead of this machine's, or this machine's again when null. */
+  mirror: (runs: readonly AutomationRunView[] | null) => void;
+}
+
+/** This machine's runs, or the host's while this machine follows one. */
+function createSessionProgressStore(): SessionProgressStore {
+  const local = createAutomationProgressStore();
+  const listeners = new Set<() => void>();
+  // The host still holds a finished run after someone here has dismissed it.
+  const dismissed = new Set<string>();
+  let mirrored: Map<Id, AutomationRunView> | null = null;
+  const notify = () => { for (const listener of listeners) listener(); };
+  local.subscribe(() => {
+    notify();
+    notifyLiveChange();
+  });
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    get(automationId) {
+      if (!mirrored) return local.get(automationId);
+      const run = mirrored.get(automationId);
+      return run && !dismissed.has(run.runId) ? run : null;
+    },
+    push: local.push,
+    clear(automationId) {
+      const run = mirrored?.get(automationId);
+      if (!mirrored) local.clear(automationId);
+      else if (run && run.outcome !== null) {
+        dismissed.add(run.runId);
+        notify();
+      }
+    },
+    mirror(runs) {
+      mirrored = runs && new Map(runs.map((run) => [run.automationId, run]));
+      if (!runs) dismissed.clear();
+      notify();
+    },
+  };
+}
+
+function toLocalRun(run: AutomationRunView, toLocal: (hostMs: number) => number): AutomationRunView {
+  return {
+    ...run,
+    startedAt: toLocal(run.startedAt),
+    endedAt: run.endedAt === null ? null : toLocal(run.endedAt),
+    steps: Object.fromEntries(Object.entries(run.steps).map(([id, mark]) => [
+      id, mark.status === 'running' && mark.endsAt !== undefined ? { ...mark, endsAt: toLocal(mark.endsAt) } : mark,
+    ])),
+  };
+}
+
 const AutomationContext = createContext<AutomationContextValue | null>(null);
 // Apart from the context value, so a run's progress re-renders only what shows it.
 const AutomationProgressContext = createContext<AutomationProgressStore | null>(null);
@@ -100,7 +158,7 @@ export function AutomationProvider({ children, observability }: {
   const [currentAutomationId, setCurrentAutomationId] = useState<Id | null>(null);
   const cuesRef = useRef<Cue[]>(cues);
   cuesRef.current = cues;
-  const [progress] = useState(createAutomationProgressStore);
+  const [progress] = useState(createSessionProgressStore);
   // What a manual run reads. Refreshed by each save as well as each render, so
   // a run started straight after saving plays what was just saved.
   const latestRef = useRef({ automations, cues });
@@ -156,15 +214,18 @@ export function AutomationProvider({ children, observability }: {
 
   // Public single-cue runner (bare-cue trigger bindings, command palette).
   // Runs unscoped/global with no lifecycle tracking and no delay.
-  const runCue = useCallback(async (cueId: Id) => {
+  const startCue = useCallback(async (cueId: Id) => {
     const cue = cuesById.get(cueId);
     if (!cue) return;
     await runtime.runCue(cue);
   }, [cuesById, runtime]);
+  const runCue = useCallback(async (cueId: Id) => {
+    if (admitLive({ type: 'cue.run', cueId })) await startCue(cueId);
+  }, [startCue]);
 
   // Manual run: no trigger context, so scope resolution falls back to global
   // for any automation scoped narrower than that (see resolveAutomationScope).
-  const runAutomation = useCallback(async (automationId: Id) => {
+  const startAutomation = useCallback(async (automationId: Id) => {
     const latest = latestRef.current;
     const automation = latest.automations.find((entry) => entry.id === automationId);
     if (!automation) return;
@@ -172,13 +233,16 @@ export function AutomationProvider({ children, observability }: {
     const latestCuesById = new Map(latest.cues.map((cue) => [cue.id, cue]));
     await runtime.startAutomationRun(automation, (cueId) => latestCuesById.get(cueId), scopeContext);
   }, [resolveItemRef, runtime]);
+  const runAutomation = useCallback(async (automationId: Id) => {
+    if (admitLive({ type: 'automation.run', automationId })) await startAutomation(automationId);
+  }, [startAutomation]);
 
   const stopAutomation = useCallback((automationId: Id, action: LifecycleAction) => {
-    runtime.applyLifecycle(action, automationId, null);
+    if (admitLive({ type: 'automation.stop', automationId, action })) runtime.applyLifecycle(action, automationId, null);
   }, [runtime]);
 
   const cancelActiveAutomations = useCallback(() => {
-    runtime.applyLifecycle('cancel', '*', null);
+    if (admitLive({ type: 'automation.cancelAll' })) runtime.applyLifecycle('cancel', '*', null);
   }, [runtime]);
 
   const ensureCue = useCallback(async (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }, history?: HistoryOptions) => {
@@ -197,10 +261,9 @@ export function AutomationProvider({ children, observability }: {
 
     const promise = (async () => {
       try {
-        const previousIds = new Set(cuesRef.current.map((cue) => cue.id));
-        const nextSnapshot = await mutatePatch(() => castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }), history);
-        const created = nextSnapshot.cues.find((cue) => !previousIds.has(cue.id));
-        if (!created) throw new Error('Cue creation succeeded but no new cue appeared in the snapshot');
+        const { upserts } = await commitPatch(mutatePatch, () => castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }), history);
+        const created = upserts.cues?.[0];
+        if (!created) throw new Error('Cue creation succeeded but returned no cue');
         return created;
       } finally {
         inFlightCuesRef.current.delete(dedupKey);
@@ -211,18 +274,17 @@ export function AutomationProvider({ children, observability }: {
   }, [mutatePatch]);
 
   const createAutomation = useCallback(async () => {
-    const previousIds = new Set(automations.map((automation) => automation.id));
-    const nextSnapshot = await runOperation('Creating automation...', () => mutatePatch(() => castApi.createAutomation({
+    const { upserts } = await runOperation('Creating automation...', () => commitPatch(mutatePatch, () => castApi.createAutomation({
       name: 'Untitled automation',
       description: '',
       steps: [],
     })));
-    const created = nextSnapshot.automations.find((automation) => !previousIds.has(automation.id));
-    if (!created) throw new Error('Automation creation succeeded but no new automation appeared in the snapshot');
+    const created = upserts.automations?.[0];
+    if (!created) throw new Error('Automation creation succeeded but returned no automation');
     setCurrentAutomationId(created.id);
     setStatusText(`Created automation: ${created.name}`);
     return created;
-  }, [automations, mutatePatch, runOperation, setStatusText]);
+  }, [mutatePatch, runOperation, setStatusText]);
 
   const updateAutomationFields = useCallback(async (id: Id, fields: {
     name?: string;
@@ -249,8 +311,7 @@ export function AutomationProvider({ children, observability }: {
   const duplicateAutomation = useCallback(async (id: Id) => {
     const source = automationsById.get(id);
     if (!source) return null;
-    const previousIds = new Set(automations.map((automation) => automation.id));
-    const nextSnapshot = await mutatePatch(() => castApi.createAutomation({
+    const { upserts } = await commitPatch(mutatePatch, () => castApi.createAutomation({
       name: `${source.name} copy`,
       description: source.description,
       scopeLevel: source.scopeLevel,
@@ -259,11 +320,11 @@ export function AutomationProvider({ children, observability }: {
       loopCount: source.loopCount,
       steps: copySteps(source.steps),
     }));
-    const created = nextSnapshot.automations.find((automation) => !previousIds.has(automation.id));
+    const created = upserts.automations?.[0];
     if (!created) return null;
     setStatusText(`Duplicated automation: ${created.name}`);
     return created;
-  }, [automations, automationsById, mutatePatch, setStatusText]);
+  }, [automationsById, mutatePatch, setStatusText]);
 
   const setAutomationSteps = useCallback(async (automationId: Id, steps: AutomationStep[], history?: HistoryOptions) => {
     requireEditableAutomation(automationId);
@@ -314,14 +375,25 @@ export function AutomationProvider({ children, observability }: {
     });
   }, [triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
 
+  // The host runs every automation. A session client only keeps its runtime told
+  // which slide is live, without triggers, so a takeover starts from the truth.
+  const follows = useFollowsHost();
+  const sessionResolved = useSessionStore((state) => state.resolved);
+  useLayoutEffect(() => {
+    if (!follows) return undefined;
+    runtime.applyLifecycle('cancel', '*', null);
+    progress.mirror([]);
+    return () => progress.mirror(null);
+  }, [follows, progress, runtime]);
+
   const setLiveSlide = useCallback((slideId: Id | null) => {
     runtime.setLiveSlide(slideId, {
-      triggerBindings,
+      triggerBindings: follows ? [] : triggerBindings,
       resolveCue: (cueId) => cuesById.get(cueId),
       resolveAutomation: (automationId) => automationsById.get(automationId),
       resolveItemRef,
     });
-  }, [triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
+  }, [follows, triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
 
   // Preparatory events handle Exit before output is armed. Observing output
   // also covers unarming, deletion, and configuration changes.
@@ -330,6 +402,7 @@ export function AutomationProvider({ children, observability }: {
   }, [liveSlide?.id, setLiveSlide]);
 
   useEffect(() => {
+    if (follows) return undefined;
     function handleLiveSlide(event: Event) {
       setLiveSlide((event as CustomEvent<AutomationLiveSlideEventDetail>).detail.slideId);
     }
@@ -343,17 +416,42 @@ export function AutomationProvider({ children, observability }: {
       window.removeEventListener(AUTOMATION_TRIGGER_EVENT, handleTrigger);
       window.removeEventListener(AUTOMATION_LIVE_SLIDE_EVENT, handleLiveSlide);
     };
-  }, [fireTrigger, setLiveSlide]);
+  }, [fireTrigger, follows, setLiveSlide]);
 
   // Fire startup triggers once after the snapshot has loaded. The ref guard
   // makes this a one-shot per app session even if bindings change later.
   const startupFiredRef = useRef(false);
   useEffect(() => {
     if (startupFiredRef.current) return;
-    if (isLoading) return;
+    if (isLoading || !sessionResolved) return;
     startupFiredRef.current = true;
-    fireTrigger('app.startup', null);
-  }, [isLoading, fireTrigger]);
+    // A window that opens during a session was reloaded. The show itself started long ago.
+    if (!follows && getSession().phase !== 'active') fireTrigger('app.startup', null);
+  }, [isLoading, fireTrigger, follows, sessionResolved]);
+
+  useLivePort('automation', useMemo<LivePort>(() => ({
+    read: () => ({
+      automationRuns: automations.flatMap(({ id }) => progress.get(id) ?? []),
+    }),
+    apply(state, toLocal) {
+      progress.mirror(state.automationRuns.map((run) => toLocalRun(run, toLocal)));
+    },
+    perform(intent) {
+      switch (intent.type) {
+        case 'automation.run':
+          if (!automationsById.has(intent.automationId)) return performRefused('That automation is no longer in the project');
+          void startAutomation(intent.automationId);
+          return PERFORMED;
+        case 'automation.stop': runtime.applyLifecycle(intent.action, intent.automationId, null); return PERFORMED;
+        case 'automation.cancelAll': runtime.applyLifecycle('cancel', '*', null); return PERFORMED;
+        case 'cue.run':
+          if (!cuesById.has(intent.cueId)) return performRefused('That cue is no longer in the project');
+          void startCue(intent.cueId);
+          return PERFORMED;
+        default: return undefined;
+      }
+    },
+  }), [automations, automationsById, cuesById, progress, runtime, startAutomation, startCue]));
 
   const value = useMemo<AutomationContextValue>(() => ({
     state: { cues, automations, bindings: triggerBindings, isLoading, currentAutomationId },

@@ -4,13 +4,16 @@ import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
 import { addNdiAudioElement, removeNdiAudioElement } from '../../runtime/ndi-audio-capture';
 import { resolveAdjacentAssetRequiringCurrent } from '@lumacast/playback';
-import type { AudioValue } from './playback-types';
+import type { AudioValue, HostTransportControls } from './playback-types';
+import { useHostTransport } from './follow-host-transport';
+import { followsHost } from '../session/session-store';
+import { notifyLiveChange } from '../session/live-ports';
 
 /** The shared <audio> element: intent state in, element calls out. */
 export function useAudioPlayback({ mediaAssets, setStatusText }: {
   mediaAssets: readonly MediaAsset[];
   setStatusText: (text: string) => void;
-}): AudioValue {
+}): AudioValue & { host: HostTransportControls } {
   // ── Audio playback ──
   //
   // State-as-source-of-truth model:
@@ -34,6 +37,13 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
   }, []);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  /** A finished track shows 0:00 although its element rests at the end. Other machines must be told what is shown. */
+  const rewoundRef = useRef(false);
+
+  // In a session, only the host is heard. A client plays the same file silently.
+  const {
+    follows, transport: hostTransport, receive: receiveHostTransport, catchUp, forget: forgetHostPosition, readOwed,
+  } = useHostTransport(currentAudioAssetId, () => setRequestedPlay(false));
 
   const currentAudioAsset = useMemo(() => {
     if (!currentAudioAssetId) return null;
@@ -56,18 +66,26 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     audioEl.crossOrigin = 'anonymous';
     audioElementRef.current = audioEl;
 
-    function handleTimeUpdate() { setCurrentTime(audioEl.currentTime); }
+    function handleTimeUpdate() {
+      rewoundRef.current = false;
+      setCurrentTime(audioEl.currentTime);
+    }
     function handleDurationChange() {
       setDuration(Number.isFinite(audioEl.duration) ? audioEl.duration : 0);
     }
+    function handleLoadedMetadata() { catchUp(audioEl); }
     function handleEnded() {
+      if (followsHost()) return;
       // Browser handles native looping when `audioEl.loop` is true, so we
       // only see 'ended' for natural finishes.
       setRequestedPlay(false);
+      rewoundRef.current = true;
       setCurrentTime(0);
     }
     function handleError() {
       console.error('[Audio] Element error:', audioEl.error);
+      if (followsHost()) return;
+      forgetHostPosition();
       setRequestedPlay(false);
     }
 
@@ -75,6 +93,8 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     audioEl.addEventListener('durationchange', handleDurationChange);
     audioEl.addEventListener('ended', handleEnded);
     audioEl.addEventListener('error', handleError);
+    audioEl.addEventListener('loadedmetadata', handleLoadedMetadata);
+    for (const type of ['playing', 'pause', 'seeked']) audioEl.addEventListener(type, notifyLiveChange);
     addNdiAudioElement(audioEl);
 
     return () => {
@@ -82,13 +102,15 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
       audioEl.removeEventListener('durationchange', handleDurationChange);
       audioEl.removeEventListener('ended', handleEnded);
       audioEl.removeEventListener('error', handleError);
+      audioEl.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      for (const type of ['playing', 'pause', 'seeked']) audioEl.removeEventListener(type, notifyLiveChange);
       removeNdiAudioElement(audioEl);
       audioEl.pause();
       audioEl.removeAttribute('src');
       audioEl.load();
       audioElementRef.current = null;
     };
-  }, []);
+  }, [catchUp, forgetHostPosition]);
 
   // Preserve playback across snapshot refreshes, while reloading a replaced
   // source even when the asset keeps its id.
@@ -136,7 +158,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
         // will run its own play() — so don't unilaterally clear requestedPlay.
         if (error instanceof DOMException && error.name === 'AbortError') return;
         console.error('[Audio] Play failed:', error);
-        setRequestedPlay(false);
+        if (!followsHost()) setRequestedPlay(false);
       });
       return () => { currentRequest = false; };
     } else if (!requestedPlay && !audioEl.paused) {
@@ -153,22 +175,39 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
   useEffect(() => {
     const audioEl = audioElementRef.current;
     if (!audioEl) return;
-    audioEl.muted = audioMuted;
-  }, [audioMuted]);
+    audioEl.muted = audioMuted || follows;
+  }, [audioMuted, follows]);
 
   useEffect(() => {
     if (audioElementRef.current) audioElementRef.current.volume = audioVolume;
   }, [audioVolume]);
 
+  useEffect(() => {
+    const audioEl = audioElementRef.current;
+    if (audioEl && currentAudioSrc !== null) catchUp(audioEl);
+  }, [catchUp, currentAudioSrc, follows, hostTransport]);
+
+  // Becoming the host: this element now decides, so settle whatever it could
+  // not act on while it followed.
+  const followedRef = useRef(follows);
+  useEffect(() => {
+    const tookOver = followedRef.current && !follows;
+    followedRef.current = follows;
+    const audioEl = audioElementRef.current;
+    if (!tookOver || !audioEl || !requestedPlay || !audioEl.paused) return;
+    if (audioEl.ended) setRequestedPlay(false);
+    else void audioEl.play().catch(() => setRequestedPlay(false));
+  }, [follows, requestedPlay]);
+
   // Cleanup-only: if the currently armed asset disappears from the project
   // (deleted, filtered out, etc.), null out our state. The src-sync effect
   // above will then tear the source off the element on the next render.
   useEffect(() => {
-    if (!currentAudioAssetId) return;
+    if (!currentAudioAssetId || follows) return;
     if (audioAssets.some((asset) => asset.id === currentAudioAssetId)) return;
     setCurrentAudioAssetId(null);
     setRequestedPlay(false);
-  }, [audioAssets, currentAudioAssetId]);
+  }, [audioAssets, currentAudioAssetId, follows]);
 
   // ── Public actions ─────────────────────────────────────────────
   // Each action only updates state. The effects above translate intent into
@@ -227,9 +266,11 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     if (!audioEl) return;
     const max = Number.isFinite(audioEl.duration) ? audioEl.duration : time;
     const safe = Number.isFinite(time) ? Math.min(Math.max(time, 0), max) : 0;
+    forgetHostPosition();
+    rewoundRef.current = false;
     audioEl.currentTime = safe;
     setCurrentTime(safe);
-  }, []);
+  }, [forgetHostPosition]);
 
   const clearAudio = useCallback(() => {
     setCurrentAudioAssetId(null);
@@ -273,6 +314,22 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     togglePlayback,
   }), [armAudio, audioAssets, audioMuted, audioVolume, changeAudioVolume, clearAudio, currentAudioAsset, currentTime, duration, getCurrentTime, isPlaybackRunning, isPlaying, loopEnabled, pauseAudio, playAudio, playNext, playPrevious, seekTo, selectAudio, toggleAudioMuted, toggleLoop, togglePlayback]);
 
+  const host = useMemo<HostTransportControls>(() => ({
+    setLoop: setLoopEnabled,
+    setMuted: setAudioMuted,
+    read: () => ({
+      assetId: currentAudioAssetId, playing: requestedPlay, loop: loopEnabled, muted: audioMuted, volume: audioVolume,
+      ...(readOwed() || { positionSeconds: rewoundRef.current ? 0 : getCurrentTime(), sampledAtMs: Date.now() }),
+    }),
+    apply: (state) => {
+      setCurrentAudioAssetId(state.assetId);
+      setRequestedPlay(state.playing);
+      setLoopEnabled(state.loop);
+      setAudioMuted(state.muted);
+      setAudioVolume(state.volume);
+      receiveHostTransport(state);
+    },
+  }), [audioMuted, audioVolume, currentAudioAssetId, getCurrentTime, loopEnabled, readOwed, receiveHostTransport, requestedPlay]);
 
-  return audio;
+  return useMemo(() => ({ ...audio, host }), [audio, host]);
 }

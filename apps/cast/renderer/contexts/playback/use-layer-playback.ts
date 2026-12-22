@@ -5,6 +5,15 @@ import type { MediaAsset, Overlay } from '@lumacast/composition';
 import { activateOverlayPlayback, advanceOverlayPlayback, clearAllOverlayPlayback, clearOverlayPlayback, collapseOverlayPlaybackToSingle, getNextOverlayPlaybackDelay, resolveLayerClearPlan, resolveMediaLayerTarget, type OverlayPlaybackMode, type PresentationLayerKey } from '@lumacast/playback';
 import type { ActiveOverlayLayer, ActiveOverlayPlayback, LayersValue, PresentationLayerActionsValue, PresentationMediaLayerValue, PresentationOverlayLayerValue } from './playback-types';
 import type { ObservabilityPort } from '../observability-port';
+import type { SessionLiveState } from '@lumacast/protocol';
+import { followsHost, useFollowsHost } from '../session/session-store';
+
+/** Whether a fade has more to draw. A client never moves an overlay to its next state itself. */
+const isFading = ({ state, opacityMultiplier }: OverlayPlaybackSnapshot['renderLayers'][number]): boolean => (
+  (state === 'entering' && opacityMultiplier < 1) || (state === 'exiting' && opacityMultiplier > 0)
+);
+
+type LayerLiveState = Pick<SessionLiveState, 'contentVisible' | 'mediaAssetId' | 'overlayMode' | 'overlays'>;
 
 export interface LayerPlaybackInputs {
   setStatusText: (text: string) => void;
@@ -18,6 +27,8 @@ export interface LayerPlaybackInputs {
 
 /** Presentation layers: media/video layer assets, overlays, content-layer visibility. */
 export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, outputArmVersion, clearOutputItem, mediaAssetsById, overlaysById }: LayerPlaybackInputs) {
+  // A session client shows the host's layers. Nothing here may change them by itself.
+  const follows = useFollowsHost();
   const [mediaLayerAssetId, setMediaLayerAssetId] = useState<Id | null>(null);
   const [videoLayerAssetId, setVideoLayerAssetId] = useState<Id | null>(null);
   const [contentLayerVisible, setContentLayerVisible] = useState(true);
@@ -33,33 +44,44 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
   const activeOverlayLayers = overlayPlayback.renderLayers;
 
   useEffect(() => {
-    if (!currentOutputItemRef) return;
+    // Read, not a dependency: taking over must not reveal content the host had hidden.
+    if (!currentOutputItemRef || followsHost()) return;
     setContentLayerVisible(true);
   }, [currentOutputItemRef, outputArmVersion]);
 
   useEffect(() => {
+    if (follows) return;
     const hasMedia = mediaLayerAssetId ? mediaAssetsById.has(mediaLayerAssetId) : false;
     if (!hasMedia) setMediaLayerAssetId(null);
-  }, [mediaAssetsById, mediaLayerAssetId]);
+  }, [follows, mediaAssetsById, mediaLayerAssetId]);
 
   useEffect(() => {
+    if (follows) return;
     const hasVideo = videoLayerAssetId ? mediaAssetsById.has(videoLayerAssetId) : false;
     if (!hasVideo) setVideoLayerAssetId(null);
-  }, [mediaAssetsById, videoLayerAssetId]);
+  }, [follows, mediaAssetsById, videoLayerAssetId]);
+
+  // Fades still animate on a client. Only the host decides that one has ended.
+  const advanceEntries = useCallback((entries: OverlayPlaybackSnapshot['entries'], now: number) => (
+    follows ? entries : advanceOverlayPlayback(entries, overlaysById, now)
+  ), [follows, overlaysById]);
 
   const stepOverlayPlayback = useCallback((now: number) => {
     setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
       current,
-      advanceOverlayPlayback(current.entries, overlaysById, now),
+      advanceEntries(current.entries, now),
       overlaysById,
       now,
     ));
-  }, [overlaysById]);
+  }, [advanceEntries, overlaysById]);
 
   useEffect(() => {
     let cancelScheduled = () => {};
     function schedule() {
-      const delay = getNextOverlayPlaybackDelay(overlayEntriesRef.current, overlaysById, Date.now());
+      // On a client only fades are drawn. Auto-clear is the host's to decide, however long it takes to say so.
+      const delay = follows
+        ? (activeOverlayLayers.some(isFading) ? 33 : null)
+        : getNextOverlayPlaybackDelay(overlayEntriesRef.current, overlaysById, Date.now());
       if (delay == null) return;
       function step() {
         stepOverlayPlayback(Date.now());
@@ -77,17 +99,11 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
     }
     schedule();
     return () => { cancelScheduled(); };
-  }, [activeOverlayLayers, overlaysById, stepOverlayPlayback]);
+  }, [activeOverlayLayers, follows, overlaysById, stepOverlayPlayback]);
 
   useEffect(() => {
-    const now = Date.now();
-    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
-      current,
-      advanceOverlayPlayback(current.entries, overlaysById, now),
-      overlaysById,
-      now,
-    ));
-  }, [overlaysById]);
+    stepOverlayPlayback(Date.now());
+  }, [stepOverlayPlayback]);
 
   const mediaLayerAsset = useMemo(() => {
     if (!mediaLayerAssetId) return null;
@@ -278,8 +294,19 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
     clearAllLayers,
   }), [clearAllLayers, clearLayer, showContentLayer]);
 
+  const readLive = useCallback((): LayerLiveState => ({
+    contentVisible: contentLayerVisible, mediaAssetId: mediaLayerAssetId, overlayMode, overlays: overlayPlayback.entries,
+  }), [contentLayerVisible, mediaLayerAssetId, overlayMode, overlayPlayback.entries]);
+
+  const applyLive = useCallback((state: LayerLiveState) => {
+    setContentLayerVisible(state.contentVisible);
+    setMediaLayerAssetId(state.mediaAssetId);
+    setOverlayModeState(state.overlayMode);
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(current, state.overlays, overlaysById, Date.now()));
+  }, [overlaysById]);
 
   return {
+    readLive, applyLive,
     layers, mediaLayer, overlayLayer, layerActions,
     contentLayerVisible, mediaLayerAsset, videoLayerAsset, activeOverlays, activeOverlayPlayback,
     setVideoLayerAssetId,

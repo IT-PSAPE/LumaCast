@@ -93,11 +93,12 @@ export type RetainSceneVideoAudio = (
   onCaptureDisconnected: () => void,
 ) => SceneVideoAudioLease;
 
-function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish, retainAudioElement }: {
+function VideoSessionOwner({ session, surface, claimKey, audible, silent, clock, publish, retainAudioElement }: {
   session: SceneVideoSession;
   surface: 'show' | 'ndi-show';
   claimKey: string;
   audible: boolean;
+  silent: boolean;
   clock?: NdiGpuAuthoredVideoClock;
   publish: PublishMedia;
   retainAudioElement?: RetainSceneVideoAudio;
@@ -171,7 +172,8 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
     // Program visibility controls only the speaker monitor while its source is
     // connected to the capture bus. Before that async connection succeeds (or
     // if Web Audio is unavailable), retain native local muting behavior.
-    video.muted = muted || (!audible && !audioCaptureConnected);
+    // `silent` mutes the element itself, so the capture bus hears nothing either.
+    video.muted = muted || silent || (!audible && !audioCaptureConnected);
     const matchingClock = clock?.key === key && clock.src === session.src ? clock : null;
     video.loop = matchingClock?.loop ?? loop;
     video.playbackRate = matchingClock?.playbackRate ?? playbackRate;
@@ -250,16 +252,19 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
       playRequestedVideo.current = video;
       void video.play().catch(() => undefined);
     }
-  }, [audioCaptureConnected, audible, autoplay, clock, key, loop, metadataRevision, muted, playbackRate, session.src, video]);
+  }, [audioCaptureConnected, audible, autoplay, clock, key, loop, metadataRevision, muted, playbackRate, session.src, silent, video]);
 
   return null;
 }
 
 /** Keep decoder ownership above its paint surface and key it independently of slide and element IDs. */
-export function SceneVideoPlayback({ scene, surface, audible, authoredVideoClocks, children, retainAudioElement }: {
+export function SceneVideoPlayback({ scene, surface, audible, silent = false, authoredVideoClocks, children, retainAudioElement }: {
   scene: RenderScene;
   surface: 'show' | 'ndi-show';
+  /** Whether the local speakers play it. The capture bus hears it either way. */
   audible: boolean;
+  /** Nobody hears it: neither the speakers nor the capture bus. */
+  silent?: boolean;
   authoredVideoClocks?: readonly NdiGpuAuthoredVideoClock[];
   children: ReactNode;
   retainAudioElement?: RetainSceneVideoAudio;
@@ -296,6 +301,7 @@ export function SceneVideoPlayback({ scene, surface, audible, authoredVideoClock
         ? buildVideoNodeClaimKey(surface, session.node.element.id)
         : buildVideoBackgroundClaimKey(surface, scene.slide.id)}
       audible={audible}
+      silent={silent}
       clock={clocksByKey.get(session.key)}
       publish={publish}
       retainAudioElement={retainAudioElement}
