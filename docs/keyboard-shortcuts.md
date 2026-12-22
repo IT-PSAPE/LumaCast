@@ -52,7 +52,7 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | Slide selection | Mod+A select all · Mod+D duplicate · Delete / Backspace request deletion |
 | Bins | Mod+F search where available · Mod+I import into Images, Videos or Audio |
 | Audio or video transport | Space play/pause · ← / → seek 5 seconds · L loop · U mute |
-| Audio bin or transport | M add a marker while playing or paused |
+| Audio and video bins and transports | M add a marker while playing or paused |
 | Timer row | Space start/pause, except for countdowns to a clock time |
 
 **Files in Show and Cast editors** — Mod+O reviews a LumaCast file. Mod+N creates a presentation. Use Mod+Shift with L for a lyric, P for a playlist, S for a separator or N for a slide. Mod+E exports the current item or Deck selection. Mod+Shift+E opens workspace export.

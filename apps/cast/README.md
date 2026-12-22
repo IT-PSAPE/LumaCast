@@ -42,6 +42,14 @@ Program. Left and Right advance Program while you are on the live slide.
 Browsing another slide leaves Program alone. Reordering keeps the same slide
 live. Removing the live slide clears that selection until you take another.
 
+In **Audio** or **Videos**, use **Add marker** or **M** at each cue. Choose
+**More → Sync slides with**, pick a lyric or presentation, then press **Sync**.
+Click a marker to change its time or slide. **Detach** keeps the markers.
+
+Playback opens the linked deck in Show and follows the live slide without
+changing playlists. If two synced clips play, the last one started leads.
+Taking a slide manually or clearing Program pauses sync until you press **Sync** again.
+
 A LumaCast file (.cst) carries presentations, lyrics, themes, overlays, stages
 and automations, with the slide triggers and cues they use. With Include media
 files on, it carries the media too. Playlists, devices and settings stay on the
