@@ -6,15 +6,16 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CallToolRequestSchema,
   CancelledNotificationSchema,
+  InitializeRequestSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
-  isInitializeRequest,
   isJSONRPCErrorResponse,
   isJSONRPCRequest,
   isJSONRPCResultResponse,
   type CallToolResult,
   type ImageContent,
+  type Implementation,
   type JSONRPCMessage,
   type ReadResourceResult,
   type RequestId,
@@ -22,14 +23,17 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import type {
+  McpAskAnswer,
   McpCallResult,
+  McpCallTarget,
   McpContent,
-  McpHostClient,
   McpHostCommand,
+  McpHostCredential,
   McpHostEvent,
   McpResourceSpec,
+  McpToolSpec,
 } from './mcp-host-protocol';
-import type { ActionToolDefinition } from '@lumacast/protocol';
+import { plainText } from './plain-text';
 
 /**
  * The MCP host: a utility process, forked by `McpService`
@@ -39,7 +43,8 @@ import type { ActionToolDefinition } from '@lumacast/protocol';
  * Every tool call and resource read a connected client makes is forwarded to
  * main as a `call` event over `process.parentPort` (mirroring
  * `persistence-host.ts`/`ndi-host.ts`) and answered by exactly one
- * `call-result` command.
+ * `call-result` command. When main needs the person's OK first, it has the
+ * host put the question to them in the calling app (MCP elicitation).
  *
  * Security happens entirely in `handleRequest`, before anything reaches the
  * SDK transport: Origin check (DNS rebinding), then path, then bearer auth.
@@ -52,7 +57,17 @@ if (!parentPort) {
 
 const HOST_NAME = 'lumacast';
 const HOST_VERSION = '1.0.0';
-const CLIENT_SEEN_THROTTLE_MS = 60_000;
+const APP_NAME_MAX_LENGTH = 60;
+
+/** A session with no open connection still counts as connected for this long after its last request. */
+const CONNECTED_GRACE_MS = 2 * 60_000;
+/** After this long with no open connection the app is taken to be gone. One that returns is told to start a new session. */
+const SESSION_IDLE_MS = 60 * 60_000;
+const SESSION_SWEEP_MS = 15_000;
+
+/** How long a person has to answer in their app; the SDK's own default would give up after a minute. */
+const ASK_TIMEOUT_MS = 10 * 60_000;
+const ASK_ANSWERS: Readonly<Record<string, McpAskAnswer>> = { 'Allow once': 'once', 'Always allow': 'always', Block: 'no' };
 
 export const MCP_REQUEST_LIMITS = {
   maxBytes: 4 * 1024 * 1024, // SDK default; scene/tool payloads can exceed Flux's photo requests.
@@ -64,8 +79,17 @@ export const MCP_REQUEST_LIMITS = {
 interface SessionEntry {
   server: Server;
   transport: StreamableHTTPServerTransport;
-  clientId: string;
+  credential: McpHostCredential;
   batches: Map<RequestId, ResponseBatch>;
+  /** Responses still being written, including the stream many clients hold open for server messages. */
+  openResponses: number;
+  lastActiveAt: number;
+  connected: boolean;
+}
+
+interface PendingCall {
+  resolve: (result: McpCallResult) => void;
+  ask: (message: string) => Promise<McpAskAnswer>;
 }
 
 interface ResponseBatch {
@@ -75,12 +99,12 @@ interface ResponseBatch {
 
 let httpServer: http.Server | null = null;
 let boundPort = 0;
-let currentClients: McpHostClient[] = [];
-let currentTools: ActionToolDefinition[] = [];
+let credentials: McpHostCredential[] = [];
+let currentTools: McpToolSpec[] = [];
 let currentResources: McpResourceSpec[] = [];
 const sessions = new Map<string, SessionEntry>();
-const pendingCalls = new Map<string, (result: McpCallResult) => void>();
-const lastClientSeenAt = new Map<string, number>();
+const pendingCalls = new Map<string, PendingCall>();
+let sweepTimer: NodeJS.Timeout | null = null;
 
 // ---------------------------------------------------------------------------
 // Token verification — deliberately re-implemented rather than imported from
@@ -103,15 +127,20 @@ function hashesMatch(a: string, b: string): boolean {
   return crypto.timingSafeEqual(left, right);
 }
 
-/** Every client is compared even after a match, so response time does not leak which position matched. */
-function verifyToken(token: string): McpHostClient | null {
+/** Every credential is compared even after a match, so response time does not leak which position matched. */
+function verifyToken(token: string): McpHostCredential | null {
   if (token.length === 0) return null;
   const candidate = hashToken(token);
-  let matched: McpHostClient | null = null;
-  for (const client of currentClients) {
-    if (hashesMatch(client.tokenHash, candidate)) matched = client;
+  let matched: McpHostCredential | null = null;
+  for (const credential of credentials) {
+    if (hashesMatch(credential.tokenHash, candidate)) matched = credential;
   }
   return matched;
+}
+
+/** Reading a body or opening a session takes time, and the token can be revoked meanwhile. */
+function isAccepted(credential: McpHostCredential): boolean {
+  return credentials.some((candidate) => candidate.tokenHash === credential.tokenHash);
 }
 
 function bearerTokenFromHeader(header: string | string[] | undefined): string {
@@ -134,12 +163,58 @@ function isAllowedOrigin(origin: string): boolean {
   return originPort === boundPort;
 }
 
-function noteClientSeen(clientId: string): void {
-  const last = lastClientSeenAt.get(clientId) ?? 0;
+// ---------------------------------------------------------------------------
+// Sessions
+// ---------------------------------------------------------------------------
+
+function setConnected(sessionId: string, session: SessionEntry, connected: boolean): void {
+  if (session.connected === connected) return;
+  session.connected = connected;
+  emit({ type: 'session-connected', sessionId, connected });
+}
+
+/** Counts a response as open until its connection ends, however it ends. */
+function trackResponse(sessionId: string, session: SessionEntry, res: http.ServerResponse): void {
+  session.lastActiveAt = Date.now();
+  setConnected(sessionId, session, true);
+  if (res.destroyed) return;
+  session.openResponses += 1;
+  res.once('close', () => {
+    session.openResponses -= 1;
+    session.lastActiveAt = Date.now();
+  });
+}
+
+function removeSession(sessionId: string): void {
+  if (sessions.delete(sessionId)) emit({ type: 'session-closed', sessionId });
+}
+
+/** Closing the transport also aborts the session's open calls, which cancels them in main. */
+async function closeSession(sessionId: string, session: SessionEntry): Promise<void> {
+  removeSession(sessionId);
+  try {
+    await session.transport.close();
+  } catch {
+    // Best-effort: the peer may already be gone.
+  }
+}
+
+function sweepSessions(): void {
   const now = Date.now();
-  if (now - last < CLIENT_SEEN_THROTTLE_MS) return;
-  lastClientSeenAt.set(clientId, now);
-  emit({ type: 'client-seen', clientId });
+  for (const [sessionId, session] of [...sessions]) {
+    if (session.openResponses > 0) continue;
+    const idleFor = now - session.lastActiveAt;
+    // Main closes a chat session itself when the chat is done with it.
+    if (idleFor >= SESSION_IDLE_MS && session.credential.kind === 'apps') void closeSession(sessionId, session);
+    else if (idleFor >= CONNECTED_GRACE_MS) setConnected(sessionId, session, false);
+  }
+}
+
+function setCredentials(next: McpHostCredential[]): void {
+  credentials = next;
+  for (const [sessionId, session] of [...sessions]) {
+    if (!isAccepted(session.credential)) void closeSession(sessionId, session);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -147,32 +222,35 @@ function noteClientSeen(clientId: string): void {
 // ---------------------------------------------------------------------------
 
 function cancelCall(requestId: string): void {
-  const resolve = pendingCalls.get(requestId);
-  if (!resolve) return;
+  const call = pendingCalls.get(requestId);
+  if (!call) return;
   pendingCalls.delete(requestId);
   emit({ type: 'cancel-call', requestId });
-  resolve({ ok: false, error: 'Cancelled' });
+  call.resolve({ ok: false, error: 'Cancelled' });
 }
 
-function sendCall(message: Extract<McpHostEvent, { type: 'call' }>, signal: AbortSignal): Promise<McpCallResult> {
+function sendCall(sessionId: string, target: McpCallTarget, signal: AbortSignal, ask: PendingCall['ask']): Promise<McpCallResult> {
   if (signal.aborted) return Promise.resolve({ ok: false, error: 'Cancelled' });
+  const requestId = crypto.randomUUID();
   return new Promise<McpCallResult>((resolve) => {
-    const onAbort = () => cancelCall(message.requestId);
-    pendingCalls.set(message.requestId, (result) => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(result);
+    const onAbort = () => cancelCall(requestId);
+    pendingCalls.set(requestId, {
+      ask,
+      resolve: (result) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
     });
     signal.addEventListener('abort', onAbort, { once: true });
-    emit(message);
+    emit({ type: 'call', requestId, sessionId, target });
   });
 }
 
-function callTool(clientId: string, actionId: string, params: unknown, signal: AbortSignal): Promise<McpCallResult> {
-  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'tool', actionId, params }, signal);
-}
-
-function readResource(clientId: string, uri: string, signal: AbortSignal): Promise<McpCallResult> {
-  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'resource', uri }, signal);
+async function answerAsk(requestId: string, message: string): Promise<void> {
+  const call = pendingCalls.get(requestId);
+  if (!call) return;
+  const answer = await call.ask(message);
+  if (pendingCalls.get(requestId) === call) emit({ type: 'ask-result', requestId, answer });
 }
 
 function toToolContent(content: McpContent): TextContent | ImageContent {
@@ -193,7 +271,7 @@ function toResourceContents(uri: string, content: McpContent[]): ReadResourceRes
 // Per-session MCP server
 // ---------------------------------------------------------------------------
 
-function createMcpServer(client: McpHostClient, calls: Map<RequestId, AbortController>): Server {
+function createMcpServer(sessionId: () => string, calls: Map<RequestId, AbortController>): Server {
   const server = new Server({ name: HOST_NAME, version: HOST_VERSION }, { capabilities: { tools: {}, resources: {} } });
 
   // Keep the SDK's signal live so the transport can release its request
@@ -208,18 +286,44 @@ function createMcpServer(client: McpHostClient, calls: Map<RequestId, AbortContr
     return call ? AbortSignal.any([signal, call.signal]) : signal;
   };
 
+  /**
+   * Asks the person in the calling app. The question travels on the call's own
+   * response stream (`relatedRequestId`), so it reaches clients that hold no
+   * other stream open, and it is withdrawn when the call is.
+   */
+  const askFor = (requestId: RequestId, signal: AbortSignal) => async (message: string): Promise<McpAskAnswer> => {
+    try {
+      const { action, content } = await server.elicitInput({
+        message,
+        requestedSchema: {
+          type: 'object',
+          properties: { answer: { type: 'string', title: 'Answer', enum: Object.keys(ASK_ANSWERS) } },
+          required: ['answer'],
+        },
+      }, { relatedRequestId: requestId, signal, timeout: ASK_TIMEOUT_MS });
+      const answer = action === 'accept' ? content?.answer : undefined;
+      return typeof answer === 'string' && Object.hasOwn(ASK_ANSWERS, answer) ? ASK_ANSWERS[answer]! : 'no';
+    } catch {
+      // Refused by the client, malformed, timed out or cancelled: not a yes.
+      return 'no';
+    }
+  };
+
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: currentTools.map(
       (tool): Tool => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema as unknown as Tool['inputSchema'],
+        annotations: tool.annotations,
       }),
     ),
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
-    const result = await callTool(client.id, request.params.name, request.params.arguments ?? {}, callSignal(extra.requestId, extra.signal));
+    const signal = callSignal(extra.requestId, extra.signal);
+    const target: McpCallTarget = { kind: 'tool', toolName: request.params.name, params: request.params.arguments ?? {} };
+    const result = await sendCall(sessionId(), target, signal, askFor(extra.requestId, signal));
     if (!result.ok) return { content: [{ type: 'text', text: result.error }], isError: true };
     return { content: result.content.map(toToolContent), isError: false };
   });
@@ -235,7 +339,8 @@ function createMcpServer(client: McpHostClient, calls: Map<RequestId, AbortContr
 
   server.setRequestHandler(ReadResourceRequestSchema, async (request, extra): Promise<ReadResourceResult> => {
     const uri = request.params.uri;
-    const result = await readResource(client.id, uri, callSignal(extra.requestId, extra.signal));
+    const signal = callSignal(extra.requestId, extra.signal);
+    const result = await sendCall(sessionId(), { kind: 'resource', uri }, signal, askFor(extra.requestId, signal));
     if (!result.ok) throw new Error(result.error);
     return { contents: toResourceContents(uri, result.content) };
   });
@@ -246,6 +351,15 @@ function createMcpServer(client: McpHostClient, calls: Map<RequestId, AbortContr
 // ---------------------------------------------------------------------------
 // HTTP request handling
 // ---------------------------------------------------------------------------
+
+function refuseToken(res: http.ServerResponse): void {
+  res.writeHead(401, { 'content-type': 'text/plain', 'WWW-Authenticate': 'Bearer' }).end('Unauthorized');
+}
+
+/** What an app calls itself, as it introduced itself in `initialize`. */
+function appNameOf(info: Implementation): string {
+  return plainText(info.title, APP_NAME_MAX_LENGTH) || plainText(info.name, APP_NAME_MAX_LENGTH) || 'Unknown app';
+}
 
 async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const origin = req.headers.origin;
@@ -261,18 +375,17 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
   }
 
   const token = bearerTokenFromHeader(req.headers.authorization);
-  const client = verifyToken(token);
-  if (!client) {
-    res.writeHead(401, { 'content-type': 'text/plain', 'WWW-Authenticate': 'Bearer' }).end('Unauthorized');
+  const credential = verifyToken(token);
+  if (!credential) {
+    refuseToken(res);
     return;
   }
-  noteClientSeen(client.id);
 
   const sessionHeader = req.headers['mcp-session-id'];
   const sessionId = Array.isArray(sessionHeader) ? sessionHeader[0] : sessionHeader;
   const existing = sessionId ? sessions.get(sessionId) : undefined;
 
-  if (sessionId !== undefined && (!existing || existing.clientId !== client.id)) {
+  if (sessionId !== undefined && (!existing || existing.credential.tokenHash !== credential.tokenHash)) {
     res.writeHead(404, { 'content-type': 'text/plain' }).end('Not Found');
     return;
   }
@@ -290,8 +403,13 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
       res.writeHead(error.status, { 'content-type': 'text/plain', connection: 'close' }).end(error.message);
       return;
     }
+    if (!isAccepted(credential)) {
+      refuseToken(res);
+      return;
+    }
   }
-  if (existing) {
+  if (existing && sessionId) {
+    trackResponse(sessionId, existing, res);
     const ids = Array.isArray(body) ? body.filter(isJSONRPCRequest).map((request) => request.id) : [];
     const batch: ResponseBatch | undefined = ids.length > 1
       ? { remaining: new Set(ids), cancelled: [] }
@@ -304,14 +422,17 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
     }
     return;
   }
-  if (!isInitializeRequest(body)) {
+  const initialize = InitializeRequestSchema.safeParse(body);
+  if (!initialize.success) {
     res.writeHead(400, { 'content-type': 'text/plain' }).end('Initialize a session first');
     return;
   }
 
+  const { clientInfo, capabilities } = initialize.data.params;
   const calls = new Map<RequestId, AbortController>();
   const batches = new Map<RequestId, ResponseBatch>();
-  const server = createMcpServer(client, calls);
+  // The server only needs the session id once a call arrives, after `initialize` set it.
+  const server = createMcpServer(() => transport.sessionId ?? '', calls);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => crypto.randomUUID(),
     maxRequestBodySize: MCP_REQUEST_LIMITS.maxBytes,
@@ -320,7 +441,7 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
   transport.onclose = () => {
     closed = true;
     calls.clear();
-    if (transport.sessionId) sessions.delete(transport.sessionId);
+    if (transport.sessionId) removeSession(transport.sessionId);
   };
   let retained = false;
   let aborted = false;
@@ -383,8 +504,17 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
     };
     if (aborted || res.destroyed) return;
     await transport.handleRequest(req, res, body);
-    if (transport.sessionId && !closed && !aborted && (!res.destroyed || res.writableFinished)) {
-      sessions.set(transport.sessionId, { server, transport, clientId: client.id, batches });
+    if (transport.sessionId && !closed && !aborted && isAccepted(credential) && (!res.destroyed || res.writableFinished)) {
+      sessions.set(transport.sessionId, {
+        server, transport, credential, batches, openResponses: 0, lastActiveAt: Date.now(), connected: true,
+      });
+      emit({
+        type: 'session-opened',
+        sessionId: transport.sessionId,
+        tokenHash: credential.tokenHash,
+        appName: appNameOf(clientInfo),
+        canAsk: capabilities.elicitation?.form !== undefined,
+      });
       retained = true;
     }
   } finally {
@@ -403,7 +533,7 @@ function emit(event: McpHostEvent): void {
 
 function startServer(command: Extract<McpHostCommand, { type: 'start' }>): void {
   if (httpServer) return; // already started; a second 'start' is a no-op.
-  currentClients = command.clients;
+  credentials = command.credentials;
   currentTools = command.tools;
   currentResources = command.resources;
 
@@ -417,6 +547,7 @@ function startServer(command: Extract<McpHostCommand, { type: 'start' }>): void 
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   httpServer = server;
+  sweepTimer ??= setInterval(sweepSessions, SESSION_SWEEP_MS);
 
   const tryListen = (port: number): void => {
     const onListenError = (error: NodeJS.ErrnoException): void => {
@@ -440,14 +571,9 @@ function startServer(command: Extract<McpHostCommand, { type: 'start' }>): void 
 }
 
 async function stopServer(): Promise<void> {
-  for (const session of sessions.values()) {
-    try {
-      await session.transport.close();
-    } catch {
-      // Best-effort: the peer may already be gone.
-    }
-  }
-  sessions.clear();
+  if (sweepTimer) clearInterval(sweepTimer);
+  sweepTimer = null;
+  for (const [sessionId, session] of [...sessions]) await closeSession(sessionId, session);
   for (const requestId of pendingCalls.keys()) cancelCall(requestId);
   const server = httpServer;
   httpServer = null;
@@ -463,17 +589,20 @@ parentPort.on('message', (event: { data: McpHostCommand }) => {
     case 'start':
       startServer(command);
       break;
-    case 'update-clients':
-      currentClients = command.clients;
+    case 'set-credentials':
+      setCredentials(command.credentials);
+      break;
+    case 'ask':
+      void answerAsk(command.requestId, command.message);
       break;
     case 'stop':
       void stopServer();
       break;
     case 'call-result': {
-      const resolve = pendingCalls.get(command.requestId);
-      if (!resolve) return;
+      const call = pendingCalls.get(command.requestId);
+      if (!call) return;
       pendingCalls.delete(command.requestId);
-      resolve(command.result);
+      call.resolve(command.result);
       break;
     }
   }

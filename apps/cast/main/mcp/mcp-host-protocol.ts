@@ -11,14 +11,24 @@ import type { ActionToolDefinition } from '@lumacast/protocol';
  * files, or config. Every tool call and resource read a connected MCP client
  * makes crosses back to main as a `call` event. Main answers with a
  * `call-result` carrying the same `requestId`, or receives a `cancel-call`
- * event when the client cancels or its session closes.
+ * event when the client cancels or its session closes. While a call is open,
+ * main can have the host ask the person in the calling app (`ask`), which is
+ * answered by one `ask-result` unless the call is cancelled first.
  */
 
-/** One MCP client record the host needs to authenticate and identify a caller. Never carries the raw bearer token — only its hash. */
-export interface McpHostClient {
-  id: string;
-  name: string;
+/**
+ * A bearer token the host accepts, by its hash only. `apps` is the one key
+ * outside apps share; `chat` is a token main made for a provider app it runs
+ * itself.
+ */
+export interface McpHostCredential {
+  kind: 'apps' | 'chat';
   tokenHash: string;
+}
+
+/** A tool as the host lists it, with the hints a client uses to tell reading from changing. */
+export interface McpToolSpec extends Pick<ActionToolDefinition, 'name' | 'description' | 'inputSchema'> {
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean };
 }
 
 /** A resource the host can list in `resources/list`. Parameterized resources (e.g. `lumacast://playlist/{id}`) are readable but deliberately not listed here — see `mcp-host.ts`. */
@@ -34,17 +44,25 @@ export type McpContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string /* base64 */; mimeType: string };
 
-/** What `McpService.handleCall` answers with; `error` is shown to the model/client verbatim, never a raw exception. */
+/** What a client asked for: a tool call, or a resource read. */
+export type McpCallTarget = { kind: 'tool'; toolName: string; params: unknown } | { kind: 'resource'; uri: string };
+
+/** What a call is answered with; `error` is shown to the model/client verbatim, never a raw exception. */
 export type McpCallResult = { ok: true; content: McpContent[] } | { ok: false; error: string };
+
+/** What the person chose in the calling app. Anything but a clear yes, including no answer, is `no`. */
+export type McpAskAnswer = 'once' | 'always' | 'no';
 
 // ---------------------------------------------------------------------------
 // Main -> host
 // ---------------------------------------------------------------------------
 
 export type McpHostCommand =
-  | { type: 'start'; port: number | null; clients: McpHostClient[]; tools: ActionToolDefinition[]; resources: McpResourceSpec[] }
-  | { type: 'update-clients'; clients: McpHostClient[] }
+  | { type: 'start'; port: number | null; credentials: McpHostCredential[]; tools: McpToolSpec[]; resources: McpResourceSpec[] }
+  /** Replaces the accepted tokens. Sessions opened with one that is gone close at once. */
+  | { type: 'set-credentials'; credentials: McpHostCredential[] }
   | { type: 'stop' }
+  | { type: 'ask'; requestId: string; message: string }
   | { type: 'call-result'; requestId: string; result: McpCallResult };
 
 // ---------------------------------------------------------------------------
@@ -54,7 +72,12 @@ export type McpHostCommand =
 export type McpHostEvent =
   | { type: 'ready'; port: number }
   | { type: 'error'; message: string }
-  | { type: 'client-seen'; clientId: string }
-  | { type: 'call'; requestId: string; clientId: string; kind: 'tool' | 'resource'; actionId?: string; params?: unknown; uri?: string }
+  /** `canAsk`: the client said it can put a question to the person. */
+  | { type: 'session-opened'; sessionId: string; tokenHash: string; appName: string; canAsk: boolean }
+  /** Whether the client still seems to be there. HTTP clients often vanish without closing their session. */
+  | { type: 'session-connected'; sessionId: string; connected: boolean }
+  | { type: 'session-closed'; sessionId: string }
+  | { type: 'call'; requestId: string; sessionId: string; target: McpCallTarget }
+  | { type: 'ask-result'; requestId: string; answer: McpAskAnswer }
   | { type: 'cancel-call'; requestId: string }
   | { type: 'stopped' };
