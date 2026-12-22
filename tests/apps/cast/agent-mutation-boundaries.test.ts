@@ -1,4 +1,5 @@
 import { decodeActionParams, SNAPSHOT_TABLE_KEYS, type AppSnapshot, type MainApi, type SnapshotPatch } from '@lumacast/protocol';
+import { createTestRepository } from '@lumacast/persistence-sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import { runAgentMutation } from '../../../apps/cast/renderer/application/agent/agent-mutation';
 import { changeRows } from '../../../apps/cast/renderer/application/agent/change-rows';
@@ -47,16 +48,35 @@ describe('agent mutation boundaries', () => {
       .toMatchObject({ ok: true, changed: { playlists: { deleted: ['old'] } } });
   });
 
-  it('keeps project contents and recovery paths local while publishing full snapshots', async () => {
+  it('publishes what the database really answers to an import, keeping its rows and file paths local', async () => {
+    const s = store();
+    const { repository, close, cleanup } = createTestRepository({ seed: false });
+    try {
+      const presentationId = repository.createPresentation('Welcome').upserts.presentations![0].id;
+      const manifest = repository.exportBundle({ itemIds: [presentationId], themeIds: [], overlayIds: [], stageIds: [], automationIds: [], includeMedia: false });
+      const answer = repository.finalizeImportBundle(manifest, {
+        decisions: [{ key: `presentation:${presentationId}`, action: 'keep-both' }], connections: [],
+      });
+      const pending = [{ key: 'media:/private/logo.png', kind: 'media' as const, name: 'logo.png', usedIn: ['Welcome'], mediaType: 'image' as const, cueIds: [], mediaAssetId: 'logo' }];
+      const result = await runAgentMutation(s.cast, 'project.importBundle', 'turn', async () => ({ ...answer, pending }));
+      expect(result).toEqual({
+        ok: true, counts: expect.objectContaining({ presentations: 2 }),
+        pending: [{ kind: 'media', name: 'logo.png', usedIn: ['Welcome'], cueIds: [], mediaAssetId: 'logo' }],
+      });
+      expect(JSON.stringify(result)).not.toContain('/private/');
+      expect(s.changes).toEqual([{ kind: 'patch', patch: answer.patch }]);
+    } finally { close(); cleanup(); }
+    await expect(runAgentMutation(s.cast, 'project.importBundle', null, async () => ({ invalid: true }))).rejects.toThrow();
+  });
+
+  it('keeps project contents and recovery paths local while publishing a recovery', async () => {
     const s = store();
     const imported = snapshot('Imported');
     const counts = Object.fromEntries(SNAPSHOT_TABLE_KEYS.map((key) => [key, key === 'playlists' ? 1 : 0]));
-    expect(await runAgentMutation(s.cast, 'project.importBundle', null, async () => imported)).toEqual({ ok: true, counts });
     expect(await runAgentMutation(s.cast, 'project.restoreBackup', 'batch', async () => ({
       snapshot: imported, retainedDatabasePath: '/private/recovery.sqlite',
     }))).toEqual({ ok: true, counts });
-    expect(s.changes).toEqual([{ kind: 'snapshot', snapshot: imported }, { kind: 'recovery', snapshot: imported }]);
-    await expect(runAgentMutation(s.cast, 'project.importBundle', null, async () => ({ invalid: true }))).rejects.toThrow();
+    expect(s.changes).toEqual([{ kind: 'recovery', snapshot: imported }]);
   });
 
   it('leaves history unchanged for null, ordinary results, and failed calls', async () => {

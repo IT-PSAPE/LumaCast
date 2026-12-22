@@ -148,7 +148,7 @@ function Header() {
   return (
     <div className="flex shrink-0 items-center gap-1 border-b border-primary py-2 pr-2 pl-3">
       {thread ? (
-        <RenameField
+        <RenameField inProject={false}
           ref={renameRef}
           value={thread.title}
           onValueChange={(next) => void actions.renameThread(thread.id, next)}

@@ -24,6 +24,7 @@ import type {
 } from '@lumacast/protocol';
 import { ACTION_RPC_BINDINGS, isSnapshotPatch } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
+import { holdProject } from '../../contexts/app-store';
 import { setOutputChannelEnabled } from '../../contexts/output-channels';
 import { useAssetEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useElements } from '../../contexts/canvas/canvas-context';
@@ -49,7 +50,7 @@ import {
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 type QueueItem =
-  | { kind: 'action'; request: AgentActionRequest }
+  | { kind: 'action'; request: AgentActionRequest; requireProject: () => void }
   | { kind: 'batch'; event: AgentBatchEvent };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,7 +166,7 @@ export function useAgentActionDispatcher(): void {
     }
   }, []);
 
-  const runAction = useCallback(async (request: AgentActionRequest): Promise<AgentActionResponse> => {
+  const runAction = useCallback(async (request: AgentActionRequest, requireProject: () => void): Promise<AgentActionResponse> => {
     const { requestId, actionId } = request;
     const lifecycle = lifecycleRef.current;
     const isCancelled = (id: string) => cancelledRef.current.has(id) || lifecycleRef.current !== lifecycle;
@@ -194,12 +195,16 @@ export function useAgentActionDispatcher(): void {
       }
 
       const params = paramsRecord(request.params);
+      // Asked for, and perhaps approved, with another project on screen.
+      const needsProject = metadata.risk !== 'read' && actionId !== 'clipboard.write' && actionId !== 'output.setEnabled';
+      if (needsProject) requireProject();
 
       if (metadata.site === 'main') {
         // Staged edits belong to the user and must be saved before the
         // agent's mutation enters the store queue.
         if (isMutation) await flushRef.current();
         if (isCancelled(requestId)) return cancelled;
+        if (needsProject) requireProject();
 
         // Agent-facing media references are asset ids; the RPC wants the
         // snapshot's masked src. Resolve them against the latest snapshot.
@@ -267,14 +272,14 @@ export function useAgentActionDispatcher(): void {
           continue;
         }
 
-        const { request } = item;
+        const { request, requireProject } = item;
         if (cancelledRef.current.has(request.requestId)) {
           await respond({ requestId: request.requestId, outcome: 'cancelled' });
           continue;
         }
 
         const lifecycle = lifecycleRef.current;
-        const response = await runAction(request);
+        const response = await runAction(request, requireProject);
         // Cancelled while it ran: report the cancellation, not the outcome —
         // main has already stopped waiting for this request.
         if (cancelledRef.current.has(request.requestId) || lifecycleRef.current !== lifecycle) {
@@ -299,7 +304,7 @@ export function useAgentActionDispatcher(): void {
         void respond({ requestId: request.requestId, outcome: 'cancelled' });
         return;
       }
-      queue.push({ kind: 'action', request });
+      queue.push({ kind: 'action', request, requireProject: holdProject() });
       void drain();
     });
 

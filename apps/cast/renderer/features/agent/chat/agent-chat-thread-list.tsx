@@ -86,7 +86,7 @@ function ThreadRow({ thread, withDay = false }: { thread: AgentThreadSummary; wi
   return (
     <ListRow selected={state.threadId === thread.id} onClick={handleClick} surfaceProps={{ className: 'py-2 pl-3' }}>
       <ListRow.Content>
-        <RenameField
+        <RenameField inProject={false}
           ref={renameRef}
           value={thread.title}
           onValueChange={(title) => void actions.renameThread(thread.id, title)}

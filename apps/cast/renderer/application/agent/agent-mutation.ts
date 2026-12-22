@@ -5,6 +5,7 @@ import {
   SNAPSHOT_TABLE_KEYS,
   type AgentChangeSummary,
   type AppSnapshot,
+  type BundleImportResult,
   type MainActionId,
   type SnapshotPatch,
 } from '@lumacast/protocol';
@@ -24,6 +25,10 @@ function summarizePatch(before: AppSnapshot, patch: SnapshotPatch): AgentChangeS
   return { ok: true, changed, ...(rows.length > 0 ? { rows } : {}) };
 }
 
+function countRows(snapshot: AppSnapshot): Record<string, number> {
+  return Object.fromEntries(SNAPSHOT_TABLE_KEYS.map((key) => [key, snapshot[key]?.length ?? 0]));
+}
+
 /**
  * Invoke main and publish its result in the same queue slot. The callback
  * resolves asset references against the snapshot at the head of that queue.
@@ -38,14 +43,23 @@ export function runAgentMutation(
     const result = await invoke(current);
     if (result == null) return { result: null };
 
-    if (actionId === 'project.importBundle' || actionId === 'project.restoreBackup') {
-      const recovery = actionId === 'project.restoreBackup';
-      const snapshot = decodeAppSnapshotShape(recovery && isRecord(result) ? result.snapshot : result, {
-        boundary: 'agent', operation: actionId, path: recovery ? 'snapshot' : '',
+    // The full project, media grants, file paths and local recovery path stay in Cast.
+    if (actionId === 'project.importBundle') {
+      const { snapshot, patch, pending } = result as BundleImportResult;
+      if (!isSnapshotPatch(patch)) throw new Error('The import did not say what it changed.');
+      return {
+        result: {
+          ok: true, counts: countRows(snapshot),
+          pending: pending.map(({ kind, name, usedIn, cueIds, mediaAssetId }) => ({ kind, name, usedIn, cueIds, mediaAssetId })),
+        },
+        change: { kind: 'patch', patch },
+      };
+    }
+    if (actionId === 'project.restoreBackup') {
+      const snapshot = decodeAppSnapshotShape(isRecord(result) ? result.snapshot : result, {
+        boundary: 'agent', operation: actionId, path: 'snapshot',
       });
-      // The full project, media grants and local recovery path stay in Cast.
-      const counts = Object.fromEntries(SNAPSHOT_TABLE_KEYS.map((key) => [key, snapshot[key]?.length ?? 0]));
-      return { result: { ok: true, counts }, change: { kind: recovery ? 'recovery' : 'snapshot', snapshot } };
+      return { result: { ok: true, counts: countRows(snapshot) }, change: { kind: 'recovery', snapshot } };
     }
 
     if (isRecord(result) && typeof result.itemId === 'string' && isSnapshotPatch(result.patch)) {

@@ -17,6 +17,7 @@ import type { AlignEdge, AlignTarget, DistributeAxis, SlideElement } from '@luma
 import { buildRichBodyFromRuns, readVisualPayload, richBodyFromPlainText } from '@lumacast/composition';
 import type { PresentationLayerKey } from '@lumacast/playback';
 import { CodecError, decodeActionParams, type RendererActionId, type RendererActionParams } from '@lumacast/protocol';
+import { admitLive, settleLive } from '../../contexts/session/session-store';
 import { SlideRenderError, renderContactSheet, renderSlideToImage } from '../../rendering/slide-render';
 import type { useCast } from '../../contexts/app-context';
 import type { useElements } from '../../contexts/canvas/canvas-context';
@@ -179,8 +180,8 @@ async function applyElementOrder(
   return { moved: [...selected] };
 }
 
-function clearLayer(contexts: RendererActionContexts, layer: PresentationLayerKey): { cleared: PresentationLayerKey } {
-  contexts.playback.layers.clearLayer(layer);
+async function clearLayer(contexts: RendererActionContexts, layer: PresentationLayerKey): Promise<{ cleared: PresentationLayerKey }> {
+  await settleLive(() => contexts.playback.layers.clearLayer(layer));
   return { cleared: layer };
 }
 
@@ -188,6 +189,8 @@ function clearLayer(contexts: RendererActionContexts, layer: PresentationLayerKe
 
 /**
  * Runs one renderer-site action and returns a small, model-readable result.
+ * Live actions go through `settleLive`: in a session they may be refused, or
+ * still be on their way to the host, and the agent must not be told they worked.
  * Results are deliberately terse — an id and an index, not a serialized slide —
  * because the whole point of the read RPCs is that an agent asks for state
  * explicitly rather than having every mutation echo it back.
@@ -205,7 +208,7 @@ export async function executeRendererAction(
     // --- Take / navigation ---
     case 'slide.take': {
       if (!slides.currentSlide) throw new InvalidActionParamsError('no slide is selected to take');
-      slides.takeSlide();
+      await settleLive(() => slides.takeSlide());
       return { slideId: slides.currentSlide.id, index: slides.currentSlideIndex };
     }
     case 'slide.activate':
@@ -216,15 +219,15 @@ export async function executeRendererAction(
       if (index >= slides.slides.length) {
         throw new InvalidActionParamsError(`index ${index} is out of range (${slides.slides.length} slides)`);
       }
-      slides.activateSlide(index);
+      await settleLive(() => slides.activateSlide(index));
       return describeSlideAt(contexts, index);
     }
     case 'slide.next': {
-      slides.goNext();
+      await settleLive(() => slides.goNext());
       return { index: Math.min(slides.currentSlideIndex + 1, slides.slides.length - 1) };
     }
     case 'slide.previous': {
-      slides.goPrev();
+      await settleLive(() => slides.goPrev());
       return { index: Math.max(slides.currentSlideIndex - 1, 0) };
     }
     case 'slide.select': {
@@ -266,28 +269,28 @@ export async function executeRendererAction(
     case 'overlay.activate': {
       const { overlayId } = params as Params<'overlay.activate'>;
       requireId(overlayId, 'overlayId');
-      layers.activateOverlay(overlayId);
+      await settleLive(() => layers.activateOverlay(overlayId));
       return { overlayId };
     }
     case 'overlay.clear': {
       const { overlayId } = params as Params<'overlay.clear'>;
       requireId(overlayId, 'overlayId');
-      layers.clearOverlay(overlayId);
+      await settleLive(() => layers.clearOverlay(overlayId));
       return { overlayId };
     }
     case 'overlay.clearAll': {
-      layers.clearAllOverlays();
+      await settleLive(() => layers.clearAllOverlays());
       return { cleared: 'overlays' };
     }
     case 'overlay.setMode': {
       const { mode } = params as Params<'overlay.setMode'>;
-      layers.setOverlayMode(mode);
+      await settleLive(() => layers.setOverlayMode(mode));
       return { mode };
     }
     case 'mediaLayer.set': {
       const { assetId } = params as Params<'mediaLayer.set'>;
       requireId(assetId, 'assetId');
-      layers.setMediaLayerAsset(assetId);
+      await settleLive(() => layers.setMediaLayerAsset(assetId));
       return { assetId };
     }
     case 'mediaLayer.clear':
@@ -295,8 +298,12 @@ export async function executeRendererAction(
     case 'layer.clearContent':
       return clearLayer(contexts, 'content');
     case 'layer.clearAll': {
-      audio.clearAudio();
-      layers.clearAllLayers();
+      // One request, so a session host clears everything or nothing.
+      await settleLive(() => {
+        if (!admitLive({ type: 'layer.clearAll' })) return;
+        audio.clearAudio();
+        layers.clearAllLayers();
+      });
       return { cleared: 'all' };
     }
 
@@ -304,45 +311,45 @@ export async function executeRendererAction(
     case 'video.arm': {
       const { assetId } = params as Params<'video.arm'>;
       requireId(assetId, 'assetId');
-      video.armVideo(assetId);
+      await settleLive(() => video.armVideo(assetId));
       return { assetId };
     }
     case 'video.clear': {
-      video.clearVideo();
+      await settleLive(() => video.clearVideo());
       return { assetId: null };
     }
     case 'video.play': {
-      video.play();
+      await settleLive(() => video.play());
       return { playing: true };
     }
     case 'video.pause': {
-      video.pause();
+      await settleLive(() => video.pause());
       return { playing: false };
     }
     case 'video.seek': {
       const seconds = requireSeconds((params as Params<'video.seek'>).seconds, 'seconds');
-      video.seekTo(seconds);
+      await settleLive(() => video.seekTo(seconds));
       return { seconds };
     }
     case 'video.setVolume': {
       const { volume } = params as Params<'video.setVolume'>;
-      video.setVolume(volume);
+      await settleLive(() => video.setVolume(volume));
       return { volume };
     }
     case 'video.toggleMute': {
-      video.toggleMuted();
+      await settleLive(() => video.toggleMuted());
       return { muted: !video.muted };
     }
     case 'video.toggleLoop': {
-      video.toggleLoop();
+      await settleLive(() => video.toggleLoop());
       return { loopEnabled: !video.loopEnabled };
     }
     case 'video.next': {
-      video.playNext();
+      await settleLive(() => video.playNext());
       return { moved: 'next' };
     }
     case 'video.previous': {
-      video.playPrevious();
+      await settleLive(() => video.playPrevious());
       return { moved: 'previous' };
     }
 
@@ -350,49 +357,49 @@ export async function executeRendererAction(
     case 'audio.arm': {
       const { assetId } = params as Params<'audio.arm'>;
       requireId(assetId, 'assetId');
-      audio.armAudio(assetId);
+      await settleLive(() => audio.armAudio(assetId));
       return { assetId };
     }
     case 'audio.clear': {
-      audio.clearAudio();
+      await settleLive(() => audio.clearAudio());
       return { assetId: null };
     }
     case 'audio.play': {
-      audio.play();
+      await settleLive(() => audio.play());
       return { playing: true };
     }
     case 'audio.pause': {
-      audio.pause();
+      await settleLive(() => audio.pause());
       return { playing: false };
     }
     case 'audio.seek': {
       const seconds = requireSeconds((params as Params<'audio.seek'>).seconds, 'seconds');
-      audio.seekTo(seconds);
+      await settleLive(() => audio.seekTo(seconds));
       return { seconds };
     }
     case 'audio.setVolume': {
       const { volume } = params as Params<'audio.setVolume'>;
-      audio.setVolume(volume);
+      await settleLive(() => audio.setVolume(volume));
       return { volume };
     }
     case 'audio.toggleMute': {
-      audio.toggleMuted();
+      await settleLive(() => audio.toggleMuted());
       return { muted: !audio.muted };
     }
     case 'audio.toggleLoop': {
-      audio.toggleLoop();
+      await settleLive(() => audio.toggleLoop());
       return { loopEnabled: !audio.loopEnabled };
     }
     case 'audio.next': {
-      audio.playNext();
+      await settleLive(() => audio.playNext());
       return { moved: 'next' };
     }
     case 'audio.previous': {
-      audio.playPrevious();
+      await settleLive(() => audio.playPrevious());
       return { moved: 'previous' };
     }
     case 'audioSync.resume': {
-      schedules.resumeSync();
+      await settleLive(() => schedules.resumeSync());
       return { suspended: false };
     }
 
@@ -400,11 +407,11 @@ export async function executeRendererAction(
     case 'stage.arm': {
       const { stageId } = params as Params<'stage.arm'>;
       requireId(stageId, 'stageId');
-      stage.setCurrentStageId(stageId);
+      await settleLive(() => stage.setCurrentStageId(stageId));
       return { stageId };
     }
     case 'stage.clear': {
-      stage.setCurrentStageId(null);
+      await settleLive(() => stage.setCurrentStageId(null));
       return { stageId: null };
     }
 
@@ -412,23 +419,23 @@ export async function executeRendererAction(
     case 'timer.start': {
       const { timerId } = params as Params<'timer.start'>;
       requireId(timerId, 'timerId');
-      contexts.timers.start(timerId);
+      await settleLive(() => contexts.timers.start(timerId));
       return { timerId };
     }
     case 'timer.stop': {
       const { timerId } = params as Params<'timer.stop'>;
       requireId(timerId, 'timerId');
-      contexts.timers.pause(timerId);
+      await settleLive(() => contexts.timers.pause(timerId));
       return { timerId };
     }
     case 'timer.reset': {
       const { timerId } = params as Params<'timer.reset'>;
       requireId(timerId, 'timerId');
-      contexts.timers.reset(timerId);
+      await settleLive(() => contexts.timers.reset(timerId));
       return { timerId };
     }
     case 'timer.resetAll': {
-      contexts.timers.resetAll();
+      await settleLive(() => contexts.timers.resetAll());
       return { reset: 'all' };
     }
 
@@ -441,20 +448,22 @@ export async function executeRendererAction(
       }
       // Runs can wait or loop indefinitely. Release the dispatcher so Cancel All
       // and subsequent actions can execute while the run continues.
-      void automation.actions.runAutomation(automationId).catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        cast.setStatusText(`Automation failed: ${message}`);
+      await settleLive(() => {
+        void automation.actions.runAutomation(automationId).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          cast.setStatusText(`Automation failed: ${message}`);
+        });
       });
       return { automationId };
     }
     case 'automation.cancelAll': {
-      automation.actions.cancelActiveAutomations();
+      await settleLive(() => automation.actions.cancelActiveAutomations());
       return { cancelled: true };
     }
     case 'cue.run': {
       const { cueId } = params as Params<'cue.run'>;
       requireId(cueId, 'cueId');
-      await automation.actions.runCue(cueId);
+      await settleLive(() => automation.actions.runCue(cueId));
       return { cueId };
     }
 
