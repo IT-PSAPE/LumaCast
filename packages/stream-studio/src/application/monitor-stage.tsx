@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { Button, Label, ResizeHandle, StatusDot, Tooltip } from '@lumacast/ui';
+import { Button, Label, PointContextMenu, ResizeHandle, StatusDot, Tooltip, usePointContextMenu } from '@lumacast/ui';
 import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
 import { CanvasComposition } from '../canvas/canvas-composition';
@@ -7,17 +7,26 @@ import { friendlyError } from '../shared/friendly-error';
 import { MONITOR_TONES } from '../shared/monitor-tones';
 import { fitPreviewSize, observeDevicePixelRatio, previewRenderScale } from '../canvas/preview-layout';
 import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
-import { outputRectFromCanvasRect } from '../canvas/output-scaling';
+import { fitCanvasToOutput, outputRectFromCanvasRect } from '../canvas/output-scaling';
 import { getSourceRuntimeId, type RuntimeProject } from '../source/source-runtime';
 import { ProgramSlot } from './program-host';
-import { getVisibleSourceIdsForScenes, type StreamScene } from '@lumacast/stream-model';
-import { canResizeSourceTree, isSourceTransformableInTree, visibleSelectedSourceRoots } from '../source/source-selection';
+import { getVisibleSourceIdsForScenes, type SourceTransform, type StreamScene } from '@lumacast/stream-model';
+import { DEFAULT_SOURCE_CROP } from '../shared/source-factory';
+import { movableSelection } from '../source/source-arrange';
+import { sourceSelectionBox, visibleSelectedSourceRoots } from '../source/source-selection';
+import { rotateHandleSide, transformWithoutCrop } from '../source/source-transform';
+import { buildCanvasMenuEntries } from './canvas-menu';
+import { CanvasCropPicture } from './canvas-crop-picture';
+import { CanvasTextEditor } from './canvas-text-editor';
 import { ProgramControls } from './program-controls';
-import { SelectionFrames } from './selection-frames';
+import { outputFrameStyle, SelectionFrames, type SelectionHandles } from './selection-frames';
 import { useWorkbenchContext } from './workbench-context';
 import { useMonitorSources } from './stream-studio-context';
 
-const STAGE_LABEL = (monitor: string, sceneName: string) => `${monitor} canvas, ${sceneName}. Arrow keys move the selected source, Alt plus Arrow keys resize it, Shift for 10 pixel steps.`;
+const STAGE_LABEL = (monitor: string, sceneName: string) => `${monitor} canvas, ${sceneName}. Page Up and Page Down select a source, Enter edits its text or crop. Arrow keys move the selection, Alt plus Arrow keys resize it, Shift for 10 pixel steps.`;
+
+/** How far the rotate handle stands from its box, in window pixels. Matches `--rotate-reach` in the styles. */
+const ROTATE_REACH = 24;
 
 /** Largest-first fit of the monitor stage: padding and label height are constants of its CSS. */
 export function monitorPreviewAvailableSize(stage: { clientWidth: number; clientHeight: number }, studioMode: boolean) {
@@ -37,8 +46,8 @@ interface MonitorModel {
   previewSize: { width: number; height: number };
   programSize: { width: number; height: number };
   previewCompositionScale: number;
-  stageSnapGuides: ReactNode;
-  selection: ReactNode;
+  /** Everything drawn over the canvas being edited: guides, outlines, handles and an open text or crop. */
+  editing: ReactNode;
   browserInteractionControl: ReactNode;
   interactionOverlay: (scene: RuntimeProject['scenes'][number]) => ReactNode;
 }
@@ -95,24 +104,18 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   // Interaction is scoped to one selected browser source in one workspace.
   useEffect(() => { setBrowserInteract(false); }, [sources.selectedSourceId, project.activeSceneId, workspace.activeCollectionId, workspace.activeProfileId]);
 
-  const selectedSourceFrames = visibleSelectedSourceRoots(activeScene.sources, sources.selectedSourceIds).map((source) => ({
-    source,
-    rect: outputRectFromCanvasRect(
-      // The outline shows where a dragged copy lands; the picture stays with the original until then.
-      { ...source.transform, x: source.transform.x + (sources.copyOffset?.x ?? 0), y: source.transform.y + (sources.copyOffset?.y ?? 0) },
-      { width: project.output.baseWidth, height: project.output.baseHeight },
-      { width: project.output.width, height: project.output.height },
-    ),
-  }));
-  const canResizeSelectedSource = sources.selectedSourceIds.length === 1
-    && selectedSourceFrames.length === 1
-    && isSourceTransformableInTree(activeScene.sources, selectedSourceFrames[0]!.source.id)
-    && canResizeSourceTree(selectedSourceFrames[0]!.source);
+  const canvasSize = { width: project.output.baseWidth, height: project.output.baseHeight };
+  const outputRect = (rect: { x: number; y: number; width: number; height: number }) => outputRectFromCanvasRect(rect, canvasSize, project.output);
+  // The outline shows where a dragged copy lands; the picture stays with the original until then.
+  const outlineRect = (transform: SourceTransform) => outputRect({
+    ...transform, x: transform.x + (sources.copyOffset?.x ?? 0), y: transform.y + (sources.copyOffset?.y ?? 0),
+  });
+  const selectedSourceFrames = visibleSelectedSourceRoots(activeScene.sources, sources.selectedSourceIds)
+    .map((source) => ({ source, rect: outlineRect(source.transform) }));
   const stageSnapGuides = sources.snapGuides.map((guide) => {
-    const rect = outputRectFromCanvasRect(guide.axis === 'x'
-      ? { x: guide.position, y: 0, width: 0, height: project.output.baseHeight }
-      : { x: 0, y: guide.position, width: project.output.baseWidth, height: 0 },
-    { width: project.output.baseWidth, height: project.output.baseHeight }, project.output);
+    const rect = outputRect(guide.axis === 'x'
+      ? { x: guide.position, y: 0, width: 0, height: canvasSize.height }
+      : { x: 0, y: guide.position, width: canvasSize.width, height: 0 });
     return <span key={`${guide.axis}:${guide.position}`} className={`source-snap-guide source-snap-guide--${guide.axis}`} aria-hidden="true"
       style={{ left: `${rect.x / project.output.width * 100}%`, top: `${rect.y / project.output.height * 100}%`,
         ...(guide.axis === 'x' ? { height: `${rect.height / project.output.height * 100}%` } : { width: `${rect.width / project.output.width * 100}%` }) }} />;
@@ -138,14 +141,54 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   const interactionOverlay = (scene: RuntimeProject['scenes'][number]) => browserInteract && !lockedReason && <BrowserInteractionOverlay scene={scene} output={project.output} selectedSourceId={browserInteractionSourceId}
     imageElements={imageElements} sendBrowserSourceInput={api.sendBrowserSourceInput} onExit={exitBrowserInteraction}
     onError={(error) => setActionError(`Browser interaction failed: ${friendlyError(error)}`)} />;
-  const selection = <SelectionFrames frames={selectedSourceFrames} output={project.output} canResize={canResizeSelectedSource} primarySourceId={sources.selectedSourceId} modifierLabel={monitor.modifierLabel} />;
 
-  const model: MonitorModel = { view: resolvedView, previewSize, programSize, previewCompositionScale, stageSnapGuides: <>{stageSnapGuides}</>, selection, browserInteractionControl, interactionOverlay };
+  const { canvasEdit, marquee, rotating } = sources;
+  const canvasStyle = (transform: SourceTransform) => outputFrameStyle(outputRect(transform), transform.rotation ?? 0, project.output);
+  const editingSize = resolvedView === 'program' ? programSize : previewSize;
+  const displayScale = fitCanvasToOutput(canvasSize, project.output).scale * editingSize.width / project.output.width;
+  const box = canvasEdit?.kind === 'text' ? null : sourceSelectionBox(activeScene.sources, sources.selectedSourceIds);
+  const onlySource = box?.sourceIds.length === 1 ? selectedSourceFrames.find((frame) => frame.source.id === box.sourceIds[0])?.source : undefined;
+  const boxTransform = rotating?.transform ?? box?.transform;
+  const handles: SelectionHandles | null = box && boxTransform ? {
+    transform: { ...outlineRect(boxTransform), rotation: boxTransform.rotation },
+    sourceId: onlySource?.id ?? null,
+    rotateSide: rotating?.side ?? rotateHandleSide(boxTransform, canvasSize, ROTATE_REACH / displayScale),
+    canCrop: onlySource !== undefined && !['group', 'text', 'color', 'scene'].includes(onlySource.kind),
+    cropping: canvasEdit?.kind === 'crop',
+  } : null;
+  const editing = <>
+    {stageSnapGuides}
+    {canvasEdit?.kind === 'crop' && <CanvasCropPicture picture={canvasEdit.picture} pictureSize={canvasEdit.pictureSize} crop={canvasEdit.source.crop ?? DEFAULT_SOURCE_CROP}
+      style={canvasStyle(transformWithoutCrop(canvasEdit.source.transform, canvasEdit.source.crop ?? DEFAULT_SOURCE_CROP, canvasEdit.pictureSize))} />}
+    <SelectionFrames frames={selectedSourceFrames} output={project.output} handles={handles} modifierLabel={monitor.modifierLabel} />
+    {marquee && <div className="selection-marquee" aria-hidden="true"
+      style={canvasStyle({ x: marquee.left, y: marquee.top, width: marquee.right - marquee.left, height: marquee.bottom - marquee.top })} />}
+    {canvasEdit?.kind === 'text' && <CanvasTextEditor key={canvasEdit.source.id} source={canvasEdit.source} style={canvasStyle(canvasEdit.source.transform)}
+      scale={displayScale} isDarwin={api.platform === 'darwin'} onChange={sources.editSourceText} onCancel={sources.cancelSourceText} onDone={sources.endCanvasEdit} />}
+  </>;
+
+  const model: MonitorModel = { view: resolvedView, previewSize, programSize, previewCompositionScale, editing, browserInteractionControl, interactionOverlay };
   return (
     <MonitorModelContext.Provider value={model}>
       <div ref={monitorStageRef} className={`monitor-stage ${sideBySide ? 'studio' : ''} ${centered ? 'centered' : ''}`}>{children}</div>
     </MonitorModelContext.Provider>
   );
+}
+
+/** The right-click menu for the canvas being edited. Nothing opens while another operator holds the controls. */
+function useCanvasMenu(scene: StreamScene) {
+  const { features: { sources }, working, lockedReason } = useWorkbenchContext();
+  const menu = usePointContextMenu();
+  return {
+    menu: <PointContextMenu open={menu.open} position={menu.position} label="Source canvas" onClose={menu.close}
+      entries={menu.open ? buildCanvasMenuEntries(sources, movableSelection(scene.sources, sources.selectedSourceIds).length, working) : []} />,
+    onContextMenu(event: MouseEvent<HTMLDivElement>) {
+      event.preventDefault();
+      if (lockedReason) return;
+      sources.handleStageContextMenu(event, scene);
+      menu.show(event);
+    },
+  };
 }
 
 function stagePointerHandlers(sources: ReturnType<typeof useWorkbenchContext>['features']['sources'], scene: StreamScene) {
@@ -174,7 +217,8 @@ export function PreviewMonitor() {
   const monitor = useMonitorSources();
   const { sources, multiview } = features;
   const { activeScene, runtimeDraftProject, videoElements, imageElements, previewVideoElements } = runtime;
-  const { previewSize, previewCompositionScale, stageSnapGuides, selection, browserInteractionControl, interactionOverlay } = useMonitorModel();
+  const { previewSize, previewCompositionScale, editing, browserInteractionControl, interactionOverlay } = useMonitorModel();
+  const canvasMenu = useCanvasMenu(activeScene);
   const runtimePreviewScene = runtimeDraftProject.scenes.find((scene) => scene.id === activeScene.id)!;
   return (
     <div className="stage-panel">
@@ -188,12 +232,12 @@ export function PreviewMonitor() {
       <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel="stream-canvas" data-stream-preview={activeScene.id}
         aria-label={STAGE_LABEL('Preview', activeScene.name)} style={{ ...previewSize, cursor: sources.copyOffset ? 'copy' : undefined }}
-        {...stagePointerHandlers(sources, activeScene)}>
+        {...stagePointerHandlers(sources, activeScene)} onContextMenu={canvasMenu.onContextMenu}>
         <CanvasComposition ref={monitor.previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} overlayVideoElements={previewVideoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
-        {stageSnapGuides}
+        {editing}
         {interactionOverlay(runtimePreviewScene)}
-        {selection}
       </div>
+      {canvasMenu.menu}
     </div>
   );
 }
@@ -208,7 +252,8 @@ export function ProgramMonitor() {
   const monitor = useMonitorSources();
   const { sources } = features;
   const { liveScene } = runtime;
-  const { view, programSize, stageSnapGuides, selection, browserInteractionControl, interactionOverlay } = useMonitorModel();
+  const { view, programSize, editing, browserInteractionControl, interactionOverlay } = useMonitorModel();
+  const canvasMenu = useCanvasMenu(liveScene);
   const editable = view === 'program';
   const runtimeProgramScene = monitor.runtimeProgramProject.scenes.find((scene) => scene.id === liveScene.id)!;
   return (
@@ -222,12 +267,12 @@ export function ProgramMonitor() {
       <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel={editable ? 'stream-canvas' : 'stream-program'}
         aria-label={editable ? STAGE_LABEL('Program', liveScene.name) : `Program monitor, ${liveScene.name}`} style={{ ...programSize, cursor: sources.copyOffset ? 'copy' : undefined }}
-        {...(editable ? stagePointerHandlers(sources, liveScene) : {})}>
+        {...(editable ? { ...stagePointerHandlers(sources, liveScene), onContextMenu: canvasMenu.onContextMenu } : {})}>
         <ProgramSlot host={monitor.programHost} />
-        {editable && stageSnapGuides}
+        {editable && editing}
         {editable && interactionOverlay(runtimeProgramScene)}
-        {editable && selection}
       </div>
+      {editable && canvasMenu.menu}
     </div>
   );
 }

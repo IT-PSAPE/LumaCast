@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { UseSourcesParams, UseSourcesResult } from './types';
+import { useCanvasEdit } from './use-canvas-edit';
 import { useSourceArrangement } from './use-source-arrangement';
 import { useSourceCreation } from './use-source-creation';
 import { useSourceEditing } from './use-source-editing';
@@ -25,7 +26,8 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
   const editing = useSourceEditing(params);
   const creation = useSourceCreation(params, selection, editing.updateSource, setSourceMenuOpen);
   const arrangement = useSourceArrangement(params, selection, setSourceActionsMenuOpen);
-  const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies);
+  const canvasEditing = useCanvasEdit(params, selection);
+  const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies, canvasEditing);
   const reuseSource = (sourceId: string) => {
     const project = params.projectRef.current;
     const source = params.allSources.find((item) => item.id === sourceId);
@@ -53,6 +55,7 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     selectAllSources: selection.selectAllSources,
     selectCanvasSources: selection.selectCanvasSources,
     clearSourceSelection: selection.clearSourceSelection,
+    stepCanvasSelection: selection.stepCanvasSelection,
     collapsedGroupIds: selection.collapsedGroupIds,
     setCollapsedGroupIds: selection.setCollapsedGroupIds,
     canGroupSelectedSources: selection.canGroupSelectedSources,
@@ -62,6 +65,11 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     ...creation,
     ...editing,
     ...arrangement,
+    canvasEdit: canvasEditing.canvasEdit,
+    editSelectedSource: canvasEditing.editSelectedSource,
+    endCanvasEdit: canvasEditing.endCanvasEdit,
+    editSourceText: canvasEditing.editSourceText,
+    cancelSourceText: canvasEditing.cancelSourceText,
     ...pointer,
     resetForWorkspaceChange,
   };

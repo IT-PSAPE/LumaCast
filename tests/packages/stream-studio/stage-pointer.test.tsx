@@ -3,10 +3,12 @@ import { useMemo, useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, flattenSourceNodes, type StreamPlatform, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { useCanvasEdit, type CanvasEdit } from '../../../packages/stream-studio/src/features/sources/use-canvas-edit';
 import { useSourceArrangement } from '../../../packages/stream-studio/src/features/sources/use-source-arrangement';
 import { useSourceSelection } from '../../../packages/stream-studio/src/features/sources/use-source-selection';
 import { useStagePointer } from '../../../packages/stream-studio/src/features/sources/use-stage-pointer';
 import type { UseSourcesParams } from '../../../packages/stream-studio/src/features/sources/types';
+import type { SourceBounds } from '../../../packages/stream-studio/src/source/source-transform';
 import { SceneHistory, sceneEditorState, type SceneHistoryOptions } from '../../../packages/stream-studio/src/shared/scene-history';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
@@ -20,6 +22,9 @@ let project: StreamProject;
 let history: SceneHistory;
 let selected: string[];
 let copyOffset: { x: number; y: number } | null;
+let canvasEdit: CanvasEdit | null;
+let marquee: SourceBounds | null;
+let editText: { change: (text: string) => void; cancel: () => void; end: () => void };
 let setActionError: ReturnType<typeof vi.fn>;
 
 const source = (id = 'a') => flattenSourceNodes(project.scenes[0]!.sources).find((item) => item.id === id)!;
@@ -49,16 +54,22 @@ function Stage({ initial, platform }: { initial: StreamProject; platform: Stream
   } as unknown as UseSourcesParams;
   const selection = useSourceSelection(current.scenes[0]!);
   const arrangement = useSourceArrangement(params, selection, vi.fn());
-  const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies);
+  const editing = useCanvasEdit(params, selection);
+  const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies, editing);
   project = current;
   history = recorded;
   selected = selection.selectedSourceIds;
   copyOffset = pointer.copyOffset;
+  canvasEdit = editing.canvasEdit;
+  marquee = pointer.marquee;
+  editText = { change: editing.editSourceText, cancel: editing.cancelSourceText, end: editing.endCanvasEdit };
   return <div data-testid="stage" onPointerDown={(event) => pointer.handleStagePointerDown(event, current.scenes[0]!)}
     onPointerMove={pointer.handleStagePointerMove} onPointerUp={pointer.handleStagePointerUp}
     onPointerCancel={pointer.handleStagePointerUp} onLostPointerCapture={pointer.handleStagePointerUp}
-    onDoubleClick={(event) => pointer.handleStageDoubleClick(event, current.scenes[0]!)}>
+    onDoubleClick={(event) => pointer.handleStageDoubleClick(event, current.scenes[0]!)}
+    onContextMenu={(event) => pointer.handleStageContextMenu(event, current.scenes[0]!)}>
     {['nw', 'n', 'e', 'se', 's'].map((handle) => <span key={handle} data-testid={handle} data-resize-handle={handle} />)}
+    <span data-testid="rotate" data-rotate-handle="top" />
   </div>;
 }
 
@@ -99,18 +110,41 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'hasPointerCapture');
 });
 
-it('keeps the ratio from the moment Shift is held and frees it on release, without moving the pointer', async () => {
+it('always keeps the ratio on a corner, and on a side from the moment Shift is held', async () => {
   await setupSelected([color('a')]);
   press(500, 400, {}, 'se');
+  move(600, 450);
+  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 500, height: 250 });
   move(640, 417);
-  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 540, height: 217 });
-  keyDown('Shift', { shiftKey: true });
-  const locked = source().transform;
-  expect(locked.width / locked.height).toBeCloseTo(2, 1);
-  keyUp('Shift');
-  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 540, height: 217 });
+  expect(source().transform.width / source().transform.height).toBeCloseTo(2, 1);
   await release();
   expect(undoSteps()).toBe(1);
+});
+
+it('frees a side again when Shift is let go, without moving the pointer', async () => {
+  await setupSelected([color('a')]);
+  press(500, 300, {}, 'e');
+  move(640, 300);
+  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 540, height: 200 });
+  keyDown('Shift', { shiftKey: true });
+  expect(source().transform).toMatchObject({ x: 100, y: 165, width: 540, height: 270 });
+  keyUp('Shift');
+  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 540, height: 200 });
+  await release();
+  expect(undoSteps()).toBe(1);
+});
+
+it('resizes from the center while Alt is held, on a side and on a corner', async () => {
+  await setupSelected([color('a')]);
+  press(500, 300, {}, 'e');
+  move(540, 300, { altKey: true });
+  expect(source().transform).toMatchObject({ x: 60, y: 200, width: 480, height: 200 });
+  keyUp('Alt');
+  expect(source().transform).toMatchObject({ x: 100, y: 200, width: 440, height: 200 });
+  keyDown('Escape');
+  press(500, 400, {}, 'se');
+  move(540, 420, { altKey: true });
+  expect(source().transform).toMatchObject({ x: 60, y: 180, width: 480, height: 240 });
 });
 
 it('switches between cropping and resizing in one drag, each from where it began', async () => {
@@ -273,4 +307,159 @@ it('shows the whole picture again on Ctrl with a double-click on a handle, with 
   fireEvent.doubleClick(handle, { ctrlKey: true });
   expect(source('picture')).toMatchObject({ transform: { x: 100, y: 200, width: 400, height: 200 }, crop: { left: 0, top: 0, right: 0, bottom: 0 } });
   expect(undoSteps()).toBe(1);
+});
+
+it('rotates around its center, in 15° steps while Shift is held', async () => {
+  await setupSelected([color('a')]);
+  press(300, 176, {}, 'rotate');
+  // A quarter turn clockwise, from straight above the center to its right.
+  move(424, 300);
+  expect(source().transform).toMatchObject({ ...box, rotation: 90 });
+  move(420, 330);
+  expect(source().transform.rotation).toBeCloseTo(104, 0);
+  keyDown('Shift', { shiftKey: true });
+  expect(source().transform.rotation).toBe(105);
+  keyUp('Shift');
+  expect(source().transform.rotation).not.toBe(105);
+  await release();
+  expect(history.undoLabel).toBe('rotate source');
+  expect(undoSteps()).toBe(1);
+});
+
+it('resizes a turned source along its own axes', async () => {
+  // Turned by a quarter it covers 200, 100 to 400, 500, so its right edge is at the bottom.
+  await setupSelected([color('a', { rotation: 90 }), color('b', { x: 1400, y: 700 })]);
+  press(300, 300);
+  await release();
+  expect(selected).toEqual(['a']);
+  press(300, 500, {}, 'e');
+  move(300, 560, { altKey: true });
+  expect(source().transform).toMatchObject({ x: 40, y: 200, width: 520, height: 200, rotation: 90 });
+  move(300, 560);
+  keyUp('Alt');
+  // The far edge stays at the top of the canvas, 100 px down.
+  expect(source().transform).toMatchObject({ width: 460, height: 200, rotation: 90 });
+  expect(source().transform.y + source().transform.height / 2 - source().transform.width / 2).toBe(100);
+});
+
+it('resizes and rotates several sources as one box and leaves a locked one alone', async () => {
+  setup([color('a'), color('b', { x: 700, y: 500, width: 200, height: 100 }), color('locked', { x: 1500, y: 900, width: 100, height: 100 }, { locked: true })]);
+  press(120, 220);
+  await release();
+  press(720, 520, { ctrlKey: true });
+  await release({ ctrlKey: true });
+  press(1520, 920, { ctrlKey: true });
+  await release({ ctrlKey: true });
+  expect(selected).toHaveLength(3);
+  // The box around `a` and `b` runs from 100, 200 to 900, 600.
+  press(900, 600, {}, 'se');
+  move(1300, 800);
+  expect(source('a').transform).toMatchObject({ x: 100, y: 200, width: 600, height: 300 });
+  expect(source('b').transform).toMatchObject({ x: 1000, y: 650, width: 300, height: 150 });
+  keyDown('Escape');
+  press(500, 176, {}, 'rotate');
+  move(724, 400);
+  expect(source('a').transform).toMatchObject({ x: 400, y: 100, rotation: 90, width: 400, height: 200 });
+  expect(source('locked').transform).toMatchObject({ x: 1500, y: 900, width: 100, height: 100 });
+  await release();
+  expect(undoSteps()).toBe(1);
+});
+
+it('selects what a box over empty canvas touches, once it is let go', async () => {
+  setup([color('locked', { x: 700, y: 600 }, { locked: true }), color('a'), color('b', { x: 700 })]);
+  press(20, 20);
+  move(22, 22);
+  expect(marquee).toBeNull();
+  move(150, 250);
+  expect(marquee).toEqual({ left: 20, top: 20, right: 150, bottom: 250 });
+  expect(selected).toEqual([]);
+  await release();
+  expect(marquee).toBeNull();
+  expect(selected).toEqual(['a']);
+  // With a selection key it adds, and it can begin on a source that does not move.
+  press(720, 780, { shiftKey: true });
+  move(690, 380, { shiftKey: true });
+  await release({ shiftKey: true });
+  expect(selected).toEqual(['a', 'b']);
+  press(20, 20);
+  move(1500, 900);
+  keyDown('Escape');
+  await release();
+  expect(selected).toEqual([]);
+  expect(history.canUndo).toBe(false);
+});
+
+it('opens a picture to crop on a double-click: handles crop, the picture moves inside and Shift keeps the ratio', async () => {
+  setup([createSource('image', output, 'Picture', { id: 'picture', transform: { ...box, rotation: 0 } }), color('b', { x: 700 })]);
+  press(120, 220);
+  await release();
+  fireEvent.doubleClick(screen.getByTestId('stage'), { clientX: 120, clientY: 220 });
+  expect(canvasEdit).toMatchObject({ kind: 'crop', source: { id: 'picture' }, pictureSize: { width: 800, height: 400 } });
+  press(500, 400, {}, 'se');
+  move(460, 390);
+  expect(source('picture')).toMatchObject({ transform: { x: 100, y: 200, width: 360, height: 190 }, crop: { right: 80, bottom: 20 } });
+  move(460, 380, { shiftKey: true });
+  expect(source('picture')).toMatchObject({ transform: { width: 360, height: 180 }, crop: { right: 80, bottom: 40 } });
+  await release();
+  press(300, 300);
+  move(290, 295);
+  expect(source('picture')).toMatchObject({ transform: { x: 100, y: 200, width: 360, height: 180 }, crop: { left: 20, top: 10, right: 60, bottom: 30 } });
+  move(-900, 295);
+  expect(source('picture').crop).toMatchObject({ left: 80, right: 0 });
+  await release();
+  expect(canvasEdit?.kind).toBe('crop');
+  expect(undoSteps()).toBe(2);
+});
+
+it('ends cropping when something else is pressed, and shows the whole picture on a double-click on a handle', async () => {
+  setup([createSource('image', output, 'Picture', { id: 'picture', transform: { ...box, rotation: 0 } }), color('b', { x: 700 })]);
+  press(120, 220);
+  await release();
+  fireEvent.doubleClick(screen.getByTestId('stage'), { clientX: 120, clientY: 220 });
+  press(500, 300, {}, 'e');
+  move(400, 300);
+  await release();
+  press(400, 300, {}, 'e');
+  await release();
+  fireEvent.doubleClick(screen.getByTestId('e'));
+  expect(source('picture')).toMatchObject({ transform: box, crop: { left: 0, right: 0 } });
+  press(720, 220);
+  await release();
+  expect(canvasEdit).toBeNull();
+  expect(selected).toEqual(['b']);
+});
+
+it('edits text in place as one undo step, and puts it back on cancel', async () => {
+  setup([createSource('text', output, 'Title', { id: 'text', text: 'Welcome', transform: { ...box, rotation: 0 } }), createSource('text', output, 'Fixed', { id: 'locked', locked: true, transform: { ...box, x: 700, rotation: 0 } })]);
+  const open = (x: number) => fireEvent.doubleClick(screen.getByTestId('stage'), { clientX: x, clientY: 220 });
+  open(720);
+  expect(canvasEdit).toBeNull();
+  open(120);
+  expect(canvasEdit).toMatchObject({ kind: 'text', source: { id: 'text' } });
+  act(() => editText.change('Welcome h'));
+  act(() => editText.change('Welcome home'));
+  expect(source('text').text).toBe('Welcome home');
+  act(() => editText.cancel());
+  expect(source('text').text).toBe('Welcome');
+  expect(canvasEdit).toBeNull();
+  expect(history.canUndo).toBe(false);
+  open(120);
+  act(() => editText.change('Welcome h'));
+  act(() => editText.change('Welcome home'));
+  act(() => editText.end());
+  expect(canvasEdit).toBeNull();
+  expect(undoSteps()).toBe(1);
+});
+
+it('selects what a right click lands on, and keeps a selection it lands in', async () => {
+  setup([color('a'), color('b', { x: 700 })]);
+  const rightClick = (x: number) => fireEvent.contextMenu(screen.getByTestId('stage'), { clientX: x, clientY: 220 });
+  rightClick(720);
+  expect(selected).toEqual(['b']);
+  press(120, 220, { ctrlKey: true });
+  await release({ ctrlKey: true });
+  rightClick(720);
+  expect(selected).toEqual(['b', 'a']);
+  rightClick(20);
+  expect(selected).toEqual(['b', 'a']);
 });

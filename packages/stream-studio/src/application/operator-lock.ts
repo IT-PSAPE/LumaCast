@@ -46,7 +46,7 @@ const CAPTURE_ACTIONS = ['switchInputDevice', 'updateCameraAudioSettings', 'upda
 const ON_AIR_SCENE_ACTIONS = ['deleteScenes', 'deleteActiveScene'] as const;
 const ON_AIR_SOURCE_ACTIONS = [
   'removeSelectedSource', 'cutSelectedSource', 'pasteSource', 'duplicateSelectedSource', 'deleteLibrarySource',
-  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'reuseSource', 'handleStagePointerMove', 'handleStageDoubleClick',
+  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'reuseSource', 'handleStagePointerMove', 'handleStageDoubleClick', 'editSelectedSource',
 ] as const;
 const ON_AIR_CAPTURE_ACTIONS = [
   'openCapturePicker', 'openApplicationAudioPicker', 'openInputDevicePicker', 'addSystemAudioCapture', 'addDesktopCapture', 'chooseInputDevice',

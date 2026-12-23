@@ -2,7 +2,7 @@ import { useRef, useState, type Dispatch, type SetStateAction, type MutableRefOb
 import { resolveSelection } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
 import { canGroupSourceSiblings, flattenSourceNodes, type StreamScene, type StreamSource } from '@lumacast/stream-model';
-import { isSourceTransformableInTree, sourceRowOrder } from '../../source/source-selection';
+import { isSourceTransformableInTree, sourceCanvasSelectionOrder, sourceRowOrder } from '../../source/source-selection';
 import { sameSnapGuides } from './source-stage-geometry';
 import type { SourceSelectionEvent } from './types';
 
@@ -22,6 +22,7 @@ export interface SourceSelection {
   selectAllSources: () => void;
   selectCanvasSources: () => void;
   clearSourceSelection: () => void;
+  stepCanvasSelection: (step: 'previous' | 'next' | 'first' | 'last') => void;
 }
 
 /** Selection set, anchor, snap guides and group collapse state for the active scene. */
@@ -74,11 +75,20 @@ export function useSourceSelection(activeScene: StreamScene | null): SourceSelec
 
   const clearSourceSelection = () => selectSource(null);
 
+  const stepCanvasSelection = (step: 'previous' | 'next' | 'first' | 'last') => {
+    if (!activeScene) return;
+    const ids = sourceCanvasSelectionOrder(activeScene.sources).filter((id) => isSourceTransformableInTree(activeScene.sources, id));
+    const index = selectedSourceId ? ids.indexOf(selectedSourceId) : -1;
+    const next = step === 'first' ? 0 : step === 'last' ? ids.length - 1
+      : step === 'next' ? Math.min(index + 1, ids.length - 1) : (index < 0 ? ids.length : index) - 1;
+    if (ids[next] !== undefined && ids[next] !== selectedSourceId) selectSource(ids[next]);
+  };
+
   const selectedSource = activeScene ? flattenSourceNodes(activeScene.sources).find((source) => source.id === selectedSourceId) ?? null : null;
   const canGroupSelectedSources = activeScene ? canGroupSourceSiblings(activeScene.sources, selectedSourceIds) : false;
 
   return {
     selectedSourceId, selectedSourceIds, selectedSource, snapGuides, selectionAnchorId, collapsedGroupIds, setCollapsedGroupIds,
-    canGroupSelectedSources, publishSnapGuides, commitSelection, selectSource, selectSourceRow, selectAllSources, selectCanvasSources, clearSourceSelection,
+    canGroupSelectedSources, publishSnapGuides, commitSelection, selectSource, selectSourceRow, selectAllSources, selectCanvasSources, clearSourceSelection, stepCanvasSelection,
   };
 }

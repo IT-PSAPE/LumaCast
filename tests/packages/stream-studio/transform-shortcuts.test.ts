@@ -19,7 +19,7 @@ it('shows canvas keys without registering shifted letters as native macOS accele
   expect(menu?.submenu?.map((item) => item.accelerator)).toEqual([undefined, undefined]);
 });
 
-function setup(platform: StreamPlatform = 'darwin') {
+function setup(platform: StreamPlatform = 'darwin', canvasEdit: unknown = null) {
   const selectedSource = { id: 'source', kind: 'image', visible: true, locked: false };
   const sources = {
     selectedSource, selectedSourceIds: ['source'], collapsedGroupIds: [], stretchSource: vi.fn(), centerSource: vi.fn(),
@@ -28,6 +28,7 @@ function setup(platform: StreamPlatform = 'darwin') {
     duplicateSelectedSource: vi.fn(), copySelectedSource: vi.fn(), pasteSource: vi.fn(), cutSelectedSource: vi.fn(),
     sourceClipboardAvailable: true, groupSelectedSources: vi.fn(), ungroupSelectedSource: vi.fn(),
     setSourceMenuOpen: vi.fn(), canGroupSelectedSources: true,
+    canvasEdit, stepCanvasSelection: vi.fn(), editSelectedSource: vi.fn(), endCanvasEdit: vi.fn(),
   };
   const params = {
     sources, undoSceneEdit: vi.fn(), redoSceneEdit: vi.fn(), startRecording: vi.fn(),
@@ -59,6 +60,26 @@ it('uses exact Shift transforms and leaves Reload, Save and Force Reload to the 
   }
   for (const key of ['r', 's', 'f', ',']) expect(press(key, { metaKey: true })).toBe(true);
   expect(startRecording).not.toHaveBeenCalled();
+});
+
+it('steps through the canvas and opens the selected source, and first closes what is open', () => {
+  const { press, sources } = setup();
+  for (const [key, step] of [['PageUp', 'previous'], ['PageDown', 'next'], ['Home', 'first'], ['End', 'last']]) {
+    expect(press(key!)).toBe(false);
+    expect(sources.stepCanvasSelection).toHaveBeenLastCalledWith(step);
+  }
+  expect(press('Enter')).toBe(false);
+  expect(sources.editSelectedSource).toHaveBeenCalledOnce();
+  // With the command key it stays the transition to Program.
+  expect(press('Enter', { metaKey: true })).toBe(true);
+  cleanup();
+  document.body.replaceChildren();
+  const cropping = setup('darwin', { kind: 'crop' });
+  cropping.press('Enter');
+  cropping.press('Escape');
+  expect(cropping.sources.endCanvasEdit).toHaveBeenCalledTimes(2);
+  expect(cropping.sources.editSelectedSource).not.toHaveBeenCalled();
+  expect(cropping.sources.clearSourceSelection).not.toHaveBeenCalled();
 });
 
 it.each(['win32', 'darwin', 'linux'] as const)('uses only the platform modifier for %s source and history edits', (platform) => {

@@ -2,38 +2,46 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type P
 import { resolveSelection, type ResolvedSelection } from '@lumacast/selection';
 import { hitTestSource } from '../../canvas/hit-test';
 import { canvasPointFromOutputPoint, fitCanvasToOutput } from '../../canvas/output-scaling';
-import { canTransformSource, resizeSourceFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPointer, sourceResizeHandlePosition, transformWithoutCrop, type SourcePoint, type SourceSnapTolerance } from '../../source/source-transform';
-import { flattenSourceNodes, mapSourceTreeById, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { canTransformSource, resizeSourceFromPointer, rotationFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPan, sourceCropFromPointer, sourceResizeHandlePosition, transformWithoutCrop, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapTolerance } from '../../source/source-transform';
+import { flattenSourceNodes, mapSourceTreeById, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { DEFAULT_SOURCE_CROP } from '../../shared/source-factory';
-import { canResizeSourceTree, isSourceTransformableInTree, selectedSourceRoots, sourceCanvasSelectionOrder, sourceRowOrder, translateSourceSelection } from '../../source/source-selection';
-import { DRAG_THRESHOLD_CSS_PX, SNAP_TOLERANCE_CSS_PX, SourceCanvasDrag, cropDimensionsForSource, heldKeys, restoreSourceOrigins, selectedMovableTransforms, snapTargetsForScene, sourceIdsAffectedBySelection, sourceOrigins } from './source-stage-geometry';
+import { isSourceTransformableInTree, selectedSourceRoots, sourceCanvasSelectionOrder, sourceRowOrder, sourceSelectionBox, transformSourceSelection, translateSourceSelection } from '../../source/source-selection';
+import { DRAG_THRESHOLD_CSS_PX, SNAP_TOLERANCE_CSS_PX, cropDimensionsForSource, heldKeys, marqueeBounds, restoreSourceOrigins, selectedMovableTransforms, snapTargetsForScene, sourceIdsAffectedBySelection, sourceOrigins, sourcesInBounds, type SourceCanvasDrag, type SourceMarquee } from './source-stage-geometry';
 import type { UseSourcesParams } from './types';
+import type { useCanvasEdit } from './use-canvas-edit';
 import type { SourceSelection } from './use-source-selection';
 
 const MODIFIER_KEYS = ['Shift', 'Alt', 'Control', 'Meta'];
 
 /**
- * Monitor-stage pointer interactions: hit-testing, selection on press, drag-to-move, resize handles, crop and snapping.
+ * Monitor-stage pointer interactions: hit-testing, selection on press, box selection, drag-to-move, resizing, rotating,
+ * cropping and snapping.
  *
- * Keys are read all through a drag, also while the pointer rests: Shift keeps the aspect ratio or one axis,
- * Ctrl (⌘ on a Mac) crops or drags a copy, Alt ignores snapping and Escape cancels.
+ * Keys mean the same as on the Show canvas and are read all through a drag, also while the pointer rests. Corners keep
+ * the aspect ratio. Shift does the same for sides, holds a move to one axis and steps a rotation. Alt ignores snapping
+ * and resizes from the centre. Ctrl (⌘ on a Mac) crops or drags a copy, and Escape cancels.
  */
 export function useStagePointer(
   params: UseSourcesParams,
   selection: SourceSelection,
   placeSourceCopies: (originals: StreamSource[], offset: SourcePoint) => Promise<void>,
+  { canvasEdit, beginCanvasEdit }: Pick<ReturnType<typeof useCanvasEdit>, 'canvasEdit' | 'beginCanvasEdit'>,
 ) {
   const { api, project, projectRef, setProjectValue, videoElements, imageElements } = params;
   const { selectedSourceId, selectedSourceIds, selectionAnchorId, publishSnapGuides, commitSelection, selectSource } = selection;
+  const croppingSourceId = canvasEdit?.kind === 'crop' ? canvasEdit.source.id : null;
   const dragging = useRef<SourceCanvasDrag | null>(null);
+  const selecting = useRef<SourceMarquee | null>(null);
   const stopKeys = useRef<(() => void) | null>(null);
   const pressedHandle = useRef<string | null>(null);
   const [copyOffset, setCopyOffset] = useState<SourcePoint | null>(null);
+  const [marquee, setMarquee] = useState<SourceBounds | null>(null);
+  const [rotating, setRotating] = useState<{ transform: SourceTransform; side: RotateHandleSide } | null>(null);
   useEffect(() => () => stopKeys.current?.(), []);
 
   const primaryHeld = (keys: { ctrlKey: boolean; metaKey: boolean }) => api.platform === 'darwin' ? keys.metaKey : keys.ctrlKey;
 
-  const stagePoint = (event: ReactPointerEvent<HTMLDivElement>): { point: SourcePoint; tolerance: SourceSnapTolerance } => {
+  const stagePoint = (event: ReactMouseEvent<HTMLDivElement>): { point: SourcePoint; tolerance: SourceSnapTolerance } => {
     const rect = event.currentTarget.getBoundingClientRect();
     const output = { width: project?.output.width ?? 1920, height: project?.output.height ?? 1080 };
     const canvas = { width: project?.output.baseWidth ?? 1920, height: project?.output.baseHeight ?? 1080 };
@@ -84,34 +92,48 @@ export function useStagePointer(
       (sources) => translateSourceSelection(sources, drag.sourceIds, offset.x, offset.y, drag.movableSourceIds));
   };
 
-  const resizeSource = (drag: SourceCanvasDrag, handle: string, targets: ReturnType<typeof snapTargetsForScene>, dx: number, dy: number) => {
-    const { origin, originCrop, tolerance } = drag;
-    const cropSize = primaryHeld(drag.keys) ? drag.cropSize : null;
+  const resizeSource = (drag: SourceCanvasDrag, targets: ReturnType<typeof snapTargetsForScene>, dx: number, dy: number) => {
+    const { origin, originCrop, tolerance, resizeHandle: handle } = drag;
+    const cropSize = primaryHeld(drag.keys) || drag.sourceId === croppingSourceId ? drag.cropSize : null;
     const historyLabel = cropSize ? 'crop source' : 'resize source';
     if (dx === 0 && dy === 0) {
       publishSnapGuides([]);
       applyStep(drag, historyLabel, null);
       return;
     }
-    const aspectLocked = drag.keys.shiftKey && !cropSize;
-    const snap = snapResizePointerDelta(origin, handle, dx, dy, targets, tolerance, aspectLocked, cropSize ? 1 : 16);
-    let cropResult = cropSize ? sourceCropFromPointer(origin, originCrop, cropSize, handle, snap.deltaX, snap.deltaY) : null;
+    const lockAspectRatio = drag.keys.shiftKey || (!cropSize && handle.length === 2);
+    const snap = snapResizePointerDelta(origin, handle, dx, dy, targets, tolerance, { lockAspectRatio, minimumSize: cropSize ? 1 : 16 });
+    if (!cropSize) {
+      publishSnapGuides(snap.guides);
+      const transform = resizeSourceFromPointer(origin, handle, snap.deltaX, snap.deltaY, { lockAspectRatio, fromCenter: drag.keys.altKey });
+      applyStep(drag, historyLabel, JSON.stringify(transform), (sources) => transformSourceSelection(sources, drag.sourceIds, origin, transform));
+      return;
+    }
+    let result = sourceCropFromPointer(origin, originCrop, cropSize, handle, snap.deltaX, snap.deltaY, lockAspectRatio);
     let guides = snap.guides;
-    if (cropSize && cropResult && guides.length > 0) {
-      const handlePoint = sourceResizeHandlePosition(cropResult.transform, handle);
-      const aligned = guides.every((guide) => Math.abs(handlePoint[guide.axis] - guide.position)
-        <= tolerance[guide.axis] / SNAP_TOLERANCE_CSS_PX + 1e-6);
-      if (!aligned) {
-        cropResult = sourceCropFromPointer(origin, originCrop, cropSize, handle, dx, dy);
-        guides = [];
-      }
+    const handlePoint = sourceResizeHandlePosition(result.transform, handle);
+    if (guides.some((guide) => Math.abs(handlePoint[guide.axis] - guide.position) > tolerance[guide.axis] / SNAP_TOLERANCE_CSS_PX + 1e-6)) {
+      result = sourceCropFromPointer(origin, originCrop, cropSize, handle, dx, dy, lockAspectRatio);
+      guides = [];
     }
     publishSnapGuides(guides);
-    const transform = cropResult?.transform ?? resizeSourceFromPointer(origin, handle, snap.deltaX, snap.deltaY, 16, aspectLocked);
-    transform.rotation = drag.origins.get(drag.sourceId)?.transform.rotation ?? 0;
-    const crop = cropResult ? { crop: cropResult.crop } : {};
-    applyStep(drag, historyLabel, JSON.stringify([transform, crop]),
-      (sources) => mapSourceTreeById(sources, drag.sourceId, (source) => ({ ...source, transform, ...crop })));
+    applyStep(drag, historyLabel, JSON.stringify(result),
+      (sources) => mapSourceTreeById(sources, drag.sourceId, (source) => ({ ...source, ...result })));
+  };
+
+  const rotateSource = (drag: SourceCanvasDrag) => {
+    const { origin } = drag;
+    const transform = { ...origin, rotation: rotationFromPointer(origin, drag.start, drag.point, drag.keys.shiftKey) };
+    setRotating({ transform, side: drag.rotateSide });
+    if (transform.rotation === (origin.rotation ?? 0)) applyStep(drag, 'rotate source', null);
+    else applyStep(drag, 'rotate source', `rotate ${transform.rotation}`, (sources) => transformSourceSelection(sources, drag.sourceIds, origin, transform));
+  };
+
+  const panPicture = (drag: SourceCanvasDrag, dx: number, dy: number) => {
+    if (!drag.cropSize) return;
+    const crop = sourceCropFromPan(drag.origin, drag.originCrop, drag.cropSize, dx, dy);
+    if (crop.left === drag.originCrop.left && crop.top === drag.originCrop.top) applyStep(drag, 'crop source', null);
+    else applyStep(drag, 'crop source', JSON.stringify(crop), (sources) => mapSourceTreeById(sources, drag.sourceId, (source) => ({ ...source, crop })));
   };
 
   const updateDrag = (drag: SourceCanvasDrag) => {
@@ -124,27 +146,32 @@ export function useStagePointer(
       : { x: [], y: [] };
     const dx = drag.point.x - drag.start.x;
     const dy = drag.point.y - drag.start.y;
-    if (drag.resizeHandle) resizeSource(drag, drag.resizeHandle, targets, dx, dy);
+    if (drag.kind === 'rotate') rotateSource(drag);
+    else if (drag.kind === 'pan') panPicture(drag, dx, dy);
+    else if (drag.kind === 'resize') resizeSource(drag, targets, dx, dy);
     else moveSources(drag, targets, dx, dy);
   };
 
   const endDrag = () => {
     dragging.current = null;
+    selecting.current = null;
     stopKeys.current?.();
     publishSnapGuides([]);
     setCopyOffset(null);
+    setMarquee(null);
+    setRotating(null);
   };
 
   const handleDragKey = (event: KeyboardEvent) => {
     const drag = dragging.current;
-    if (!drag) return;
+    if (!drag && !selecting.current) return;
     if (event.type === 'keydown' && event.key === 'Escape') {
       // Escape belongs to the drag, so it must not also clear the selection.
       event.preventDefault();
       event.stopPropagation();
-      applyStep(drag, 'move source', null);
+      if (drag) applyStep(drag, 'move source', null);
       endDrag();
-    } else if (MODIFIER_KEYS.includes(event.key)) {
+    } else if (drag && MODIFIER_KEYS.includes(event.key)) {
       // Alt on its own would move the focus to the window's menu.
       if (event.key === 'Alt') event.preventDefault();
       drag.keys = heldKeys(event);
@@ -154,9 +181,11 @@ export function useStagePointer(
   const latestDragKey = useRef(handleDragKey);
   latestDragKey.current = handleDragKey;
 
-  const startDrag = (event: ReactPointerEvent<HTMLDivElement>, drag: SourceCanvasDrag) => {
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>, drag: SourceCanvasDrag | null, box: SourceMarquee | null = null) => {
     stopKeys.current?.();
     dragging.current = drag;
+    selecting.current = box;
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId);
     const view = event.currentTarget.ownerDocument.defaultView ?? window;
     const onKey = (keyEvent: KeyboardEvent) => latestDragKey.current(keyEvent);
     view.addEventListener('keydown', onKey, true);
@@ -168,113 +197,141 @@ export function useStagePointer(
     };
   };
 
-  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>, scene: StreamScene) => {
-    if (event.button !== 0) return;
-    publishSnapGuides([]);
+  /** The source a press at this point means. What is selected already wins over what covers it. */
+  const sourceAtPoint = (scene: StreamScene, { x, y }: SourcePoint): StreamSource | null => {
+    const flatSources = flattenSourceNodes(scene.sources);
+    const selected = flatSources.find((source) => source.id === selectedSourceId);
+    if (selected) {
+      const { transform } = selected;
+      if (selected.kind === 'group') {
+        if (x >= transform.x && x <= transform.x + transform.width && y >= transform.y && y <= transform.y + transform.height) return selected;
+      } else if (sourceContainsPoint(transform, x, y) && (selected.id === croppingSourceId
+        || flatSources.some((source) => source.kind === 'group' && flattenSourceNodes(source.children ?? []).some((child) => child.id === selected.id)))) return selected;
+    }
     const canvas = { width: project?.output.baseWidth ?? 1920, height: project?.output.baseHeight ?? 1080 };
+    const hit = x >= 0 && y >= 0 && x <= canvas.width && y <= canvas.height ? hitTestSource(scene, x, y) : null;
+    return hit && (selectedSourceRoots(scene.sources, selectedSourceIds).find((root) => flattenSourceNodes([root]).includes(hit)) ?? hit);
+  };
+
+  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>, scene: StreamScene) => {
+    // On a Mac, Ctrl with a press is a right click.
+    if (event.button !== 0 || (api.platform === 'darwin' && event.ctrlKey)) return;
+    publishSnapGuides([]);
     const { point, tolerance } = stagePoint(event);
-    const { x, y } = point;
     const target = event.target instanceof HTMLElement ? event.target : null;
     const resizeHandle = target?.closest('[data-resize-handle]')?.getAttribute('data-resize-handle') ?? null;
-    pressedHandle.current = resizeHandle;
+    const rotateSide = target?.closest('[data-rotate-handle]')?.getAttribute('data-rotate-handle') as RotateHandleSide | null | undefined ?? null;
+    pressedHandle.current = resizeHandle ?? (rotateSide && 'rotate');
     const flatSources = flattenSourceNodes(scene.sources);
-    const selected = selectedSourceId ? flatSources.find((source) => source.id === selectedSourceId) ?? null : null;
-    const withinCanvas = x >= 0 && y >= 0 && x <= canvas.width && y <= canvas.height;
-    const selectedIsGroupedChild = selected && flatSources.some((source) => source.kind === 'group'
-      && flattenSourceNodes(source.children ?? []).some((child) => child.id === selected.id));
-    const selectedBounds = selected?.transform;
-    const pointInsideSelected = selectedBounds && (selected?.kind === 'group'
-      ? x >= selectedBounds.x && x <= selectedBounds.x + selectedBounds.width
-        && y >= selectedBounds.y && y <= selectedBounds.y + selectedBounds.height
-      : sourceContainsPoint(selectedBounds, x, y));
-    const source = resizeHandle ? selected
-      : selected && pointInsideSelected && (selected.kind === 'group' || selectedIsGroupedChild)
-        ? selected
-        : withinCanvas ? hitTestSource(scene, x, y) : null;
+    const clickOrigin = { x: event.clientX, y: event.clientY };
+    const drag = {
+      historyGroup: crypto.randomUUID(), pointerId: event.pointerId, sceneId: scene.id, start: point, point, tolerance,
+      clickOrigin: null, clickSelection: null, keys: heldKeys(event), applied: null, copyOffset: null,
+      movableSourceIds: flatSources.filter((item) => isSourceTransformableInTree(scene.sources, item.id)).map((item) => item.id),
+      resizeHandle: resizeHandle ?? '', rotateSide: rotateSide ?? 'top',
+    } satisfies Partial<SourceCanvasDrag>;
+
+    if (resizeHandle || rotateSide) {
+      const box = sourceSelectionBox(scene.sources, selectedSourceIds);
+      if (!box) return;
+      const only = box.sourceIds.length === 1 ? flatSources.find((source) => source.id === box.sourceIds[0]) : undefined;
+      const affectedIds = sourceIdsAffectedBySelection(scene.sources, box.sourceIds);
+      startDrag(event, {
+        ...drag, kind: rotateSide ? 'rotate' : 'resize', sourceId: box.sourceIds[0]!, sourceIds: box.sourceIds,
+        origin: box.transform, originBounds: sourceBounds(box.transform), originCrop: { ...DEFAULT_SOURCE_CROP, ...only?.crop },
+        origins: sourceOrigins(scene.sources, affectedIds), snapExcludedSourceIds: [...affectedIds],
+        cropSize: only ? cropDimensionsForSource(only, videoElements.current, imageElements.current) : null,
+      });
+      return;
+    }
+
+    const source = sourceAtPoint(scene, point);
     const selectionKeyHeld = event.shiftKey || event.ctrlKey || event.metaKey;
+    const box: SourceMarquee = { pointerId: event.pointerId, sceneId: scene.id, start: point, clickOrigin, keptIds: selectionKeyHeld ? selectedSourceIds : [] };
     if (!source) {
       if (!selectionKeyHeld) selectSource(null);
-      dragging.current = null;
+      startDrag(event, null, box);
       return;
     }
 
     const draggable = canTransformSource(source.locked) && isSourceTransformableInTree(scene.sources, source.id);
     let nextSelected = selectedSourceIds;
     let clickSelection: ResolvedSelection | null = null;
-    if (!resizeHandle) {
-      const clickedAlreadySelected = selectedSourceIds.includes(source.id);
-      if (selectionKeyHeld) {
-        const next = resolveSelection(sourceCanvasSelectionOrder(scene.sources), selectedSourceIds, selectionAnchorId.current, source.id,
-          heldKeys(event), sourceRowOrder(scene.sources));
-        // The same press can drag the selection, so what a click does to it waits for the release.
-        if (clickedAlreadySelected && draggable) clickSelection = next;
-        else {
-          nextSelected = next.selectedIds;
-          commitSelection(next.selectedIds, next.selectedIds.includes(source.id) ? source.id : null, next.anchorId);
-        }
-      } else if (!clickedAlreadySelected) {
-        nextSelected = [source.id];
-        commitSelection(nextSelected, source.id, source.id);
-      } else {
-        // A plain press on any selected member starts a group drag without
-        // collapsing the selection. Make that member the active inspector target.
-        commitSelection(selectedSourceIds, source.id, selectionAnchorId.current);
+    const clickedAlreadySelected = selectedSourceIds.includes(source.id);
+    if (selectionKeyHeld) {
+      const next = resolveSelection(sourceCanvasSelectionOrder(scene.sources), selectedSourceIds, selectionAnchorId.current, source.id,
+        heldKeys(event), sourceRowOrder(scene.sources));
+      // The same press can drag the selection, so what a click does to it waits for the release.
+      if (clickedAlreadySelected && draggable) clickSelection = next;
+      else {
+        nextSelected = next.selectedIds;
+        commitSelection(next.selectedIds, next.selectedIds.includes(source.id) ? source.id : null, next.anchorId);
       }
+    } else if (!clickedAlreadySelected) {
+      nextSelected = [source.id];
+      commitSelection(nextSelected, source.id, source.id);
+    } else {
+      // A plain press on any selected member starts a group drag without
+      // collapsing the selection. Make that member the active inspector target.
+      commitSelection(selectedSourceIds, source.id, selectionAnchorId.current);
     }
 
-    if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId);
-    // Toggling an already selected item off must not immediately re-add it by
-    // starting a drag that would implicitly select it again.
-    if (!nextSelected.includes(source.id) || !draggable) {
-      dragging.current = null;
+    // A source that stays put, such as a locked background, leaves the drag free to select what lies on it.
+    if (!draggable) {
+      startDrag(event, null, box);
       return;
     }
-    const canResize = resizeHandle !== null && nextSelected.length === 1 && canResizeSourceTree(source);
-    const movableSourceIds = flatSources.filter((item) => isSourceTransformableInTree(scene.sources, item.id)).map((item) => item.id);
-    const affectedIds = sourceIdsAffectedBySelection(scene.sources, canResize ? [source.id] : nextSelected);
-    const movableTransforms = selectedMovableTransforms(scene.sources, nextSelected, movableSourceIds);
+    // Toggling an already selected item off must not immediately re-add it by
+    // starting a drag that would implicitly select it again.
+    if (!nextSelected.includes(source.id)) return;
+    const affectedIds = sourceIdsAffectedBySelection(scene.sources, nextSelected);
     startDrag(event, {
-      historyGroup: crypto.randomUUID(),
-      pointerId: event.pointerId,
+      ...drag,
+      kind: source.id === croppingSourceId ? 'pan' : 'move',
       sourceId: source.id,
       sourceIds: nextSelected,
-      movableSourceIds,
-      sceneId: scene.id,
-      start: point,
-      point,
-      tolerance,
-      clickOrigin: selectionKeyHeld && !resizeHandle ? { x: event.clientX, y: event.clientY } : null,
+      clickOrigin,
       clickSelection,
-      keys: heldKeys(event),
-      origin: { ...source.transform, rotation: source.kind === 'group' ? 0 : source.transform.rotation ?? 0 },
+      origin: source.transform,
       originCrop: { ...DEFAULT_SOURCE_CROP, ...source.crop },
-      originBounds: canResize ? sourceBounds(source.transform) : sourceBoundsForSelection(movableTransforms),
+      originBounds: sourceBoundsForSelection(selectedMovableTransforms(scene.sources, nextSelected, drag.movableSourceIds)),
       origins: sourceOrigins(scene.sources, affectedIds),
       snapExcludedSourceIds: [...affectedIds],
-      resizeHandle: canResize ? resizeHandle : null,
-      cropSize: canResize ? cropDimensionsForSource(source, videoElements.current, imageElements.current) : null,
-      applied: null,
-      copyOffset: null,
+      cropSize: cropDimensionsForSource(source, videoElements.current, imageElements.current),
     });
   };
 
   const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = dragging.current ?? selecting.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (gesture.clickOrigin && Math.max(Math.abs(event.clientX - gesture.clickOrigin.x), Math.abs(event.clientY - gesture.clickOrigin.y)) >= DRAG_THRESHOLD_CSS_PX) {
+      gesture.clickOrigin = null;
+    }
     const drag = dragging.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag) {
+      if (!gesture.clickOrigin) setMarquee(marqueeBounds(gesture.start, stagePoint(event).point));
+      return;
+    }
     Object.assign(drag, stagePoint(event));
     drag.keys = heldKeys(event);
-    if (drag.clickOrigin && Math.max(Math.abs(event.clientX - drag.clickOrigin.x), Math.abs(event.clientY - drag.clickOrigin.y)) >= DRAG_THRESHOLD_CSS_PX) {
-      drag.clickOrigin = null;
-    }
     updateDrag(drag);
   };
 
   const handleStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragging.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    const box = selecting.current;
+    if ((drag ?? box)?.pointerId !== event.pointerId) return;
     endDrag();
     // An interrupted press is neither a click nor a drop.
     if (event.type === 'pointercancel' || event.type === 'lostpointercapture') return;
+    if (!drag) {
+      const scene = projectRef.current?.scenes.find((candidate) => candidate.id === box?.sceneId);
+      if (!box || box.clickOrigin || !scene) return;
+      const found = sourcesInBounds(scene, marqueeBounds(box.start, stagePoint(event).point));
+      const ids = [...new Set([...box.keptIds, ...found])];
+      commitSelection(ids, found[0] ?? null, found[0] ?? null);
+      return;
+    }
     if (drag.clickOrigin) {
       const next = drag.clickSelection;
       if (next) commitSelection(next.selectedIds, next.selectedIds.includes(drag.sourceId) ? drag.sourceId : null, next.anchorId);
@@ -285,10 +342,20 @@ export function useStagePointer(
     }
   };
 
-  /** Ctrl (⌘ on a Mac) with a double-click on a handle shows the whole picture again. */
+  /**
+   * Opens the text or the picture under the pointer. On a handle it shows the whole picture again, while cropping or
+   * with Ctrl (⌘ on a Mac).
+   */
   const handleStageDoubleClick = (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => {
+    if (pressedHandle.current === 'rotate') return;
+    if (!pressedHandle.current) {
+      const { point } = stagePoint(event);
+      const hit = event.shiftKey || event.ctrlKey || event.metaKey ? null : hitTestSource(scene, point.x, point.y);
+      if (hit && !(croppingSourceId && sourceAtPoint(scene, point)?.id === croppingSourceId)) beginCanvasEdit(hit);
+      return;
+    }
     const source = flattenSourceNodes(scene.sources).find((candidate) => candidate.id === selectedSourceId);
-    if (!pressedHandle.current || !primaryHeld(event) || !source?.crop || !Object.values(source.crop).some((edge) => edge > 0)
+    if (!(croppingSourceId || primaryHeld(event)) || !source?.crop || !Object.values(source.crop).some((edge) => edge > 0)
       || !isSourceTransformableInTree(scene.sources, source.id)) return;
     const size = cropDimensionsForSource(source, videoElements.current, imageElements.current);
     if (!size) return;
@@ -301,5 +368,12 @@ export function useStagePointer(
     }), { historyLabel: 'reset crop' });
   };
 
-  return { copyOffset, handleStagePointerDown, handleStagePointerMove, handleStagePointerUp, handleStageDoubleClick };
+  /** A right click acts on the selection, and first selects what it lands on. */
+  const handleStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => {
+    endDrag();
+    const source = sourceAtPoint(scene, stagePoint(event).point);
+    if (source && !selectedSourceIds.includes(source.id)) selectSource(source.id);
+  };
+
+  return { copyOffset, marquee, rotating, handleStageContextMenu, handleStagePointerDown, handleStagePointerMove, handleStagePointerUp, handleStageDoubleClick };
 }

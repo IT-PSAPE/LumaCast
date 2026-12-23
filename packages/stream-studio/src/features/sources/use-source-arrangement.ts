@@ -8,6 +8,7 @@ import { friendlyError } from '../../shared/friendly-error';
 import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
 import { selectedSourceRoots, resizeSourceSelection, translateSourceSelection } from '../../source/source-selection';
+import { alignSourceSelection, distributeSourceSelection, orderSourceSelection, type SourceAlignment, type SourceDistribution, type SourceOrder } from '../../source/source-arrange';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';
 
@@ -296,6 +297,22 @@ export function useSourceArrangement(
     }));
   };
 
+  const arrangeSelection = (historyLabel: string, arrange: (sources: StreamSource[]) => StreamSource[]) => {
+    if (!activeScene || selectedSourceIds.length === 0) return;
+    setProjectValue((current) => {
+      const scene = current.scenes.find((candidate) => candidate.id === activeScene.id);
+      const sources = arrange(scene?.sources ?? []);
+      return !scene || sources.every((source, index) => source === scene.sources[index]) ? current
+        : { ...current, scenes: current.scenes.map((candidate) => candidate === scene ? { ...scene, sources } : candidate) };
+    }, { historyLabel });
+  };
+  const orderSelectedSources = (order: SourceOrder) =>
+    arrangeSelection('reorder sources', (sources) => orderSourceSelection(sources, selectedSourceIds, order));
+  const alignSelectedSources = (alignment: SourceAlignment) => arrangeSelection('align sources', (sources) => alignSourceSelection(
+    sources, selectedSourceIds, alignment, { width: project?.output.baseWidth ?? 1920, height: project?.output.baseHeight ?? 1080 }));
+  const distributeSelectedSources = (direction: SourceDistribution) =>
+    arrangeSelection('distribute sources', (sources) => distributeSourceSelection(sources, selectedSourceIds, direction));
+
   const groupSelectedSources = () => {
     if (!canGroupSelectedSources || !activeScene || !project) return;
     const selectedSources = findSourceSiblingSelection(activeScene.sources, selectedSourceIds)?.sources ?? [];
@@ -345,6 +362,6 @@ export function useSourceArrangement(
   return {
     sourceClipboardAvailable, canCutSelectedSource, resetClipboard,
     renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, placeSourceCopies, moveSource, moveSourceTo,
-    onReorderSources, groupSelectedSources, ungroupSelectedSource,
+    onReorderSources, orderSelectedSources, alignSelectedSources, distributeSelectedSources, groupSelectedSources, ungroupSelectedSource,
   };
 }

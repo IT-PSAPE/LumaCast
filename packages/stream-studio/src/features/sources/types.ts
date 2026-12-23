@@ -1,11 +1,13 @@
 import { type Dispatch, type RefObject, type SetStateAction, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { type SelectionModifiers } from '@lumacast/selection';
-import { type SourcePoint, type SourceSnapGuide } from '../../source/source-transform';
-import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
+import { type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapGuide } from '../../source/source-transform';
+import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type SourceTransform, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
 import type { LibrarySource } from '../../library/source-library-model';
 import type { SceneHistoryOptions } from '../../shared/scene-history';
+import type { SourceAlignment, SourceDistribution, SourceOrder } from '../../source/source-arrange';
 import type { SourceShortcutActions } from '../../source/source-shortcuts';
 import type { FileDropTarget } from './file-drop-target';
+import type { CanvasEdit } from './use-canvas-edit';
 
 export type SourceSelectionEvent = Pick<SelectionModifiers, 'shiftKey' | 'metaKey' | 'ctrlKey'> & { type?: string };
 
@@ -49,6 +51,15 @@ export interface UseSourcesResult extends SourceShortcutActions {
   snapGuides: SourceSnapGuide[];
   /** Where dropping the sources dragged with the copy key places their copies, relative to the originals. */
   copyOffset: SourcePoint | null;
+  /** The box being dragged over the canvas to select sources, in canvas pixels. */
+  marquee: SourceBounds | null;
+  /** The selection box while it is being rotated. */
+  rotating: { transform: SourceTransform; side: RotateHandleSide } | null;
+  /** The source whose text or crop is being edited on the canvas. */
+  canvasEdit: CanvasEdit | null;
+  editSourceText: (text: string) => void;
+  /** Puts back the text from before the edit and ends it. */
+  cancelSourceText: () => void;
   selectSource: (sourceId: string | null) => void;
   selectSourceRow: (event: SourceSelectionEvent, sourceId: string) => void;
   setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
@@ -100,11 +111,15 @@ export interface UseSourcesResult extends SourceShortcutActions {
   moveSource: (sourceId: string, direction: -1 | 1) => void;
   moveSourceTo: (sourceId: string, position: 'top' | 'bottom') => void;
   onReorderSources: (parentId: string | null, orderedIds: string[]) => void;
+  orderSelectedSources: (order: SourceOrder) => void;
+  alignSelectedSources: (alignment: SourceAlignment) => void;
+  distributeSelectedSources: (direction: SourceDistribution) => void;
 
   handleStagePointerDown: (event: ReactPointerEvent<HTMLDivElement>, scene: StreamScene) => void;
   handleStagePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStagePointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStageDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
+  handleStageContextMenu: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
 
   /** Resets selection, dialogs and the clipboard — called when the active scene collection changes. */
   resetForWorkspaceChange: () => void;

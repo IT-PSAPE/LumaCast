@@ -1,17 +1,20 @@
 import type { ResolvedSelection } from '@lumacast/selection';
-import { sourceBounds, type SourceBounds, type SourcePoint, type SourceSnapGuide, type SourceSnapTargets, type SourceSnapTolerance } from '../../source/source-transform';
+import { sourceBounds, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapGuide, type SourceSnapTargets, type SourceSnapTolerance } from '../../source/source-transform';
 import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../source/slideshow';
 import { flattenSourceNodes, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { movableSelection } from '../../source/source-arrange';
 import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source/source-selection';
 
 export const SNAP_TOLERANCE_CSS_PX = 6;
 
-/** How far a press with a selection key travels before it is a drag instead of a click. */
+/** How far a press travels before it is a drag instead of a click. */
 export const DRAG_THRESHOLD_CSS_PX = 3;
 
 type ModifierKeys = { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean };
 
 export interface SourceCanvasDrag {
+  /** `pan` moves a picture inside its crop. */
+  kind: 'move' | 'resize' | 'rotate' | 'pan';
   historyGroup: string;
   pointerId: number;
   sourceId: string;
@@ -22,9 +25,9 @@ export interface SourceCanvasDrag {
   start: SourcePoint;
   point: SourcePoint;
   tolerance: SourceSnapTolerance;
-  /** The press in window pixels while it can still be a click with a selection key; null once it is a drag. */
+  /** The press in window pixels while it can still be a click; null once it is a drag. */
   clickOrigin: SourcePoint | null;
-  /** The selection that click makes. */
+  /** The selection that click makes, when it changes it. */
   clickSelection: ResolvedSelection | null;
   /** Keys held now. They can change at any time during the drag. */
   keys: ModifierKeys;
@@ -34,13 +37,38 @@ export interface SourceCanvasDrag {
   /** Everything the drag can change, as it was at the press. Each step starts from here. */
   origins: ReadonlyMap<string, Pick<StreamSource, 'transform' | 'crop'>>;
   snapExcludedSourceIds: string[];
-  resizeHandle: string | null;
+  resizeHandle: string;
+  rotateSide: RotateHandleSide;
   /** Null when the source's picture cannot be cropped. */
   cropSize: { width: number; height: number } | null;
   /** Identifies the step in the project now; null while that is still the origin. */
   applied: string | null;
   /** Where a dragged copy would land, relative to its original. */
   copyOffset: SourcePoint | null;
+}
+
+/** A box dragged over empty canvas to select what it touches. */
+export interface SourceMarquee {
+  pointerId: number;
+  sceneId: string;
+  start: SourcePoint;
+  /** The press in window pixels until the box is large enough to be meant; null after that. */
+  clickOrigin: SourcePoint | null;
+  /** What was already selected and stays so, with a selection key held. */
+  keptIds: string[];
+}
+
+export function marqueeBounds(start: SourcePoint, end: SourcePoint): SourceBounds {
+  return {
+    left: Math.min(start.x, end.x), top: Math.min(start.y, end.y), right: Math.max(start.x, end.x), bottom: Math.max(start.y, end.y),
+  };
+}
+
+/** Sources a marquee touches, front to back. A group counts as one. */
+export function sourcesInBounds(scene: StreamScene, area: SourceBounds): string[] {
+  return movableSelection(scene.sources, scene.sources.map((source) => source.id))
+    .filter(({ bounds }) => bounds.left < area.right && bounds.right > area.left && bounds.top < area.bottom && bounds.bottom > area.top)
+    .map(({ id }) => id).reverse();
 }
 
 export function heldKeys({ shiftKey, altKey, ctrlKey, metaKey }: ModifierKeys): ModifierKeys {
@@ -121,29 +149,30 @@ export function snapTargetsForScene(scene: StreamScene, excludedIds: ReadonlySet
   };
 }
 
+/** The element holding a source's whole picture. */
+export function pictureForSource(
+  source: StreamSource,
+  videoElements: ReadonlyMap<string, HTMLVideoElement>,
+  imageElements: ReadonlyMap<string, HTMLImageElement>,
+): HTMLImageElement | HTMLVideoElement | undefined {
+  if (source.kind === 'image' || source.kind === 'browser') return imageElements.get(source.id);
+  if (source.kind === 'slideshow' || source.kind === 'presentation') {
+    return imageElements.get(slideshowImageElementKey(source.id, sourceSlideImages(source), currentSourceSlideIndex(source)));
+  }
+  if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'ndi' || source.kind === 'host-feed'
+    || (source.kind === 'media' && source.mediaKind === 'video')) return videoElements.get(source.id);
+  return undefined;
+}
+
 export function cropDimensionsForSource(
   source: StreamSource,
-  videoElements: Map<string, HTMLVideoElement>,
-  imageElements: Map<string, HTMLImageElement>,
+  videoElements: ReadonlyMap<string, HTMLVideoElement>,
+  imageElements: ReadonlyMap<string, HTMLImageElement>,
 ): { width: number; height: number } | null {
-  let width = 0;
-  let height = 0;
-  if (source.kind === 'image' || source.kind === 'browser') {
-    const image = imageElements.get(source.id);
-    width = image?.naturalWidth ?? 0;
-    height = image?.naturalHeight ?? 0;
-  } else if (source.kind === 'slideshow' || source.kind === 'presentation') {
-    const slides = sourceSlideImages(source);
-    const index = currentSourceSlideIndex(source);
-    const image = imageElements.get(slideshowImageElementKey(source.id, slides, index));
-    width = image?.naturalWidth ?? 0;
-    height = image?.naturalHeight ?? 0;
-  } else if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'ndi' || source.kind === 'host-feed'
-    || (source.kind === 'media' && source.mediaKind === 'video')) {
-    const video = videoElements.get(source.id);
-    width = video?.videoWidth ?? 0;
-    height = video?.videoHeight ?? 0;
-  }
+  const picture = pictureForSource(source, videoElements, imageElements);
+  if (!picture) return null;
+  const { width, height } = 'videoWidth' in picture
+    ? { width: picture.videoWidth, height: picture.videoHeight } : { width: picture.naturalWidth, height: picture.naturalHeight };
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? { width, height } : null;
 }
 
