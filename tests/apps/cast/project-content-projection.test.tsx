@@ -2,7 +2,7 @@
 import type { PropsWithChildren } from 'react';
 import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LyricTheme, Slide, SlideElement } from '@lumacast/composition';
+import { resolveLinkedSlideElements, type LyricTheme, type Slide, type SlideElement } from '@lumacast/composition';
 import type { AppSnapshot } from '@lumacast/protocol';
 import { createTextElement, newSlideShapeElement } from '../../../apps/cast/renderer/contexts/element/element-factory';
 import { itemRefKey, ThemeDraftProjectionContext, useProjectContent, type ThemeDraftProjection } from '../../../apps/cast/renderer/contexts/use-project-content';
@@ -10,6 +10,11 @@ import { itemRefKey, ThemeDraftProjectionContext, useProjectContent, type ThemeD
 let snapshot: AppSnapshot | null = null;
 let projection: ThemeDraftProjection | null = null;
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({ useCast: () => ({ snapshot }) }));
+vi.mock('@lumacast/composition', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@lumacast/composition')>();
+  return { ...actual, resolveLinkedSlideElements: vi.fn(actual.resolveLinkedSlideElements) };
+});
+const START_BLANK = 'runtime:lyric:shared:blank:start';
 function Wrapper({ children }: PropsWithChildren) {
   return <ThemeDraftProjectionContext.Provider value={projection}>{children}</ThemeDraftProjectionContext.Provider>;
 }
@@ -84,6 +89,90 @@ describe('project content projection', () => {
     expect(result.current.liveSlideElementsBySlideId.get('first')?.[0].x).toBe(123);
     expect(result.current.liveSlidesById.get('first')?.background).toEqual({ type: 'color', color: '#abcdef' });
     expect(result.current.resolveElementsForSlide('first', input)[0].x).toBe(123);
+  });
+
+  it('resolves only the slides asked for, and keeps every reference an edit leaves alone', () => {
+    const resolve = vi.mocked(resolveLinkedSlideElements);
+    const base = project();
+    const local = { ...createTextElement('later'), id: 'local' };
+    snapshot = { ...base, slideElements: [local, { ...createTextElement('deck'), id: 'deck-text' }] };
+    resolve.mockClear();
+    const { result, rerender } = renderHook(() => useProjectContent(), { wrapper: Wrapper });
+    expect(resolve).not.toHaveBeenCalled();
+    const before = result.current;
+    const ids = ['first', 'later', 'deck', START_BLANK];
+    const elements = ids.map((id) => before.liveSlideElementsBySlideId.get(id));
+    expect(resolve).toHaveBeenCalledTimes(3);
+    const blank = before.liveSlidesById.get(START_BLANK);
+
+    // An edit elsewhere in the project: one slide row is replaced, its elements are not.
+    snapshot = { ...snapshot, slides: snapshot.slides.map((row) => (row.id === 'first' ? { ...row, notes: 'New', updatedAt: '1' } : row)) };
+    rerender();
+    const after = result.current;
+    expect(after).not.toBe(before);
+    expect(after.liveSlidesById.get('first')).toMatchObject({ notes: 'New', background: theme.background });
+    expect(after.liveSlidesById.get('later')).toBe(before.liveSlidesById.get('later'));
+    expect(after.liveSlidesById.get(START_BLANK)).toBe(blank);
+    expect(after.slidesForItemRef({ type: 'presentation', id: 'shared' })).toBe(before.slidesForItemRef({ type: 'presentation', id: 'shared' }));
+    expect(after.slidesForItemRef({ type: 'lyric', id: 'shared' }).map((row) => row.notes)).toEqual(['', 'New', '', '']);
+    ids.forEach((id, index) => {
+      expect(after.slideElementsBySlideId.get(id)).toBe(before.slideElementsBySlideId.get(id));
+      expect(after.liveSlideElementsBySlideId.get(id)).toBe(elements[index]);
+    });
+    expect(resolve).toHaveBeenCalledTimes(3);
+
+    // An element edit reaches its own slide only.
+    snapshot = { ...snapshot, slideElements: snapshot.slideElements.map((row) => (row.id === 'local' ? { ...row, x: 77, updatedAt: '1' } : row)) };
+    rerender();
+    expect(result.current.liveSlideElementsBySlideId.get('later')?.find((row) => row.id === 'local')?.x).toBe(77);
+    expect(result.current.liveSlideElementsBySlideId.get('first')).toBe(elements[0]);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    expect(result.current.liveSlideElementsBySlideId.get('missing')).toBeUndefined();
+  });
+
+  it('follows a saved theme, and keeps content that a full re-read brings back unchanged', () => {
+    snapshot = project();
+    const { result, rerender } = renderHook(() => useProjectContent(), { wrapper: Wrapper });
+    expect(result.current.liveSlideElementsBySlideId.get('first')?.[0].x).toBe(text.x);
+    const slides = result.current.liveSlidesById;
+
+    snapshot = structuredClone(snapshot);
+    snapshot.slides[0].updatedAt = '1';
+    snapshot.lyricThemes[0].updatedAt = '1';
+    snapshot.lyricThemes[0].elements[0].x += 5;
+    rerender();
+    expect(result.current.liveSlideElementsBySlideId.get('first')?.[0].x).toBe(text.x + 5);
+    expect(result.current.liveSlideElementsBySlideId.get(START_BLANK)?.map((row) => row.type)).toEqual(['shape', 'group']);
+    expect(result.current.liveSlidesById.get('first')).toBe(slides.get('first'));
+
+    snapshot = structuredClone(snapshot);
+    snapshot.lyricThemes[0] = { ...theme, updatedAt: '2' };
+    snapshot.lyrics[0] = { ...snapshot.lyrics[0], blankSlideMode: 'end', updatedAt: '2' };
+    rerender();
+    expect(result.current.liveSlideElementsBySlideId.get('first')?.[0].x).toBe(text.x);
+    expect(result.current.liveSlidesById.has(START_BLANK)).toBe(false);
+    expect(result.current.liveSlideElementsBySlideId.get(START_BLANK)).toBeUndefined();
+  });
+
+  it('shares one computed project until a presentation or lyric theme is staged', () => {
+    snapshot = project();
+    const both = () => ({ live: useProjectContent(), persisted: useProjectContent({ includeThemeDrafts: false }) });
+    projection = { presentation: null, lyric: null, overlay: new Map() };
+    const { result, rerender } = renderHook(both, { wrapper: Wrapper });
+    expect(result.current.live).toBe(result.current.persisted);
+    const first = result.current.persisted.liveSlideElementsBySlideId.get('first');
+    projection = { presentation: null, overlay: null, lyric: new Map([['theme', { ...theme, elements: [{ ...text, x: 123 }, shape, group] }]]) };
+    rerender();
+    expect(result.current.live.liveSlideElementsBySlideId.get('first')?.[0].x).toBe(123);
+    expect(result.current.persisted.liveSlideElementsBySlideId.get('first')).toBe(first);
+    const staged = result.current.live.liveSlideElementsBySlideId.get('first');
+    // The next keystroke rebuilds the projection without touching this theme's elements.
+    projection = { ...projection, lyric: new Map([['theme', { ...projection.lyric!.get('theme')! }]]) };
+    rerender();
+    expect(result.current.live.liveSlideElementsBySlideId.get('first')).toBe(staged);
+    projection = null;
+    rerender();
+    expect(result.current.live.liveSlideElementsBySlideId.get('first')).toBe(first);
   });
 
   it.each(['none', 'start', 'end'] as const)('handles %s blanks when the theme is missing', (mode) => {

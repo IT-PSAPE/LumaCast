@@ -55,6 +55,9 @@ export type ThemeDraftProjection = Record<ThemeOwnerType, ReadonlyMap<Id, ThemeD
 
 export const ThemeDraftProjectionContext = createContext<ThemeDraftProjection | null>(null);
 
+/** Stands in for a projection that changes no slide, so every consumer shares one computed content. */
+const NO_DRAFTS: ThemeDraftProjection = { presentation: null, lyric: null, overlay: null };
+
 interface ProjectContent {
   presentations: Presentation[];
   lyrics: Lyric[];
@@ -87,8 +90,11 @@ interface ProjectContent {
    * explicit local overrides and authored content survive. Unlinked slides
    * share the raw array reference. Editing/diff paths must keep using the
    * raw `slideElementsBySlideId`.
+   *
+   * A slide is resolved when it is asked for, so a change costs the slides on
+   * screen rather than the whole project. That is why this cannot be iterated.
    */
-  liveSlideElementsBySlideId: ReadonlyMap<Id, SlideElement[]>;
+  liveSlideElementsBySlideId: Pick<ReadonlyMap<Id, SlideElement[]>, 'get'>;
   /** Live background resolution for linked slides (`backgroundSource === 'theme'` follows the theme). */
   liveSlidesById: ReadonlyMap<Id, Slide>;
   mediaAssetsById: ReadonlyMap<Id, MediaAsset>;
@@ -131,12 +137,17 @@ function byId<T extends { id: Id }>(rows: readonly T[]): Map<Id, T> {
 
 /** Keeps the previous array when no row changed; `extraKeys` are compared beside `id` and `updatedAt`. */
 function stableArray<A extends readonly { id: Id; updatedAt: string }[]>(prev: A | null, next: A, extraKeys: readonly string[] = []): A {
-  if (!prev || prev.length !== next.length) return next;
+  if (!prev || prev === next || prev.length !== next.length) return next;
   for (let i = 0; i < next.length; i++) {
     if (prev[i].id !== next[i].id || prev[i].updatedAt !== next[i].updatedAt) return next;
     if (extraKeys.some((key) => (prev[i] as Record<string, unknown>)[key] !== (next[i] as Record<string, unknown>)[key])) return next;
   }
   return prev;
+}
+
+/** Keeps the previous array when it holds the very same rows. */
+function keepUnchanged<T>(prev: T[] | undefined, next: T[]): T[] {
+  return prev && prev.length === next.length && prev.every((row, index) => row === next[index]) ? prev : next;
 }
 
 function readInputs(snapshot: AppSnapshot | null) {
@@ -172,6 +183,16 @@ function assignStable<K extends keyof ProjectInputs>(
   result[key] = stableArray(prev?.[key] ?? null, raw[key], extraKeys);
 }
 
+function readStableInputs(snapshot: AppSnapshot | null, prev: ProjectInputs | null): ProjectInputs {
+  const raw = readInputs(snapshot);
+  const result = {} as ProjectInputs;
+  for (const key of Object.keys(raw) as (keyof ProjectInputs)[]) {
+    // A media asset's proxy thumbnail changes without bumping `updatedAt`.
+    assignStable(result, prev, raw, key, key === 'mediaAssets' ? ['thumbnailSrc'] : []);
+  }
+  return result;
+}
+
 interface ThemeLookup {
   presentationsById: ReadonlyMap<Id, Presentation>;
   lyricsById: ReadonlyMap<Id, Lyric>;
@@ -187,7 +208,7 @@ interface ThemeLookup {
 function effectiveThemeForSlide(
   slide: Slide,
   lookup: ThemeLookup,
-  projection: ThemeDraftProjection | null,
+  projection: ThemeDraftProjection,
 ): { elements: SlideElement[]; background?: SlideBackground | null; updatedAt: string } | null {
   const ref = getSlideItemRef(slide);
   if (!ref) return null;
@@ -196,7 +217,7 @@ function effectiveThemeForSlide(
     : lookup.lyricsById.get(ref.id);
   const themeId = item?.themeId;
   if (!themeId) return null;
-  const draft = projection?.[ref.type]?.get(themeId);
+  const draft = projection[ref.type]?.get(themeId);
   if (draft) return draft;
   const persisted = ref.type === 'presentation'
     ? lookup.presentationThemesById.get(themeId)
@@ -227,12 +248,26 @@ function runtimeBlankSlide(lyric: Lyric, position: 'start' | 'end', theme: Lyric
   };
 }
 
-export function lyricBlanks(lyric: Lyric, theme: LyricTheme | undefined) {
+interface LyricBlanks {
+  theme: LyricTheme | undefined;
+  start: Slide | null;
+  end: Slide | null;
+}
+
+const lyricBlanksCache = new WeakMap<Lyric, LyricBlanks>();
+
+/** The same song and theme rows give the same slide objects, like a persisted slide's. */
+export function lyricBlanks(lyric: Lyric, theme: LyricTheme | undefined): LyricBlanks {
+  const cached = lyricBlanksCache.get(lyric);
+  if (cached && cached.theme === theme) return cached;
   const mode = lyric.blankSlideMode;
-  return {
+  const blanks = {
+    theme,
     start: mode === 'start' || mode === 'both' ? runtimeBlankSlide(lyric, 'start', theme) : null,
     end: mode === 'end' || mode === 'both' ? runtimeBlankSlide(lyric, 'end', theme) : null,
   };
+  lyricBlanksCache.set(lyric, blanks);
+  return blanks;
 }
 
 export function withoutTextElements(elements: SlideElement[]): SlideElement[] {
@@ -248,50 +283,48 @@ export function withoutTextElements(elements: SlideElement[]): SlideElement[] {
   });
 }
 
-const projectContentCache = new WeakMap<AppSnapshot, ProjectContent>();
-const projectedContentCache = new WeakMap<AppSnapshot, WeakMap<ThemeDraftProjection, ProjectContent>>();
+/** One slide's elements as last resolved, and what they were resolved from. */
+interface ResolvedSlide {
+  input: SlideElement[];
+  theme: { elements: SlideElement[]; updatedAt: string };
+  output: SlideElement[];
+}
+
+/** Computed content, with what the next computation reuses from it. */
+interface ProjectMemo {
+  content: ProjectContent;
+  inputs: ProjectInputs;
+  /** Persisted slides and runtime blanks, before their theme background is applied. */
+  slidesById: ReadonlyMap<Id, Slide>;
+  resolvedLive: Map<Id, ResolvedSlide>;
+  resolvedAdhoc: Map<Id, ResolvedSlide>;
+}
+
+const projectMemoCache = new WeakMap<AppSnapshot, WeakMap<ThemeDraftProjection, ProjectMemo>>();
 
 export function useProjectContent({ includeThemeDrafts = true }: { includeThemeDrafts?: boolean } = {}): ProjectContent {
   const { snapshot } = useCast();
   const draftProjection = useContext(ThemeDraftProjectionContext);
-  const themeDraftProjection = includeThemeDrafts ? draftProjection : null;
-  // Per-slide stabilization for the live-resolved maps: a theme draft
-  // keystroke must only swap the array/slide references whose resolved
-  // output actually changed, never the whole project.
-  const prevLiveRef = useRef<{
-    elements: Map<Id, { sig: string; arr: SlideElement[] }>;
-    slides: Map<Id, { sig: string; slide: Slide }>;
-  }>({ elements: new Map(), slides: new Map() });
-  const adhocResolveRef = useRef<Map<Id, { input: SlideElement[]; theme: object; arr: SlideElement[] }>>(new Map());
-
-  const prevRef = useRef<ProjectInputs | null>(null);
-
-  const stableInputs = useMemo(() => {
-    const raw = readInputs(snapshot);
-    const prev = prevRef.current;
-    const result = {} as ProjectInputs;
-    for (const key of Object.keys(raw) as (keyof ProjectInputs)[]) {
-      // A media asset's proxy thumbnail changes without bumping `updatedAt`.
-      assignStable(result, prev, raw, key, key === 'mediaAssets' ? ['thumbnailSrc'] : []);
-    }
-    prevRef.current = result;
-    return result;
-  }, [snapshot]);
+  // Only presentation and lyric themes reach the slides resolved here.
+  const drafts = includeThemeDrafts && (draftProjection?.presentation || draftProjection?.lyric) ? draftProjection : NO_DRAFTS;
+  // What this consumer last saw. An edit or a theme draft keystroke must only
+  // swap the references whose content changed, never the whole project.
+  const previousRef = useRef<ProjectMemo | null>(null);
 
   return useMemo(() => {
-    const cacheKey = snapshot ?? null;
-    if (cacheKey) {
-      const cached = themeDraftProjection
-        ? projectedContentCache.get(cacheKey)?.get(themeDraftProjection)
-        : projectContentCache.get(cacheKey);
-      if (cached) return cached;
+    const cached = snapshot ? projectMemoCache.get(snapshot)?.get(drafts) : undefined;
+    if (cached) {
+      previousRef.current = cached;
+      return cached.content;
     }
+    const previous = previousRef.current;
+    const inputs = readStableInputs(snapshot, previous?.inputs ?? null);
 
     const {
       presentations, lyrics, slides, slideTags, slideElements, mediaAssets, overlays,
       presentationThemes, lyricThemes, overlayThemes, stages, cues, automations, triggerBindings,
       playlists, timers,
-    } = stableInputs;
+    } = inputs;
 
     const presentationsById = byId(presentations);
 
@@ -329,6 +362,9 @@ export function useProjectContent({ includeThemeDrafts = true }: { includeThemeD
       }
       slidesByItem.set(key, contentSlides);
     }
+    slidesByItem.forEach((contentSlides, key) => {
+      slidesByItem.set(key, keepUnchanged(previous?.content.slidesByItem.get(key), contentSlides));
+    });
 
     const slideElementsBySlideId = new Map<Id, SlideElement[]>();
     for (const slide of projectedSlides) slideElementsBySlideId.set(slide.id, []);
@@ -338,7 +374,7 @@ export function useProjectContent({ includeThemeDrafts = true }: { includeThemeD
       slideElementsBySlideId.set(element.slideId, existing);
     }
     slideElementsBySlideId.forEach((elements, slideId) => {
-      slideElementsBySlideId.set(slideId, sortElements(elements));
+      slideElementsBySlideId.set(slideId, keepUnchanged(previous?.content.slideElementsBySlideId.get(slideId), sortElements(elements)));
     });
 
     const slideTagsById = byId(slideTags);
@@ -368,53 +404,48 @@ export function useProjectContent({ includeThemeDrafts = true }: { includeThemeD
       lyricThemesById,
     };
     const slidesById = byId(projectedSlides);
-    const resolveElementsForSlide = (slideId: Id, elements: SlideElement[]): SlideElement[] => {
+    const resolveSlide = (resolvedSlides: Map<Id, ResolvedSlide>, slideId: Id, input: SlideElement[]): SlideElement[] => {
       const slide = slidesById.get(slideId);
-      if (!slide) return elements;
-      const theme = effectiveThemeForSlide(slide, themeLookup, themeDraftProjection);
-      if (!theme) return elements;
-      const prev = adhocResolveRef.current.get(slideId);
-      if (prev && prev.input === elements && prev.theme === theme) return prev.arr;
-      const resolved = resolveLinkedSlideElements(theme, slideId, elements);
-      const arr = slide.runtimeBlank ? withoutTextElements(resolved) : resolved;
-      adhocResolveRef.current.set(slideId, { input: elements, theme, arr });
-      return arr;
+      const theme = slide ? effectiveThemeForSlide(slide, themeLookup, drafts) : null;
+      if (!slide || !theme) return input;
+      const last = resolvedSlides.get(slideId);
+      // Staging another theme rebuilds every draft wrapper, so compare what is read from it.
+      if (last && last.input === input && last.theme.elements === theme.elements && last.theme.updatedAt === theme.updatedAt) {
+        return last.output;
+      }
+      const resolved = resolveLinkedSlideElements(theme, slideId, input);
+      const next = slide.runtimeBlank ? withoutTextElements(resolved) : resolved;
+      const output = last && JSON.stringify(last.output) === JSON.stringify(next) ? last.output : next;
+      resolvedSlides.set(slideId, { input, theme, output });
+      return output;
     };
-    const prevLive = prevLiveRef.current;
-    const liveSlideElementsBySlideId = new Map<Id, SlideElement[]>();
+    const carryOver = (resolvedSlides: Map<Id, ResolvedSlide> | undefined) => (
+      new Map([...resolvedSlides ?? []].filter(([slideId]) => slidesById.has(slideId)))
+    );
+    const resolvedLive = carryOver(previous?.resolvedLive);
+    const resolvedAdhoc = carryOver(previous?.resolvedAdhoc);
+    const resolveElementsForSlide = (slideId: Id, elements: SlideElement[]) => resolveSlide(resolvedAdhoc, slideId, elements);
+    const liveSlideElementsBySlideId: ProjectContent['liveSlideElementsBySlideId'] = {
+      get: (slideId) => (slidesById.has(slideId)
+        ? resolveSlide(resolvedLive, slideId, slideElementsBySlideId.get(slideId) ?? [])
+        : undefined),
+    };
+
     const liveSlidesById = new Map<Id, Slide>();
     for (const slide of projectedSlides) {
-      const rawElements = slideElementsBySlideId.get(slide.id) ?? [];
-      const theme = effectiveThemeForSlide(slide, themeLookup, themeDraftProjection);
+      const theme = effectiveThemeForSlide(slide, themeLookup, drafts);
       if (!theme) {
-        liveSlideElementsBySlideId.set(slide.id, rawElements);
         liveSlidesById.set(slide.id, slide);
         continue;
       }
-      const resolved = resolveLinkedSlideElements(theme, slide.id, rawElements);
-      const resolvedElements = slide.runtimeBlank ? withoutTextElements(resolved) : resolved;
-      const elementsSig = JSON.stringify(resolvedElements);
-      const prevElements = prevLive.elements.get(slide.id);
-      const liveElements = prevElements && prevElements.sig === elementsSig ? prevElements.arr : resolvedElements;
-      prevLive.elements.set(slide.id, { sig: elementsSig, arr: liveElements });
-      liveSlideElementsBySlideId.set(slide.id, liveElements);
-
-      const liveBackground = resolveLinkedSlideBackground(theme.background, slide.background, slide.backgroundSource);
-      const liveSlide: Slide = liveBackground === slide.background ? slide : { ...slide, background: liveBackground };
-      const slideSig = JSON.stringify(liveSlide);
-      const prevSlide = prevLive.slides.get(slide.id);
-      const stableSlide = prevSlide && prevSlide.sig === slideSig ? prevSlide.slide : liveSlide;
-      prevLive.slides.set(slide.id, { sig: slideSig, slide: stableSlide });
-      liveSlidesById.set(slide.id, stableSlide);
-    }
-    for (const id of [...prevLive.elements.keys()]) {
-      if (!slideElementsBySlideId.has(id)) prevLive.elements.delete(id);
-    }
-    for (const id of [...prevLive.slides.keys()]) {
-      if (!slideElementsBySlideId.has(id)) prevLive.slides.delete(id);
-    }
-    for (const id of [...adhocResolveRef.current.keys()]) {
-      if (!slideElementsBySlideId.has(id)) adhocResolveRef.current.delete(id);
+      const background = resolveLinkedSlideBackground(theme.background, slide.background, slide.backgroundSource);
+      const last = previous?.content.liveSlidesById.get(slide.id);
+      if (last && last.background === background && previous?.slidesById.get(slide.id) === slide) {
+        liveSlidesById.set(slide.id, last);
+        continue;
+      }
+      const liveSlide = background === slide.background ? slide : { ...slide, background };
+      liveSlidesById.set(slide.id, last && JSON.stringify(last) === JSON.stringify(liveSlide) ? last : liveSlide);
     }
 
     const resolveItemRef = (ref: ItemRef | null | undefined): Presentation | Lyric | null => {
@@ -466,14 +497,14 @@ export function useProjectContent({ includeThemeDrafts = true }: { includeThemeD
       resolveElementsForSlide,
     } satisfies ProjectContent;
 
-    if (cacheKey) {
-      if (themeDraftProjection) {
-        let projections = projectedContentCache.get(cacheKey);
-        if (!projections) { projections = new WeakMap(); projectedContentCache.set(cacheKey, projections); }
-        projections.set(themeDraftProjection, content);
-      } else projectContentCache.set(cacheKey, content);
+    const memo: ProjectMemo = { content, inputs, slidesById, resolvedLive, resolvedAdhoc };
+    previousRef.current = memo;
+    if (snapshot) {
+      let bySnapshot = projectMemoCache.get(snapshot);
+      if (!bySnapshot) { bySnapshot = new WeakMap(); projectMemoCache.set(snapshot, bySnapshot); }
+      bySnapshot.set(drafts, memo);
     }
 
     return content;
-  }, [snapshot, stableInputs, themeDraftProjection]);
+  }, [snapshot, drafts]);
 }
