@@ -377,6 +377,8 @@ test('video markers follow a deck outside the playlist and keep Detach visible w
       await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/sync-playback.webm'));
       const clip = page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'sync-playback.webm' });
       await clip.click();
+      // Arriving in the middle of a click, the thumbnail would lose it if it took the press.
+      await expect(clip.locator('img')).toHaveCSS('pointer-events', 'none');
       const transport = page.getByRole('region', { name: 'Video transport' });
       const button = (name: string) => transport.getByRole('button', { name, exact: true });
       await button('Pause').click();
