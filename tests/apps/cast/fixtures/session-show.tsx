@@ -169,6 +169,7 @@ export function installMain(project: AppSnapshot, session: SessionState = SESSIO
   const api: Record<string, unknown> = {
     platform: 'darwin',
     getSnapshot: () => main.load(),
+    getSnapshotText: async () => JSON.stringify(await main.load()),
     sessionGetState: async () => {
       if (main.live) for (const listener of [...listeners.get('live') ?? []]) listener(main.live as never);
       return main.session;
