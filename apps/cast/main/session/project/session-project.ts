@@ -238,11 +238,21 @@ export class SessionProject implements SessionProjectPort {
 
   // ─── Media ──────────────────────────────────────────────────────────
 
+  /**
+   * Asked after every edit and take in the session, so it first looks at the files the copy is known to
+   * have named. Reading a large project takes long enough to hold up the next edit, and is only needed
+   * when one of those is not here: the project may have stopped using it, and what is live goes first.
+   */
   async missingMedia(live: SessionLiveState | null): Promise<string[]> {
+    const named = this.#followed?.namedFiles() ?? (this.#copy?.isRecord ? this.#copy.files : null);
+    if (named && (await this.#notHere(named)).length === 0) return [];
     const snapshot = await this.#options.router.base.getSnapshot();
-    const ordered = new Set([...(live ? liveFiles(snapshot, live) : []), ...libraryFilesIn('restoreFromSnapshot', snapshot)]);
+    return this.#notHere(new Set([...(live ? liveFiles(snapshot, live) : []), ...libraryFilesIn('restoreFromSnapshot', snapshot)]));
+  }
+
+  async #notHere(fileNames: Iterable<string>): Promise<string[]> {
     const missing: string[] = [];
-    for (const fileName of ordered) {
+    for (const fileName of fileNames) {
       if (!(await this.libraryFile(fileName))) missing.push(fileName);
     }
     return missing;
