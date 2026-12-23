@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { RemoteStudioBridge, type RemoteStudioBridgeProps } from '@lumacast/stream-studio';
 import { isSessionHost, sessionRoleOwnerName } from '@lumacast/protocol';
 import { getSession } from '../../contexts/session/session-store';
+import { useSessionStream } from '../../contexts/session/session-stream';
 import { registerStreamPerformer } from '../../contexts/session/stream-performer';
+import { useStreamControl } from '../../contexts/stream-control';
 import { castApi } from '../../runtime/cast-gateway';
-import { useSessionStream } from './session-stream-events';
 
 // The session can end while something is on its way; there is nobody left to tell.
 const publish = (sent: Promise<void>) => { void sent.catch(() => undefined); };
@@ -21,13 +22,9 @@ function streamRefusal(memberId: string): string | null {
 /** Host: lets the other operators in the session see and, when they hold the role, drive this studio. */
 export function SessionStreamBridge() {
   const watched = useSessionStream((state) => state.watched);
-  const unregister = useRef<(() => void) | null>(null);
-  const setPerformer = useCallback<RemoteStudioBridgeProps['onPerformer']>((perform) => {
-    unregister.current?.();
-    unregister.current = perform && registerStreamPerformer((command, memberId, receivedAtMs?: number) => (
-      perform(command, { refusal: () => streamRefusal(memberId), receivedAtMs })
-    ));
-  }, []);
-  useEffect(() => () => { unregister.current?.(); unregister.current = null; }, []);
-  return <RemoteStudioBridge watched={watched} onState={publishState} onFrame={publishFrame} onPerformer={setPerformer} />;
+  const run = useStreamControl((state) => state.run);
+  useEffect(() => (
+    run ? registerStreamPerformer((command, memberId, receivedAtMs) => run(command, { refusal: () => streamRefusal(memberId), receivedAtMs })) : undefined
+  ), [run]);
+  return <RemoteStudioBridge watched={watched} onState={publishState} onFrame={publishFrame} />;
 }

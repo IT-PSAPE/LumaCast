@@ -10,6 +10,7 @@ import { useStreamStudio } from '../../../packages/stream-studio/src/application
 import { useWorkbenchContext, type WorkbenchContextValue } from '../../../packages/stream-studio/src/application/workbench-context';
 import { RemoteStudioBridge } from '../../../packages/stream-studio/src/remote/remote-studio-bridge';
 import type { RemoteCommandResult } from '../../../packages/stream-studio/src/remote/remote-studio-commands';
+import { StudioControl, type StudioLiveState } from '../../../packages/stream-studio/src/remote/studio-control';
 import type { RemoteStudioFrame } from '../../../packages/stream-studio/src/remote/remote-studio-pictures';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
@@ -84,6 +85,7 @@ async function mount({ studioMode = true, lockedReason = null as string | null, 
   const api = studioApi(project);
   const states: Array<RemoteStudioState | null> = [];
   const frames: RemoteStudioFrame[] = [];
+  const live: Array<StudioLiveState | null> = [];
   let perform: ((command: unknown) => Promise<RemoteCommandResult>) | null = null;
   let context!: WorkbenchContextValue;
   function Probe() { context = useWorkbenchContext(); return null; }
@@ -91,7 +93,8 @@ async function mount({ studioMode = true, lockedReason = null as string | null, 
   const tree = (next: { lockedReason: string | null; watched: boolean }) => (
     <StreamStudioProvider api={api} lockedReason={next.lockedReason}>
       <Shell />
-      <RemoteStudioBridge watched={next.watched} onState={(state) => states.push(state)} onFrame={(frame) => frames.push(frame)} onPerformer={(next) => { perform = next; }} />
+      <RemoteStudioBridge watched={next.watched} onState={(state) => states.push(state)} onFrame={(frame) => frames.push(frame)} />
+      <StudioControl onRunner={(run) => { perform = run; }} onLive={(state) => live.push(state)} />
     </StreamStudioProvider>
   );
   const view = render(tree({ lockedReason, watched }));
@@ -101,7 +104,7 @@ async function mount({ studioMode = true, lockedReason = null as string | null, 
   };
   await advance(500);
   return {
-    first: project.scenes[0]!.id, sources: project.scenes[0]!.sources, states, frames, advance, view,
+    first: project.scenes[0]!.id, sources: project.scenes[0]!.sources, states, frames, live, advance, view, runner: () => perform,
     context: () => context,
     last: () => states.at(-1)!,
     update: (next: { lockedReason: string | null; watched: boolean }) => view.rerender(tree(next)),
@@ -282,5 +285,20 @@ describe('pictures', () => {
     studio.frames.length = 0;
     await studio.advance(2000);
     expect(studio.frames).toHaveLength(0);
+  });
+});
+
+describe('control from outside the page', () => {
+  it('says what is live as it changes, and hands the runner over only while there is a project', async () => {
+    const studio = await mount({ studioMode: false });
+    expect(studio.live).toHaveLength(1);
+    expect(studio.live[0]).toMatchObject({ collectionId: expect.any(String), programSceneId: studio.first, channels: { youtube: 'off', recording: 'off', ndi: 'off' } });
+    expect(await studio.send({ type: 'transition', sceneId: 'two' })).toEqual([{ ok: true }]);
+    await studio.advance(1_000);
+    expect(studio.live.at(-1)).toMatchObject({ programSceneId: 'two' });
+    expect(studio.live).toHaveLength(2);
+    studio.view.unmount();
+    expect(studio.live.at(-1)).toBeNull();
+    expect(studio.runner()).toBeNull();
   });
 });

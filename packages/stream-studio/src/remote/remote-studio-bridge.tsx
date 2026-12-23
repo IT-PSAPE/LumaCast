@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { RemoteStudioState } from '@lumacast/stream-model';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { buildRemoteStudioState } from './remote-studio-state';
-import { createRemoteCommandRunner, type RemoteCommandRunner } from './remote-studio-commands';
 import { REMOTE_PICTURE, useRemotePictures, type RemoteStudioFrame } from './remote-studio-pictures';
 import { useRemoteStudioSource, type RemoteStudioSourceValue } from './remote-studio-source';
 
@@ -19,50 +18,18 @@ export interface RemoteStudioBridgeProps {
   /** The studio changed; null when it goes away. */
   onState: (state: RemoteStudioState | null) => void;
   onFrame: (frame: RemoteStudioFrame) => void;
-  /** Receives the function that runs another operator's command, and null when the studio goes away. */
-  onPerformer: (perform: RemoteCommandRunner | null) => void;
 }
 
-/**
- * Lets another machine watch and drive this studio. Render it inside `StreamStudioProvider`. Commands pass
- * the lock that `lockedReason` puts on this machine's own operator, so the caller says with `refusal` who may send them.
- */
-export function RemoteStudioBridge({ watched, onState, onFrame, onPerformer }: RemoteStudioBridgeProps) {
+/** Lets another machine watch this studio. Render it inside `StreamStudioProvider`. `StudioControl` lets it drive. */
+export function RemoteStudioBridge({ watched, onState, onFrame }: RemoteStudioBridgeProps) {
   const source = useRemoteStudioSource();
   const latest = useRef(source);
-  const callbacks = useRef({ onState, onFrame, onPerformer });
-  const waiting = useRef<Array<{ pass: number; resolve: () => void }>>([]);
-  const lastPass = useRef(0);
-  const mounted = useRef(false);
-  const [pass, setPass] = useState(0);
-  const [runner] = useState(() => createRemoteCommandRunner({
-    current: () => mounted.current ? latest.current : null,
-    settle: () => mounted.current ? new Promise((resolve) => {
-      lastPass.current += 1;
-      waiting.current.push({ pass: lastPass.current, resolve });
-      setPass(lastPass.current);
-    }) : Promise.resolve(),
-  }));
+  const callbacks = useRef({ onState, onFrame });
 
   useLayoutEffect(() => {
     latest.current = source;
-    callbacks.current = { onState, onFrame, onPerformer };
+    callbacks.current = { onState, onFrame };
   });
-  // The studio's own updates were set first, so the render that shows this pass shows them too.
-  useEffect(() => {
-    const done = waiting.current.filter((entry) => entry.pass <= pass);
-    waiting.current = waiting.current.filter((entry) => entry.pass > pass);
-    for (const { resolve } of done) resolve();
-  }, [pass]);
-  useEffect(() => {
-    mounted.current = true;
-    callbacks.current.onPerformer(runner);
-    return () => {
-      mounted.current = false;
-      callbacks.current.onPerformer(null);
-      for (const { resolve } of waiting.current.splice(0)) resolve();
-    };
-  }, [runner]);
 
   const published = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

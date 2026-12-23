@@ -11,6 +11,7 @@ export * from './global-shortcut';
 export * from './hotkey-capture';
 export * from './ipc-channels';
 export * from './ipc-port';
+export * from './mixer-sources';
 export * from './ndi';
 export * from './platform-capabilities';
 export * from './playlists';

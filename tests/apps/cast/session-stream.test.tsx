@@ -24,7 +24,7 @@ vi.mock('../../../apps/cast/renderer/application/stream/stream-runtime', async (
 });
 
 import { StreamHost } from '../../../apps/cast/renderer/application/stream/stream-host';
-import { useSessionStream } from '../../../apps/cast/renderer/application/stream/session-stream-events';
+import { useSessionStream } from '../../../apps/cast/renderer/contexts/session/session-stream';
 import { StreamSettingsOutlet } from '../../../apps/cast/renderer/features/stream-settings';
 import { useOutputChannelsStore } from '../../../apps/cast/renderer/contexts/output-channels/output-channels-store';
 import { useSessionStore } from '../../../apps/cast/renderer/contexts/session/session-store';

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { TooltipProvider } from '@lumacast/ui';
-import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId } from '@lumacast/stream-studio';
+import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, StudioControl, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId, type StudioControlProps } from '@lumacast/stream-studio';
 import '@lumacast/stream-studio/styles.css';
 import { useIsSessionHost, useSessionLock } from '../../contexts/session/session-store';
+import { useStreamControl } from '../../contexts/stream-control';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { streamSettingsTabFor } from '../../features/stream-settings';
-import { flattenSourceNodes, type StreamShortcutProfile } from '@lumacast/stream-model';
+import { summarizeScenes, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { setStreamBindings, useNativeShortcuts } from '../../runtime/native-shortcuts';
 import type { createStreamShortcutRelay } from './stream-shortcut-relay';
 import { StreamScreen } from '../../screens/stream/page';
@@ -24,6 +25,9 @@ export interface StreamRuntimeProps {
   /** The Stream settings page to show when `placement` is `settings`. */
   settingsPage: StreamSettingsPageId | null;
 }
+
+const setRunner: StudioControlProps['onRunner'] = (run) => useStreamControl.setState({ run });
+const setLive: StudioControlProps['onLive'] = (live) => useStreamControl.setState({ live });
 
 function isChannelKind(outputId: string): outputId is ChannelKind {
   return (CHANNEL_KINDS as readonly string[]).includes(outputId);
@@ -87,6 +91,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         <StreamFiguresPublisher />
         <StreamSummaryPublisher />
         <StreamOutputs />
+        <StudioControl onRunner={setRunner} onLive={setLive} />
         {hosting && <SessionStreamBridge />}
         <StreamShortcutGate active={placement === 'screen' && overlayStack.stack.length === 0} />
         <StreamPlace placement={placement}>
@@ -131,7 +136,7 @@ function ActiveBindings({ registrationError, relay }: Pick<StreamRuntimeProps, '
     if (!activeCollectionId || !activeProfileId) return;
     const profile = {
       activeCollectionId, activeProfileId, hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys, registrationError,
-      scenes: scenes.map(({ id, name, sources }) => ({ id, name, sources: flattenSourceNodes(sources).map(({ id, name }) => ({ id, name })) })),
+      scenes: summarizeScenes(scenes, api.platform),
     };
     const apply = async (next: StreamShortcutProfile) => {
       if (isClosing() || next.activeCollectionId !== activeCollectionId || next.activeProfileId !== activeProfileId) {

@@ -42,6 +42,8 @@ export type { SerializedMenuItem } from './shared/app-menu';
 export { RemoteStudioBridge } from './remote/remote-studio-bridge';
 export type { RemoteStudioBridgeProps } from './remote/remote-studio-bridge';
 export type { RemoteCommandOptions, RemoteCommandResult, RemoteCommandRunner } from './remote/remote-studio-commands';
+export { StudioControl } from './remote/studio-control';
+export type { StudioControlProps, StudioLiveState } from './remote/studio-control';
 export type { RemoteStudioFrame } from './remote/remote-studio-pictures';
 export { RemoteStreamPage } from './remote/remote-stream-page';
 export type { RemoteStreamPageProps } from './remote/remote-stream-page';

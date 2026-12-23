@@ -1,13 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { isSessionHost, ownsSessionRole, type SessionState } from '@lumacast/protocol';
 import { followsHost, useSessionStore } from '../../contexts/session/session-store';
+import { useSessionStream } from '../../contexts/session/session-stream';
+import { registerStudioStarter } from '../../contexts/stream-control';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { streamSettingsPageFor } from '../../features/stream-settings';
 import { castApi } from '../../runtime/cast-gateway';
 import { loadStreamShortcuts, useNativeShortcuts } from '../../runtime/native-shortcuts';
 import type { StreamSettingsPageId } from '@lumacast/stream-studio';
 import { RemoteStreamHost } from './remote-stream-host';
-import { useSessionStream, useSessionStreamEvents } from './session-stream-events';
+import { useSessionStreamEvents } from './session-stream-events';
 import { createStreamShortcutRelay } from './stream-shortcut-relay';
 import { StreamBoundary } from './stream-boundary';
 import { useStreamOutputsWanted } from './stream-outputs-wanted';
@@ -25,7 +27,7 @@ const wantedByPeer = (session: SessionState, watched: boolean): boolean => (
 
 /**
  * Where the Stream mode lives, as a sibling of the screen router inside `<main>`. It renders nothing, and loads
- * only shortcut metadata, until the operator invokes a Stream shortcut, first opens Stream or a Stream settings page, or turns on an output fed by Stream, or another operator in a session this machine hosts needs it. From then on the studio stays mounted until
+ * only shortcut metadata, until the operator invokes a Stream shortcut, first opens Stream or a Stream settings page, or turns on an output fed by Stream, or an automation or another operator in a session this machine hosts needs it. From then on the studio stays mounted until
  * quit (it owns the live outputs), drawing the Stream screen while the mode is `stream`, a settings page inside the
  * Settings screen while one is open, and nothing visible otherwise. It never wraps the rest of LumaCast. In a session run
  * by another machine there is no studio here at all, only that host's, seen from afar.
@@ -52,6 +54,7 @@ function LocalStreamHost({ placement, settingsPage }: { placement: StreamPlaceme
   const peerWants = useSessionStore(({ session }) => wantedByPeer(session, watched));
   if ((placement !== 'none' || outputsWanted || peerWants) && !wanted) setWanted(true);
   const [relay] = useState(() => createStreamShortcutRelay(() => setWanted(true)));
+  useEffect(() => registerStudioStarter(() => setWanted(true)), []);
   useEffect(() => {
     const unsubscribe = window.streamApi?.onGlobalHotkey?.(relay.receive);
     const stopWatching = useNativeShortcuts.subscribe(state => { if (state.capturing) relay.cancel(); });
