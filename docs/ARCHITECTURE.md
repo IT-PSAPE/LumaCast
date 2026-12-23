@@ -163,6 +163,23 @@ thread handles only audio and signal state. For NDI output, another worker
 reads Program back each time it finishes a picture the output needs, with
 at most three in flight. Both fall back to running inline.
 
+## Loading ahead
+
+`MediaResidencyBoundary` loads what the next slide needs, then what an operator
+may show next: the media the pointer rests on in the bin, or else what the next
+slide's automation puts on, and the overlays shown or pointed at lately. Those
+standby pictures share one budget inside the image cache and always give way
+to a slide's own. NDI output windows have their own cache, so each scene they
+receive lists the same pictures. Stream keeps a few hidden images and videos
+of its current scenes loaded; live sources still open when shown.
+
+An overlay whose picture is not ready waits for it, up to `MAX_OVERLAY_WAIT_MS`.
+Until then its `startedAt` lies in the future and nothing of it shows. Only the
+host of a session decides when it starts; guests follow the shared time.
+
+Most pages and dialogs outside the first screen load through `lazyAhead`, which
+fetches them once the project is open.
+
 ## Keyboard shortcuts
 
 Cast routes keyboard events to the focused control or panel before page and
