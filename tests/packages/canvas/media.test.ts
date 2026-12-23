@@ -8,3 +8,12 @@ it('fits an authored crop and snaps a resized edge without moving the opposite e
   expect(result).toMatchObject({ x: 21, y: 20, width: 79, height: 30 });
   expect(result.guides).toContainEqual({ orientation: 'vertical', points: [100, 0, 100, 200] });
 });
+
+it('keeps the ratio while snapping, from the side opposite the handle', () => {
+  const box = { id: 'a', x: 10, y: 20, width: 86, height: 43 };
+  expect(resolveTransformSnap(box, [], 200, 200, 'bottom-right', true)).toMatchObject({ x: 10, y: 20, width: 90, height: 45 });
+  expect(resolveTransformSnap({ ...box, x: 104 }, [], 200, 200, 'top-left', true)).toMatchObject({ x: 100, y: 18, width: 90, height: 45 });
+  const side = resolveTransformSnap(box, [], 200, 200, 'middle-right', true);
+  expect(side).toMatchObject({ x: 10, y: 19, width: 90, height: 45 });
+  expect(side.guides).toHaveLength(1);
+});
