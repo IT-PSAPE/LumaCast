@@ -62,13 +62,25 @@ const HISTORY_NOUN: Partial<Record<keyof AppSnapshot, string>> = {
   triggerBindings: 'trigger binding', playbackSchedules: 'schedule', slideTags: 'tag', timers: 'timer',
 };
 
+/**
+ * `applyPatch` keeps the reference of every row a patch leaves alone, so only
+ * the rows it wrote are ever serialized. Comparing whole tables that way costs
+ * as much as the project is large, on every edit.
+ */
+function sameRow(before: unknown, after: unknown): boolean {
+  return before === after || JSON.stringify(before) === JSON.stringify(after);
+}
+
+function sameRows(before: readonly unknown[], after: readonly unknown[]): boolean {
+  return before === after || (before.length === after.length && before.every((row, index) => sameRow(row, after[index])));
+}
+
 function changedTables(previous: AppSnapshot, next: AppSnapshot, change: SnapshotChange) {
   const candidates = change.kind === 'patch'
     ? SNAPSHOT_TABLE_KEYS.filter((key) => (change.patch.upserts[key]?.length ?? 0) > 0
       || (change.patch.deletes[key]?.length ?? 0) > 0)
     : SNAPSHOT_TABLE_KEYS;
-  return candidates.filter((key) => previous[key] !== next[key]
-    && JSON.stringify(previous[key] ?? []) !== JSON.stringify(next[key] ?? []));
+  return candidates.filter((key) => !sameRows(previous[key] ?? [], next[key] ?? []));
 }
 
 function describeChange(previous: AppSnapshot, next: AppSnapshot, changed: readonly (keyof AppSnapshot)[]): string {
@@ -77,14 +89,14 @@ function describeChange(previous: AppSnapshot, next: AppSnapshot, changed: reado
   const before = (previous[key] ?? []) as { id: string; name?: string; title?: string; label?: string }[];
   const after = (next[key] ?? []) as typeof before;
   const noun = HISTORY_NOUN[key] ?? 'item';
-  const beforeIds = new Set(before.map((row) => row.id));
+  const beforeById = new Map(before.map((row) => [row.id, row]));
   const afterIds = new Set(after.map((row) => row.id));
-  if (after.some((row) => !beforeIds.has(row.id))) return `add ${noun}`;
+  if (after.some((row) => !beforeById.has(row.id))) return `add ${noun}`;
   if (before.some((row) => !afterIds.has(row.id))) return `delete ${noun}`;
-  const changedRows = after.filter((row) => JSON.stringify(row) !== JSON.stringify(before.find((old) => old.id === row.id)));
+  const changedRows = after.filter((row) => !sameRow(beforeById.get(row.id), row));
   if (changedRows.length === 1) {
     const row = changedRows[0];
-    const old = before.find((candidate) => candidate.id === row.id);
+    const old = beforeById.get(row.id);
     if (old && (row.name !== old.name || row.title !== old.title || row.label !== old.label)) return `rename ${noun}`;
   }
   return `edit ${noun}`;

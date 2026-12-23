@@ -51,6 +51,26 @@ describe('agent mutations in Cast history', () => {
     expect(state()).toMatchObject({ canRedo: false, redoLabel: 'Redo', undoLabel: 'Undo rename playlist' });
   });
 
+  it('names a step from the rows a patch wrote without reading the rest of the project', async () => {
+    const untouched = vi.fn();
+    const row = (id: string, name: string, order: number) => ({ ...project(name).playlists[0], id, order });
+    const others = Array.from({ length: 20 }, (_, index) => ({ ...row(`other-${index}`, 'Other', index), toJSON: untouched }));
+    const { cast, state } = await setup({ ...project('Original'), playlists: [...others, row('playlist', 'Original', 20)] });
+    const write = (patch: Partial<SnapshotPatch>) => cast.mutatePatch(async () => ({ version: 1, upserts: {}, deletes: {}, ...patch }));
+
+    await write({ upserts: { playlists: [row('playlist', 'Original', 20)] } });
+    expect(state().canUndo).toBe(false);
+    await write({ upserts: { playlists: [row('playlist', 'Renamed', 20)] } });
+    expect(state().undoLabel).toBe('Undo rename playlist');
+    await write({ upserts: { playlists: [row('playlist', 'Renamed', 21)] } });
+    expect(state().undoLabel).toBe('Undo edit playlist');
+    await write({ upserts: { playlists: [row('added', 'Added', 22)] } });
+    expect(state().undoLabel).toBe('Undo add playlist');
+    await write({ deletes: { playlists: ['added'] } });
+    expect(state().undoLabel).toBe('Undo delete playlist');
+    expect(untouched).not.toHaveBeenCalled();
+  });
+
   it('disables an unsafe history step without consuming it', async () => {
     const { cast, state, api, name } = await setup();
     await cast.mutatePatch(async () => rename('First'));
