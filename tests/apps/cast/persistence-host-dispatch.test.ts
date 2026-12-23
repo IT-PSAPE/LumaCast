@@ -90,7 +90,7 @@ describe('persistence host dispatch', () => {
     expect(events.at(-1)).toMatchObject({ type: 'fatal', error: { message: 'close failed' } });
   });
 
-  it('validates the method, clones results and emits operation progress around successful work', async () => {
+  it('validates the method, reports results that cannot be sent and emits operation progress around successful work', async () => {
     const events: PersistenceHostEvent[] = [];
     const restore = vi.fn((_backup: unknown, callbacks: { onProgress: (progress: object) => void }) => {
       callbacks.onProgress({ operation: 'restoreProjectBackup', phase: 'copying', completed: 2, total: 3 });
@@ -103,7 +103,8 @@ describe('persistence host dispatch', () => {
     } as unknown as PersistenceRepository;
     const host = new PersistenceHostDispatcher({
       createRepository: () => ({ repository, close: () => {} }),
-      emit: (event) => events.push(event),
+      // As the port does: whatever is sent is copied, or refused.
+      emit: (event) => events.push(structuredClone(event)),
     });
     host.accept({ type: 'initialize', options });
     const send = (requestId: number, method: string, args: unknown[] = []) =>

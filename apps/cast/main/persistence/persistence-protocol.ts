@@ -183,9 +183,14 @@ export function cloneForPersistenceTransport<T>(value: T, description: string): 
   try {
     return structuredClone(value);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`${description} is not structured clone-safe: ${detail}`, { cause: error });
+    throw uncloneable(description, error);
   }
+}
+
+/** Says what could not cross between the processes, which the clone failure itself does not. */
+export function uncloneable(description: string, error: unknown): TypeError {
+  const detail = error instanceof Error ? error.message : String(error);
+  return new TypeError(`${description} is not structured clone-safe: ${detail}`, { cause: error });
 }
 
 export function serializePersistenceError(error: unknown): SerializedPersistenceError {

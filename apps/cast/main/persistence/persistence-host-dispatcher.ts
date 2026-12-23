@@ -1,9 +1,9 @@
 import type { CastRepository } from '@lumacast/persistence-sqlite';
 import { AdoptedSources } from './adopted-sources';
 import {
-  cloneForPersistenceTransport,
   isPersistenceMethodName,
   serializePersistenceError,
+  uncloneable,
   type PersistenceHostCommand,
   type PersistenceHostEvent,
   type PersistenceMethodName,
@@ -115,11 +115,19 @@ export class PersistenceHostDispatcher {
       this.adoptedSources.prepare(method, operationArgs, this.handle.repository);
       const result = await Reflect.apply(operation, this.handle.repository, operationArgs);
       this.adoptedSources.committed(method, args, result);
-      const cloned = cloneForPersistenceTransport(result, `${method} result`);
       if (PROGRESS_METHODS.has(method)) this.emitProgress(requestId, method, 'complete', 1, 1);
-      this.emit({ type: 'result', requestId, result: cloned });
+      this.sendResult(requestId, method, result);
     } catch (error) {
       this.emit({ type: 'error', requestId, error: serializePersistenceError(error) });
+    }
+  }
+
+  /** Sending copies the result, so it is not copied here as well: for a whole project that is a large part of the read. */
+  private sendResult(requestId: number, method: PersistenceMethodName, result: unknown): void {
+    try {
+      this.emit({ type: 'result', requestId, result });
+    } catch (error) {
+      throw uncloneable(`${method} result`, error);
     }
   }
 
