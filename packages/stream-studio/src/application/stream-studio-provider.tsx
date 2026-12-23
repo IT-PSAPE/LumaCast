@@ -3,7 +3,7 @@ import {
   getVisibleSourceIdsForScenes, isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
   DEFAULT_STREAM_APP_NAME, VIDEO_ENCODER_OPTIONS, type StreamAPI,
 } from '@lumacast/stream-model';
-import { ActionNotifications } from '../action-notifications';
+import { ActionNotifications, PresentationImportNotification } from '../action-notifications';
 import { supportsAudioOutputSelection } from '../audio/monitor-device-routing';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
@@ -96,7 +96,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const windowShortcutsEnabled = useRef(false);
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
-  const [ndiDialog, setNdiDialog] = useState<'input' | 'output' | null>(null);
+  const [ndiOutputDialogOpen, setNdiOutputDialogOpen] = useState(false);
   const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
 
   const settingsOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -204,7 +204,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate,
     activeSourceIds, activeSourceIdsRef,
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
-    closeSourceMenu: () => sources.setSourceMenuOpen(false),
     addToActiveScene: (source) => sources.addToActiveScene(source),
     // Capture keeps the project in step with the devices it holds, whoever controls the studio.
     updateSource: (sourceId, update) => lock.runInternal(() => {
@@ -350,8 +349,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
         const feed = hostFeeds.find((candidate) => candidate.id === id);
         if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },
-      openNdiInput: () => setNdiDialog('input'),
-      openNdiOutput: () => setNdiDialog('output'),
+      openNdiOutput: () => setNdiOutputDialogOpen(true),
       openSourceProperties,
       startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
@@ -393,6 +391,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     <StreamStudioContext.Provider value={studio}>
       <WorkbenchProvider value={workbenchContext}>
         <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
+        <PresentationImportNotification progress={sources.sourceMenuOpen ? null : sources.presentationProgress} />
         {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps its full size, and its full frame rate while an output reads it. */}
         <div ref={programHost.parkingRef} className="program-offscreen" aria-hidden="true" />
         {loaded && <>
@@ -435,7 +434,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
           {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
             onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
           <AppDialogs
-            appName={appName} ndiDialog={ndiDialog} setNdiDialog={setNdiDialog}
+            appName={appName} ndiOutputDialogOpen={ndiOutputDialogOpen} setNdiOutputDialogOpen={setNdiOutputDialogOpen}
             shortcutsDialogOpen={shortcutsDialogOpen} setShortcutsDialogOpen={setShortcutsDialogOpen}
             aboutDialogOpen={aboutDialogOpen} setAboutDialogOpen={setAboutDialogOpen}
             appVersion={appVersion}

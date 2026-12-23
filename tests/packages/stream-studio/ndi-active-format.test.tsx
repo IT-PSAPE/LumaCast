@@ -68,7 +68,7 @@ it('shows the active format and restart guidance in the channel and dialog', () 
   card.rerender(<NdiChannelCard {...props} output={{ ...output, width: 1920, height: 1080, frameRate: 29.97 }} />);
   expect(card.queryByText('Restart NDI to apply the Program format.')).toBeNull();
   card.unmount();
-  const dialog = render(<NdiDialog api={{} as never} mode="output" onClose={vi.fn()} onSelect={vi.fn()}
+  const dialog = render(<NdiDialog api={{} as never} onClose={vi.fn()}
     sending starting={false} onStart={vi.fn()} onStop={vi.fn()} output={output} activeFormat={activeFormat} />);
   expect(dialog.getByText('1920 × 1080 · 29.97 FPS · Stereo')).toBeTruthy();
   expect(dialog.getByText('Restart NDI to apply the Program format.')).toBeTruthy();

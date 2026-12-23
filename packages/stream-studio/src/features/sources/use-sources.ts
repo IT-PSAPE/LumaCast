@@ -38,7 +38,6 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
   const resetForWorkspaceChange = () => {
     selection.selectSource(null);
     selection.setCollapsedGroupIds([]);
-    creation.setBrowserDialogOpen(false);
     setSourceMenuOpen(false);
     setSourceActionsMenuOpen(false);
     arrangement.resetClipboard();

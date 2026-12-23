@@ -1,4 +1,5 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
+import { AddSourcePane } from './add-source-pane';
 import type { AddSourceMenuActions } from '../docks/sources-dock-model';
 import { canReferenceScene, flattenSourceLeaves, flattenSourceNodes, getVisibleSourceIdsForScenes, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
@@ -20,7 +21,6 @@ type CaptureDockActions = Pick<UseCaptureResult,
   | 'openCapturePicker'
   | 'addSystemAudioCapture'
   | 'openApplicationAudioPicker'
-  | 'openInputDevicePicker'
   | 'switchInputDevice'
   | 'updateCameraAudioSettings'
   | 'toggleDesktopCaptureAudio'
@@ -62,7 +62,6 @@ export interface SourcesDockContainerProps {
   runtime: SourcesDockRuntimeView;
   workbench: WorkbenchDockState;
   hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
-  onOpenNdiInput: () => void;
   onOpenSourceProperties: (sourceId: string) => void;
   /** Allow a host to display properties for a selected source in a referenced scene. */
   includeReferencedSourceProperties?: boolean;
@@ -83,7 +82,6 @@ export function createSourcesDockProps({
   runtime,
   workbench,
   hostFeeds,
-  onOpenNdiInput,
   onOpenSourceProperties,
   includeReferencedSourceProperties,
   chrome,
@@ -156,18 +154,10 @@ export function createSourcesDockProps({
       project: runtime.galleryPreview?.project,
       previewElements: runtime.galleryPreview,
       hostFeeds: { ...hostFeeds, onAdd: (id) => { sourceFeature.setSourceMenuOpen(false); hostFeeds.onAdd(id); } },
-      onAddNdi: () => { sourceFeature.setSourceMenuOpen(false); onOpenNdiInput(); },
+      renderPane: (type, existing) => <AddSourcePane type={type} existing={existing} />,
       desktopAudioMode,
       applicationAudioSupported,
-      onOpenCapturePicker: (kind, targetSourceId) => void capture.openCapturePicker(kind, targetSourceId),
-      onAddSystemAudioCapture: (targetSourceId) => void capture.addSystemAudioCapture(targetSourceId),
-      onOpenApplicationAudioPicker: (targetSourceId) => void capture.openApplicationAudioPicker(targetSourceId),
-      onAddCamera: () => void capture.openInputDevicePicker('camera'),
-      onAddMicrophone: () => void capture.openInputDevicePicker('microphone'),
-      onAddMedia: (kind) => void sourceFeature.addMedia(kind),
-      onAddSlideshow: () => void sourceFeature.addSlideshow(),
-      onAddPresentation: () => void sourceFeature.addPresentation(),
-      onOpenBrowserDialog: () => { sourceFeature.setSourceMenuOpen(false); sourceFeature.setBrowserDialogOpen(true); },
+      onAddSystemAudioCapture: () => void capture.addSystemAudioCapture(),
       onAddText: sourceFeature.addText,
       onAddColor: sourceFeature.addColor,
       referenceableScenes,
@@ -265,7 +255,6 @@ export function ConnectedSourcesDock({ chrome, includeReferencedSourceProperties
     }}
     workbench={workbench}
     hostFeeds={actions.hostFeeds}
-    onOpenNdiInput={actions.openNdiInput}
     onOpenSourceProperties={actions.openSourceProperties}
     includeReferencedSourceProperties={includeReferencedSourceProperties}
     chrome={chrome}

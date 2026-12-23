@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { currentSourceSlideIndex } from '../../source/slideshow';
-import { canReferenceScene, flattenSourceNodes, type MediaKind, type MediaAsset, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { canReferenceScene, flattenSourceNodes, type ImportedPresentation, type MediaKind, type MediaAsset, type PresentationProgress, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { createSource } from '../../shared/source-factory';
 import { createMediaSource, createPresentationSource, createSlideshowSource } from '../../shared/source-import-factory';
@@ -23,8 +23,23 @@ export function useSourceCreation(
   const { selectSource } = selection;
   const workspaceKeyRef = useRef(params.workspaceKey);
   workspaceKeyRef.current = params.workspaceKey;
-  const [browserDialogOpen, setBrowserDialogOpen] = useState(false);
-  const [browserUrl, setBrowserUrl] = useState('');
+  const [presentationProgress, setPresentationProgress] = useState<PresentationProgress | null>(null);
+
+  /** Runs an import that can convert presentations, following how far they are. */
+  const withPresentationProgress = async <T,>(run: () => Promise<T>): Promise<T> => {
+    const stop = api.onPresentationProgress(setPresentationProgress);
+    try { return await run(); } finally {
+      stop();
+      setPresentationProgress(null);
+    }
+  };
+
+  const reportIncompleteSlides = (presentations: ImportedPresentation[]) => {
+    const slides = presentations.flatMap(({ incompleteSlides }) => incompleteSlides ?? []);
+    if (slides.length === 0) return;
+    const list = slides.length === 1 ? `slide ${slides[0]}` : `slides ${slides.slice(0, 5).join(', ')}${slides.length > 5 ? ` and ${slides.length - 5} more` : ''}`;
+    setActionError(`Some visuals are unavailable on ${list}. Export the presentation as a PDF and import that file to keep them.`);
+  };
 
   const addToActiveScene = (source: StreamSource) => {
     setProjectValue((current) => ({
@@ -52,6 +67,7 @@ export function useSourceCreation(
       };
     });
     if (projectRef.current?.activeSceneId === target.sceneId) selectSource(source.id);
+    setSourceMenuOpen(false);
   };
 
   const addSceneReference = (referencedScene: StreamScene) => {
@@ -69,23 +85,20 @@ export function useSourceCreation(
     addToActiveScene(createSource('color', project.output));
   };
 
-  const addBrowserSource = () => {
+  const addBrowserSource = (address: string) => {
     if (!project) return;
     let url: URL;
-    try { url = new URL(browserUrl.trim()); } catch { setActionError('Enter a valid browser source URL.'); return; }
+    try { url = new URL(address.trim()); } catch { setActionError('Enter a valid browser source URL.'); return; }
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || url.username || url.password) {
       setActionError('Browser sources support HTTP and HTTPS URLs.');
       return;
     }
     addToActiveScene(createSource('browser', project.output, url.hostname, { url: url.toString() }));
-    setBrowserDialogOpen(false);
-    setBrowserUrl('');
   };
 
   const addMedia = async (kind: MediaKind) => {
     if (!project || !importTarget || working) return;
     setWorking(true);
-    setSourceMenuOpen(false);
     setActionError('');
     try {
       const asset = await api.importMedia(kind);
@@ -99,7 +112,6 @@ export function useSourceCreation(
   const addSlideshow = async () => {
     if (!project || !importTarget || working) return;
     setWorking(true);
-    setSourceMenuOpen(false);
     setActionError('');
     try {
       const assets = await api.importSlideshowImages(100);
@@ -113,12 +125,12 @@ export function useSourceCreation(
   const addPresentation = async () => {
     if (!project || !importTarget || working) return;
     setWorking(true);
-    setSourceMenuOpen(false);
     setActionError('');
     try {
-      const presentation = await api.importPresentation();
+      const presentation = await withPresentationProgress(() => api.importPresentation());
       if (!presentation) return;
       addImportedSource(createPresentationSource(presentation, project.output), importTarget);
+      reportIncompleteSlides([presentation]);
     } catch (error) {
       setActionError(`Could not import presentation: ${friendlyError(error)}`);
     } finally { setWorking(false); }
@@ -137,7 +149,7 @@ export function useSourceCreation(
     setSourceMenuOpen(false);
     setActionError('');
     try {
-      const results = await api.importDroppedFiles(files);
+      const results = await withPresentationProgress(() => api.importDroppedFiles(files));
       const currentProject = projectRef.current;
       if (target.workspaceKey !== workspaceKeyRef.current || !currentProject?.scenes.some((scene) => scene.id === target.sceneId)) {
         setActionError('Dropped files were imported but not added because the workspace or target scene changed.');
@@ -191,7 +203,7 @@ export function useSourceCreation(
         const details = errors.slice(0, 3).join('; ');
         const remaining = errors.length - 3;
         setActionError(`Some dropped files could not be imported: ${details}${remaining > 0 ? `; ${remaining} more failed` : ''}`);
-      }
+      } else reportIncompleteSlides(results.flatMap((result) => result.kind === 'presentation' ? [result.presentation] : []));
     } catch (error) {
       setActionError(`Could not import dropped files: ${friendlyError(error)}`);
     } finally {
@@ -257,7 +269,7 @@ export function useSourceCreation(
   });
 
   return {
-    browserDialogOpen, setBrowserDialogOpen, browserUrl, setBrowserUrl, addBrowserSource,
+    presentationProgress, addBrowserSource,
     addToActiveScene, addSceneReference, addText, addColor, addMedia, addSlideshow, addPresentation, addDroppedFiles, addSlideshowImage,
     moveSlideshowImage, removeSlideshowImage,
   };

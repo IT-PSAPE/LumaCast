@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react';
 import type { MenuEntry } from '@lumacast/ui';
-import type { MediaKind, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
+import type { StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
 import { type DesktopAudioCaptureMode } from '@lumacast/stream-model';
 import { supportsSourceTransform } from '../source/source-ui';
 
@@ -37,6 +38,17 @@ export function reusableSourceCategory(source: StreamSource): ReusableSourceCate
     || source.kind === 'desktop-audio' || source.kind === 'application-audio' || source.kind === 'ndi' || source.kind === 'host-feed') return 'capture';
   if (source.kind === 'text' || source.kind === 'color') return 'graphics';
   return 'media';
+}
+
+/** Source types with something to choose first. The Add Source dialog shows each in its own pane. */
+export type AddSourceType = 'screen' | 'window' | 'audio' | 'application-audio' | 'camera' | 'microphone' | 'ndi'
+  | 'image' | 'slideshow' | 'presentation' | 'video' | 'audio-file' | 'browser';
+
+const SOURCE_KIND_BY_TYPE: Partial<Record<AddSourceType, StreamSource['kind']>> = { screen: 'display', audio: 'desktop-audio', video: 'media', 'audio-file': 'media' };
+
+export function isSourceOfType(source: StreamSource, type: AddSourceType): boolean {
+  if (source.kind !== (SOURCE_KIND_BY_TYPE[type] ?? type)) return false;
+  return source.kind !== 'media' || (source.mediaKind === 'audio') === (type === 'audio-file');
 }
 
 /** Searches project source occurrences by their visible name, type and scene context. */
@@ -128,20 +140,13 @@ export interface SourceActions {
 }
 
 export interface AddSourceMenuActions {
-  onAddNdi?: () => void;
+  /** Draws a type's pane: the project's own sources of that type, passed in, above what can be added. */
+  renderPane: (type: AddSourceType, existing: ReactNode) => ReactNode;
   /** Pictures of the app hosting the studio, offered under its name. */
   hostFeeds?: { label: string; feeds: ReadonlyArray<{ id: string; name: string }>; onAdd: (id: string) => void };
   desktopAudioMode: DesktopAudioCaptureMode;
   applicationAudioSupported: boolean;
-  onOpenCapturePicker: (kind: 'screen' | 'window' | 'audio', targetSourceId?: string) => void;
-  onAddSystemAudioCapture: (targetSourceId?: string) => void;
-  onOpenApplicationAudioPicker: (targetSourceId?: string) => void;
-  onAddCamera: () => void;
-  onAddMicrophone: () => void;
-  onAddMedia: (kind: MediaKind) => void;
-  onAddSlideshow: () => void;
-  onAddPresentation: () => void;
-  onOpenBrowserDialog: () => void;
+  onAddSystemAudioCapture: () => void;
   onAddText: () => void;
   onAddColor: () => void;
   referenceableScenes: StreamScene[];

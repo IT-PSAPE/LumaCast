@@ -20,14 +20,13 @@ export function useAudioCaptureFlows(
     & Pick<DesktopCapturePicker, 'openCapturePicker' | 'supportsApplicationAudio'>,
 ) {
   const { runtimes, captureSessionGeneration, isVisibleInDraft, findSourceByOrigin, setSourceStatus } = core;
-  const { api, project, setActionError, working, setWorking, closeSourceMenu, addToActiveScene, updateSource } = params;
+  const { api, project, setActionError, working, setWorking, addToActiveScene, updateSource } = params;
   const { attachRuntime, stripUnsupportedWindowAudio, startSystemAudioRuntime, startApplicationAudioRuntime, openCapturePicker, supportsApplicationAudio } = deps;
   const [applicationAudioOptions, setApplicationAudioOptions] = useState<AudioApplicationOption[] | null>(null);
   const [applicationAudioTargetSourceId, setApplicationAudioTargetSourceId] = useState<string | null>(null);
 
   const openApplicationAudioPicker = async (targetSourceId?: string) => {
     if (working) return;
-    closeSourceMenu();
     setActionError('');
     setWorking(true);
     try {
@@ -41,7 +40,6 @@ export function useAudioCaptureFlows(
   const addSystemAudioCapture = async (targetSourceId?: string) => {
     if (!project || working) return;
     const generation = captureSessionGeneration.current;
-    closeSourceMenu();
     const target = targetSourceId
       ? findSourceByOrigin(targetSourceId, 'desktop-audio')
       : null;

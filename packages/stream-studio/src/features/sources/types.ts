@@ -1,7 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, type PointerEvent as ReactPointerEvent } from 'react';
 import { type SelectionModifiers } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
-import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
+import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
 import type { LibrarySource } from '../../library/source-library-model';
 import type { SceneHistoryOptions } from '../../shared/scene-history';
 import type { SourceShortcutActions } from '../../source/source-shortcuts';
@@ -57,11 +57,9 @@ export interface UseSourcesResult extends SourceShortcutActions {
   sourceMenuTriggerRef: RefObject<HTMLButtonElement | null>;
   sourceActionsTriggerRef: RefObject<HTMLButtonElement | null>;
 
-  browserDialogOpen: boolean;
-  setBrowserDialogOpen: Dispatch<SetStateAction<boolean>>;
-  browserUrl: string;
-  setBrowserUrl: Dispatch<SetStateAction<string>>;
-  addBrowserSource: () => void;
+  addBrowserSource: (url: string) => void;
+  /** Set while a presentation is being converted; `total` is 0 until its slides are counted. */
+  presentationProgress: PresentationProgress | null;
 
   addToActiveScene: (source: StreamSource) => StreamSource;
   renameLibrarySource: (entry: LibrarySource, name: string) => void;
