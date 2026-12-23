@@ -102,7 +102,7 @@ describe('NDI audio queue', () => {
 
   it('skips the oldest waiting sound while the host is held up, then carries on', async () => {
     const first = deferred();
-    const send = vi.fn<(frame: ReturnType<typeof audio>) => Promise<void>>().mockReturnValueOnce(first.promise).mockResolvedValue();
+    const send = vi.fn<ConstructorParameters<typeof NdiAudioQueue>[0]>().mockReturnValueOnce(first.promise).mockResolvedValue();
     const error = vi.fn();
     const queue = new NdiAudioQueue(send, error, 3);
     for (let value = 1; value <= 6; value += 1) queue.enqueue(audio(value));
