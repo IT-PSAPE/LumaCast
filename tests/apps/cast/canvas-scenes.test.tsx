@@ -59,6 +59,7 @@ vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => 
     mediaLayerAsset: null, videoLayerAsset: null, videoLayerPlayback: {},
     activeOverlays: fixture.overlays, contentLayerVisible: true,
   }),
+  useStagePlayback: () => ({ currentStageId: null, message: null }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ state: { workbenchMode: fixture.mode } }),
