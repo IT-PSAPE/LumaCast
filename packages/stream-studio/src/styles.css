@@ -30,6 +30,8 @@
 .video-staging video, .video-staging audio { width: var(--stroke-hairline); height: var(--stroke-hairline); }
 /* Off-viewport (not display:none) so the per-scene compositions behind the Multiview window keep painting while open. */
 .program-offscreen { position: fixed; z-index: -1; width: var(--stroke-hairline); height: var(--stroke-hairline); left: calc(var(--space-2-5) * -1); top: calc(var(--space-2-5) * -1); overflow: hidden; opacity: 0; pointer-events: none; }
+/* React passes no events from the Program canvas to the monitor that shows it, so presses go to the monitor itself. */
+.program-host { pointer-events: none; }
 .program-host, .program-slot { display: block; width: 100%; height: 100%; }
 .multiview-offscreen { position: fixed; z-index: -1; width: var(--stroke-hairline); height: var(--stroke-hairline); left: calc(var(--space-2-5) * -1); top: calc(var(--space-2-5) * -1); overflow: hidden; opacity: 0; pointer-events: none; }
 .selection-frame { position: absolute; border: var(--stroke-hairline) solid var(--color-brand); box-shadow: none; pointer-events: none; }
