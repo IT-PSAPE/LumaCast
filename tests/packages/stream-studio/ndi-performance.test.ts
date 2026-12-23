@@ -106,13 +106,25 @@ describe('NDI audio queue', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('reports overload and cancels pending work on close', async () => {
+  it('skips the oldest waiting sound while the host is held up, then carries on', async () => {
     const first = deferred();
     const send = vi.fn(() => first.promise);
     const error = vi.fn();
-    const queue = new NdiAudioQueue(send, error, 2);
-    queue.enqueue(audio(1)); queue.enqueue(audio(2)); queue.enqueue(audio(3));
-    expect(error).toHaveBeenCalledOnce();
+    const queue = new NdiAudioQueue(send, error, 3);
+    for (let value = 1; value <= 6; value += 1) queue.enqueue(audio(value));
+    first.resolve();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    queue.enqueue(audio(7));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+    expect(send.mock.calls.map(([frame]) => frame.data[0])).toEqual([1, 5, 6, 7]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('cancels pending work on close', async () => {
+    const first = deferred();
+    const send = vi.fn(() => first.promise);
+    const queue = new NdiAudioQueue(send, vi.fn());
+    queue.enqueue(audio(1)); queue.enqueue(audio(2));
     const closing = queue.close();
     first.resolve();
     await closing;
