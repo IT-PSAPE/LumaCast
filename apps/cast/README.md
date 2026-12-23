@@ -59,6 +59,15 @@ already exists (by name and kind) or needs connecting; Settings › Import &
 Export lists what is still to connect. Older files open without their
 playlists. Files from this version need an updated copy of Cast.
 
+## Automations
+
+An automation starts from a slide, item, overlay or media, a time of day, a
+timer, a Stream scene or output, a page being opened, or LumaCast starting. Its
+cues control Show, timers and Stream. A Stream cue starts Stream first when it
+is not running, and finds a scene by name on another computer. Times of day use
+the computer's clock and are skipped while LumaCast is closed or the computer
+sleeps. In a session, automations run on the host.
+
 ## Assistant
 
 Open the assistant from the button at the right of the status bar, or with

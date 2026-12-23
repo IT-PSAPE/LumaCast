@@ -109,6 +109,18 @@ main refuses calls from a window that has not yet confirmed the switch, and the
 renderer drops edits it was still holding. When two operators edit the same
 element, each save writes only the fields that operator changed.
 
+## Automations
+
+`AutomationTriggers` watches the clock, timers, overlays, Stream and the page on
+screen, and slides and media announce themselves. All of them send one window
+event, which `AutomationProvider` turns into runs. Triggers are watched on every
+copy of a session, but only the host acts on them.
+
+Cues reach Stream through `apps/cast/renderer/contexts/stream-control.ts`. It
+loads the studio when needed and sends the same commands another operator in a
+session would (`packages/stream-studio/src/remote`). `StudioControl` runs them
+and reports what is live.
+
 ## YouTube sign-in
 
 Cast uses a system browser, loopback callback and PKCE. The current Google
