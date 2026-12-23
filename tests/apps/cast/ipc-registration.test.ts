@@ -66,7 +66,7 @@ function setup(options: Parameters<typeof registerIpcHandlers>[3] = {}) {
   const appWindow = createIpcWindow();
   let window: typeof appWindow.window | null = appWindow.window;
   const snapshot = Object.fromEntries(SNAPSHOT_TABLE_KEYS.map((key) => [key, []])) as unknown as AppSnapshot;
-  const repo = { getSnapshot: vi.fn(async () => snapshot) };
+  const repo = { getSnapshot: vi.fn(async () => snapshot), getMediaAssets: vi.fn(async (): Promise<unknown[]> => []) };
   const ndi = {
     onFrameReleased: vi.fn(), onOutputStateChanged: vi.fn(), onDiagnosticsChanged: vi.fn(),
   };
@@ -141,13 +141,15 @@ describe('IPC registration and lifecycle', () => {
       expect(options.isCancelled()).toBe(false);
       options.onProgress({ completed: 2 });
     });
-    const { event, sender, repo, snapshot } = setup({ getLatestPersistenceProgress: () => latest });
-    repo.getSnapshot.mockResolvedValueOnce({ ...snapshot, mediaAssets: [{ id: 'asset' }] } as never);
+    const { event, sender, repo } = setup({ getLatestPersistenceProgress: () => latest });
+    repo.getMediaAssets.mockResolvedValueOnce([{ id: 'asset' }]);
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     await vi.waitFor(() => expect(services.schedule).toHaveBeenCalledWith(['asset']));
+    // The project itself is a large read, and the window is waiting for its own.
+    expect(repo.getSnapshot).not.toHaveBeenCalled();
     expect(services.adopt).toHaveBeenCalledOnce();
-    expect(repo.getSnapshot).toHaveBeenCalledOnce();
+    expect(repo.getMediaAssets).toHaveBeenCalledOnce();
     expect(sender.send).toHaveBeenCalledWith(PERSISTENCE_EVENTS.progress, latest);
     expect(sender.send).toHaveBeenCalledWith(MEDIA_LIBRARY_EVENTS.progress, { completed: 2 });
     services.derivativeProgress?.({ completed: 3 });
@@ -171,7 +173,7 @@ describe('IPC registration and lifecycle', () => {
     setWindow(null);
     finishAdoption();
     await Promise.resolve();
-    expect(repo.getSnapshot).not.toHaveBeenCalled();
+    expect(repo.getMediaAssets).not.toHaveBeenCalled();
     expect(sender.send).not.toHaveBeenCalled();
     services.derivativeProgress?.({ completed: 1 });
     expect(sender.send).not.toHaveBeenCalled();
@@ -180,7 +182,7 @@ describe('IPC registration and lifecycle', () => {
   it('continues backfill after adoption fails and contains a backfill failure', async () => {
     services.adopt.mockRejectedValueOnce(new Error('adoption failed'));
     const { event, repo } = setup();
-    repo.getSnapshot.mockRejectedValueOnce(new Error('snapshot failed'));
+    repo.getMediaAssets.mockRejectedValueOnce(new Error('read failed'));
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('[MediaDerivatives] Background startup backfill failed', expect.any(Error)));
     expect(console.error).toHaveBeenCalledWith('[MediaLibrary] Background adoption pass failed', expect.any(Error));

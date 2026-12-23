@@ -172,8 +172,7 @@ export class MediaLibraryService {
       isCancelled?: () => boolean;
     } = {},
   ): Promise<MediaLibraryAdoptionResult> {
-    const snapshot = await repo.getSnapshot();
-    const pending = snapshot.mediaAssets.filter((asset) => (
+    const pending = (await repo.getMediaAssets()).filter((asset) => (
       asset.src
       && !isMediaLibraryReference(asset.src)
       && resolveLocalMediaSourcePath(asset.src) !== null
@@ -317,7 +316,7 @@ function libraryFileNameForPath(directory: string, filePath: string): string | n
 }
 
 /** What `adoptExistingAssets` needs from persistence, and nothing more. */
-export type MediaLibraryAdoptionRepository = Pick<PersistenceServiceLike, 'getSnapshot' | 'updateMediaAssetSrc'>;
+export type MediaLibraryAdoptionRepository = Pick<PersistenceServiceLike, 'getMediaAssets' | 'updateMediaAssetSrc'>;
 
 export interface MediaLibraryAdoptionResult {
   adopted: number;

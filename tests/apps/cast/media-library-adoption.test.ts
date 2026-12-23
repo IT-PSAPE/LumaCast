@@ -22,7 +22,7 @@ describe('background media adoption', () => {
       vi.spyOn(service, 'adopt').mockImplementation(() => { startCopy(); return copy; });
       const progress = vi.fn();
       const adoption = service.adoptExistingAssets({
-        getSnapshot: async () => repo.getSnapshot(),
+        getMediaAssets: async () => repo.getMediaAssets(),
         updateMediaAssetSrc: async (...args) => repo.updateMediaAssetSrc(...args),
       }, { onProgress: progress });
       await started;

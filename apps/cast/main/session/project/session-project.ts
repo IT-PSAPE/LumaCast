@@ -357,7 +357,7 @@ export class SessionProject implements SessionProjectPort {
     try {
       const snapshot = await copy.database.getSnapshot();
       copy.files = new Set(libraryFilesIn('restoreFromSnapshot', snapshot));
-      const ownIds = new Set((await router.library.getSnapshot()).mediaAssets.map((asset) => asset.id));
+      const ownIds = new Set((await router.library.getMediaAssets()).map((asset) => asset.id));
       mediaDerivatives.invalidateMany(snapshot.mediaAssets.map((asset) => asset.id).filter((id) => !ownIds.has(id)));
     } catch (error) {
       console.error('[Session] The session copy could not be read while closing:', error);
@@ -391,7 +391,7 @@ export class SessionProject implements SessionProjectPort {
     this.#options.mediaDerivatives.scheduleBatch(scheduleIds);
   }
 
-  /** One look at the project covers every file that arrived while the last one was running. */
+  /** One look at the media list covers every file that arrived while the last one was running. */
   async #scheduleArrivals(): Promise<void> {
     if (this.#scheduling) return;
     this.#scheduling = true;
@@ -399,8 +399,8 @@ export class SessionProject implements SessionProjectPort {
       while (this.#arrived.size > 0) {
         const sources = new Set([...this.#arrived].map(buildMediaLibraryReference));
         this.#arrived.clear();
-        const { mediaAssets } = await this.#options.router.base.getSnapshot();
-        const ids: Id[] = mediaAssets.filter((asset) => sources.has(asset.src)).map((asset) => asset.id);
+        const assets = await this.#options.router.base.getMediaAssets();
+        const ids: Id[] = assets.filter((asset) => sources.has(asset.src)).map((asset) => asset.id);
         this.#options.mediaDerivatives.scheduleBatch(ids);
       }
     } catch (error) {

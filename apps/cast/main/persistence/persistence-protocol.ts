@@ -80,6 +80,7 @@ export const PERSISTENCE_METHODS = [
   'deleteMediaAsset',
   'updateMediaAssetSrc',
   'getMediaAsset',
+  'getMediaAssets',
   'buildMediaAssetPatch',
   'updateMediaAssetMetadata',
   'createOverlay',

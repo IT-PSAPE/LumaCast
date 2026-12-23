@@ -1,11 +1,11 @@
-import type { AppSnapshot, MediaLibraryProgress } from '@lumacast/protocol';
+import type { MediaLibraryProgress } from '@lumacast/protocol';
 import type { MediaDerivativeService } from './media-derivatives';
 import type { MediaLibraryAdoptionRepository, MediaLibraryService } from './media-library';
 
 export interface MediaAdoptionOptions {
   mediaLibrary: Pick<MediaLibraryService, 'adoptExistingAssets'>;
   mediaDerivatives: Pick<MediaDerivativeService, 'scheduleBatch'>;
-  repo: MediaLibraryAdoptionRepository & { getSnapshot(): Promise<AppSnapshot> };
+  repo: MediaLibraryAdoptionRepository;
   onProgress(progress: MediaLibraryProgress): void;
   isWindowGone(): boolean;
 }
@@ -60,8 +60,8 @@ export class MediaAdoption {
     // background jobs at a time.
     if (this.isCancelled()) return;
     try {
-      const snapshot = await repo.getSnapshot();
-      if (!this.isCancelled()) mediaDerivatives.scheduleBatch(snapshot.mediaAssets.map((asset) => asset.id));
+      const assets = await repo.getMediaAssets();
+      if (!this.isCancelled()) mediaDerivatives.scheduleBatch(assets.map((asset) => asset.id));
     } catch (error) {
       console.error('[MediaDerivatives] Background startup backfill failed', error);
     }
