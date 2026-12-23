@@ -57,7 +57,8 @@ it('puts what is typed on the stage and nowhere else, until the next message or 
   type('Wrap up');
   await act(async () => { fireEvent.click(button('Send')); });
   expect(onStage.stageMessage).toBe('Wrap up');
-  await act(async () => { await vi.advanceTimersByTimeAsync(3_600_000); });
+  // Not the async form: it takes a turn of the event loop for each of the hour's 180,000 schedule ticks.
+  act(() => { vi.advanceTimersByTime(3_600_000); });
   expect(onStage.stageMessage).toBe('Wrap up');
   // Pressing a button focuses it first, which must not open the bar and take the button away.
   const clear = button('Clear stage message');
