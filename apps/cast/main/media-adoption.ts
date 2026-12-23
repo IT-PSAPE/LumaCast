@@ -4,7 +4,7 @@ import type { MediaLibraryAdoptionRepository, MediaLibraryService } from './medi
 
 export interface MediaAdoptionOptions {
   mediaLibrary: Pick<MediaLibraryService, 'adoptExistingAssets'>;
-  mediaDerivatives: Pick<MediaDerivativeService, 'scheduleBatch'>;
+  mediaDerivatives: Pick<MediaDerivativeService, 'scheduleBatch' | 'unfinished'>;
   repo: MediaLibraryAdoptionRepository;
   onProgress(progress: MediaLibraryProgress): void;
   isWindowGone(): boolean;
@@ -54,14 +54,14 @@ export class MediaAdoption {
     }
 
     // Legacy projects and cleared caches have no derivative manifest.
-    // Queue every current asset after adoption so any repointed source
+    // Queue what is unfinished after adoption so any repointed source
     // is fingerprinted at its final managed-library location. The
     // derivative service deduplicates work and admits at most three
     // background jobs at a time.
     if (this.isCancelled()) return;
     try {
-      const assets = await repo.getMediaAssets();
-      if (!this.isCancelled()) mediaDerivatives.scheduleBatch(assets.map((asset) => asset.id));
+      const ids = await mediaDerivatives.unfinished(await repo.getMediaAssets());
+      if (!this.isCancelled()) mediaDerivatives.scheduleBatch(ids);
     } catch (error) {
       console.error('[MediaDerivatives] Background startup backfill failed', error);
     }

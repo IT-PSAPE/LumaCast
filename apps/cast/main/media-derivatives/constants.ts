@@ -10,7 +10,9 @@ export const MAX_BACKGROUND_ADMISSIONS = 24;
 export const MAX_FOREGROUND_PENDING = 24;
 export const MAX_FALLBACK_TOKEN_COUNT = 128;
 export const MAX_BATCH_TRACKING = 8;
-export const MAX_MANIFEST_BYTES = 1024 * 1024;
+/** About 450 bytes a thumbnail, so this is well past 100,000 of them. */
+export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
+export const MANIFEST_SAVE_INTERVAL_MS = 500;
 export const MAX_SOURCE_RACE_RETRIES = 4;
 export const MAX_FALLBACK_DERIVATIVE_BYTES = 5 * 1024 * 1024;
 export const MAX_TRUSTED_EMBEDDED_IMAGE_BYTES = 5 * 1024 * 1024;

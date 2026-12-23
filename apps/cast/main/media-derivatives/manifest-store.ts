@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { revokeManagedMediaSource } from '../media-capability';
 import {
+  MANIFEST_SAVE_INTERVAL_MS,
   MAX_MANIFEST_BYTES,
   SOURCE_FINGERPRINT_PATTERN,
   THUMB_ALLOWED_EXTENSIONS,
@@ -37,6 +38,8 @@ export class ManifestStore {
   readonly thumbsDir: string;
   readonly manifestPath: string;
   #manifest: ManifestDocument;
+  #savedAt = Number.NEGATIVE_INFINITY;
+  #saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(userDataPath: string) {
     this.thumbsDir = path.join(userDataPath, THUMB_DIR_NAME);
@@ -86,7 +89,32 @@ export class ManifestStore {
       sourceFingerprint: descriptor.sourceFingerprint,
       fileName: path.basename(fileName),
     };
-    this.writeManifest();
+    this.saveSoon();
+  }
+
+  /**
+   * A save writes every entry, so a run of new thumbnails shares one. Stopping before
+   * it lands costs only those thumbnails, which are then made again.
+   */
+  private saveSoon(): void {
+    if (this.#saveTimer) return;
+    const wait = this.#savedAt + MANIFEST_SAVE_INTERVAL_MS - performance.now();
+    if (wait <= 0) {
+      this.writeManifest();
+      return;
+    }
+    this.#saveTimer = setTimeout(() => {
+      try {
+        this.writeManifest();
+      } catch (error) {
+        console.error('[MediaDerivatives] Failed to save thumbnail cache manifest', error);
+      }
+    }, wait);
+  }
+
+  /** Writes the entries still waiting for their save. */
+  flush(): void {
+    if (this.#saveTimer) this.writeManifest();
   }
 
   private readManifest(): ManifestDocument {
@@ -171,10 +199,13 @@ export class ManifestStore {
   }
 
   writeManifest(): void {
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#saveTimer = null;
     this.ensureThumbsDir();
     const tempPath = `${this.manifestPath}.tmp`;
-    fs.writeFileSync(tempPath, JSON.stringify(this.#manifest, null, 2), 'utf8');
+    fs.writeFileSync(tempPath, JSON.stringify(this.#manifest), 'utf8');
     fs.renameSync(tempPath, this.manifestPath);
+    this.#savedAt = performance.now();
   }
 
   removeFileBestEffort(filePath: string): void {

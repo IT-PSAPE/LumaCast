@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { nativeImage } from 'electron';
 import type { MediaAsset } from '@lumacast/composition';
+import type { Id } from '@lumacast/kernel';
 import type { EnsureMediaDerivativeResult, MediaDerivativeProgress } from '@lumacast/protocol';
 import { resolveLocalMediaSourcePath } from '../media-source-path';
 import {
@@ -51,8 +52,18 @@ export class MediaDerivativeService {
   }
 
   /** Lets running work finish and drops the rest, so the repository beneath can change. */
-  pause(): Promise<void> {
-    return this.#scheduler.pause();
+  async pause(): Promise<void> {
+    await this.#scheduler.pause();
+    this.flush();
+  }
+
+  /** Saves the thumbnails made a moment ago, for a caller that is about to stop. */
+  flush(): void {
+    try {
+      this.#store.flush();
+    } catch (error) {
+      console.error('[MediaDerivatives] Failed to save thumbnail cache manifest', error);
+    }
   }
 
   resume(): void {
@@ -65,6 +76,13 @@ export class MediaDerivativeService {
 
   scheduleBatch(assetIds: readonly string[]): void {
     this.#scheduler.scheduleBatch(assetIds);
+  }
+
+  /** The assets still missing a thumbnail or their details, or whose file has changed since. */
+  async unfinished(assets: readonly MediaAsset[]): Promise<Id[]> {
+    const ids: Id[] = [];
+    for (const asset of assets) if (!await this.isFinished(asset)) ids.push(asset.id);
+    return ids;
   }
 
   async ensure(assetId: string): Promise<EnsureMediaDerivativeResult> {
@@ -247,6 +265,15 @@ export class MediaDerivativeService {
     return asset.thumbnailSrc === thumbnailPath ? asset : { ...asset, thumbnailSrc: thumbnailPath };
   }
 
+  private async isFinished(asset: MediaAsset): Promise<boolean> {
+    const entry = this.#store.getEntry(asset.id);
+    if (!entry || (asset.width ?? asset.duration ?? asset.codec ?? null) === null) return false;
+    const source = await this.describeSource(asset);
+    if (source?.sourceFingerprint !== entry.sourceFingerprint) return false;
+    const thumbnail = await fs.promises.stat(path.join(this.thumbsDir, entry.fileName)).catch(() => null);
+    return thumbnail !== null && thumbnail.isFile() && thumbnail.size > 0;
+  }
+
   private async validateCurrentThumbnail(descriptor: SourceDescriptor): Promise<string | null> {
     const entry = this.#store.getEntry(descriptor.asset.id);
     if (!entry) return null;
@@ -279,7 +306,10 @@ export class MediaDerivativeService {
 
   private async describeCurrentSource(assetId: string): Promise<SourceDescriptor | null> {
     const asset = await this.#repo.getMediaAsset(assetId);
-    if (!asset) return null;
+    return asset ? this.describeSource(asset) : null;
+  }
+
+  private async describeSource(asset: MediaAsset): Promise<SourceDescriptor | null> {
     const filePath = resolveLocalMediaSourcePath(asset.src);
     if (!filePath) return null;
     try {

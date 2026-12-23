@@ -4,12 +4,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManifestStore, createSourceFingerprint } from '../../../apps/cast/main/media-derivatives/manifest-store';
 import type { SourceDescriptor } from '../../../apps/cast/main/media-derivatives/types';
-import { MAX_MANIFEST_BYTES } from '../../../apps/cast/main/media-derivatives/constants';
+import { MANIFEST_SAVE_INTERVAL_MS, MAX_MANIFEST_BYTES } from '../../../apps/cast/main/media-derivatives/constants';
 import { managedMediaRegistry } from '../../../apps/cast/main/media-capability';
 
 let directory: string;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cast-manifest-')); });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   managedMediaRegistry.revokeAll();
   fs.rmSync(directory, { recursive: true, force: true });
@@ -49,6 +50,30 @@ describe('thumbnail manifest storage', () => {
     loaded.removeFileBestEffort(file);
     expect(new ManifestStore(directory).hasEntry('asset')).toBe(false);
     expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('keeps every thumbnail of a large library, and saves a run of them together', () => {
+    vi.useFakeTimers();
+    const store = new ManifestStore(directory);
+    const save = vi.spyOn(fs, 'renameSync');
+    const add = (index: number) => {
+      const sourceFingerprint = createSourceFingerprint(`asset-${index}`, '/media/photo.png', 100, 42);
+      store.writeEntry({ ...descriptor(), asset: { ...descriptor().asset, id: `asset-${index}` }, sourceFingerprint }, `${sourceFingerprint}.png`);
+    };
+    for (let index = 0; index < 5000; index += 1) add(index);
+    expect(save).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(MANIFEST_SAVE_INTERVAL_MS);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(fs.statSync(store.manifestPath).size).toBeGreaterThan(1024 * 1024);
+    const reopened = new ManifestStore(directory);
+    expect(reopened.getEntry('asset-0')).not.toBeNull();
+    expect(reopened.getEntry('asset-4999')).not.toBeNull();
+
+    add(5000);
+    store.flush();
+    store.flush();
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(new ManifestStore(directory).hasEntry('asset-5000')).toBe(true);
   });
 
   it('refuses to expose invalid names or mismatched fingerprints even if an entry was written', () => {

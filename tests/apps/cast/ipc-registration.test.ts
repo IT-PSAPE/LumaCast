@@ -10,6 +10,7 @@ import { WindowProjects } from '../../../apps/cast/main/session/project/window-p
 import { workbenchReloadHandlers } from '../../../apps/cast/main/stream/workbench-reload';
 
 const services = vi.hoisted(() => ({
+  saveThumbnails: vi.fn(),
   coordinate: vi.fn((repo: unknown) => repo),
   adopt: vi.fn(async (_repo: unknown, _options: { onProgress: (p: unknown) => void; isCancelled: () => boolean }) => {}),
   schedule: vi.fn(),
@@ -29,6 +30,8 @@ vi.mock('../../../apps/cast/main/media-derivatives', async () => ({
   MediaDerivativeService: class {
     attachToResult = services.attach;
     scheduleBatch = services.schedule;
+    unfinished = async (assets: Array<{ id: string }>) => assets.map((asset) => asset.id);
+    flush = services.saveThumbnails;
     onProgress = (callback: (p: unknown) => void) => { services.derivativeProgress = callback; return () => {}; };
   },
 }));
@@ -106,8 +109,10 @@ describe('IPC registration and lifecycle', () => {
     expect(services.startSessions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...session, userDataPath: directory }));
     await expect(invokeIpc(IPC.sessionGetState, event)).resolves.toEqual({ phase: 'active' });
     await expect(fetchSessionMedia('file', ask)).resolves.toBe(answer);
+    expect(services.saveThumbnails).not.toHaveBeenCalled();
     await disposeIpcHandlers();
     expect(dispose).toHaveBeenCalledOnce();
+    expect(services.saveThumbnails).toHaveBeenCalledOnce();
     await expect(fetchSessionMedia('file', ask)).resolves.toBeNull();
   });
 

@@ -29,7 +29,7 @@ export interface SessionProjectOptions {
   router: ProjectRouter;
   userDataPath: string;
   mediaLibrary: MediaLibraryService;
-  mediaDerivatives: Pick<MediaDerivativeService, 'pause' | 'resume' | 'scheduleBatch' | 'invalidateMany'>;
+  mediaDerivatives: Pick<MediaDerivativeService, 'pause' | 'resume' | 'scheduleBatch' | 'unfinished' | 'invalidateMany'>;
   adoption: Pick<MediaAdoption, 'start' | 'finish' | 'stop'>;
   network: SessionNetworkPort;
   /** Opens a session copy. `onFatal` means its database stopped answering. */
@@ -154,7 +154,7 @@ export class SessionProject implements SessionProjectPort {
       const checked = checkSnapshot(snapshot);
       if (this.#followed && this.#copy?.sessionId === sessionId) await this.#followed.replace(position, checked);
       else await this.#openNewCopy(sessionId, position, checked);
-      this.#options.mediaDerivatives.scheduleBatch(checked.mediaAssets.map((asset) => asset.id));
+      this.#options.mediaDerivatives.scheduleBatch(await this.#options.mediaDerivatives.unfinished(checked.mediaAssets));
     });
   }
 

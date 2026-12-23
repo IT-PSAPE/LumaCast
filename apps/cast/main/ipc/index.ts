@@ -32,6 +32,7 @@ const SNAPSHOT_HEARTBEAT_INTERVAL_MS = 5_000;
 
 let disposeAgent: (() => Promise<void>) | null = null;
 let sessions: Sessions | null = null;
+let saveThumbnails: (() => void) | null = null;
 
 /**
  * Stops producers of new writes (agent runs, MCP host, other machines in a
@@ -47,6 +48,8 @@ export async function disposeIpcHandlers(): Promise<void> {
     await dispose?.();
   } finally {
     await openSessions?.dispose();
+    saveThumbnails?.();
+    saveThumbnails = null;
   }
 }
 
@@ -66,6 +69,7 @@ export const registerIpcHandlers = (
   const repo = mediaLibrary.coordinateRepository(router.repository);
   const backgroundRepo = mediaLibrary.coordinateRepository(router.background);
   const mediaDerivatives = new MediaDerivativeService(backgroundRepo, app.getPath('userData'));
+  saveThumbnails = () => mediaDerivatives.flush();
 
   function reportPersistenceProgress(progress: PersistenceProgress): void {
     try {

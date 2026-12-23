@@ -92,6 +92,7 @@ export async function machine(name: string) {
   const repo = mediaLibrary.coordinateRepository(router.repository);
   const derivatives = {
     pause: vi.fn(async () => {}), resume: vi.fn(), scheduleBatch: vi.fn(), invalidateMany: vi.fn(),
+    unfinished: vi.fn(async (assets: ReadonlyArray<{ id: string }>) => assets.map((asset) => asset.id)),
   };
   const adoption = new MediaAdoption({
     mediaLibrary, mediaDerivatives: derivatives, repo, onProgress: () => {}, isWindowGone: () => false,
