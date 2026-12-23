@@ -6,7 +6,9 @@ import { Thumbnail } from '../../../components/display/thumbnail';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
 import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
+import { expectMedia, stopExpectingMedia } from '../../../contexts/expected-media-store';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { usePointerIntent } from '../../../hooks/use-pointer-intent';
 import { CheckerboardBackdrop } from '../../../components/display/checkerboard-backdrop';
 import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
@@ -18,6 +20,10 @@ export function MediaTileBody(props: MediaItemProps) {
     state: { programMode, programSingleSurface },
     actions: { setProgramSingleSurface },
   } = useWorkbench();
+
+  // Audio starts at once, so there is nothing to load ahead for it.
+  const isLoadedAhead = asset.type !== 'audio' && !props.liveLocked;
+  const pointerIntent = usePointerIntent(() => { if (isLoadedAhead) expectMedia(asset.id); }, () => stopExpectingMedia(asset.id));
 
   async function handleDelete() {
     if (props.onDeleteResource) {
@@ -50,6 +56,7 @@ export function MediaTileBody(props: MediaItemProps) {
     <>
       <div
         {...triggerHandlers}
+        {...pointerIntent}
         ref={triggerRef}
         tabIndex={-1}
         onContextMenuCapture={() => props.onContextMenuTarget?.(asset.id)}

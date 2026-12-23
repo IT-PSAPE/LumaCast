@@ -5,7 +5,7 @@ import type { Cue } from '@lumacast/automation';
 import type { ItemRef, MediaAsset, Overlay, PlaylistRow, Slide, SlideElement, Stage } from '@lumacast/composition';
 import { expectOverlays, useOverlayStandbyStore } from '../../../apps/cast/renderer/contexts/overlay-standby-store';
 import {
-  MediaResidencyBoundary, orderStandbyOverlays, planOverlayStandbyImages, resolvePlannedWarmImages,
+  MediaResidencyBoundary, orderStandbyOverlays, planStandbyImages, resolvePlannedWarmImages,
 } from '../../../apps/cast/renderer/features/playback/media-residency-boundary';
 import { renderingAsset, renderingElement, renderingSlide } from './fixtures/rendering-scenes';
 
@@ -51,6 +51,7 @@ vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
     slidesForItemRef: fixture.slidesForItemRef,
     slideElementsBySlideId: fixture.elements, stagesById: fixture.stages, mediaAssets: fixture.assets,
     overlays: fixture.overlays, cues: fixture.cues,
+    mediaAssetsById: new Map(fixture.assets.map((asset) => [asset.id, asset])), triggerBindings: [], automationsById: new Map(), cuesById: new Map(),
   }),
 }));
 vi.mock('@lumacast/canvas', async () => ({
@@ -296,7 +297,7 @@ describe('overlay standby', () => {
     const mediaAssets = [
       ...['a', 'b', 'c', 'next'].map((id) => sized(id, 3840, 2160)), sized('poster', 8000, 4500), sized('logo', 100, 100),
     ];
-    const plan = (overlays: Overlay[], slides: string[] = []) => planOverlayStandbyImages({
+    const plan = (overlays: Overlay[], slides: string[] = []) => planStandbyImages({
       overlays, mediaAssets, plannedWarmImages: slides.map((mediaKey) => ({ mediaKey, tier: 'T1' })),
     });
     const overlays = [
@@ -308,6 +309,8 @@ describe('overlay standby', () => {
     expect(plan(overlays.slice(4))).toEqual(['logo']);
     // Two for slides leave room for one more. The one an overlay shares with them costs nothing.
     expect(plan(overlays, ['b', 'next'])).toEqual(['a', 'b', 'logo']);
+    // The picture expected on the media layer goes before all overlays.
+    expect(planStandbyImages({ expectedImage: 'c', overlays, mediaAssets, plannedWarmImages: [] })).toEqual(['c', 'a']);
     expect(plan([overlayOf('unknown', ...Array.from({ length: 9 }, (_, index) => image(`${index}`)))])).toEqual([]);
   });
 

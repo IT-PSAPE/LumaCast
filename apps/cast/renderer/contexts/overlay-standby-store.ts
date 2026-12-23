@@ -4,7 +4,7 @@ import type { Id } from '@lumacast/kernel';
 interface OverlayStandbyState {
   /** Overlays that were shown or pointed at, newest first. */
   expectedIds: readonly Id[];
-  /** The pictures this window keeps ready. An NDI output's window keeps its own copies. */
+  /** The pictures this window keeps ready, one for the media layer among them. An NDI output's window keeps its own copies. */
   images: readonly string[];
 }
 

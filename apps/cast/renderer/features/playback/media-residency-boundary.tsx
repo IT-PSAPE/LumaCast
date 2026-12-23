@@ -30,12 +30,13 @@ import {
   overlayImageSources,
   type CollectedMediaSource,
 } from '../../utils/media-residency';
+import { useMediaStandby } from './use-media-standby';
 
 const T1_GRACE_MS = 3_000;
 const MAX_ACTIVE_IMAGE_WARMS = 3;
 const MAX_ACTIVE_VIDEO_WARMS = 2;
-/** Overlay pictures kept ready never take more than this, and less when slides need the image cache. */
-const OVERLAY_STANDBY_MAX_BYTES = 64 * 1024 * 1024;
+/** Pictures kept ready for the overlays and the media layer never take more than this, and less when slides need the image cache. */
+const STANDBY_MAX_BYTES = 64 * 1024 * 1024;
 const UNKNOWN_IMAGE_BYTES = 1920 * 1080 * 4;
 /** Small pictures count as this much, which also limits how many there are. */
 const MIN_IMAGE_BYTES = 1024 * 1024;
@@ -272,8 +273,9 @@ export function orderStandbyOverlays({ overlays, cues, expectedIds }: {
   return [...new Set([...expectedIds, ...automated, ...byId.keys()])].flatMap((id) => byId.get(id) ?? []);
 }
 
-/** The pictures to keep ready for those overlays, in what the slides' own pictures leave of the image cache. */
-export function planOverlayStandbyImages({ overlays, plannedWarmImages, mediaAssets }: {
+/** The pictures to keep ready for the media layer and those overlays, in what the slides' own pictures leave of the image cache. */
+export function planStandbyImages({ expectedImage = null, overlays, plannedWarmImages, mediaAssets }: {
+  expectedImage?: string | null;
   overlays: readonly Overlay[];
   plannedWarmImages: readonly PlannedWarmImageEntry[];
   mediaAssets: readonly MediaAsset[];
@@ -286,9 +288,9 @@ export function planOverlayStandbyImages({ overlays, plannedWarmImages, mediaAss
   const planned = new Set(plannedWarmImages.map(({ mediaKey }) => mediaKey));
   const slideBytes = [...planned].reduce((total, mediaKey) => total + bytesOf(mediaKey), 0);
   return planStandbyMedia(
-    overlays.map(overlayImageSources),
+    [...(expectedImage ? [[expectedImage]] : []), ...overlays.map(overlayImageSources)],
     (mediaKey) => (planned.has(mediaKey) ? 0 : bytesOf(mediaKey)),
-    Math.min(OVERLAY_STANDBY_MAX_BYTES, IMAGE_CACHE_MAX_BYTES - slideBytes),
+    Math.min(STANDBY_MAX_BYTES, IMAGE_CACHE_MAX_BYTES - slideBytes),
   );
 }
 
@@ -544,9 +546,10 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
     () => orderStandbyOverlays({ overlays, cues, expectedIds: expectedOverlayIds }),
     [cues, expectedOverlayIds, overlays],
   );
+  const expectedImage = useMediaStandby();
   const standbyImages = useMemo(
-    () => planOverlayStandbyImages({ overlays: likelyOverlays, plannedWarmImages, mediaAssets }),
-    [likelyOverlays, mediaAssets, plannedWarmImages],
+    () => planStandbyImages({ expectedImage, overlays: likelyOverlays, plannedWarmImages, mediaAssets }),
+    [expectedImage, likelyOverlays, mediaAssets, plannedWarmImages],
   );
   useImageStandby(standbyImages);
   useEffect(() => {
