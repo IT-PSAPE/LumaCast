@@ -44,6 +44,8 @@ interface Props {
   renderScale?: number;
   /** Limits thumbnail composition work while keeping Program output uncapped by default. */
   maxFrameRate?: number;
+  /** Composes faster than the project's output, for a display. Encoders still take the output's own rate from it. */
+  minFrameRate?: number;
   /** A native sender reads this canvas independently of display subscribers. */
   sending?: boolean;
   /** Stops rendering offscreen thumbnails while preserving their last frame. */
@@ -232,7 +234,7 @@ function useDrawnScenes(scene: StreamScene, scenes: StreamScene[]): StreamScene[
 }
 
 export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function CanvasComposition(
-  { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, sending = false, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
+  { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, minFrameRate = 0, sending = false, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
   canvasRef,
 ) {
   const localCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -245,7 +247,8 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
   onTransitionEndRef.current = onTransitionEnd;
   const renderScaleRef = useRef(renderScale);
   renderScaleRef.current = renderScale;
-  const { baseWidth, baseHeight, width: outputWidth, height: outputHeight, frameRate } = project.output;
+  const { baseWidth, baseHeight, width: outputWidth, height: outputHeight } = project.output;
+  const frameRate = Math.max(project.output.frameRate, minFrameRate);
   const drawnScenes = useDrawnScenes(scene, project.scenes);
   // A transition can come from any scene.
   const scenes = transition ? project.scenes : drawnScenes;

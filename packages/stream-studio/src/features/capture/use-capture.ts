@@ -42,6 +42,8 @@ export interface UseCaptureParams {
   /** Runtime IDs and output rate retained by an outgoing transition. */
   outgoingSourceIds?: ReadonlySet<string>;
   outgoingFrameRate?: number;
+  /** Set while a local display shows Program. */
+  displayFrameRate?: number;
   liveScene: StreamScene | null;
   /** The memoized set of source ids currently rendered (depends on studio mode / multiview) — same value used to gate the RuntimeVideoBank. */
   activeSourceIds: Set<string>;

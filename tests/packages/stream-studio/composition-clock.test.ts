@@ -4,6 +4,7 @@ import type { StreamSource } from '@lumacast/stream-model';
 import { canMirrorCapture, publishCanvasFrame, subscribeToCanvasFrames } from '../../../packages/stream-studio/src/canvas/canvas-frames';
 import { startCompositionClock } from '../../../packages/stream-studio/src/canvas/composition-clock';
 import { LiveFrames } from '../../../packages/stream-studio/src/canvas/live-frames';
+import { setTrackFrameRate } from '../../../packages/stream-studio/src/canvas/track-frame-rate';
 import { sourceRenderList } from '../../../packages/stream-studio/src/canvas/source-render-list';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -25,10 +26,11 @@ describe('direct display eligibility', () => {
   } as StreamSource;
   it('preserves the scene whenever any other source or effect would change pixels', () => {
     expect(canMirrorCapture([source], output)).toBe(true);
+    expect(canMirrorCapture([{ ...source, kind: 'ndi' }], output)).toBe(true);
     expect(canMirrorCapture([source, source], output)).toBe(false);
     expect(canMirrorCapture([source], { ...output, width: 1440 })).toBe(false);
     for (const edit of [
-      { kind: 'media' }, { kind: 'ndi' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
+      { kind: 'media' }, { crop: { right: 1 } }, { filters: { saturation: 90 } }, { filters: { blur: 1 } },
       { filters: { opacity: 20 } }, { chromaKey: { enabled: true } }, { transform: { ...source.transform, rotation: 30 } },
       { transform: { ...source.transform, x: 8 } }, { transform: { ...source.transform, height: 800 } },
     ]) expect(canMirrorCapture([{ ...source, ...edit } as StreamSource], output)).toBe(false);
@@ -72,7 +74,13 @@ describe('direct display eligibility', () => {
     expect(first).toHaveBeenCalledWith(track, 2, 60);
     expect(second).toHaveBeenCalledWith(track, 2, 60);
     detach();
+    // A 60 fps source stays direct on a display while a 30 fps stream takes the composition.
     publishCanvasFrame(canvas, video, 30);
+    expect(second).toHaveBeenLastCalledWith(track, 0, 30);
+    second.mockClear();
+    track.getSettings = () => ({ frameRate: 120 });
+    publishCanvasFrame(canvas, video, 60);
+    track.getSettings = () => ({ frameRate: 60 });
     track.muted = true;
     publishCanvasFrame(canvas, video, 60);
     track.muted = false;
@@ -87,7 +95,22 @@ describe('direct display eligibility', () => {
     stop();
     publishCanvasFrame(canvas);
     expect(first).toHaveBeenCalledOnce();
-    expect(second.mock.calls.slice(1)).toEqual([30, 60, 60, 60, 120].map((rate) => [undefined, 0, rate]));
+    expect(second.mock.calls).toEqual([60, 60, 60, 60, 120].map((rate) => [undefined, 0, rate]));
+  });
+
+  it('shows a generated track directly once its producer states the rate', () => {
+    const canvas = document.createElement('canvas');
+    const { video, track } = capture();
+    Object.assign(track, { writable: {} });
+    const display = vi.fn();
+    const stop = subscribeToCanvasFrames(canvas, display);
+    publishCanvasFrame(canvas, video, 30);
+    setTrackFrameRate(track as unknown as MediaStreamTrack, 60000 / 1001);
+    publishCanvasFrame(canvas, video, 30);
+    setTrackFrameRate(track as unknown as MediaStreamTrack, 120);
+    publishCanvasFrame(canvas, video, 30);
+    expect(display.mock.calls.map(([direct]) => direct)).toEqual([undefined, track, undefined]);
+    stop();
   });
 });
 
@@ -254,6 +277,31 @@ describe('live frames', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('paints a half-rate input as it arrives and fills the frame between', async () => {
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const { streams } = installProcessor();
+    const { video, track } = capture();
+    track.getSettings = () => ({ frameRate: 30 });
+    const paints: number[] = [];
+    const stop = startCompositionClock(document.createElement('canvas'), 60, undefined, true, (_, live) => { live?.get(video); paints.push(now); });
+    const step = async (until: number) => { while (now < until) { now += 1; vi.advanceTimersByTime(1); await Promise.resolve(); } };
+    await step(40);
+    for (let arrival = 50; arrival <= 183; arrival += 33) {
+      await step(arrival);
+      streams[0].enqueue(frame());
+      await Promise.resolve();
+    }
+    await step(200);
+    stop();
+    const following = paints.filter((at) => at >= 83);
+    for (const arrival of [83, 116, 149, 182]) expect(following).toContain(arrival);
+    const gaps = following.slice(1).map((at, index) => at - following[index]!);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(14);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(19);
+  });
+
   it('shares a single latest sample across nested scenes and never stops the input', async () => {
     const { streams, cancel } = installProcessor();
     const { video, track } = capture();
@@ -295,11 +343,12 @@ describe('live frames', () => {
       await Promise.resolve();
       timestamp += 1_000_000 / 120;
     }
-    expect(ready).toHaveBeenCalledTimes(3);
-    for (let i = 0; i < 18; i++) {
+    // Half the output's rate paces every second frame, and the timestamps then show the full rate.
+    expect(ready.mock.calls.map(([span]) => span)).toEqual([...Array(12).fill(2), 1, 1, 1]);
+    for (let i = 0; i < 24; i++) {
       streams[0].enqueue(Object.assign(frame(), { timestamp }));
       await Promise.resolve();
-      timestamp += 1_000_000 / 60;
+      timestamp += 1_000_000 / 50;
     }
     ready.mockClear();
     streams[0].enqueue(Object.assign(frame(), { timestamp }));

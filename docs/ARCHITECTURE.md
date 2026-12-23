@@ -139,9 +139,12 @@ encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
 Show display windows copy completed Konva paints. A Show feed routed
 into Stream captures new paints and refreshes still images once a second
 for late subscribers. Stream Program and Preview share completed frames
-with their displays. A single unmodified full-frame live source can go
-directly to a muted display player at or below the configured rate.
-Transitions, overlays and transforms always use the composition.
+with their displays. A single unmodified full-frame live source, NDI
+included, goes directly to a muted display player at up to 60 fps.
+Transitions, overlays and transforms always use the composition. While a
+display shows Program, Program and its screen captures run at 60 fps or
+the configured rate, whichever is higher. Recordings and streams still
+take the configured rate from it.
 
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep only the newest live frame. Generated
@@ -153,9 +156,12 @@ Show NDI uses its own sender clocks and GPU frame leases.
 Stream NDI frames travel on a port between the renderer and the NDI utility
 process. Main only opens and closes sessions. The utility process drains each
 receiver continuously, forwards audio in order and holds only the newest
-picture while two are unacknowledged. A worker reads Program back for NDI
-output, with inline readback as a fallback and at most three pictures in
-flight.
+picture while two are unacknowledged. Pictures stay in the 4:2:2 form NDI
+decodes to, except those with alpha, which arrive as BGRA. A worker
+receives them and writes them to the source's track, so the interface
+thread handles only audio and signal state. Another worker reads Program
+back for NDI output, with at most three pictures in flight. Both fall back
+to running inline.
 
 ## Keyboard shortcuts
 

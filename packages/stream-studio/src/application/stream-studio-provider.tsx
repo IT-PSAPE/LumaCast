@@ -6,6 +6,7 @@ import {
 import { ActionNotifications, PresentationImportNotification } from '../action-notifications';
 import { supportsAudioOutputSelection } from '../audio/monitor-device-routing';
 import { CanvasComposition } from '../canvas/canvas-composition';
+import { DISPLAY_FRAME_RATE } from '../canvas/canvas-frames';
 import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
 import { OperatorAnnouncer } from '../chrome/operator-announcer';
 import { RecoveryDialog } from '../dialogs/recovery-dialog';
@@ -59,6 +60,8 @@ export interface StreamStudioProviderProps {
   runtimeStatsPolling?: 'always' | 'on-demand';
   /** The host app's own pictures, offered as sources under its name. */
   hostFeeds?: readonly HostFeed[];
+  /** A local display shows Program. Program then runs at a display's rate, whatever rate streams and recordings use. */
+  programOnDisplay?: boolean;
   /**
    * Who controls this studio when it is not the operator at this machine, for example `Alex controls Stream`. While
    * set, everything that would change what is live is refused with this text; viewing stays open.
@@ -79,7 +82,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -196,12 +199,13 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const activeSourceIds = useMemo(() => new Set([...retainedSourceIds, ...draftSourceIds]), [retainedSourceIds, draftSourceIds]);
   activeSourceIdsRef.current = activeSourceIds;
 
+  const displayFrameRate = programOnDisplay ? DISPLAY_FRAME_RATE : undefined;
   const capture = useCapture({
     api, project: runtimeDraftProject, projectRef: runtimeProjectRef,
     allSources: runtimeSources, allSourcesRef: runtimeSourcesRef,
     liveScene: runtimeProgramProject?.scenes.find((scene) => scene.id === liveScene?.id) ?? null,
     programProject: runtimeProgramProject, programSourceIds, programSourceOriginIds: programOriginIds,
-    retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate,
+    retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate, displayFrameRate,
     activeSourceIds, activeSourceIdsRef,
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
     addToActiveScene: (source) => sources.addToActiveScene(source),
@@ -397,7 +401,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
         {loaded && <>
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
-            <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!}
+            <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!} minFrameRate={displayFrameRate}
               sending={ndi.sending || streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
                 || (recording.recordingStartedAt !== null && recording.recordingPausedAt === null)}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}

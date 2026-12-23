@@ -14,6 +14,7 @@ import { SessionStreamBridge } from './session-stream-bridge';
 import { StreamBoundary } from './stream-boundary';
 import { STREAM_LOCK_NOTICE } from './stream-lock-notice';
 import { StreamOutputs, StreamOutputsFailure, useCastFeeds } from './stream-outputs';
+import { useActiveStreamOutputs } from './stream-outputs-wanted';
 import { StreamPlace, type StreamPlacement } from './stream-place';
 import { StreamFiguresPublisher, StreamShortcutGate, StreamSummaryPublisher } from './stream-publishers';
 import { StreamStartPanel } from './stream-start-panel';
@@ -44,6 +45,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
   const { actions: { setSettingsTab, setWorkbenchMode }, overlayStack } = useWorkbench();
   const channels = useChannelVisibility();
   const castFeeds = useCastFeeds();
+  const programOnDisplay = useActiveStreamOutputs().some(({ input, destination }) => input === 'stream-program' && destination.kind === 'display');
   const hosting = useIsSessionHost();
   const lockedReason = useSessionLock('stream');
 
@@ -84,6 +86,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"
         hostFeeds={castFeeds}
+        programOnDisplay={programOnDisplay}
         lockedReason={lockedReason}
         lockNotice={STREAM_LOCK_NOTICE}
       >

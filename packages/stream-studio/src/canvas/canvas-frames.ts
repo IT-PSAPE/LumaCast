@@ -1,4 +1,8 @@
 import type { StreamOutputConfiguration, StreamSource } from '@lumacast/stream-model';
+import { trackFrameRate } from './track-frame-rate';
+
+/** What a local display shows, whatever the rate chosen for streams and recordings. */
+export const DISPLAY_FRAME_RATE = 60;
 
 type FrameListener = (directTrack?: MediaStreamTrack, missed?: number, frameRate?: number) => void;
 const failures = new WeakSet<FrameListener>();
@@ -23,9 +27,7 @@ export function hasCanvasFrameSubscribers(canvas: HTMLCanvasElement): boolean {
 export function canMirrorCapture(sources: readonly StreamSource[], output: Pick<StreamOutputConfiguration, 'baseWidth' | 'baseHeight' | 'width' | 'height'>): boolean {
   if (sources.length !== 1 || output.width * output.baseHeight !== output.height * output.baseWidth) return false;
   const { kind, crop, transform, filters, chromaKey } = sources[0];
-  // NDI tracks are generated. A copy of one reports a measured rate that drifts across the output rate, which would
-  // keep switching the display between the track and the composition.
-  return (kind === 'display' || kind === 'window' || kind === 'camera' || kind === 'host-feed')
+  return (kind === 'display' || kind === 'window' || kind === 'camera' || kind === 'ndi' || kind === 'host-feed')
     && transform.x === 0 && transform.y === 0 && !transform.rotation
     && transform.width === output.baseWidth && transform.height === output.baseHeight
     && !crop?.left && !crop?.top && !crop?.right && !crop?.bottom && !chromaKey?.enabled
@@ -43,9 +45,8 @@ export function publishCanvasFrame(canvas: HTMLCanvasElement, capture?: HTMLVide
     const tracks = stream.getVideoTracks();
     const track = tracks[0];
     if (tracks.length === 1 && track.readyState === 'live' && track.enabled && !track.muted) {
-      const captureRate = track.getSettings?.().frameRate;
-      // A generated track reports a nominal rate even if the producer writes faster.
-      if (!('writable' in track) && captureRate && captureRate <= rate + 0.01) direct = track;
+      const captureRate = trackFrameRate(track);
+      if (captureRate && captureRate <= Math.max(rate, DISPLAY_FRAME_RATE) + 0.01) direct = track;
     }
   }
   for (const listener of subscribers) {
