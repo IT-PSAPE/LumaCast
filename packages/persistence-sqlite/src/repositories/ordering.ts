@@ -19,7 +19,7 @@ type ItemTableName = typeof ITEM_TABLE_BY_TYPE[ItemType];
 export interface OrderingInternals {
   normalizeSlideOrder(ownerColumn: 'presentation_id' | 'lyric_id', ownerId: Id): void;
   moveItemOrder(table: ItemTableName | 'playlists', id: Id, direction: 'up' | 'down'): Id[];
-  normalizeItemOrder(table: ItemTableName | ThemeTableName): void;
+  normalizeItemOrder(table: ItemTableName | ThemeTableName): Id[];
   getNextOrderIndex(table: 'overlays' | 'automations' | ThemeTableName): number;
   normalizeOrderIndexWithinTransaction(table: 'overlays' | 'automations'): Id[];
   normalizeOrderIndex(table: 'overlays' | 'automations'): Id[];
@@ -64,14 +64,22 @@ export const orderingInternals = defineMethods<OrderingInternals>({
     return [current.id, n.id];
   },
 
-  /** Densely renumbers one item or theme table's order_index 0..n after a delete. */
-  normalizeItemOrder(table: ItemTableName | ThemeTableName): void {
-    const rows = this.db.prepare(`SELECT id FROM ${table} ORDER BY order_index ASC, created_at ASC`).all() as Array<{ id: string }>;
-    const update = this.db.prepare(`UPDATE ${table} SET order_index = ?, updated_at = ? WHERE id = ?`);
-    const now = nowIso();
+  /**
+   * Densely renumbers one item or theme table's order_index 0..n after a delete, and returns every id
+   * whose position changed. `updated_at` is left alone, as in `normalizeOrderIndexWithinTransaction`.
+   */
+  normalizeItemOrder(table: ItemTableName | ThemeTableName): Id[] {
+    const rows = this.db.prepare(`SELECT id, order_index FROM ${table} ORDER BY order_index ASC, created_at ASC`).all() as Array<{ id: string; order_index: number }>;
+    const update = this.db.prepare(`UPDATE ${table} SET order_index = ? WHERE id = ?`);
+    const changed: Id[] = [];
     this.db.transaction(() => {
-      rows.forEach((row, index) => update.run(index, now, row.id));
+      rows.forEach((row, index) => {
+        if (row.order_index === index) return;
+        update.run(index, row.id);
+        changed.push(row.id);
+      });
     })();
+    return changed;
   },
 
   /**
