@@ -30,8 +30,9 @@ const MAX_ACTIVE_IMAGE_WARMS = 3;
 const MAX_ACTIVE_VIDEO_WARMS = 2;
 const IMAGE_EVICTION_RETRY_BASE_MS = 250;
 const IMAGE_EVICTION_RETRY_MAX_ATTEMPTS = 4;
-const SHOW_SURFACES: readonly SceneSurface[] = ['show', 'monitor', 'ndi-show'];
-const STAGE_SURFACES: readonly SceneSurface[] = ['stage', 'ndi-stage'];
+// Only what this window draws. An NDI output has its own window, which cannot use a video loaded here.
+const SHOW_SURFACES: readonly SceneSurface[] = ['show', 'monitor'];
+const STAGE_SURFACES: readonly SceneSurface[] = ['stage'];
 const SURFACE_PRIORITY: ReadonlyMap<SceneSurface, number> = new Map([
   ['show', 0],
   ['ndi-show', 1],
@@ -250,17 +251,27 @@ interface PlannedVideoTarget {
   claimKeyBuilder: (surface: SceneSurface) => string;
   mediaKey: string;
   ownerPriority: number;
+  isBackground: boolean;
+}
+
+/** The slide each surface has on. It already owns that slide's videos, and keeps a background video through the slides that share it. */
+type ShownSlides = Partial<Record<SceneSurface, Pick<Slide, 'id' | 'background'> | null>>;
+
+function videoBackgroundSource(slide: Pick<Slide, 'background'> | null | undefined): string | undefined {
+  return slide?.background?.type === 'video' ? slide.background.src : undefined;
 }
 
 function collectSlideVideoTargets(ownerId: string, slide: Pick<Slide, 'background'> | null | undefined, elements: readonly SlideElement[]): PlannedVideoTarget[] {
   const targets: PlannedVideoTarget[] = [];
   let ownerPriority = 0;
 
-  if (slide?.background && slide.background.type === 'video' && slide.background.src) {
+  const backgroundSource = videoBackgroundSource(slide);
+  if (backgroundSource) {
     targets.push({
       claimKeyBuilder: (surface) => buildVideoBackgroundClaimKey(surface, ownerId),
-      mediaKey: slide.background.src,
+      mediaKey: backgroundSource,
       ownerPriority,
+      isBackground: true,
     });
     ownerPriority += 1;
   }
@@ -273,6 +284,7 @@ function collectSlideVideoTargets(ownerId: string, slide: Pick<Slide, 'backgroun
           claimKeyBuilder: (surface) => buildVideoNodeClaimKey(surface, element.id),
           mediaKey,
           ownerPriority,
+          isBackground: false,
         });
         ownerPriority += 1;
       }
@@ -299,10 +311,13 @@ function collectSlideVideoClaims(
   tier: WarmImageTier,
   candidatePriority: number,
   sink: Map<string, PlannedWarmVideoEntry>,
+  shown: ShownSlides = {},
 ) {
   if (!slide) return;
   for (const target of collectSlideVideoTargets(ownerId, slide, elements)) {
     for (const surface of surfaces) {
+      const onSurface = shown[surface];
+      if (onSurface?.id === slide.id || (target.isBackground && videoBackgroundSource(onSurface) === target.mediaKey)) continue;
       const claimKey = target.claimKeyBuilder(surface);
       sink.set(claimKey, {
         claimKey,
@@ -338,9 +353,9 @@ function appendPlannedVideoClaims(params: {
     params.currentOutputPlaylistEntryId ?? params.currentPlaylistEntryId,
   );
   const crossItemFirstSlide = nextPlaylistRow ? params.slidesForItemRef(nextPlaylistRow.itemRef)[0] ?? null : null;
-  const selectedCrossItemSlide = (!params.currentItemRef || itemRefsEqual(params.currentItemRef, planItemRef))
-    ? null
-    : params.slidesForItemRef(params.currentItemRef)[params.currentSlideIndex] ?? null;
+  const selectedSlide = params.slidesForItemRef(params.currentItemRef)[params.currentSlideIndex] ?? null;
+  const selectedCrossItemSlide = (!params.currentItemRef || itemRefsEqual(params.currentItemRef, planItemRef)) ? null : selectedSlide;
+  const shown: ShownSlides = { show: planSlides[params.liveSlideIndex], monitor: selectedSlide };
 
   collectSlideVideoClaims(
     nextSlide?.id ?? 'next-slide',
@@ -350,6 +365,7 @@ function appendPlannedVideoClaims(params: {
     'T1',
     0,
     sink,
+    shown,
   );
   collectSlideVideoClaims(
     secondNextSlide?.id ?? 'second-next-slide',
@@ -359,6 +375,7 @@ function appendPlannedVideoClaims(params: {
     'T2',
     4,
     sink,
+    shown,
   );
   collectSlideVideoClaims(
     crossItemFirstSlide?.id ?? 'cross-item-first-slide',
@@ -368,6 +385,7 @@ function appendPlannedVideoClaims(params: {
     'T1',
     2,
     sink,
+    shown,
   );
   collectSlideVideoClaims(
     selectedCrossItemSlide?.id ?? 'selected-cross-item-slide',
@@ -377,6 +395,7 @@ function appendPlannedVideoClaims(params: {
     'T1',
     1,
     sink,
+    shown,
   );
   if (params.currentStage) {
     collectSlideVideoClaims(
@@ -403,18 +422,6 @@ function appendPlannedVideoClaims(params: {
 
 function buildImagePlanKey(entries: readonly PlannedWarmImageEntry[]): string {
   return entries.map((entry) => `${entry.mediaKey}:${entry.tier}`).join('|');
-}
-
-function buildPlannedSharedVideoSources(plannedWarmVideos: readonly PlannedWarmVideoEntry[], videoLayerAsset: MediaAsset | null): string[] {
-  const ordered = new Set<string>();
-  if (videoLayerAsset?.src) {
-    ordered.add(videoLayerAsset.src);
-  }
-  for (const entry of plannedWarmVideos) {
-    ordered.add(entry.mediaKey);
-    if (ordered.size >= MAX_ACTIVE_VIDEO_WARMS) break;
-  }
-  return [...ordered];
 }
 
 export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
@@ -506,15 +513,12 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
   ]);
   const warmHandlesRef = useRef(new Map<string, { tier: WarmImageTier; handle: WarmImageHandle; unsubscribe: () => void }>());
   const warmVideoHandlesRef = useRef(new Map<string, { tier: WarmImageTier; handle: WarmVideoHandle }>());
-  const warmSharedVideoHandlesRef = useRef(new Map<string, WarmVideoHandle>());
   const imageRetryStateRef = useRef(new Map<string, ImageRetryState>());
   const imageRetryTimerIdRef = useRef<number | null>(null);
   const [imagePlanEpoch, setImagePlanEpoch] = useState(0);
   const imagePlanKey = useMemo(() => buildImagePlanKey(plannedWarmImages), [plannedWarmImages]);
-  const plannedSharedVideoSources = useMemo(
-    () => buildPlannedSharedVideoSources(plannedWarmVideos, videoLayerAsset),
-    [plannedWarmVideos, videoLayerAsset],
-  );
+  // Only the video layer plays from the shared pool. Slide videos are claimed above.
+  const layerVideoSource = videoLayerAsset?.src ?? null;
   const previousImagePlanKeyRef = useRef(imagePlanKey);
 
   useEffect(() => {
@@ -642,19 +646,10 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
   }, [plannedWarmVideos]);
 
   useEffect(() => {
-    const nextWarmSources = new Set(plannedSharedVideoSources);
-
-    for (const [mediaKey, handle] of warmSharedVideoHandlesRef.current) {
-      if (nextWarmSources.has(mediaKey)) continue;
-      handle.release();
-      warmSharedVideoHandlesRef.current.delete(mediaKey);
-    }
-
-    for (const mediaKey of nextWarmSources) {
-      if (warmSharedVideoHandlesRef.current.has(mediaKey)) continue;
-      warmSharedVideoHandlesRef.current.set(mediaKey, warmVideoSource(mediaKey));
-    }
-  }, [plannedSharedVideoSources]);
+    if (!layerVideoSource) return undefined;
+    const handle = warmVideoSource(layerVideoSource);
+    return () => handle.release();
+  }, [layerVideoSource]);
 
   useEffect(() => () => {
     for (const warmed of warmHandlesRef.current.values()) {
@@ -666,10 +661,6 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
       warmed.handle.release();
     }
     warmVideoHandlesRef.current.clear();
-    for (const warmed of warmSharedVideoHandlesRef.current.values()) {
-      warmed.release();
-    }
-    warmSharedVideoHandlesRef.current.clear();
     if (imageRetryTimerIdRef.current !== null) {
       window.clearTimeout(imageRetryTimerIdRef.current);
       imageRetryTimerIdRef.current = null;

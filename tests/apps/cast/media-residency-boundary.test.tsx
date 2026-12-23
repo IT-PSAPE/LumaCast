@@ -137,9 +137,9 @@ describe('media residency planning', () => {
     expect(view.getByText('Ready')).toBeTruthy();
     expect(fixture.imageWarms.map((warm) => warm.src)).toEqual(['a', 'b', 'c']);
     expect(fixture.videoClaims.map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:v1', 'v1'], ['ndi-show:node:v1', 'v1'],
+      ['show:node:v1', 'v1'], ['monitor:node:v1', 'v1'],
     ]);
-    expect(fixture.videoSources.map((warm) => warm.src)).toEqual(['playing', 'v1']);
+    expect(fixture.videoSources.map((warm) => warm.src)).toEqual(['playing']);
     act(() => fixture.imageWarms[0]!.notify('loaded'));
     expect(fixture.imageWarms.map((warm) => warm.src)).toEqual(['a', 'b', 'c', 'd']);
     act(() => fixture.imageWarms[1]!.notify('broken'));
@@ -148,7 +148,7 @@ describe('media residency planning', () => {
     view.rerender(<MediaResidencyBoundary><span>Ready</span></MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(0, 2).every((handle) => handle.release.mock.calls.length === 1)).toBe(true);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:v3', 'v3'], ['ndi-show:node:v3', 'v3'],
+      ['show:node:v3', 'v3'], ['monitor:node:v3', 'v3'],
     ]);
     view.unmount();
     expect(fixture.imageWarms.every((warm) => warm.release.mock.calls.length === 1)).toBe(true);
@@ -213,20 +213,37 @@ describe('media residency planning', () => {
     });
     const view = render(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:selected-video', 'selected-video'], ['ndi-show:node:selected-video', 'selected-video'],
+      ['show:node:selected-video', 'selected-video'], ['stage:background:stage', 'stage-background'],
     ]);
     fixture.navigation.currentItemRef = item;
     view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['stage:background:stage', 'stage-background'], ['ndi-stage:background:stage', 'stage-background'],
+      ['stage:background:stage', 'stage-background'], ['stage:node:stage-video', 'stage-video'],
     ]);
     fixture.stages = new Map([['stage', { ...fixture.stages.get('stage')!, background: null }]]);
     view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['stage:node:stage-video', 'stage-video'], ['ndi-stage:node:stage-video', 'stage-video'],
+      ['stage:background:stage', 'stage-background'], ['stage:node:stage-video', 'stage-video'],
     ]);
+    expect(fixture.videoClaims.filter((warm) => warm.release.mock.calls.length === 0).map(({ key }) => key)).toEqual(['stage:node:stage-video']);
     view.unmount();
     expect(fixture.videoClaims.every((warm) => warm.release.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('loads nothing for a background that is already playing, or for a slide Preview already shows', () => {
+    const motion = (id: string, src: string) => ({ ...slide(id), background: { type: 'video' as const, src, mediaAssetId: null, fit: 'cover' as const } });
+    const claims = () => fixture.videoClaims.filter((warm) => warm.release.mock.calls.length === 0).map(({ key, src }) => [key, src]);
+    fixture.items = new Map([['item', [motion('live', 'loop'), motion('next', 'loop'), motion('third', 'other'), slide('last')]]]);
+    fixture.elements = new Map([['next', [video('clip')]]]);
+    const view = render(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:node:clip', 'clip'], ['monitor:node:clip', 'clip']]);
+    fixture.slides = { ...fixture.slides, currentSlideIndex: 1 };
+    view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:node:clip', 'clip'], ['show:background:third', 'other']]);
+    fixture.slides = { ...fixture.slides, liveSlideIndex: 1 };
+    view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:background:third', 'other'], ['monitor:background:third', 'other']]);
+    expect(fixture.videoSources).toEqual([]);
   });
 
   it('filters selected cross-item video and mismatched assets while cancelling obsolete retry timers', () => {
