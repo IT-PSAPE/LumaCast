@@ -159,9 +159,9 @@ receiver continuously, forwards audio in order and holds only the newest
 picture while two are unacknowledged. Pictures stay in the 4:2:2 form NDI
 decodes to, except those with alpha, which arrive as BGRA. A worker
 receives them and writes them to the source's track, so the interface
-thread handles only audio and signal state. Another worker reads Program
-back for NDI output, with at most three pictures in flight. Both fall back
-to running inline.
+thread handles only audio and signal state. For NDI output, another worker
+reads Program back each time it finishes a picture the output needs, with
+at most three in flight. Both fall back to running inline.
 
 ## Keyboard shortcuts
 

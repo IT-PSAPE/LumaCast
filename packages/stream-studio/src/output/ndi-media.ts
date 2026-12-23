@@ -150,10 +150,3 @@ export function sameNdiOutputFormat(a: NdiOutputFormat, b: NdiOutputFormat): boo
 export function ndiFormatFps(format: NdiOutputFormat): number {
   return Number((format.frameRateN / format.frameRateD).toFixed(2));
 }
-
-/** Advance on the original clock, skipping missed slots without replaying old frames. */
-export function nextNdiFrameDeadline(previous: number, now: number, interval: number): { deadline: number; skipped: number } {
-  const next = previous + interval;
-  const skipped = Math.max(0, Math.floor((now - next) / interval));
-  return { deadline: next + skipped * interval, skipped };
-}

@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { StreamNdiAPI, AudioTrack, StreamProject, StreamSource } from '@lumacast/stream-model';
 import type { UseCaptureResult } from '../features/capture';
-import { ndiAudioChannels, ndiOutputFormat, nextNdiFrameDeadline, type NdiAudio, type NdiOutputFormat } from '../output/ndi-media';
+import { subscribeToCanvasFrames } from '../canvas/canvas-frames';
+import { ndiAudioChannels, ndiOutputFormat, type NdiAudio, type NdiOutputFormat } from '../output/ndi-media';
 import { createNdiVideoReceiver, type NdiVideoReceiver } from '../output/ndi-video-receiver';
 import { discardNdiMediaPort, waitForNdiMediaPort } from '../output/ndi-media-port';
 import { createNdiVideoSender, type NdiVideoSender } from '../output/ndi-video-sender';
 import { NdiAudioQueue } from '../output/ndi-audio-queue';
+import { createOutputSlots } from '../output/output-slots';
 import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
+const PROGRAM_CHECK_MS = 100;
+
 type ReceiveSession = { cancelled: boolean; signalTimer?: ReturnType<typeof setInterval>; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
-type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode; audioQueue?: NdiAudioQueue; video?: NdiVideoSender };
+type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; stopVideo?: () => void; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode; audioQueue?: NdiAudioQueue; video?: NdiVideoSender };
 
 export function useNdi({ api, sources, activeIds, capture, programCanvas, project, onError }: {
   api?: StreamNdiAPI;
@@ -53,7 +57,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     setSending(false);
     setStarting(false);
     setStopping(true);
-    if (session.timer) clearTimeout(session.timer);
+    session.stopVideo?.();
     session.video?.close();
     session.input?.disconnect();
     session.node?.disconnect();
@@ -243,29 +247,42 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       input.connect(node); node.connect(context.destination);
       await context.resume();
       if (session.cancelled) return;
-      let deadline = performance.now();
+      // Send each picture as Program finishes it. A clock of our own would drift against Program's, which adds up to a
+      // frame of delay and now and then repeats one picture and skips another.
+      const slots = createOutputSlots(fps);
+      let canvas: HTMLCanvasElement | null = null;
+      let unsubscribe: (() => void) | undefined;
       let missed = 0;
-      let lastReportAt = deadline;
+      let lastSentAt = -Infinity;
+      let lastReportAt = performance.now();
       const send = () => {
-        if (session.cancelled || !session.id) return;
-        try {
-          const program = programCanvas.current;
-          if (program && !session.video!.send(program)) missed += 1;
-          if (!session.cancelled) {
-            const now = performance.now();
-            const next = nextNdiFrameDeadline(deadline, now, 1000 / fps);
-            deadline = next.deadline;
-            missed += next.skipped;
-            if (now - lastReportAt >= 1000) {
-              if (missed > 0) setMissedFrames(missed);
-              lastReportAt = now;
-            }
-            session.timer = setTimeout(send, Math.max(0, deadline - now));
-          }
-        } catch (error) { failSend(error); }
+        if (session.cancelled || !canvas) return;
+        lastSentAt = performance.now();
+        try { if (!session.video!.send(canvas)) missed += 1; }
+        catch (error) { failSend(error); }
       };
+      const follow = () => {
+        if (canvas !== programCanvas.current) {
+          unsubscribe?.();
+          canvas = programCanvas.current;
+          slots.reset();
+          unsubscribe = canvas ? subscribeToCanvasFrames(canvas, (_track, skipped = 0, rate = fps) => {
+            const slot = slots.next(rate, skipped);
+            missed += slot.missed;
+            if (slot.due) send();
+          }) : undefined;
+        }
+        const now = performance.now();
+        if (now - lastSentAt >= PROGRAM_CHECK_MS) send();
+        if (now - lastReportAt < 1000) return;
+        if (missed > 0) setMissedFrames(missed);
+        lastReportAt = now;
+      };
+      // Program can be mounted again, and a receiver still needs a picture while Program is held up.
+      const watch = setInterval(follow, PROGRAM_CHECK_MS);
+      session.stopVideo = () => { clearInterval(watch); unsubscribe?.(); };
       setSending(true); setStarting(false);
-      send();
+      follow();
     } catch (error) {
       if (!session.cancelled) reportSendError(owner, `NDI output: ${String(error)}`);
       if (sender.current === session) await stopSending(owner);
