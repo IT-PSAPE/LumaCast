@@ -184,6 +184,8 @@ it('wires the secure window, stream and media services before showing the first 
   });
   expect(win.options.webPreferences).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false });
   expect(win.loadFile).toHaveBeenCalledWith(expect.stringContaining('index.html'));
+  // The loading screen's background, so the window opens in one colour.
+  expect(win.options.backgroundColor).toBe('#171717');
   expect(win.show).not.toHaveBeenCalled();
   expect(getWindow()).toBe(win);
   expect(registerStart.mock.calls[0][1]()).toBe(win);

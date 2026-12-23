@@ -12,6 +12,7 @@ import { AgentActionDispatcher } from './application/agent/agent-action-dispatch
 import { AgentChatProvider } from './features/agent';
 import { DeferredAppOverlays } from './application/deferred-app-overlays';
 import { CrashRecoveryBridge } from './application/crash-recovery';
+import { LoadingScreenBridge } from './application/loading-screen-bridge';
 import { SessionBridge } from './application/session/session-bridge';
 import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
@@ -83,6 +84,7 @@ export function App() {
                                       <CommandPaletteProvider>
                                         <NdiOutputsGate />
                                         <AutomationTriggers />
+                                        <LoadingScreenBridge />
                                         <SessionBridge />
                                         <CrashRecoveryBridge />
                                         <SplitPanel>

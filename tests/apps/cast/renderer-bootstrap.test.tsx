@@ -90,6 +90,35 @@ it('mounts a transparent NDI output without changing workbench preferences', asy
   expect(localStorage.getItem('recast.workbench-mode.v1')).toBe('show');
 }, 30000);
 
+it('moves the loading screen on once the app has loaded, and gives up on it after ten seconds', async () => {
+  document.body.insertAdjacentHTML('afterbegin', '<div id="loading-screen"></div>');
+  const loadingScreen = document.getElementById('loading-screen')!;
+  loadingScreen.getAnimations = () => [];
+  const later = vi.spyOn(window, 'setTimeout');
+  await act(async () => { await import('../../../apps/cast/renderer/main'); });
+  expect(await screen.findByText('Workbench mounted', {}, { timeout: 15000 })).toBeTruthy();
+  expect(loadingScreen.dataset.step).toBe('project');
+
+  const giveUp = later.mock.calls.find(([, delay]) => delay === 10_000)![0] as () => void;
+  await act(async () => { giveUp(); });
+  expect(loadingScreen.isConnected).toBe(false);
+}, 30000);
+
+it('leaves nobody behind the loading screen when the app cannot be loaded', async () => {
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  document.body.insertAdjacentHTML('afterbegin', '<div id="loading-screen"></div>');
+  const loadingScreen = document.getElementById('loading-screen')!;
+  loadingScreen.getAnimations = () => [];
+  vi.doMock('../../../apps/cast/renderer/App', () => { throw new Error('App missing'); });
+  try {
+    await act(async () => { await import('../../../apps/cast/renderer/main'); });
+    await vi.waitFor(() => { expect(loadingScreen.isConnected).toBe(false); }, { timeout: 15000 });
+    expect(errorLog).toHaveBeenCalledWith('[Renderer start]', expect.any(Error));
+  } finally {
+    vi.doMock('../../../apps/cast/renderer/App', () => ({ App: () => <div>Workbench mounted</div> }));
+  }
+}, 30000);
+
 it('reports uncaught renderer errors and rejected promises', async () => {
   const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await act(async () => { await import('../../../apps/cast/renderer/main'); });

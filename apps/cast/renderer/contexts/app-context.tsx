@@ -4,6 +4,7 @@ import { NDI_OUTPUT_NAMES, ndiOutputRecord, type NdiDiagnostics, type NdiOutputC
 import type { ThemeMode } from '../types/ui';
 import { useAppStore, useShallow, type AppStoreState } from './app-store';
 import { castApi, guarded } from '@renderer/runtime/cast-gateway';
+import { loadingScreenLeaving } from '@renderer/runtime/loading-screen';
 import {
   deriveNdiOutputStatus,
   ndiOutputStatusFromKey,
@@ -89,7 +90,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', resolvedTheme);
     if (castApi.platform === 'win32' || castApi.platform === 'linux') {
-      void guarded('Update window theme', () => castApi.setWindowTheme(resolvedTheme));
+      // The loading screen is dark in either theme, and so are the controls over it.
+      void guarded('Update window theme', () => loadingScreenLeaving().then(() => castApi.setWindowTheme(resolvedTheme)));
     }
   }, [resolvedTheme]);
 

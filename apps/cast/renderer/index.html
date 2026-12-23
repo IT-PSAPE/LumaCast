@@ -13,9 +13,22 @@
     <meta property="og:type" content="website" />
     <meta property="og:image" content="./public/favicon.png" />
     <link rel="icon" type="image/png" href="./public/favicon.png" />
+    <script src="/view.js"></script>
+    <link rel="stylesheet" href="./theme.css" />
     <title>LumaCast</title>
   </head>
   <body>
+    <!-- Painted before the app's code loads. runtime/loading-screen.ts moves it on and takes it away. -->
+    <div
+      id="loading-screen"
+      data-theme="dark"
+      class="group fixed inset-0 z-[9001] hidden flex-col items-center justify-center gap-6 bg-primary transition-opacity duration-(--motion-duration-base) [-webkit-app-region:drag] in-data-[view=workbench]:flex data-[step=done]:pointer-events-none data-[step=done]:opacity-0 data-[step=done]:[-webkit-app-region:initial]"
+    >
+      <img src="./logo.svg" alt="" width="64" height="64" decoding="sync" draggable="false" />
+      <div role="progressbar" aria-label="Loading LumaCast" class="h-1 w-40 overflow-hidden rounded-hairline bg-tertiary">
+        <div class="h-full origin-left scale-x-50 rounded-hairline bg-brand transition-transform duration-[8s] ease-[cubic-bezier(0.1,0.7,0.1,1)] starting:scale-x-0 group-data-[step=project]:scale-x-95 group-data-[step=done]:scale-x-100 group-data-[step=done]:duration-(--motion-duration-base) motion-reduce:scale-x-30 motion-reduce:group-data-[step=project]:scale-x-60"></div>
+      </div>
+    </div>
     <div id="root"></div>
     <div id="overlay-root"></div>
     <script type="module" src="./main.tsx"></script>

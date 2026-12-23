@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import type {
   AssistantPart,
   ProviderAdapterOptions,
@@ -8,6 +8,7 @@ import type {
   ProviderStreamEvent,
 } from './types';
 import { classifySdkError, toolCallPart } from './sdk-shared';
+import { loadOpenAI } from './sdks';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RETRIES = 2;
@@ -39,7 +40,7 @@ function toResponsesInput(messages: ProviderMessage[]): OpenAI.Responses.Respons
   return input;
 }
 
-const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, OpenAI);
+const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, loadOpenAI());
 
 function stopReason(
   response: OpenAI.Responses.Response,
@@ -77,7 +78,7 @@ export class OpenAiResponsesAdapter {
   private readonly client: OpenAI;
 
   constructor(options: ProviderAdapterOptions) {
-    this.client = new OpenAI({
+    this.client = new (loadOpenAI())({
       apiKey: options.apiKey,
       baseURL: options.baseUrl ?? undefined,
       maxRetries: MAX_RETRIES,

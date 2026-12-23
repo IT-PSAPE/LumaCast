@@ -2,7 +2,10 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { migrateLegacyRecastStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
 import { installShortcutPreflight } from './application/shortcut-preflight';
-import './theme.css';
+import { advanceLoadingScreen, dismissLoadingScreen } from './runtime/loading-screen';
+
+// A start that hangs must not leave anyone behind the loading screen. The app under it says what it is waiting for.
+const LOADING_SCREEN_LIMIT_MS = 10_000;
 
 async function start() {
   const root = createRoot(document.getElementById('root')!);
@@ -16,12 +19,17 @@ async function start() {
     root.render(<NdiGpuView />);
     return;
   }
+  setTimeout(dismissLoadingScreen, LOADING_SCREEN_LIMIT_MS);
   installShortcutPreflight();
   migrateLegacyRecastStorage();
   removeOrphanedLegacyStorage();
   const [{ App }, { DuotoneIcons }] = await Promise.all([import('./App'), import('@lumacast/ui')]);
+  advanceLoadingScreen();
   root.render(<React.StrictMode><DuotoneIcons><App /></DuotoneIcons></React.StrictMode>);
 }
 window.addEventListener('error', (event) => console.error('[Global error]', event.error));
 window.addEventListener('unhandledrejection', (event) => console.error('[Unhandled rejection]', event.reason));
-void start();
+start().catch((error: unknown) => {
+  console.error('[Renderer start]', error);
+  dismissLoadingScreen();
+});
