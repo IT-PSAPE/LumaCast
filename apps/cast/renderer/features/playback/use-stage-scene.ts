@@ -29,14 +29,17 @@ export function useStageScene(): RenderScene {
 }
 
 export function useStageBindingValue(scene: RenderScene): BindingValue {
-  return useLiveBindingValue(scene);
+  const live = useLiveBindingValue(scene);
+  const { message } = useStagePlayback();
+  const stageMessage = message?.text ?? '';
+  return useMemo(() => ({ ...live, stageMessage }), [live, stageMessage]);
 }
 
 function useSceneTimerReadings(scene: RenderScene) {
   return useShownTimerReadings(useMemo(() => scene.nodes.map((node) => node.element), [scene]));
 }
 
-/** What the text in `scene` is bound to. Preview and Stage continue to follow the live, draft-projected slides. */
+/** What the text in `scene` is bound to. A stage message is for the stage only, so it is never up here. Preview and Stage continue to follow the live, draft-projected slides. */
 export function useLiveBindingValue(scene: RenderScene): BindingValue {
   const { liveSlide, liveElements, nextLiveSlide, nextLiveElements } = useSlides();
   const readings = useSceneTimerReadings(scene);
@@ -45,6 +48,7 @@ export function useLiveBindingValue(scene: RenderScene): BindingValue {
     currentSlideText: liveSlide ? slideElementsText(liveElements) : null,
     nextSlideText: nextLiveSlide ? slideElementsText(nextLiveElements) : null,
     slideNotes: liveSlide ? liveSlide.notes : null,
+    stageMessage: '',
     timerReadings: readings,
   }), [liveElements, liveSlide, nextLiveElements, nextLiveSlide, readings]);
 }
@@ -55,6 +59,7 @@ export function useProgramBindingValue(scene: RenderScene): BindingValue {
 
   return useMemo(() => ({
     ...slideBinding,
+    stageMessage: '',
     timerReadings: readings,
   }), [slideBinding, readings]);
 }

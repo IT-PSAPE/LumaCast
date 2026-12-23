@@ -7,7 +7,7 @@ import { StatusBar } from '../../../apps/cast/renderer/shell/status-bar';
 
 const fixture = vi.hoisted(() => ({
   snapshot: null as object | null, loading: true, error: null as string | null, retry: vi.fn(),
-  menu: vi.fn(), palette: vi.fn(), mounted: vi.fn(), unmounted: vi.fn(),
+  menu: vi.fn(), mounted: vi.fn(), unmounted: vi.fn(),
   status: { isRunningOperation: false, operationText: null as string | null, statusText: 'Ready', statusSeq: 1 },
   figures: {} as { repeatedFrames?: number; ndiMissedFrames?: number; captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
   summary: null as { text: string; tone: string } | null,
@@ -19,7 +19,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/application/output-shortcuts', () => ({ OutputShortcuts: () => null }));
 vi.mock('../../../apps/cast/renderer/application/use-app-menu', () => ({ useAppMenu: () => fixture.menu() }));
-vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({ open: fixture.palette }) }));
+vi.mock('../../../apps/cast/renderer/features/playback', () => ({ StageMessageBar: () => <span>Message</span> }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({
   AgentChatTrigger: () => <button>Assistant</button>,
   useAgentChat: () => ({ actions: { setDraft: () => {}, open: () => {} } }),
@@ -27,8 +27,7 @@ vi.mock('../../../apps/cast/renderer/features/agent', () => ({
 vi.mock('../../../apps/cast/renderer/features/items', () => ({ BundleTransferHost: () => null }));
 vi.mock('../../../apps/cast/renderer/features/outputs', () => ({ OutputToggles: () => <span>Outputs</span> }));
 vi.mock('../../../apps/cast/renderer/features/workbench', () => ({
-  AppToolbar: ({ onOpenCommandPalette, outputs }: { onOpenCommandPalette: () => void; outputs: React.ReactNode }) =>
-    <header><button onClick={onOpenCommandPalette}>Commands</button>{outputs}</header>,
+  AppToolbar: ({ message, outputs }: { message: React.ReactNode; outputs: React.ReactNode }) => <header>{message}{outputs}</header>,
 }));
 vi.mock('../../../apps/cast/renderer/workbench-screen-router', () => ({
   WorkbenchScreenRouter: () => <div>Workbench</div>,
@@ -62,8 +61,7 @@ describe('cast application shell', () => {
     const view = render(<AppLayoutContent />);
     expect(screen.getByText('Loading LumaCast App')).toBeTruthy();
     expect(screen.getByLabelText('Output state').textContent).toBe('Audience off.');
-    fireEvent.click(screen.getByRole('button', { name: 'Commands' }));
-    expect(fixture.palette).toHaveBeenCalledOnce();
+    expect(screen.getByRole('banner').textContent).toBe('MessageOutputs');
     fixture.error = 'Database unavailable';
     fixture.loading = false;
     view.rerender(<AppLayoutContent />);

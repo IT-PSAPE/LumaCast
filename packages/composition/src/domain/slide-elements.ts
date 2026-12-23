@@ -38,7 +38,8 @@ export type TextBindingKind =
   | 'clock'
   | 'current-slide-text'
   | 'next-slide-text'
-  | 'slide-notes';
+  | 'slide-notes'
+  | 'stage-message';
 
 export type ClockFormat = '12h' | '12h-seconds' | '24h' | '24h-seconds';
 

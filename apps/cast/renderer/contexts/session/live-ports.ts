@@ -44,7 +44,7 @@ const idleTransport = (): SessionLiveState['audio'] => ({
 
 /** Nothing live, with every control where `settings` has it, or else where a fresh launch puts it. */
 export const emptyLiveState = (settings?: OperatorSettings | null): SessionLiveState => ({
-  contentSeq: 0, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: settings?.overlayMode ?? 'single', overlays: [], stageId: null,
+  contentSeq: 0, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: settings?.overlayMode ?? 'single', overlays: [], stageId: null, stageMessage: null,
   audio: { ...idleTransport(), ...settings?.audio }, video: { ...idleTransport(), ...settings?.video },
   timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [],
 });

@@ -37,6 +37,7 @@ On Windows and Linux, open **Application menu** at the top left for File, Edit, 
 | Mod+A · Esc | Select all in the focused area · clear or cancel |
 | Mod+Z / Mod+Shift+Z | Undo / redo. Lyrics and Stream also accept Mod+Y for redo |
 | Mod+S | Save the editor or automation draft without running it |
+| Stage message bar | Enter send · Shift+Enter new line · Esc close and keep the text |
 
 Fields and drafts have their own history. Committed Cast edits share project history. Each Stream collection keeps separate history. A change that would alter live output can block undo or redo. Check the Edit menu for the next action.
 

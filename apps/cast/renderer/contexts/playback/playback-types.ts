@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay } from '@lumacast/composition';
-import type { SessionTransportState } from '@lumacast/protocol';
+import type { SessionTransportState, StageMessage } from '@lumacast/protocol';
 import type { OverlayPlaybackMode, OverlayPlaybackState, PresentationLayerKey } from '@lumacast/playback';
 
 export type { PresentationLayerKey };
@@ -135,6 +135,10 @@ export interface VideoValue extends MediaTransportValue {
 export interface StageValue {
   currentStageId: Id | null;
   setCurrentStageId: (id: Id | null) => void;
+  message: StageMessage | null;
+  /** Replaces whatever message is up. `seconds` is how long it stays, null until it is replaced or cleared. */
+  sendMessage: (text: string, seconds: number | null) => void;
+  clearMessage: () => void;
 }
 
 export interface PlaybackCommandPort {

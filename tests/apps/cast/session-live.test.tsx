@@ -33,6 +33,8 @@ const ACTIONS: [string, (open: Open) => void, SessionLiveIntent, (open: Open) =>
   ['clear overlays', ({ show }) => show.playback.layers.clearAllOverlays(), { type: 'overlay.clearAll' }, ({ show }) => show.playback.layers.activeOverlays, []],
   ['overlay mode', ({ show }) => show.playback.layers.setOverlayMode('multiple'), { type: 'overlay.setMode', mode: 'multiple' }, ({ show }) => show.playback.layers.overlayMode, 'multiple'],
   ['set stage', ({ show }) => show.stage.setCurrentStageId('front'), { type: 'stage.set', stageId: 'front' }, ({ show }) => show.stage.currentStageId, 'front'],
+  ['message the stage', ({ show }) => show.stage.sendMessage('Two minutes', 30), { type: 'stage.message', text: 'Two minutes', seconds: 30 }, ({ show }) => show.stage.message, { text: 'Two minutes', sentAtMs: 1_700_000_000_000, clearAtMs: 1_700_000_030_000 }],
+  ['clear stage message', ({ show }) => show.stage.clearMessage(), { type: 'stage.clearMessage' }, ({ show }) => show.stage.message, null],
   ['arm audio', ({ show }) => show.playback.audio.armAudio('a'), { type: 'transport.arm', transport: 'audio', assetId: 'a' }, ({ show }) => show.playback.audio.currentAudioAssetId, 'a'],
   ['arm video', ({ show }) => show.playback.video.armVideo('v'), { type: 'transport.arm', transport: 'video', assetId: 'v' }, ({ show }) => show.playback.video.currentVideoAssetId, 'v'],
   ['clear audio', ({ show }) => show.playback.audio.clearAudio(), { type: 'transport.clear', transport: 'audio' }, ({ show }) => show.playback.audio.currentAudioAssetId, null],

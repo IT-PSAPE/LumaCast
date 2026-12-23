@@ -1,10 +1,10 @@
-import { Gear, MagnifyingGlass, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
+import { Gear, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, Label, SegmentedControl, ToggleGroup, WindowChrome } from '@lumacast/ui';
+import { Button, cn, SegmentedControl, ToggleGroup, WindowChrome } from '@lumacast/ui';
 import { ApplicationMenuButton } from './application-menu-button';
 import { OverflowViewMenu } from './overflow-view-menu';
 import { MAIN_MODES } from './workbench-modes';
@@ -19,12 +19,13 @@ interface PanelToggleProps {
 }
 
 interface AppToolbarProps {
-  onOpenCommandPalette: () => void;
+  /** The stage message bar, in the middle. */
+  message?: ReactNode;
   /** The output channels' toggles and panel, first in the end group. */
   outputs?: ReactNode;
 }
 
-export function AppToolbar({ onOpenCommandPalette, outputs }: AppToolbarProps) {
+export function AppToolbar({ message, outputs }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
   const platform = castApi.platform;
   const isMac = platform === 'darwin';
@@ -46,7 +47,8 @@ export function AppToolbar({ onOpenCommandPalette, outputs }: AppToolbarProps) {
     <WindowChrome
       data-ui-region="app-toolbar"
       platform={isMac || hasNativeCaption ? platform : undefined}
-      className={hasNativeCaption ? '@container/toolbar flex-wrap items-stretch gap-y-1 py-0.5 *:h-auto' : undefined}
+      // The open message bar hangs over the panels below, so the toolbar sits above their resize handles.
+      className={cn('z-20', hasNativeCaption && '@container/toolbar flex-wrap items-stretch gap-y-1 py-0.5 *:h-auto')}
       style={hasNativeCaption ? { height: 'auto' } : undefined}
     >
       <WindowChrome.Start>
@@ -67,22 +69,7 @@ export function AppToolbar({ onOpenCommandPalette, outputs }: AppToolbarProps) {
         </SegmentedControl>
       </WindowChrome.Start>
 
-      <WindowChrome.Center className={hasNativeCaption ? 'min-w-14 px-3' : undefined}>
-        <div className="@container/search min-w-0 max-w-md flex-1 max-[899px]:max-w-8">
-          <Button
-            size="md"
-            fullWidth
-            onClick={onOpenCommandPalette}
-            label="Open command palette"
-            title={`Search commands (${isMac ? '⌘' : 'Ctrl+'}K)`}
-            className="justify-start [-webkit-app-region:no-drag] @max-[190px]/search:mx-auto @max-[190px]/search:max-w-8 @max-[190px]/search:justify-center @max-[190px]/search:px-1"
-          >
-            <MagnifyingGlass className="size-icon-md shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-left @max-[190px]/search:hidden">Search commands</span>
-            <Label.sm tone="muted" className="shrink-0 @max-[190px]/search:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.sm>
-          </Button>
-        </div>
-      </WindowChrome.Center>
+      <WindowChrome.Center className={cn('overflow-visible', hasNativeCaption && 'min-w-14 px-3')}>{message}</WindowChrome.Center>
 
       <WindowChrome.End className={hasNativeCaption ? 'max-w-full flex-wrap justify-end pr-2' : undefined}>
         {outputs}

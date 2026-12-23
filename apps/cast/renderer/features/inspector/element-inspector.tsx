@@ -3,7 +3,7 @@ import { Cube, FilmStrip, Image, Square } from '@phosphor-icons/react';
 import type { SlideElement } from '@lumacast/composition';
 import { InspectorHeading, TextT } from '@lumacast/ui';
 import { useElements } from '../../contexts/canvas/canvas-context';
-import { BindingInspector } from './binding-inspector';
+import { BindingInspector, type TextLinkSurface } from './binding-inspector';
 import { MultiSelectionInspector } from './multi-selection-inspector';
 import { AppearanceSection, ImageMediaSection, ShapeStyleSections, TransformSection } from './shape-element-inspector';
 import { TextContentSection, TextStyleSections } from './text-element-inspector';
@@ -20,20 +20,20 @@ const ELEMENT_KINDS: Record<SlideElement['type'], { label: string; icon: ReactNo
 
 interface ElementInspectorProps {
   /** Adds the Text link section after Text, for the editors whose text can show a live value. */
-  textLink?: boolean;
+  textLink?: TextLinkSurface;
   /** What the panel shows while nothing is selected on the canvas. */
   children: ReactNode;
 }
 
 /** Everything the property panel shows for what is selected on the canvas, as one list of sections. */
-export function ElementInspector({ textLink = false, children }: ElementInspectorProps) {
+export function ElementInspector({ textLink, children }: ElementInspectorProps) {
   const { selectedElement, selectedElementIds } = useElements();
   if (selectedElementIds.length > 1) return <MultiSelectionInspector />;
   if (!selectedElement) return <>{children}</>;
   return <SingleElementInspector element={selectedElement} textLink={textLink} />;
 }
 
-function SingleElementInspector({ element, textLink }: { element: SlideElement; textLink: boolean }) {
+function SingleElementInspector({ element, textLink }: { element: SlideElement; textLink?: TextLinkSurface }) {
   const shape = useShapeInspector();
   if (!shape) return null;
 
@@ -49,7 +49,7 @@ function SingleElementInspector({ element, textLink }: { element: SlideElement; 
       {element.type === 'text' && (
         <>
           <TextContentSection />
-          {textLink && <BindingInspector />}
+          {textLink && <BindingInspector surface={textLink} />}
           <TextStyleSections />
         </>
       )}

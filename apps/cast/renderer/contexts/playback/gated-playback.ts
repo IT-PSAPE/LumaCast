@@ -94,7 +94,9 @@ export function useGatedVideo(video: VideoValue, videoLayerAssetId: Id | null): 
 }
 
 export function useGatedStage(stage: StageValue): StageValue {
-  const { currentStageId } = stage;
+  const { currentStageId, message } = stage;
   const setCurrentStageId = useGate((stageId) => ({ type: 'stage.set', stageId }), stage.setCurrentStageId);
-  return useMemo(() => ({ currentStageId, setCurrentStageId }), [currentStageId, setCurrentStageId]);
+  const sendMessage = useGate((text, seconds) => ({ type: 'stage.message', text, seconds }), stage.sendMessage);
+  const clearMessage = useGate(() => ({ type: 'stage.clearMessage' }), stage.clearMessage);
+  return useMemo(() => ({ currentStageId, setCurrentStageId, message, sendMessage, clearMessage }), [clearMessage, currentStageId, message, sendMessage, setCurrentStageId]);
 }

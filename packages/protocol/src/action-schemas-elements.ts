@@ -64,6 +64,7 @@ const TEXT_BINDING_KIND_VALUES = [
   'current-slide-text',
   'next-slide-text',
   'slide-notes',
+  'stage-message',
 ] as const satisfies readonly TextBindingKind[];
 const CLOCK_FORMAT_VALUES = ['12h', '12h-seconds', '24h', '24h-seconds'] as const satisfies readonly ClockFormat[];
 export const TIMER_FORMAT_VALUES = ['mm:ss', 'hh:mm:ss'] as const satisfies readonly TimerFormat[];

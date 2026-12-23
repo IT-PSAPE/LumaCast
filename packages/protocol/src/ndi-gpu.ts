@@ -94,7 +94,7 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
     }
   }
   if (!record(value.binding.timerReadings)) return null;
-  for (const key of ['currentSlideText', 'nextSlideText', 'slideNotes']) {
+  for (const key of ['currentSlideText', 'nextSlideText', 'slideNotes', 'stageMessage']) {
     if (value.binding[key] !== null && typeof value.binding[key] !== 'string') return null;
   }
   const video = value.layerVideo;

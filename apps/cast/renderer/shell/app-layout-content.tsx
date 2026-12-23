@@ -6,7 +6,7 @@ import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
 import { AppToolbar } from '../features/workbench';
 import { useOpenProject } from '../contexts/use-project-switch';
-import { useCommandPalette } from '../contexts/command-palette-context';
+import { StageMessageBar } from '../features/playback';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
 import { OutputShortcuts } from '../application/output-shortcuts';
@@ -17,7 +17,6 @@ import { Button } from '@lumacast/ui';
 export function AppLayoutContent() {
   const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
   const project = useOpenProject();
-  const { open: openCommandPalette } = useCommandPalette();
   useAppMenu();
   const { actions: assistant } = useAgentChat();
   // Stable, so screens below don't re-render each time the assistant does.
@@ -30,7 +29,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} />
+      <AppToolbar message={<StageMessageBar />} outputs={<OutputToggles />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <AskAssistantProvider value={askAssistant}>

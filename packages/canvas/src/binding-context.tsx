@@ -7,6 +7,7 @@ const EMPTY_VALUE: BindingValue = {
   currentSlideText: null,
   nextSlideText: null,
   slideNotes: null,
+  stageMessage: null,
   timerReadings: {},
 };
 

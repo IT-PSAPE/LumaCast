@@ -45,8 +45,8 @@ const actions = {
 const writes = vi.fn();
 let changeSelection: (ids: string[]) => void;
 
-function InspectorHarness({ initial, ids = [initial[0].id], textLink = true }: {
-  initial: SlideElement[]; ids?: string[]; textLink?: boolean;
+function InspectorHarness({ initial, ids = [initial[0].id], textLink = 'overlay' }: {
+  initial: SlideElement[]; ids?: string[]; textLink?: 'overlay' | 'stage';
 }) {
   const [elements, setElements] = useState(initial);
   const [selectedIds, setSelectedIds] = useState(ids);
@@ -183,6 +183,17 @@ describe('element property panel', () => {
     expect(writes).toHaveBeenCalledWith([{ id: 'text', opacity: 1 }]);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(actions.deleteSelected).toHaveBeenCalled();
+  });
+
+  it('links text to the stage message only where a stage is being designed', async () => {
+    const { unmount } = render(<InspectorHarness initial={[text]} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Link to' }));
+    expect(await screen.findByRole('option', { name: 'Timer' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Stage message' })).toBeNull();
+    unmount();
+    render(<InspectorHarness initial={[text]} textLink="stage" />);
+    await choose('Link to', 'Stage message');
+    await waitFor(() => expect(writes.mock.calls.at(-1)?.[0]).toMatchObject({ payload: { binding: { kind: 'stage-message' } } }));
   });
 });
 
