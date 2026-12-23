@@ -1,13 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { AgentChatPopupGate } from '../features/agent';
 import { SessionDialogGate, SessionNotices } from '../features/session';
+import { lazyAhead } from '../utils/lazy-ahead';
 
-const LazyCommandPalette = lazy(() =>
-  import('./command-palette').then((module) => ({ default: module.CommandPalette })),
-);
+const LazyCommandPalette = lazyAhead(() => import('./command-palette').then((module) => module.CommandPalette));
 
-/** Load opt-in global overlays only after their existing providers open them. */
+/** Mount opt-in global overlays only after their existing providers open them. */
 export function DeferredAppOverlays() {
   const { isOpen: commandPaletteOpen } = useCommandPalette();
 

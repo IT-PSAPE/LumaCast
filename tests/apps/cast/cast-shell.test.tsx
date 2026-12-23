@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLayoutContent } from '../../../apps/cast/renderer/shell/app-layout-content';
 import { StatusBar } from '../../../apps/cast/renderer/shell/status-bar';
+import { loadPartsAhead } from '../../../apps/cast/renderer/utils/lazy-ahead';
 
 const fixture = vi.hoisted(() => ({
   snapshot: null as object | null, loading: true, error: null as string | null, retry: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
 vi.mock('../../../apps/cast/renderer/application/output-shortcuts', () => ({ OutputShortcuts: () => null }));
 vi.mock('../../../apps/cast/renderer/application/use-app-menu', () => ({ useAppMenu: () => fixture.menu() }));
 vi.mock('../../../apps/cast/renderer/features/playback', () => ({ StageMessageBar: () => <span>Message</span> }));
+vi.mock('../../../apps/cast/renderer/utils/lazy-ahead', () => ({ lazyAhead: () => () => null, loadPartsAhead: vi.fn() }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({
   AgentChatTrigger: () => <button>Assistant</button>,
   useAgentChat: () => ({ actions: { setDraft: () => {}, open: () => {} } }),
@@ -68,8 +70,10 @@ describe('cast application shell', () => {
     expect(screen.getByText('Database unavailable')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry startup' }));
     expect(fixture.retry).toHaveBeenCalledOnce();
+    expect(loadPartsAhead).not.toHaveBeenCalled();
     fixture.snapshot = {};
     view.rerender(<AppLayoutContent />);
+    expect(loadPartsAhead).toHaveBeenCalledOnce();
     expect(screen.getByText('Workbench')).toBeTruthy();
     expect(screen.getByText('Stream host')).toBeTruthy();
     view.rerender(<AppLayoutContent />);

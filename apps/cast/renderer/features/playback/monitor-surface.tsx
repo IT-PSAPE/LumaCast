@@ -4,7 +4,7 @@ import { useShowScene } from '../../contexts/canvas/canvas-context';
 import { useLiveBindingValue } from './use-stage-scene';
 import { useNdi } from '../../contexts/app-context';
 import { SurfaceFrame } from './surface-frame';
-import { LazySceneStage } from './lazy-scene-stage';
+import { SceneRenderStage } from '../../rendering/scene-render-stage';
 
 export function MonitorSurface({ label }: { label?: ReactNode }) {
   const showScene = useShowScene();
@@ -19,7 +19,7 @@ export function MonitorSurface({ label }: { label?: ReactNode }) {
   return (
     <BindingProvider value={bindingValue}>
       <SurfaceFrame preview label={label} checkerboard={checkerboard}>
-        <LazySceneStage scene={showScene} surface="monitor" className="h-full w-full" />
+        <SceneRenderStage scene={showScene} surface="monitor" className="h-full w-full" />
       </SurfaceFrame>
     </BindingProvider>
   );

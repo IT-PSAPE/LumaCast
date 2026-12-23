@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { useToast } from '@lumacast/ui';
 import { requestRecoveryInfo } from '../../runtime/recovery-info';
 import { isStreamInput, setOutputChannelEnabled, usesNativeNdi, useOutputChannelActions, useOutputChannelsStore } from '../../contexts/output-channels';
 import { castApi } from '../../runtime/cast-gateway';
+import { lazyAhead } from '../../utils/lazy-ahead';
 
-const ShowFeedOutput = lazy(() => import('./show-feed').then((module) => ({ default: module.ShowFeedOutput })));
+const ShowFeedOutput = lazyAhead(() => import('./show-feed').then((module) => module.ShowFeedOutput));
 
 function useConnectedDisplays(): void {
   const setDisplays = useOutputChannelsStore((state) => state.setDisplays);

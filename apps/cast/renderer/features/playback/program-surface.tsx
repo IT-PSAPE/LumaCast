@@ -3,7 +3,7 @@ import { BindingProvider } from '@lumacast/canvas';
 import { useProgramOutput } from './use-program-output';
 import { useProgramBindingValue } from './use-stage-scene';
 import { SurfaceFrame } from './surface-frame';
-import { LazySceneStage } from './lazy-scene-stage';
+import { SceneRenderStage } from '../../rendering/scene-render-stage';
 
 export function ProgramSurface({ label }: { label?: ReactNode }) {
   const { scene, background } = useProgramOutput();
@@ -13,7 +13,7 @@ export function ProgramSurface({ label }: { label?: ReactNode }) {
   return (
     <BindingProvider value={bindingValue}>
       <SurfaceFrame label={label} checkerboard={checkerboard}>
-        <LazySceneStage
+        <SceneRenderStage
           scene={scene}
           surface="show"
           className="h-full w-full"
