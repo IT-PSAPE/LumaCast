@@ -117,7 +117,7 @@ function collectOptions(children: ReactNode, out: Array<OptionEntry & { option: 
 function SelectRow({ option, index }: { option: SelectOptionProps<unknown>; index: number }) {
   const label = option.textValue ?? (typeof option.children === 'string' ? option.children : undefined);
   return (
-    <BaseSelect.Item value={String(index)} label={label} aria-label={option.textValue} disabled={option.disabled} className={itemStyles}>
+    <BaseSelect.Item value={String(index)} label={label} title={label} aria-label={option.textValue} disabled={option.disabled} className={itemStyles}>
       <BaseSelect.ItemText className="flex-1 truncate">{option.children}</BaseSelect.ItemText>
     </BaseSelect.Item>
   );
@@ -192,7 +192,8 @@ function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, c
         </BaseSelect.Trigger>
         <BaseSelect.Portal container={container}>
           <BaseSelect.Positioner sideOffset={4} className="pointer-events-auto outline-none" style={{ zIndex }}>
-            <BaseSelect.Popup className="max-h-80 min-w-[var(--anchor-width)] overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-popover">
+            {/* As wide as the trigger; a small trigger may open up to 12rem. Longer names are cut off, never wider than that. */}
+            <BaseSelect.Popup className="max-h-80 w-max min-w-(--anchor-width) max-w-[max(var(--anchor-width),12rem)] overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-popover">
               {renderOptions(optionChildren, { next: 0 })}
             </BaseSelect.Popup>
           </BaseSelect.Positioner>
