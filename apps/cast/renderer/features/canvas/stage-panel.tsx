@@ -47,7 +47,7 @@ export function StagePanel() {
         if (event.key === 'Enter' && !event.shiftKey && !event.altKey && hasPrimaryModifier(event, platform)) {
           event.preventDefault();
           event.stopPropagation();
-          if (selectedElement?.type === 'text' && selectedElement.payload.locked !== true
+          if (selectedElement && selectedElement.payload.locked !== true
             && selectedElement.payload.visible !== false && !(selectedElement.payload as { binding?: unknown }).binding) {
             beginTextEditRef.current?.(selectedElement.id);
           }

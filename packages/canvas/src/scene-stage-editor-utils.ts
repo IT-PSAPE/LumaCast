@@ -14,6 +14,10 @@ export function isCanvasElementMovable(element: SlideElement): boolean {
   return element.payload.locked !== true && element.payload.visible !== false;
 }
 
+export function isCanvasElementCroppable(element: SlideElement): boolean {
+  return (element.type === 'image' || element.type === 'video') && isCanvasElementMovable(element);
+}
+
 export function normalizeRect(rect: SelectionBox): SelectionBox {
   const x = rect.width < 0 ? rect.x + rect.width : rect.x;
   const y = rect.height < 0 ? rect.y + rect.height : rect.y;

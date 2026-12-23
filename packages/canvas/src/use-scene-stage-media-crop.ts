@@ -4,20 +4,26 @@ import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import { readMediaCrop } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
-import { computeMediaCropGesture, type CropTransformHandle, type CropTransformRect } from './media-crop-transform';
+import {
+  computeMediaCropGesture, mapFrameToCrop, panMediaSource, type CropTransformHandle, type CropTransformRect,
+} from './media-crop-transform';
+import { isCanvasElementCroppable } from './scene-stage-editor-utils';
 import type { HandleSide } from './scene-stage-transform';
 import type { SceneStageElementsPort } from './use-scene-stage-editor';
 
+interface Point { x: number; y: number }
+
 interface CropSession {
-  /** Whether the held key makes the gesture a crop right now. */
+  /** Whether the gesture is a crop right now, by a held key or in crop mode. */
   active: boolean;
   element: SlideElement;
   node: Konva.Group;
   initialAttrs: Record<string, unknown>;
-  handle: CropTransformHandle;
+  /** Null while the picture moves inside its frame. */
+  handle: CropTransformHandle | null;
   inverse: Konva.Transform;
   transform: Konva.Transform;
-  pointer: { x: number; y: number };
+  pointer: Point;
   sourceDrawRect: CropTransformRect | null;
   media: Konva.Image | null;
   mediaAttrs: Record<string, unknown> | null;
@@ -44,7 +50,7 @@ interface MediaCropParams {
   elements: Pick<SceneStageElementsPort, 'commitElementUpdates' | 'setDraftElements' | 'setCanvasInteracting'>;
 }
 
-/** Modifier cropping can take over one transformer gesture and hand it back,
+/** Cropping can take over one transformer gesture and hand it back,
  * using its initial source mapping throughout. Repeated preview ticks never
  * accumulate scale errors. */
 export function useSceneStageMediaCrop(params: MediaCropParams) {
@@ -55,52 +61,39 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
     elements: { commitElementUpdates, setDraftElements, setCanvasInteracting },
   } = params;
 
-  const createSession = useCallback((side: HandleSide, active: boolean): CropSession | null => {
+  const createSession = useCallback((side: HandleSide | null, active: boolean, pointer: Point | null | undefined): CropSession | null => {
     const ids = selectedElementIdsRef.current;
     if (!editable || ids.length !== 1) return null;
     const element = effectiveElementsRef.current.find((entry) => entry.id === ids[0]);
     const node = nodeRefs.current.get(ids[0]);
-    const pointer = stageRef.current?.getPointerPosition();
-    if (!element || !node || !pointer
-      || (element.type !== 'image' && element.type !== 'video')
-      || element.payload.locked || element.payload.visible === false) return null;
+    if (!element || !node || !pointer || !isCanvasElementCroppable(element)) return null;
 
-    // The side is that of the displayed box; source coordinates use the unflipped media axes.
-    const x = node.scaleX() < 0 ? -side.x : side.x;
-    const y = node.scaleY() < 0 ? -side.y : side.y;
-    const handle = `${y < 0 ? 'n' : y > 0 ? 's' : ''}${x < 0 ? 'w' : x > 0 ? 'e' : ''}` as CropTransformHandle;
-    const media = node.findOne<Konva.Image>('.element-media') ?? null;
+    const media = findElementMedia(node);
     const { width: sourceWidth, height: sourceHeight } = sourceSize(media);
-    const region = media?.crop();
-    const crop = region && region.width > 0 && region.height > 0
-      ? region : { x: 0, y: 0, width: sourceWidth, height: sourceHeight };
-    let sourceDrawRect: CropTransformRect | null = null;
-    if (media && sourceWidth > 0 && sourceHeight > 0 && media.width() > 0 && media.height() > 0) {
-      const width = media.width() * sourceWidth / crop.width;
-      const height = media.height() * sourceHeight / crop.height;
-      sourceDrawRect = {
-        x: media.x() - crop.x / sourceWidth * width,
-        y: media.y() - crop.y / sourceHeight * height,
-        width, height,
-      };
-    }
     const inverse = node.getAbsoluteTransform().copy().invert();
     return {
-      active, element, node, initialAttrs: { ...node.getAttrs() }, handle,
+      active, element, node, initialAttrs: { ...node.getAttrs() }, handle: side && sourceHandle(side, node),
       inverse, transform: node.getTransform().copy(), pointer: inverse.point(pointer),
-      sourceDrawRect, media, sourceWidth, sourceHeight, update: null, previewed: false, resets: false,
+      sourceDrawRect: readSourceDrawRect(media), media, sourceWidth, sourceHeight, update: null, previewed: false, resets: false,
       mediaAttrs: media ? { ...media.getAttrs() } : null,
       initialMediaCrop: media ? { ...media.crop() } : null,
       rects: node.children.filter((child) => child.getClassName() === 'Rect')
         .map((child) => ({ node: child, attrs: { ...child.getAttrs() } })),
     };
-  }, [editable, stageRef, nodeRefs, effectiveElementsRef, selectedElementIdsRef]);
+  }, [editable, nodeRefs, effectiveElementsRef, selectedElementIdsRef]);
 
   const beginTransform = useCallback((side: HandleSide, cropping: boolean, pressCount: number) => {
-    sessionRef.current = createSession(side, cropping);
+    sessionRef.current = createSession(side, cropping, stageRef.current?.getPointerPosition());
     if (sessionRef.current) sessionRef.current.resets = cropping && pressCount === 2;
     if (sessionRef.current?.active) setCanvasInteracting(true);
     return sessionRef.current?.active ?? false;
+  }, [createSession, setCanvasInteracting, stageRef]);
+
+  /** Starts moving the picture inside its frame, from where the pointer was pressed. */
+  const beginPan = useCallback((pressedAt: Point | null) => {
+    sessionRef.current = createSession(null, true, pressedAt);
+    if (sessionRef.current) setCanvasInteracting(true);
+    return sessionRef.current?.element.id ?? null;
   }, [createSession, setCanvasInteracting]);
 
   /** Turns a running gesture into a crop or back, if its element can be cropped. The caller applies the next step. */
@@ -122,20 +115,21 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
     sessionRef.current = null;
   }, []);
 
-  const handleTransform = useCallback(() => {
+  const handleTransform = useCallback((keepRatio = false) => {
     const session = sessionRef.current;
     if (!session?.active) return false;
-    const { element, node, sourceDrawRect, media } = session;
+    const { element, node, handle, sourceDrawRect, media } = session;
     const pointer = stageRef.current?.getPointerPosition();
     const local = pointer ? session.inverse.point(pointer) : session.pointer;
-    const result = sourceDrawRect ? computeMediaCropGesture({
-      frame: { x: 0, y: 0, width: element.width, height: element.height },
-      handle: session.handle,
-      deltaX: local.x - session.pointer.x, deltaY: local.y - session.pointer.y,
-      sourceDrawRect,
-    }) : null;
+    const startFrame = { x: 0, y: 0, width: element.width, height: element.height };
+    const deltaX = local.x - session.pointer.x;
+    const deltaY = local.y - session.pointer.y;
+    const source = sourceDrawRect && !handle ? panMediaSource(startFrame, sourceDrawRect, deltaX, deltaY) : sourceDrawRect;
+    const result = !source ? null : handle
+      ? computeMediaCropGesture({ frame: startFrame, handle, deltaX, deltaY, sourceDrawRect: source, keepRatio })
+      : mapFrameToCrop(startFrame, source);
     // Missing metadata and empty intersections never fall back to rescaling.
-    if (!result || !media) {
+    if (!result || !media || !source || !sourceDrawRect) {
       node.setAttrs(session.update ? {
         x: session.update.x, y: session.update.y,
         width: session.update.width, height: session.update.height,
@@ -148,8 +142,7 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
       return true;
     }
     const { frame, crop, cropFrame } = result;
-    if (Math.abs(frame.x) < 1e-8 && Math.abs(frame.y) < 1e-8
-      && Math.abs(frame.width - element.width) < 1e-8 && Math.abs(frame.height - element.height) < 1e-8) {
+    if (isSameRect(frame, startFrame) && isSameRect(source, sourceDrawRect)) {
       session.update = null;
       restorePreview(session);
       if (session.previewed) applyDraftPatch(element.id, {
@@ -162,7 +155,9 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
     if (!base) { node.setAttrs(session.initialAttrs); return true; }
     const geometry = placeFrame(session, frame);
     const payload = { ...base.payload, crop, cropFrame };
-    session.update = { id: element.id, ...geometry, payload, ...cropOverrides(base) };
+    // The frame of a moved picture is left alone, so it is not written either.
+    const authoredFrame = handle ? geometry : {};
+    session.update = { id: element.id, ...authoredFrame, payload, ...cropOverrides(base) };
     session.previewed = true;
     const flipX = Number(session.initialAttrs.scaleX) < 0;
     const flipY = Number(session.initialAttrs.scaleY) < 0;
@@ -187,7 +182,7 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
       if (child.getClassName() === 'Rect') child.setAttrs({ width: frame.width, height: frame.height });
     }
     // Draft resolved styling while only crop fields are authored on commit.
-    applyDraftPatch(element.id, { ...geometry, payload: { ...element.payload, crop, cropFrame } });
+    applyDraftPatch(element.id, { ...authoredFrame, payload: { ...element.payload, crop, cropFrame } });
     transformerRef.current?.forceUpdate();
     node.getLayer()?.batchDraw();
     return true;
@@ -224,7 +219,7 @@ export function useSceneStageMediaCrop(params: MediaCropParams) {
     return true;
   }, [baseElementsRef, flushDraftBuffer, commitElementUpdates, setDraftElements, setCanvasInteracting, transformerRef]);
 
-  return { beginTransform, setCropping, cancelTransform, handleTransform, handleTransformEnd };
+  return { beginTransform, beginPan, setCropping, cancelTransform, handleTransform, handleTransformEnd };
 }
 
 /** Konva describes a step of a mirrored picture as a half turn. */
@@ -243,9 +238,14 @@ function placeFrame(session: CropSession, frame: CropTransformRect): CropTransfo
 
 /** The whole picture, with the part already visible left where it is. */
 function withoutCrop(session: CropSession, base: SlideElement): ElementUpdateInput | null {
-  if (!session.sourceDrawRect || !('crop' in session.element.payload) || !readMediaCrop(session.element.payload)) return null;
+  const { element, sourceDrawRect: source } = session;
+  if (!source) return null;
+  // A picture that fills a frame of another shape is cut off without a stored crop.
+  const cutOff = source.x < -0.01 || source.y < -0.01
+    || source.x + source.width > element.width + 0.01 || source.y + source.height > element.height + 0.01;
+  if (!cutOff && !('crop' in element.payload && readMediaCrop(element.payload))) return null;
   return {
-    id: base.id, ...placeFrame(session, session.sourceDrawRect),
+    id: base.id, ...placeFrame(session, source),
     payload: { ...base.payload, crop: null, cropFrame: null }, ...cropOverrides(base),
   };
 }
@@ -272,6 +272,34 @@ function restorePreview(session: CropSession) {
   }
   for (const rect of session.rects) rect.node.setAttrs(rect.attrs);
   session.node.getLayer()?.batchDraw();
+}
+
+/** Source coordinates use the unflipped media axes, while the side is that of the displayed box. */
+function sourceHandle(side: HandleSide, node: Konva.Group): CropTransformHandle {
+  const x = node.scaleX() < 0 ? -side.x : side.x;
+  const y = node.scaleY() < 0 ? -side.y : side.y;
+  return `${y < 0 ? 'n' : y > 0 ? 's' : ''}${x < 0 ? 'w' : x > 0 ? 'e' : ''}` as CropTransformHandle;
+}
+
+function isSameRect(a: CropTransformRect, b: CropTransformRect): boolean {
+  return Math.abs(a.x - b.x) < 1e-8 && Math.abs(a.y - b.y) < 1e-8
+    && Math.abs(a.width - b.width) < 1e-8 && Math.abs(a.height - b.height) < 1e-8;
+}
+
+export function findElementMedia(node: Konva.Group | undefined): Konva.Image | null {
+  return node?.findOne<Konva.Image>('.element-media') ?? null;
+}
+
+/** Where the whole picture would be drawn, in the element's own space. Null until its size is known. */
+export function readSourceDrawRect(media: Konva.Image | null): CropTransformRect | null {
+  const { width: sourceWidth, height: sourceHeight } = sourceSize(media);
+  if (!media || !(sourceWidth > 0 && sourceHeight > 0 && media.width() > 0 && media.height() > 0)) return null;
+  const region = media.crop();
+  const crop = region && region.width > 0 && region.height > 0
+    ? region : { x: 0, y: 0, width: sourceWidth, height: sourceHeight };
+  const width = media.width() * sourceWidth / crop.width;
+  const height = media.height() * sourceHeight / crop.height;
+  return { x: media.x() - crop.x / sourceWidth * width, y: media.y() - crop.y / sourceHeight * height, width, height };
 }
 
 function sourceSize(media: Konva.Image | null) {

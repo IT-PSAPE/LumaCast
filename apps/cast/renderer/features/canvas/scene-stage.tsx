@@ -5,6 +5,7 @@ import type { Id } from '@lumacast/kernel';
 import type { AlignTarget } from '@lumacast/composition';
 import { traverseSceneNodes } from '@lumacast/composition';
 import {
+  CropModeOverlay,
   SceneSlideBackground,
   useSceneStageEditor,
   useSceneStageViewport,
@@ -25,13 +26,21 @@ import { InlineTextEditor } from './inline-text-editor';
 import { ElementKeyboardLayer } from './element-keyboard-layer';
 import { SceneNode } from '../../rendering/scene-node';
 import type { SceneNodeInteractions } from '../../rendering/scene-node';
-import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_GUIDE } from '@lumacast/canvas';
+import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_CROP_ANCHOR, SELECTION_GUIDE } from '@lumacast/canvas';
 
 type SceneStageProps = SceneRenderStageProps & { beginTextEditRef?: RefObject<((id: Id) => void) | null> };
 export { pinFixedViewportStagePixelRatio, publishCaptureSurface };
 
 function rotationSnaps(): number[] {
   return Array.from({ length: 24 }, (_value, index) => index * 15);
+}
+
+/** Crop handles are bars along the sides, so they are not taken for resize handles. */
+function shapeCropHandle(anchor: Konva.Rect): void {
+  const upright = anchor.hasName('middle-left') || anchor.hasName('middle-right');
+  if (!upright && !anchor.hasName('top-center') && !anchor.hasName('bottom-center')) return;
+  const [width, height] = upright ? [6, 22] : [22, 6];
+  anchor.setAttrs({ width, height, offsetX: width / 2, offsetY: height / 2 });
 }
 
 function fixedViewportEquals(
@@ -195,7 +204,8 @@ function EditableSceneStage({
   // Handles are drawn on the canvas, so the stage shows the tip for the one under the pointer.
   const cropKey = castApi.platform === 'darwin' ? '⌘' : 'Ctrl';
   const canCrop = singleSelectedElement?.type === 'image' || singleSelectedElement?.type === 'video';
-  const handleTitle = ['Drag to resize', 'Shift: preserve aspect',
+  const isCropMode = editor.croppingElement !== null;
+  const handleTitle = isCropMode ? 'Drag to crop · Shift: preserve aspect · Double-click: show whole picture' : ['Drag to resize', 'Shift: preserve aspect',
     ...(canCrop ? [`${cropKey}: crop`, `${cropKey} + double-click: reset crop`] : []), 'Alt: resize from center'].join(' · ');
   function handleHandleHover(event: Konva.KonvaEventObject<MouseEvent>) {
     const stage = event.target.getStage();
@@ -267,19 +277,31 @@ function EditableSceneStage({
                   listening={false}
                 />
               ))}
+              {/* The first layer is what a capture sends out, so the overlay stays off a captured stage. */}
+              {editor.croppingElement && !ndiCaptureSource ? (
+                <CropModeOverlay
+                  element={editor.croppingElement}
+                  nodeRefs={editor.nodeRefs}
+                  handlePanPress={editor.handlePanPress}
+                  handlePanStart={editor.handlePanStart}
+                  handlePanMove={editor.handlePanMove}
+                  handlePanEnd={editor.handlePanEnd}
+                />
+              ) : null}
               <Transformer
                 ref={editor.transformerRef}
                 onTransformStart={editor.handleNodeTransformStart}
                 onMouseOver={handleHandleHover}
                 onMouseOut={handleHandleHover}
                 visible={editor.editingTextId === null}
-                rotateEnabled
+                rotateEnabled={!isCropMode}
                 rotationSnaps={editor.shiftPressed ? snaps : []}
                 rotationSnapTolerance={5}
                 anchorSize={10}
                 borderStroke={SELECTION_ACCENT}
-                anchorStroke={SELECTION_ANCHOR_STROKE}
-                anchorFill={SELECTION_ACCENT}
+                anchorStroke={isCropMode ? SELECTION_ACCENT : SELECTION_ANCHOR_STROKE}
+                anchorFill={isCropMode ? SELECTION_CROP_ANCHOR : SELECTION_ACCENT}
+                anchorStyleFunc={isCropMode ? shapeCropHandle : undefined}
                 boundBoxFunc={editor.boundTransformBox}
               />
             </Group>

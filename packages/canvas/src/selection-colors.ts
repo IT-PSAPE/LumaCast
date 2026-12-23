@@ -6,3 +6,4 @@ export const SELECTION_ACCENT_FILL = '#4DA3FF22';
 export const SELECTION_ACCENT_HIGHLIGHT = 'rgba(77,163,255,0.35)';
 export const SELECTION_GUIDE = '#49D6A3';
 export const SELECTION_ANCHOR_STROKE = '#0F1A2A';
+export const SELECTION_CROP_ANCHOR = '#FFFFFF';

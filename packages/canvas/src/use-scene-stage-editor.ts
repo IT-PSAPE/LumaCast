@@ -4,7 +4,7 @@ import type { Id } from '@lumacast/kernel';
 import type { GroupElementPayload, SlideElement, TextElementPayload } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
 import { type RichBody, richBodyToText, isRichBody, type GuideLine, type RenderScene } from '@lumacast/composition';
-import { isCanvasElementMovable, scaleGroupChildren } from './scene-stage-editor-utils';
+import { isCanvasElementCroppable, isCanvasElementMovable, scaleGroupChildren } from './scene-stage-editor-utils';
 import { useSceneStageDrag } from './use-scene-stage-drag';
 import { useSceneStageShift } from './use-scene-stage-shift';
 import { useSceneStageTransform } from './use-scene-stage-transform';
@@ -13,6 +13,7 @@ import { useSceneStageDraftBuffer } from './use-scene-stage-draft-buffer';
 import { bindFixedClientRect } from './scene-node-bounds';
 import { fitTextElementToBody } from './inline-text-editor-utils';
 import { useSceneStageMediaCrop } from './use-scene-stage-media-crop';
+import { useSceneStageCropMode } from './use-scene-stage-crop-mode';
 
 // The narrow slice of the app-shell's element context this editor actually
 // touches. The app (contexts/canvas/canvas-context.tsx) owns the full
@@ -80,6 +81,10 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     editable, stageRef, transformerRef, nodeRefs, effectiveElementsRef, baseElementsRef,
     selectedElementIdsRef, applyDraftPatch, flushDraftBuffer,
     elements: { commitElementUpdates, setDraftElements, setCanvasInteracting },
+  });
+  const { enterCropMode, ...cropMode } = useSceneStageCropMode({
+    editable, stageRef, nodeRefs, effectiveElements, selectedElementIds, mediaCrop, discardDrafts,
+    elements: { selectElement, setCanvasInteracting },
   });
   const marquee = useSceneStageMarquee({
     editable,
@@ -179,10 +184,12 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
   const handleNodeDoubleClick = useCallback((id: Id) => {
     if (!editable) return;
     const element = effectiveElementsRef.current.find((el) => el.id === id);
-    if (!element || element.type !== 'text') return;
+    if (!element) return;
+    if (isCanvasElementCroppable(element)) enterCropMode(id);
+    if (element.type !== 'text') return;
     selectElement(id);
     setEditingTextId(id);
-  }, [editable, selectElement]);
+  }, [editable, enterCropMode, selectElement]);
 
   // Drop the live-edit draft for an element so the canvas falls back to its
   // committed (base) payload.
@@ -260,6 +267,7 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
   });
   const transform = useSceneStageTransform({
     scene, editable, transformerRef, nodeRefs, effectiveElementsRef, movableSelectionIds, mediaCrop,
+    cropMode: cropMode.croppingElement !== null,
     setGuideLines, applyDraftPatch, discardDrafts, commitSelectionFromNodes,
     elements: { setCanvasInteracting },
   });
@@ -267,6 +275,7 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
   return {
     stageRef,
     transformerRef,
+    nodeRefs,
     selectionBox: marquee.selectionBox,
     guideLines,
     shiftPressed,
@@ -279,6 +288,7 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     commitTextEdit,
     cancelTextEdit,
     liveUpdateTextEdit,
+    ...cropMode,
     ...drag,
     ...transform,
     handleStageMouseDown: marquee.handleStageMouseDown,

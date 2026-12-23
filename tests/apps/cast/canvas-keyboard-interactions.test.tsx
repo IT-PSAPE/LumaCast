@@ -134,6 +134,16 @@ describe('canvas keyboard interactions', () => {
     expect(beginTextEdit).toHaveBeenCalledWith('A');
   });
 
+  it('passes a picture on Mod+Enter, but not a locked one', () => {
+    const picture = (id: string, locked: boolean): SlideElement => ({ ...item(id), type: 'image', payload: { src: `${id}.png`, locked } });
+    const { beginTextEdit, select } = setup([picture('A', false), picture('B', true)]);
+    const [first, second] = screen.getAllByRole('option') as [HTMLElement, HTMLElement];
+    fireEvent.keyDown(first, { key: 'Enter', metaKey: true });
+    act(() => select(['B']));
+    fireEvent.keyDown(second, { key: 'Enter', metaKey: true });
+    expect(beginTextEdit.mock.calls).toEqual([['A']]);
+  });
+
   it('does not move a hidden or locked selection', () => {
     const hidden = { ...item('A'), payload: { ...item('A').payload, visible: false } };
     const { nudge, commitUpdates } = setup([hidden, item('B', true)], ['A', 'B']);

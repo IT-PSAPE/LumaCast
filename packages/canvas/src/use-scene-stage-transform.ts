@@ -19,6 +19,8 @@ interface TransformGesture {
   /** Null while rotating. */
   side: HandleSide | null;
   keys: GestureKeys;
+  /** Crop mode was on at the press, so every handle crops without a key. */
+  cropMode: boolean;
   /** The crop works from its own origin and overrides what Konva makes of a step. */
   cropping: boolean;
   /** Width by height of the selection box at the start. */
@@ -36,6 +38,7 @@ interface SceneStageTransformParams {
   effectiveElementsRef: RefObject<SlideElement[]>;
   movableSelectionIds: Id[];
   mediaCrop: ReturnType<typeof useSceneStageMediaCrop>;
+  cropMode: boolean;
   setGuideLines: (guides: GuideLine[]) => void;
   applyDraftPatch: (id: Id, patch: Partial<SlideElement>) => void;
   discardDrafts: (ids: readonly Id[]) => void;
@@ -45,7 +48,7 @@ interface SceneStageTransformParams {
 
 /** Resizes and rotates the selection: Shift keeps the ratio, Alt resizes from the centre, Ctrl (Command on a Mac) crops and Escape cancels. */
 export function useSceneStageTransform({
-  scene, editable, transformerRef, nodeRefs, effectiveElementsRef, movableSelectionIds, mediaCrop,
+  scene, editable, transformerRef, nodeRefs, effectiveElementsRef, movableSelectionIds, mediaCrop, cropMode,
   setGuideLines, applyDraftPatch, discardDrafts, commitSelectionFromNodes, elements: { setCanvasInteracting },
 }: SceneStageTransformParams) {
   const gestureRef = useRef<TransformGesture | null>(null);
@@ -69,7 +72,7 @@ export function useSceneStageTransform({
   }, [applyDraftPatch, transformerRef]);
 
   const applyKeys = useCallback((gesture: TransformGesture, restingAt: ClientPoint | null) => {
-    gesture.cropping = setCropping(gesture.keys.primary);
+    gesture.cropping = setCropping(gesture.cropMode || gesture.keys.primary);
     returnToOrigin(gesture, true);
     if (restingAt) transformerRef.current?._handleMouseMove(new MouseEvent('mousemove', {
       ...restingAt, shiftKey: gesture.keys.shift, altKey: gesture.keys.alt,
@@ -112,7 +115,8 @@ export function useSceneStageTransform({
       ? effectiveElementsRef.current.find((entry) => entry.id === movableSelectionIds[0]) : undefined;
     const side = readHandleSide(transformer, anchor, only?.rotation ?? 0);
     gestureRef.current = {
-      anchor, side, keys, cropping: side !== null && beginCrop(side, keys.primary, event.evt.detail), ended: false,
+      anchor, side, keys, cropMode, ended: false,
+      cropping: side !== null && beginCrop(side, cropMode || keys.primary, event.evt.detail),
       ratio: Math.abs(transformer.width() / transformer.height()),
       boxRotation: transformer.rotation(),
       origins: movableSelectionIds.flatMap((id) => {
@@ -122,7 +126,7 @@ export function useSceneStageTransform({
       }),
     };
     startGestureKeys(event.evt);
-  }, [beginCrop, editable, effectiveElementsRef, movableSelectionIds, nodeRefs, startGestureKeys, transformerRef]);
+  }, [beginCrop, cropMode, editable, effectiveElementsRef, movableSelectionIds, nodeRefs, startGestureKeys, transformerRef]);
 
   const boundTransformBox = useCallback((oldBox: TransformerBox, newBox: TransformerBox): TransformerBox => {
     const gesture = gestureRef.current;
@@ -133,7 +137,7 @@ export function useSceneStageTransform({
   const handleNodeTransform = useCallback(() => {
     const gesture = gestureRef.current;
     if (gesture?.ended) return;
-    if (handleCropTransform()) { setGuideLines([]); return; }
+    if (handleCropTransform(gesture?.keys.shift)) { setGuideLines([]); return; }
     setCanvasInteracting(true);
     let nextGuides: GuideLine[] = [];
 

@@ -89,6 +89,7 @@ export { SceneNodeText } from './scene-node-text';
 
 export { needsOpaqueBackdrop, SceneSlideBackground } from './scene-slide-background';
 export { SceneOutputStage } from './scene-output-stage';
+export { CropModeOverlay } from './crop-mode-overlay';
 
 export {
   SELECTION_ACCENT,
@@ -96,6 +97,7 @@ export {
   SELECTION_ACCENT_HIGHLIGHT,
   SELECTION_GUIDE,
   SELECTION_ANCHOR_STROKE,
+  SELECTION_CROP_ANCHOR,
 } from './selection-colors';
 export { SceneVideoResourcesContext, SceneVideoSilenceContext } from './scene-video-resources';
 export { authoredVideoOptions, BACKGROUND_VIDEO_OPTIONS } from './scene-video-options';

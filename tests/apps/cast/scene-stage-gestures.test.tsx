@@ -16,6 +16,7 @@ const app = vi.hoisted(() => ({
   interacting: false,
   commits: [] as unknown[],
   copies: [] as unknown[],
+  capture: undefined as 'audience' | undefined,
   render: () => {},
 }));
 
@@ -67,7 +68,7 @@ function App() {
   const [, setVersion] = useState(0);
   app.render = () => setVersion((value) => value + 1);
   const scene = buildRenderScene(slide, app.base.map((entry) => ({ ...entry, ...app.drafts[entry.id] }) as SlideElement));
-  return <SceneStage scene={scene} fixedViewport={{ width: 800, height: 600 }} />;
+  return <SceneStage scene={scene} fixedViewport={{ width: 800, height: 600 }} ndiCaptureSource={app.capture} />;
 }
 
 const stage = () => Konva.stages.at(-1)!;
@@ -110,10 +111,13 @@ async function show(elements: SlideElement[], selected: string[]) {
   await frame();
 }
 
+function pictureOf(naturalWidth: number, naturalHeight: number) {
+  return Object.defineProperties(document.createElement('img'), { naturalWidth: { value: naturalWidth }, naturalHeight: { value: naturalHeight } });
+}
+
 beforeEach(() => {
-  picture.current = document.createElement('img');
-  Object.defineProperty(picture.current, 'naturalWidth', { value: 800 });
-  Object.defineProperty(picture.current, 'naturalHeight', { value: 400 });
+  picture.current = pictureOf(800, 400);
+  app.capture = undefined;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const context = new Proxy({} as Record<string | symbol, unknown>, {
     get: (target, name) => name in target ? target[name]
@@ -127,11 +131,12 @@ beforeEach(() => {
       const place = anchor.getAbsolutePosition();
       return anchor.isVisible() && Math.hypot(place.x - point.x, place.y - point.y) < 6;
     });
-    const inside = nodes().filter((node) => {
+    const holds = (node: Konva.Node) => {
       const box = node.getClientRect();
       return point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height;
-    }).at(-1);
-    return handle ?? inside?.findOne<Konva.Shape>((node: Konva.Node) => node instanceof Konva.Shape) ?? null;
+    };
+    const inside = nodes().filter(holds).at(-1);
+    return handle ?? stage().find<Konva.Rect>('.crop-frame').find(holds) ?? inside?.findOne<Konva.Shape>((node: Konva.Node) => node instanceof Konva.Shape) ?? null;
   });
 });
 afterEach(() => {
@@ -376,4 +381,186 @@ it('turns a mirrored picture around its centre', async () => {
   expect({ rotation, width, height }).toEqual(near({ rotation: 40, width: 200, height: 100 }));
   expect(left + 100 * Math.cos(angle) - 50 * Math.sin(angle)).toBeCloseTo(centre.x);
   expect(top + 100 * Math.sin(angle) + 50 * Math.cos(angle)).toBeCloseTo(centre.y);
+});
+
+/** Half of the 800 by 400 picture across and all of it down, so 100 px lie outside each side of the frame. */
+const cropped = (extra: object = {}, geometry: Partial<SlideElement> = {}) => image(
+  { crop: { x: 0.25, y: 0, width: 0.5, height: 1 }, cropFrame: { x: 0, y: 0, width: 1, height: 1 }, ...extra },
+  { width: 200, height: 200, ...geometry },
+);
+const inCropMode = () => stage().findOne('.crop-frame') !== undefined;
+const doubleClick = async (x: number, y: number) => {
+  press(x, y, { detail: 1 });
+  await release({ detail: 1 });
+  // Konva keeps this for all stages, and the timer of an earlier test's stage can clear it between the two presses.
+  Konva._mouseInDblClickWindow = true;
+  press(x, y, { detail: 2 });
+  await release({ detail: 2 });
+  await frame();
+};
+/** Shows two elements with the picture under the shape, and the picture in crop mode. */
+async function showCropMode(picture = cropped()) {
+  await show([picture, element('a', { x: 200, y: 180, width: 300, height: 40 })], ['a']);
+  await doubleClick(140, 120);
+  expect(inCropMode()).toBe(true);
+}
+
+it('starts crop mode on a double-click on a picture, which becomes the only selection', async () => {
+  await show([cropped(), element('a', { x: 420, y: 230 })], ['image', 'a']);
+  await doubleClick(140, 120);
+  expect(inCropMode()).toBe(true);
+  expect(app.selected).toEqual(['image']);
+  expect(transformer().rotateEnabled()).toBe(false);
+  expect(app.commits).toHaveLength(0);
+});
+
+it.each([
+  ['a shape', element('a'), pictureOf(800, 400)],
+  ['a locked picture', image({ locked: true }), pictureOf(800, 400)],
+  ['a picture that has not loaded', image(), pictureOf(0, 0)],
+])('does not start crop mode on %s', async (_name, target, resource) => {
+  picture.current = resource;
+  await show([target], []);
+  await doubleClick(140, 120);
+  expect(inCropMode()).toBe(false);
+});
+
+it('crops from a corner in crop mode without a key, and keeps the proportions while Shift is held', async () => {
+  await showCropMode();
+  press(330, 310);
+  move(320, 300);
+  move(290, 190);
+  expect(shown()).toEqual(near({ x: 130, y: 110, width: 160, height: 80 }));
+  await key('keyDown', 'Shift', { shiftKey: true });
+  expect(shown()).toEqual(near({ x: 130, y: 110, width: 80, height: 80 }));
+  await key('keyUp', 'Shift');
+  expect(shown()).toEqual(near({ x: 130, y: 110, width: 160, height: 80 }));
+  await release();
+  expect(app.commits).toHaveLength(1);
+  expect(app.base[0]).toMatchObject({ width: 160, height: 80, payload: { crop: near({ x: 0.25, y: 0, width: 0.4, height: 0.4 }) } });
+  expect(inCropMode()).toBe(true);
+});
+
+it('crops a corner freely with Ctrl outside crop mode too', async () => {
+  await show([image()], ['image']);
+  press(330, 210, { ctrlKey: true });
+  move(320, 205, { ctrlKey: true });
+  move(230, 200, { ctrlKey: true });
+  expect(shown()).toEqual(near({ x: 130, y: 110, width: 100, height: 90 }));
+  await release({ ctrlKey: true });
+});
+
+it('moves the picture inside its frame, also from below another element, as one step', async () => {
+  await showCropMode();
+  press(260, 200);
+  move(270, 200);
+  move(300, 230);
+  expect(shown()).toEqual({ x: 130, y: 110, width: 200, height: 200 });
+  expect(stage().findOne('.crop-frame')!.position()).toEqual({ x: 130, y: 110 });
+  await frame();
+  expect(app.drafts.image?.payload).toMatchObject({ crop: near({ x: 0.15, y: 0, width: 0.5, height: 1 }) });
+  move(700, 230);
+  await release();
+  expect(app.commits).toEqual([[{ id: 'image', payload: expect.objectContaining({ crop: near({ x: 0, y: 0, width: 0.5, height: 1 }) }) }]]);
+  expect(app).toMatchObject({ interacting: false, selected: ['image'] });
+  expect(inCropMode()).toBe(true);
+});
+
+it('moves a turned, mirrored picture along with the pointer', async () => {
+  await showCropMode(cropped({ flipX: true }, { x: 330, y: 110, rotation: 90, sourceThemeElementId: 'theme', themeOverrideKeys: ['x'] }));
+  // Down on the screen is right in the frame, which is left in the mirrored picture.
+  press(230, 150);
+  move(230, 160);
+  move(230, 190);
+  await release();
+  expect(app.commits).toEqual([[{ id: 'image', themeOverrideKeys: ['crop', 'cropFrame', 'x'],
+    payload: expect.objectContaining({ crop: near({ x: 0.35, y: 0, width: 0.5, height: 1 }) }) }]]);
+});
+
+it('puts the picture back on Escape during a move and only then lets Escape end crop mode', async () => {
+  await showCropMode();
+  press(230, 200);
+  move(240, 200);
+  move(290, 200);
+  await frame();
+  await key('keyDown', 'Escape');
+  expect(app).toMatchObject({ commits: [], drafts: {}, selected: ['image'], interacting: false });
+  expect(inCropMode()).toBe(true);
+  move(320, 200);
+  await release();
+  expect(app).toMatchObject({ commits: [], drafts: {} });
+  await key('keyDown', 'Escape');
+  expect(inCropMode()).toBe(false);
+  expect(app.selected).toEqual(['image']);
+});
+
+it.each(['Enter', 'Escape'])('ends crop mode on %s without passing the key on', async (name) => {
+  await showCropMode();
+  const later = vi.fn();
+  document.addEventListener('keydown', later);
+  expect(fireEvent.keyDown(document.body, { key: name, repeat: true })).toBe(false);
+  expect(inCropMode()).toBe(true);
+  expect(await key('keyDown', name)).toBe(false);
+  document.removeEventListener('keydown', later);
+  expect(later).not.toHaveBeenCalled();
+  expect(inCropMode()).toBe(false);
+  expect(app).toMatchObject({ selected: ['image'], commits: [] });
+  expect(transformer().rotateEnabled()).toBe(true);
+});
+
+it('ends crop mode on a press outside the frame, on the canvas and elsewhere', async () => {
+  await showCropMode();
+  press(480, 200);
+  await release();
+  await frame();
+  expect(inCropMode()).toBe(false);
+  expect(app.selected).toEqual(['a']);
+  await doubleClick(140, 120);
+  expect(inCropMode()).toBe(true);
+  fireEvent.mouseDown(document.body);
+  await frame();
+  expect(inCropMode()).toBe(false);
+  expect(app.selected).toEqual(['image']);
+});
+
+it.each([
+  ['deselected', () => { app.selected = ['a']; }, () => { app.selected = ['image']; }],
+  ['locked', () => { app.drafts = { image: { payload: { ...app.base[0]!.payload, locked: true } } }; }, () => { app.drafts = {}; }],
+  ['hidden', () => { app.drafts = { image: { payload: { ...app.base[0]!.payload, visible: false } } }; }, () => { app.drafts = {}; }],
+])('ends crop mode for good when the picture is %s', async (_name, change, restore) => {
+  await showCropMode();
+  act(() => { change(); app.render(); });
+  expect(inCropMode()).toBe(false);
+  act(() => { restore(); app.render(); });
+  expect(inCropMode()).toBe(false);
+});
+
+it('shows the whole picture on a double-click on a handle in crop mode, also when only its fit cut it off', async () => {
+  await showCropMode(image({}, { width: 200, height: 200 }));
+  await doubleClick(330, 210);
+  expect(app.commits).toHaveLength(1);
+  expect(app.base[0]).toMatchObject({ ...near({ x: 30, y: 110, width: 400, height: 200 }), payload: { crop: null, cropFrame: null } });
+  expect(inCropMode()).toBe(true);
+});
+
+it('shows crop handles and their tip in crop mode, and the resize ones after it', async () => {
+  await showCropMode();
+  const side = () => stage().findOne<Konva.Rect>('.middle-right')!;
+  move(330, 210);
+  expect(side().size()).toEqual({ width: 6, height: 22 });
+  expect(side().fill()).toBe('#FFFFFF');
+  expect(stage().container().title).toBe('Drag to crop · Shift: preserve aspect · Double-click: show whole picture');
+  await key('keyDown', 'Enter');
+  move(500, 400);
+  move(330, 210);
+  expect(side().size()).toEqual({ width: 10, height: 10 });
+  expect(stage().container().title).toContain('Drag to resize · Shift: preserve aspect');
+});
+
+it('draws nothing of crop mode on a stage that is captured for an output', async () => {
+  app.capture = 'audience';
+  await show([cropped()], ['image']);
+  await doubleClick(140, 120);
+  expect(transformer().rotateEnabled()).toBe(false);
+  expect(inCropMode()).toBe(false);
 });
