@@ -174,6 +174,16 @@ describe('NDI audio capture lifecycle', () => {
     feed?.close();
   });
 
+  it('leaves the ports of other features alone', async () => {
+    await import('../../../apps/cast/renderer/runtime/ndi-audio-capture');
+    const stream = port();
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { source: 'lumastream-main', type: 'ndi-media-port', sessionId: 'camera' },
+      source: window, origin: window.location.origin, ports: [stream as never],
+    }));
+    expect(stream.close).not.toHaveBeenCalled();
+  });
+
   it('closes a port the worklet cannot accept and retries only while the output stays enabled', async () => {
     const audio = await import('../../../apps/cast/renderer/runtime/ndi-audio-capture');
     const feed = await audio.openProgramAudioFeed();
