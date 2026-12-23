@@ -3,6 +3,7 @@ import type { NdiOutputName } from '@lumacast/protocol';
 import { useShowScene } from '../../contexts/canvas/canvas-context';
 import { withoutLayers, type OutputChannel } from '../../contexts/output-channels';
 import { useNavigation } from '../../contexts/navigation-context';
+import { useOverlayStandbyStore } from '../../contexts/overlay-standby-store';
 import { useNdiGpuScenePublisher } from './ndi-gpu-scene-publisher';
 import { useProgramOutput } from './use-program-output';
 import { useLiveBindingValue, useProgramBindingValue, useStageBindingValue, useStageScene } from './use-stage-scene';
@@ -27,7 +28,8 @@ function ProgramSender({ channel }: { channel: NdiChannel }) {
   const { scene } = useProgramOutput();
   const visible = useMemo(() => withoutLayers(scene, channel.hiddenLayers), [channel.hiddenLayers, scene]);
   const outputScopeKey = buildNdiTakeScopeKey(currentOutputPlaylistEntryId, currentOutputItemRef);
-  useNdiGpuScenePublisher(channel.destination.sender, 'program', true, visible, useProgramBindingValue(visible), outputScopeKey);
+  const standbyImages = useOverlayStandbyStore((state) => state.images);
+  useNdiGpuScenePublisher(channel.destination.sender, 'program', true, visible, useProgramBindingValue(visible), outputScopeKey, standbyImages);
   return null;
 }
 

@@ -32,6 +32,7 @@ vi.mock('../../../apps/cast/renderer/runtime/ndi-audio-capture', () => ({
 }));
 vi.mock('@lumacast/canvas', () => ({
   getLayerVideoElement: () => null, subscribeToVideoPool: () => () => {}, retainVideoSource: vi.fn(),
+  areImagesSettled: () => true, whenImagesSettle: () => () => {},
 }));
 
 const image: MediaAsset = {

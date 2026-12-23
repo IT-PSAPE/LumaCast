@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   buildVideoBackgroundClaimKey,
   buildVideoNodeClaimKey,
+  IMAGE_CACHE_MAX_BYTES,
+  useImageStandby,
   warmImage,
   warmVideoClaim,
   warmVideoSource,
@@ -9,9 +11,12 @@ import {
   type WarmImageTier,
   type WarmVideoHandle,
 } from '@lumacast/canvas';
+import type { Cue } from '@lumacast/automation';
+import type { Id } from '@lumacast/kernel';
 import type { ItemRef, MediaAsset, Overlay, PlaylistRow, SceneSurface, Slide, SlideElement, Stage } from '@lumacast/composition';
-import { resolveMediaResidencyPlan } from '@lumacast/playback';
+import { planStandbyMedia, resolveMediaResidencyPlan } from '@lumacast/playback';
 import { useNavigation } from '../../contexts/navigation-context';
+import { expectOverlays, useOverlayStandbyStore } from '../../contexts/overlay-standby-store';
 import { usePresentationRenderLayer, useStagePlayback } from '../../contexts/playback/playback-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useProjectContent } from '../../contexts/use-project-content';
@@ -22,16 +27,23 @@ import {
   collectMediaSourcesFromSlide,
   collectMediaSourcesFromStage,
   mediaKeysOf,
+  overlayImageSources,
   type CollectedMediaSource,
 } from '../../utils/media-residency';
 
 const T1_GRACE_MS = 3_000;
 const MAX_ACTIVE_IMAGE_WARMS = 3;
 const MAX_ACTIVE_VIDEO_WARMS = 2;
+/** Overlay pictures kept ready never take more than this, and less when slides need the image cache. */
+const OVERLAY_STANDBY_MAX_BYTES = 64 * 1024 * 1024;
+const UNKNOWN_IMAGE_BYTES = 1920 * 1080 * 4;
+/** Small pictures count as this much, which also limits how many there are. */
+const MIN_IMAGE_BYTES = 1024 * 1024;
 const IMAGE_EVICTION_RETRY_BASE_MS = 250;
 const IMAGE_EVICTION_RETRY_MAX_ATTEMPTS = 4;
 // Only what this window draws. An NDI output has its own window, which cannot use a video loaded here.
 const SHOW_SURFACES: readonly SceneSurface[] = ['show', 'monitor'];
+const OVERLAY_SURFACES: readonly SceneSurface[] = ['show'];
 const STAGE_SURFACES: readonly SceneSurface[] = ['stage'];
 const SURFACE_PRIORITY: ReadonlyMap<SceneSurface, number> = new Map([
   ['show', 0],
@@ -247,6 +259,39 @@ function appendCrossItemSelectedWarmImages(
   return [...sink.values()].sort(comparePlannedWarmEntries);
 }
 
+/** Overlays by how likely they are shown next: shown or pointed at lately, then those an automation shows, then the rest. */
+export function orderStandbyOverlays({ overlays, cues, expectedIds }: {
+  overlays: readonly Overlay[];
+  cues: readonly Cue[];
+  expectedIds: readonly Id[];
+}): Overlay[] {
+  const byId = new Map(overlays.map((overlay) => [overlay.id, overlay]));
+  const automated = cues.flatMap((cue) => (
+    cue.kind === 'overlay.activate' ? [(cue.payload as { overlayId: Id }).overlayId] : []
+  ));
+  return [...new Set([...expectedIds, ...automated, ...byId.keys()])].flatMap((id) => byId.get(id) ?? []);
+}
+
+/** The pictures to keep ready for those overlays, in what the slides' own pictures leave of the image cache. */
+export function planOverlayStandbyImages({ overlays, plannedWarmImages, mediaAssets }: {
+  overlays: readonly Overlay[];
+  plannedWarmImages: readonly PlannedWarmImageEntry[];
+  mediaAssets: readonly MediaAsset[];
+}): string[] {
+  const assets = buildMediaAssetsBySource(mediaAssets);
+  const bytesOf = (mediaKey: string) => {
+    const { width, height } = assets.get(mediaKey) ?? {};
+    return width && height ? Math.max(MIN_IMAGE_BYTES, width * height * 4) : UNKNOWN_IMAGE_BYTES;
+  };
+  const planned = new Set(plannedWarmImages.map(({ mediaKey }) => mediaKey));
+  const slideBytes = [...planned].reduce((total, mediaKey) => total + bytesOf(mediaKey), 0);
+  return planStandbyMedia(
+    overlays.map(overlayImageSources),
+    (mediaKey) => (planned.has(mediaKey) ? 0 : bytesOf(mediaKey)),
+    Math.min(OVERLAY_STANDBY_MAX_BYTES, IMAGE_CACHE_MAX_BYTES - slideBytes),
+  );
+}
+
 interface PlannedVideoTarget {
   claimKeyBuilder: (surface: SceneSurface) => string;
   mediaKey: string;
@@ -342,6 +387,8 @@ function appendPlannedVideoClaims(params: {
   currentPlaylistRows: PlaylistRow[];
   currentPlaylistEntryId: string | null;
   currentOutputPlaylistEntryId: string | null;
+  /** Overlays that are not on, most likely first. Their videos get the places slides leave free. */
+  standbyOverlays: readonly Overlay[];
 }): PlannedWarmVideoEntry[] {
   const sink = new Map<string, PlannedWarmVideoEntry>();
   const planItemRef = params.currentOutputItemRef ?? params.currentItemRef;
@@ -409,6 +456,10 @@ function appendPlannedVideoClaims(params: {
     );
   }
 
+  params.standbyOverlays.forEach(({ id, elements }, index) => {
+    collectSlideVideoClaims(id, { id, background: null }, elements, OVERLAY_SURFACES, 'T3', index, sink);
+  });
+
   return [...sink.values()].sort((left, right) => {
     if (left.tier !== right.tier) return left.tier.localeCompare(right.tier);
     if (left.candidatePriority !== right.candidatePriority) return left.candidatePriority - right.candidatePriority;
@@ -440,7 +491,8 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
   } = useSlides();
   const { contentLayerVisible, mediaLayerAsset, videoLayerAsset, activeOverlays } = usePresentationRenderLayer();
   const { currentStageId } = useStagePlayback();
-  const { slidesForItemRef, slideElementsBySlideId, stagesById, mediaAssets } = useProjectContent();
+  const { slidesForItemRef, slideElementsBySlideId, stagesById, mediaAssets, overlays, cues } = useProjectContent();
+  const expectedOverlayIds = useOverlayStandbyStore((state) => state.expectedIds);
   const currentStage = currentStageId ? stagesById.get(currentStageId) ?? null : null;
   const planItemRef = currentOutputItemRef ?? currentItemRef;
   const plannedWarmImages = useMemo(() => appendCrossItemSelectedWarmImages(resolvePlannedWarmImages({
@@ -488,6 +540,26 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
     slidesForItemRef,
     videoLayerAsset,
   ]);
+  const likelyOverlays = useMemo(
+    () => orderStandbyOverlays({ overlays, cues, expectedIds: expectedOverlayIds }),
+    [cues, expectedOverlayIds, overlays],
+  );
+  const standbyImages = useMemo(
+    () => planOverlayStandbyImages({ overlays: likelyOverlays, plannedWarmImages, mediaAssets }),
+    [likelyOverlays, mediaAssets, plannedWarmImages],
+  );
+  useImageStandby(standbyImages);
+  useEffect(() => {
+    useOverlayStandbyStore.setState({ images: standbyImages });
+  }, [standbyImages]);
+  useEffect(() => {
+    expectOverlays(activeOverlays.map(({ overlay }) => overlay.id).reverse());
+  }, [activeOverlays]);
+  // Program already has the player of an overlay that is on.
+  const standbyOverlays = useMemo(() => {
+    const active = new Set(activeOverlays.map(({ overlay }) => overlay.id));
+    return likelyOverlays.filter(({ id }) => !active.has(id));
+  }, [activeOverlays, likelyOverlays]);
   const plannedWarmVideos = useMemo(() => appendPlannedVideoClaims({
     currentItemRef,
     currentOutputItemRef,
@@ -499,6 +571,7 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
     currentPlaylistRows,
     currentPlaylistEntryId,
     currentOutputPlaylistEntryId,
+    standbyOverlays,
   }), [
     currentItemRef,
     currentOutputItemRef,
@@ -510,6 +583,7 @@ export function MediaResidencyBoundary({ children }: { children: ReactNode }) {
     liveSlideIndex,
     slideElementsBySlideId,
     slidesForItemRef,
+    standbyOverlays,
   ]);
   const warmHandlesRef = useRef(new Map<string, { tier: WarmImageTier; handle: WarmImageHandle; unsubscribe: () => void }>());
   const warmVideoHandlesRef = useRef(new Map<string, { tier: WarmImageTier; handle: WarmVideoHandle }>());

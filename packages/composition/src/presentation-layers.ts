@@ -12,6 +12,9 @@ export const OUTPUT_FRAME_HEIGHT = 1080;
 export const LAYER_VIDEO_NODE_ID = '__layer_video';
 export const LAYER_MEDIA_NODE_ID = '__layer_media';
 
+/** The slide id every element of an overlay carries on Program. */
+export const OVERLAY_ELEMENT_SLIDE_ID = '__overlay__';
+
 export const LAYER_PREVIEW_SLIDE: Slide = {
   id: '__layer_preview__',
   presentationId: null,
@@ -104,7 +107,7 @@ export function mediaAssetToLayerElement(asset: MediaAsset, options: PlaybackLay
 export function overlayToLayerElements(overlay: Overlay): SlideElement[] {
   return overlay.elements.map((element) => ({
     ...element,
-    slideId: '__overlay__',
+    slideId: OVERLAY_ELEMENT_SLIDE_ID,
     layer: 'content',
   }));
 }

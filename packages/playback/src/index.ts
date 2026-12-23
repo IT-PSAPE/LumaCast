@@ -6,7 +6,10 @@ export {
   collapseOverlayPlaybackToSingle,
   getNextOverlayPlaybackDelay,
   getOverlayRenderLayers,
+  isWaitingToStart,
+  MAX_OVERLAY_WAIT_MS,
   normalizeOverlayAnimation,
+  startWaitingOverlay,
   type ActiveOverlayEntry,
   type OverlayPlaybackMode,
   type OverlayPlaybackState,
@@ -29,6 +32,7 @@ export {
 } from './layer-transitions.js';
 
 export {
+  planStandbyMedia,
   resolveMediaResidencyPlan,
   type MediaResidencyPlan,
   type MediaResidencyPlanEntry,

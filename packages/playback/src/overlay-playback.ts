@@ -8,6 +8,9 @@ export interface OverlayAnimationInput {
   autoClearDurationMs?: number | null;
 }
 
+/** How long an overlay may wait for its pictures. It then starts without them. */
+export const MAX_OVERLAY_WAIT_MS = 1500;
+
 /** Structural overlay input so consumers do not need the composition package. */
 export interface OverlayPlaybackInput {
   id: string;
@@ -17,6 +20,7 @@ export interface OverlayPlaybackInput {
 export interface ActiveOverlayEntry {
   overlayId: string;
   state: OverlayPlaybackState;
+  /** While this is still ahead, the overlay is `entering` but waits for its pictures, and nothing of it shows. */
   startedAt: number;
   exitStartedAt: number | null;
   exitStartOpacity: number;
@@ -50,31 +54,56 @@ export function normalizeOverlayAnimation(animation: OverlayAnimationInput): Req
   };
 }
 
+/** `startAt` is later than `now` for an overlay that waits for its pictures. What it replaces stays until it starts. */
 export function activateOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
   overlaysById: ReadonlyMap<string, TOverlay>,
   overlayId: string,
   mode: OverlayPlaybackMode,
   now: number,
+  startAt: number = now,
 ): ActiveOverlayEntry[] {
   const overlay = overlaysById.get(overlayId);
   if (!overlay) return entries;
 
+  const waits = startAt > now;
+  // One that was leaving waits as a new overlay, above what it is about to replace.
+  const currentEntries = waits
+    ? entries.filter((entry) => entry.overlayId !== overlayId || entry.state !== 'exiting')
+    : entries;
   const nextEntries = mode === 'single'
-    ? entries.map((entry) => {
-      if (entry.overlayId === overlayId) return refreshActiveOverlayEntry(entry, overlay, now);
-      return beginOverlayExit(entry, overlaysById, now);
+    ? currentEntries.map((entry) => {
+      if (entry.overlayId === overlayId) return refreshActiveOverlayEntry(entry, overlay, now, waits);
+      return waits && !isWaitingToStart(entry, now) ? entry : beginOverlayExit(entry, overlaysById, now);
     }).filter(isActiveOverlayEntry)
-    : entries.slice();
+    : currentEntries.slice();
 
   const existingIndex = nextEntries.findIndex((entry) => entry.overlayId === overlayId);
   if (existingIndex >= 0) {
-    nextEntries[existingIndex] = refreshActiveOverlayEntry(nextEntries[existingIndex], overlay, now);
+    nextEntries[existingIndex] = refreshActiveOverlayEntry(nextEntries[existingIndex], overlay, now, waits);
     return nextEntries;
   }
 
-  nextEntries.push(createActiveOverlayEntry(overlay, now, getNextStackOrder(nextEntries)));
+  nextEntries.push(createActiveOverlayEntry(overlay, startAt, getNextStackOrder(nextEntries), now));
   return nextEntries;
+}
+
+/** Starts an overlay that waited for its pictures. In single mode, collapse afterwards to end what it replaces. */
+export function startWaitingOverlay<TOverlay extends OverlayPlaybackInput>(
+  entries: ActiveOverlayEntry[],
+  overlaysById: ReadonlyMap<string, TOverlay>,
+  overlayId: string,
+  now: number,
+): ActiveOverlayEntry[] {
+  const overlay = overlaysById.get(overlayId);
+  if (!overlay) return entries;
+  return entries.map((entry) => (entry.overlayId === overlayId && isWaitingToStart(entry, now)
+    ? createActiveOverlayEntry(overlay, now, entry.stackOrder)
+    : entry));
+}
+
+export function isWaitingToStart(entry: ActiveOverlayEntry, now: number): boolean {
+  return entry.state === 'entering' && entry.startedAt > now;
 }
 
 export function clearOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
@@ -98,12 +127,13 @@ export function clearAllOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
     .filter(isActiveOverlayEntry);
 }
 
+/** Keeps the newest overlay that has started. One that still waits ends the others once it starts. */
 export function collapseOverlayPlaybackToSingle<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
   overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
 ): ActiveOverlayEntry[] {
-  const liveEntries = entries.filter((entry) => entry.state !== 'exiting');
+  const liveEntries = entries.filter((entry) => entry.state !== 'exiting' && !isWaitingToStart(entry, now));
   if (liveEntries.length <= 1) return entries;
 
   const retainedEntry = liveEntries.reduce((latest, entry) => {
@@ -111,7 +141,9 @@ export function collapseOverlayPlaybackToSingle<TOverlay extends OverlayPlayback
   }, liveEntries[0]);
 
   return entries
-    .map((entry) => (entry.overlayId === retainedEntry.overlayId ? entry : beginOverlayExit(entry, overlaysById, now)))
+    .map((entry) => (entry.overlayId === retainedEntry.overlayId || isWaitingToStart(entry, now)
+      ? entry
+      : beginOverlayExit(entry, overlaysById, now)))
     .filter(isActiveOverlayEntry);
 }
 
@@ -123,6 +155,8 @@ export function advanceOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   return entries.flatMap((entry) => {
     const overlay = overlaysById.get(entry.overlayId);
     if (!overlay) return [];
+
+    if (isWaitingToStart(entry, now)) return [entry];
 
     const animation = normalizeOverlayAnimation(overlay.animation);
     if (entry.state === 'entering') {
@@ -192,11 +226,15 @@ export function getNextOverlayPlaybackDelay<TOverlay extends OverlayPlaybackInpu
     const overlay = overlaysById.get(entry.overlayId);
     if (!overlay) continue;
 
+    if (isWaitingToStart(entry, now)) {
+      nextDelay = Math.min(nextDelay ?? Infinity, entry.startedAt - now);
+      continue;
+    }
+
     const animation = normalizeOverlayAnimation(overlay.animation);
     if (entry.state === 'entering') {
-      if (animation.kind !== 'none' && animation.durationMs > 0) {
-        nextDelay = nextDelay == null ? 33 : Math.min(nextDelay, 33);
-      }
+      // Without an animation it only gets here after a wait, and goes live with the next step.
+      nextDelay = nextDelay == null ? 33 : Math.min(nextDelay, 33);
       if (entry.autoClearAt !== null) {
         const autoClearDelay = Math.max(0, entry.autoClearAt - now);
         nextDelay = nextDelay == null ? autoClearDelay : Math.min(nextDelay, autoClearDelay);
@@ -220,22 +258,26 @@ export function getNextOverlayPlaybackDelay<TOverlay extends OverlayPlaybackInpu
   return nextDelay;
 }
 
-function createActiveOverlayEntry(overlay: OverlayPlaybackInput, now: number, stackOrder: number): ActiveOverlayEntry {
+function createActiveOverlayEntry(overlay: OverlayPlaybackInput, startAt: number, stackOrder: number, now: number = startAt): ActiveOverlayEntry {
   const animation = normalizeOverlayAnimation(overlay.animation);
+  const isInstant = animation.kind === 'none' || animation.durationMs === 0;
   return {
     overlayId: overlay.id,
-    state: animation.kind === 'none' || animation.durationMs === 0 ? 'live' : 'entering',
-    startedAt: now,
+    state: isInstant && startAt <= now ? 'live' : 'entering',
+    startedAt: startAt,
     exitStartedAt: null,
     exitStartOpacity: 1,
     stackOrder,
-    autoClearAt: animation.autoClearDurationMs === null ? null : now + animation.autoClearDurationMs,
+    autoClearAt: animation.autoClearDurationMs === null ? null : startAt + animation.autoClearDurationMs,
   };
 }
 
-function refreshActiveOverlayEntry(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number): ActiveOverlayEntry {
+function refreshActiveOverlayEntry(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number, waits: boolean): ActiveOverlayEntry {
   const animation = normalizeOverlayAnimation(overlay.animation);
-  if (entry.state === 'exiting') {
+  const isWaiting = isWaitingToStart(entry, now);
+  // Taking it again does not make it wait longer.
+  if (isWaiting && waits) return entry;
+  if (isWaiting || entry.state === 'exiting') {
     return createActiveOverlayEntry(overlay, now, entry.stackOrder);
   }
 
@@ -251,7 +293,7 @@ function beginOverlayExit(
   now: number,
 ): ActiveOverlayEntry | null {
   const overlay = overlaysById.get(entry.overlayId);
-  if (!overlay) return null;
+  if (!overlay || isWaitingToStart(entry, now)) return null;
 
   const animation = normalizeOverlayAnimation(overlay.animation);
   if (animation.kind === 'none' || animation.durationMs === 0) {
@@ -270,6 +312,7 @@ function beginOverlayExit(
 }
 
 function resolveOverlayOpacity(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number): number {
+  if (isWaitingToStart(entry, now)) return 0;
   const animation = normalizeOverlayAnimation(overlay.animation);
   if (animation.kind === 'none' || animation.durationMs === 0) {
     return entry.state === 'exiting' ? 0 : 1;

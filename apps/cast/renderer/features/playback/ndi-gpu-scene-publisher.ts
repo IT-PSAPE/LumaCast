@@ -7,7 +7,9 @@ import { getProgramSceneVideoClocks, subscribeToProgramSceneVideoClockChanges } 
 import { claimNdiTakeCorrelation, consumeNdiTakeCorrelation, doesTakeCorrelationMatch, hasPendingNdiTakeCorrelation, type NdiTakeCorrelationClaim } from '../../utils/ndi-take-correlation';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
-export function useNdiGpuScenePublisher(name: NdiOutputName, surface: NdiGpuSceneSnapshot['surface'], enabled: boolean, scene: RenderScene, binding: BindingValue, outputScopeKey: string | null) {
+const NO_IMAGES: readonly string[] = [];
+
+export function useNdiGpuScenePublisher(name: NdiOutputName, surface: NdiGpuSceneSnapshot['surface'], enabled: boolean, scene: RenderScene, binding: BindingValue, outputScopeKey: string | null, standbyImages: readonly string[] = NO_IMAGES) {
   const revision = useMemo(() => {
     // The inputs are read here only to declare them as triggers: any change mints a new revision.
     void [scene, binding, outputScopeKey, enabled];
@@ -45,6 +47,7 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, surface: NdiGpuScen
         layerVideo: src ? { src, currentTime: video?.currentTime ?? 0, playing: Boolean(video && !video.paused && !video.ended),
           loop: video?.loop ?? false, playbackRate: video?.playbackRate ?? 1, observedAtMs } : null,
         ...(surface === 'program' ? { authoredVideoClocks: getProgramSceneVideoClocks(collectSceneVideoSessions(scene), observedAtMs) } : {}),
+        ...(standbyImages.length > 0 ? { standbyImages: [...standbyImages] } : {}),
         telemetry: { captureDurationMs: 0, readbackDurationMs: 0, skippedCaptures: 0, framesDroppedBackpressure: 0, correctiveFrameRetries: 0,
           signatureChangedAtMs: revision.changedAtMs, rendererSendAtMs: observedAtMs,
           ...(claim ? { takeSessionId: claim.sessionId, takeSequenceId: claim.sequenceId, takeKind: claim.kind, takeReason: claim.reason, takeIssuedAtMs: claim.takeIssuedAtMs } : {}),
@@ -57,5 +60,5 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, surface: NdiGpuScen
     publish();
     const timer = setInterval(() => { if (src || hasPendingNdiTakeCorrelation(name, scene.slide.id, outputScopeKey)) publish(); }, 100);
     return () => { unsubscribeClockChanges(); clearInterval(timer); };
-  }, [enabled, name, surface, scene, binding, outputScopeKey, revision, revisionId]);
+  }, [enabled, name, surface, scene, binding, outputScopeKey, revision, revisionId, standbyImages]);
 }

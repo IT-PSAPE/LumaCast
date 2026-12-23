@@ -16,7 +16,9 @@ export type {
 } from './editor-source';
 
 export type { ImageHandle, ImageCacheEntry, WarmImageHandle, WarmImageOptions, WarmImageTier } from './image-cache';
-export { warmImage, peekImageEntry, retainImage, getImageCacheStats, subscribeImageCacheStats } from './image-cache';
+export {
+  areImagesSettled, getImageCacheStats, IMAGE_CACHE_MAX_BYTES, peekImageEntry, retainImage, subscribeImageCacheStats, warmImage, whenImagesSettle,
+} from './image-cache';
 
 export type { TextElementFit } from './inline-text-editor-utils';
 export { resolveInlineTextAlign, fitTextElementToBody } from './inline-text-editor-utils';
@@ -46,6 +48,7 @@ export { filterAllowedSelection, useElementSelection } from './use-element-selec
 
 export { useImageCacheStats } from './use-image-cache-stats';
 
+export { useImageStandby } from './use-image-standby';
 export { useKImage } from './use-k-image';
 
 export type { VideoLayerHandle, VideoPoolStats, WarmVideoHandle } from './use-k-video';

@@ -57,6 +57,8 @@ export interface NdiGpuSceneSnapshot {
     observedAtMs: number;
   } | null;
   authoredVideoClocks?: NdiGpuAuthoredVideoClock[];
+  /** Pictures an overlay may need next. The output window has its own image cache, so it loads them itself. */
+  standbyImages?: string[];
   telemetry?: NdiFrameTelemetry;
 }
 export interface NdiGpuOutputApi {
@@ -113,6 +115,8 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
         || clockKeys.has(clock.key)) return null;
     clockKeys.add(clock.key);
   }
+  const standbyImages = value.standbyImages === undefined ? [] : value.standbyImages;
+  if (!Array.isArray(standbyImages) || standbyImages.length > 1000 || !standbyImages.every((src) => typeof src === 'string' && src)) return null;
   try {
     if (JSON.stringify(value).length > 4 * 1024 * 1024) return null;
   } catch { return null; }
@@ -122,6 +126,7 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
     scene: scene as unknown as RenderScene, binding: value.binding as unknown as BindingValue,
     layerVideo: video as NdiGpuSceneSnapshot['layerVideo'],
     authoredVideoClocks: authoredVideoClocks as NdiGpuAuthoredVideoClock[],
+    ...(standbyImages.length > 0 ? { standbyImages } : {}),
     ...(telemetry ? { telemetry } : {}),
   };
 }
