@@ -16,16 +16,21 @@ export type NdiSource = {
 export type NdiReceiverOptions = {
   includeAudio?: boolean;
   receiverName?: string;
+  /** I422 is half the size and needs no conversion. A source with an alpha channel still arrives as BGRA. Default BGRA. */
+  videoFormat?: 'BGRA' | 'I422';
 };
 
 export type NdiReceivedVideoFrame = {
   kind: 'video';
+  /** Missing from addons built before I422, which send BGRA. */
+  format?: 'BGRA' | 'I422';
   width: number;
   height: number;
+  /** Bytes in a BGRA row, or in a row of the I422 Y plane. */
   stride: number;
   frameRateN: number;
   frameRateD: number;
-  /** BGRA pixels, bounded to 8,294,400 pixels (32 MiB). */
+  /** Tightly packed, bounded to 8,294,400 pixels. I422 is the Y plane, then U, then V, in NDI's limited range. */
   data: Uint8Array;
 };
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNdiVideoTrack } from '../../../packages/stream-studio/src/output/ndi-video-track';
+import { ndiVideoRgba } from '../../../packages/stream-studio/src/output/ndi-media';
 import type { NdiFrame } from '../../../packages/stream-model/src/ndi';
 
 type Video = Extract<NdiFrame, { kind: 'video' }>;
@@ -57,7 +58,7 @@ describe('NDI video track', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]!.frame.data).toBe(first.data);
     expect(writes[0]!.frame.init).toMatchObject({
-      format: 'BGRA', codedWidth: 1, codedHeight: 2, layout: [{ offset: 0, stride: 8 }],
+      format: 'BGRA', codedWidth: 1, codedHeight: 2, layout: [{ offset: 0, stride: 8 }], transfer: [first.data.buffer],
     });
     writes[0]!.resolve();
     await Promise.resolve();
@@ -71,6 +72,34 @@ describe('NDI video track', () => {
     expect(frames[2]!.close).toHaveBeenCalledOnce();
     expect(getTrack().stop).toHaveBeenCalledOnce();
     expect(fail).not.toHaveBeenCalled();
+  });
+
+  it.each([[720, 576, 'smpte170m'], [1920, 1080, 'bt709'], [3840, 2160, 'bt2020-ncl']])(
+    'passes a %i x %i 4:2:2 picture through with the matrix NDI uses at that size', (width, height, matrix) => {
+      const { writes } = installGenerator();
+      const output = createNdiVideoTrack(vi.fn());
+      const data = new Uint8Array(width * height * 2);
+      output.push({ kind: 'video', format: 'I422', width, height, stride: width, frameRateN: 60, frameRateD: 1, data });
+      expect(writes[0]!.frame.data).toBe(data);
+      expect(writes[0]!.frame.init).toMatchObject({
+        format: 'I422', codedWidth: width, codedHeight: height, transfer: [data.buffer],
+        colorSpace: { matrix, primaries: 'bt709', transfer: 'iec61966-2-1', fullRange: false },
+        layout: [{ offset: 0, stride: width }, { offset: width * height, stride: width / 2 }, { offset: width * height * 1.5, stride: width / 2 }],
+      });
+      output.stop();
+    });
+
+  it('converts 4:2:2 for a canvas and refuses a short picture', () => {
+    const colours = (width: number, height: number, [y, u, v]: number[]) => ndiVideoRgba({
+      kind: 'video', format: 'I422', width, height, stride: width, frameRateN: 60, frameRateD: 1,
+      data: Uint8Array.from({ length: width * height * 2 }, (_, index) => index < width * height ? y! : index < width * height * 1.5 ? u! : v!),
+    }).slice(0, 4);
+    const near = (actual: Uint8ClampedArray, expected: number[]) => expected.forEach((value, index) => expect(Math.abs(actual[index]! - value)).toBeLessThanOrEqual(2));
+    near(colours(2, 2, [235, 128, 128]), [255, 255, 255, 255]);
+    near(colours(2, 2, [81, 90, 240]), [255, 0, 0, 255]);
+    near(colours(1280, 720, [63, 102, 240]), [255, 0, 0, 255]);
+    expect(() => ndiVideoRgba({ kind: 'video', format: 'I422', width: 2, height: 2, stride: 2, frameRateN: 60, frameRateD: 1, data: new Uint8Array(7) }))
+      .toThrow('Invalid NDI video');
   });
 
   it('queues opaque black at the most recent dimensions on signal loss', async () => {

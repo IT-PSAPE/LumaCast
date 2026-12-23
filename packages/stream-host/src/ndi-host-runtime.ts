@@ -154,7 +154,7 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
       case 'startReceive': {
         if (!port) throw new Error('The NDI receiver has no media port.');
         if (receivers.size >= MAX_RECEIVERS) throw new Error('Up to eight NDI receivers can run at a time.');
-        const receiverId = await getNative().createReceiver(command.source, { includeAudio: command.includeAudio });
+        const receiverId = await getNative().createReceiver(command.source, { includeAudio: command.includeAudio, videoFormat: 'I422' });
         receivers.set(receiverId, port);
         void pumpReceiver(receiverId, port);
         return receiverId;

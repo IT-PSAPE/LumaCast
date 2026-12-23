@@ -46,7 +46,7 @@ Typical library names searched:
 - `getSenderConnections(senderName, timeoutMs?)`
 - `destroySender(senderName?)`
 - `discoverSources(timeoutMs?)`
-- `createReceiver({ name, urlAddress? }, { includeAudio?, receiverName? })`
+- `createReceiver({ name, urlAddress? }, { includeAudio?, receiverName?, videoFormat? })`
 - `receiveFrame(receiverId, timeoutMs?)`
 - `destroyReceiver(receiverId)`
 
@@ -57,6 +57,7 @@ Typical library names searched:
 - Audio frames enter a bounded FIFO per sender and are submitted from a dedicated native thread. If the native sender stalls and the queue fills, the oldest frames are dropped and counted by `getDroppedAudioFrames`. Web Audio supplies the sample clock while NDI synthesizes A/V timecodes. Native audio and video clocking remain disabled.
 - Video conversion and submission are serialized per sender. Other senders, audio enqueue and connection polling can continue during an asynchronous video send. Teardown waits for active video work.
 - Sender frame rate defaults to `30000/1001`; Stream can provide a positive rational rate from 1 to 120 fps for program output. Both rate fields must be supplied together.
-- Discovery and receive calls run on Node-API workers. Receive waits are capped at 100 ms, copied video is limited to 8,294,400 pixels and returned as tightly packed BGRA, and planar FLTP audio is copied into a `Float32Array`.
+- Discovery and receive calls run on Node-API workers. Receive waits are capped at 100 ms, copied video is limited to 8,294,400 pixels, and planar FLTP audio is copied into a `Float32Array`.
+- Received video is tightly packed BGRA by default. With `videoFormat: 'I422'`, a source without alpha arrives as limited-range 4:2:2 planes instead, which is what NDI decodes to and half the bytes; a source with alpha still arrives as BGRA. Each frame names its `format`.
 - Discovery collects source announcements for the requested time budget (up to 5 seconds); `0` requests an immediate snapshot. It does not stop on the first source update.
 - Source discovery and receiver creation require the corresponding optional functions in the installed NDI runtime; `getRuntimeInfo().receive` reports whether the core receive symbols are available.

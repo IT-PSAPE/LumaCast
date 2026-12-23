@@ -39,6 +39,7 @@ describe('Stream NDI host', () => {
     await vi.waitFor(() => expect(native.receiveFrame.mock.calls.length).toBeGreaterThan(8));
     const sent = () => port.postMessage.mock.calls.map(([message]) => message.frame?.id);
     expect(sent()).toEqual([1, 2, 3, 5]);
+    expect(native.createReceiver).toHaveBeenCalledExactlyOnceWith(startReceive.source, { includeAudio: true, videoFormat: 'I422' });
     port.receive({ type: 'video-received' });
     expect(sent()).toEqual([1, 2, 3, 5, 6]);
     port.receive({ type: 'video-received' });

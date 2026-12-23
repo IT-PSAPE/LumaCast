@@ -5,8 +5,11 @@ export interface NdiSource {
 
 export type NdiFrame = {
   kind: 'video';
+  /** I422 is a Y plane, then half-width U and V planes, in limited range. An addon built before it sends BGRA and no format. */
+  format?: 'BGRA' | 'I422';
   width: number;
   height: number;
+  /** Bytes in a row of the first plane. */
   stride: number;
   frameRateN: number;
   frameRateD: number;
