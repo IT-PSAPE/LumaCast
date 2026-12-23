@@ -27,16 +27,18 @@ function ProgramSender({ channel }: { channel: NdiChannel }) {
   const { scene } = useProgramOutput();
   const visible = useMemo(() => withoutLayers(scene, channel.hiddenLayers), [channel.hiddenLayers, scene]);
   const outputScopeKey = buildNdiTakeScopeKey(currentOutputPlaylistEntryId, currentOutputItemRef);
-  useNdiGpuScenePublisher(channel.destination.sender, 'program', true, visible, useProgramBindingValue(), outputScopeKey);
+  useNdiGpuScenePublisher(channel.destination.sender, 'program', true, visible, useProgramBindingValue(visible), outputScopeKey);
   return null;
 }
 
 function PreviewSender({ channel }: { channel: NdiChannel }) {
-  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, useShowScene(), useLiveBindingValue(), null);
+  const scene = useShowScene();
+  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, scene, useLiveBindingValue(scene), null);
   return null;
 }
 
 function StageSender({ channel }: { channel: NdiChannel }) {
-  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, useStageScene(), useStageBindingValue(), null);
+  const scene = useStageScene();
+  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, scene, useStageBindingValue(scene), null);
   return null;
 }

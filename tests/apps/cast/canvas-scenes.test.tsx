@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Overlay, Slide, SlideElement, TextBinding, TimerReading } from '@lumacast/composition';
 import type { ActiveEditorSource } from '@lumacast/canvas';
 import { useCanvasScenes } from '../../../apps/cast/renderer/contexts/canvas/use-canvas-scenes';
-import { SceneContextsProvider, useRenderScenes } from '../../../apps/cast/renderer/contexts/canvas/scene-contexts';
+import { SceneContextsProvider, useProgramScene, useRenderScenes } from '../../../apps/cast/renderer/contexts/canvas/scene-contexts';
 import { useProgramBindingValue, useStageBindingValue } from '../../../apps/cast/renderer/features/playback/use-stage-scene';
+import { buildRenderScene } from '../../../apps/cast/renderer/rendering/build-render-scene';
 import { BindingProvider } from '../../../packages/canvas/src/binding-context';
 import { useResolvedText } from '../../../packages/canvas/src/use-resolved-text';
 
@@ -91,7 +92,7 @@ const input = {
 };
 
 function ProgramBindings({ children }: { children: ReactNode }) {
-  const binding = useProgramBindingValue();
+  const binding = useProgramBindingValue(useProgramScene());
   return <BindingProvider value={binding}>{children}</BindingProvider>;
 }
 
@@ -130,6 +131,40 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+describe('timers', () => {
+  it('changes what a scene is bound to only for a timer it shows', () => {
+    fixture.mode = 'show';
+    const reading = (value: string): TimerReading => ({ seconds: 10, text: value, phase: 'running', color: null });
+    fixture.readings = { timer: reading('00:10'), unseen: reading('05:00') };
+    const overlay: Overlay = {
+      id: 'clock', slideId: 'overlay-slide', name: 'Clock', enabled: true, order: 0, elements: [boundText('overlay-timer', 'timer')],
+      animation: { kind: 'none', durationMs: 0 }, createdAt: '', updatedAt: '',
+    };
+    fixture.overlays = [{ overlay, stackOrder: 0, startedAt: 1 }];
+    const grouped: SlideElement = { ...group(''), payload: { children: [boundText('nested', 'timer')] } };
+    const stage = buildRenderScene(slide, [grouped]);
+    const { result, rerender } = renderHook(() => {
+      const { programScene, liveScene } = useCanvasScenes(input);
+      const overlayReadings = [programScene, liveScene].map(({ nodes }) => nodes.find(({ bindingOverride }) => bindingOverride)?.bindingOverride?.timerReadings);
+      return { overlayReadings, stage: useStageBindingValue(stage) };
+    }, { wrapper: ({ children }) => <SceneContextsProvider value={{ programSlideBinding: {} } as never}>{children}</SceneContextsProvider> });
+    const first = result.current;
+    expect(first.stage.timerReadings).toEqual({ timer: fixture.readings.timer });
+    expect(first.overlayReadings[0]).toEqual({ timer: fixture.readings.timer });
+
+    fixture.readings = { ...fixture.readings, unseen: reading('04:59') };
+    rerender();
+    expect(result.current.overlayReadings[0]).toBe(first.overlayReadings[0]);
+    expect(result.current.overlayReadings[1]).toBe(first.overlayReadings[0]);
+    expect(result.current.stage.timerReadings).toBe(first.stage.timerReadings);
+
+    fixture.readings = { ...fixture.readings, timer: reading('00:09') };
+    rerender();
+    expect(result.current.overlayReadings.map((readings) => readings?.timer?.text)).toEqual(['00:09', '00:09']);
+    expect(result.current.stage.timerReadings.timer?.text).toBe('00:09');
+  });
+});
+
 describe('Program scene saves', () => {
   it('keeps overlay slide bindings committed while timers and Stage remain live', () => {
     fixture.slide = { ...slide, notes: 'Original notes' };
@@ -153,7 +188,7 @@ describe('Program scene saves', () => {
       const scenes = useRenderScenes();
       const override = (id: string) => scenes.programScene.nodes.find((node) => node.element.id === id)?.bindingOverride;
       return {
-        scenes, program: useProgramBindingValue(), stage: useStageBindingValue(),
+        scenes, program: useProgramBindingValue(scenes.programScene), stage: useStageBindingValue(scenes.programScene),
         current: useResolvedText({ text: '', binding: { kind: 'current-slide-text' } }, override('current')).text,
         next: useResolvedText({ text: '', binding: { kind: 'next-slide-text' } }, override('next')).text,
         notes: useResolvedText({ text: '', binding: { kind: 'slide-notes' } }, override('notes')).text,
@@ -178,7 +213,7 @@ describe('Program scene saves', () => {
     act(() => result.current.scenes.commitProgramScene());
     expect([result.current.current, result.current.next, result.current.notes, result.current.timer])
       .toEqual(['Current published', 'Next published', 'Saved notes', '00:09']);
-    expect(result.current.program.timerReadings).toBe(fixture.readings);
+    expect(result.current.program.timerReadings).toEqual(fixture.readings);
     expect(result.current.stage.currentSlideText).toBe('Current draft');
     fixture.mode = 'show';
     rerender();

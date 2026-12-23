@@ -10,7 +10,7 @@ const NDI_FIXED_VIEWPORT: { width: number; height: number } = { width: NDI_OUTPU
 
 export function ProgramSurface({ label }: { label?: ReactNode }) {
   const { scene, background } = useProgramOutput();
-  const bindingValue = useProgramBindingValue();
+  const bindingValue = useProgramBindingValue(scene);
   const checkerboard = background === 'transparent';
 
   return (

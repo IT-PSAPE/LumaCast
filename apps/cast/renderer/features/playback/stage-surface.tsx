@@ -10,7 +10,7 @@ const NDI_FIXED_VIEWPORT: { width: number; height: number } = { width: NDI_OUTPU
 
 export function StageSurface({ label }: { label?: ReactNode }) {
   const stageScene = useStageScene();
-  const bindingValue = useStageBindingValue();
+  const bindingValue = useStageBindingValue(stageScene);
 
   // Mirrors the configured alpha for the stage NDI sender so the operator
   // sees exactly what the stage feed would look like over a transparent base.
