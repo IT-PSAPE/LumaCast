@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Automation, Cue, TriggerBinding } from '@lumacast/automation';
+import type { StreamShortcutProfile } from '@lumacast/stream-model';
+import { useNativeShortcuts } from '@renderer/runtime/native-shortcuts';
 import { SlideAutomationMenu } from '../../../apps/cast/renderer/features/automation/slide-automation-menu';
 import { SlideBindingsMenu } from '../../../apps/cast/renderer/features/automation/slide-bindings-menu';
 import { SlideBindingsBadge } from '../../../apps/cast/renderer/features/automation/slide-bindings-badge';
@@ -11,7 +13,7 @@ import { CueIcon, AutomationIcon } from '../../../apps/cast/renderer/features/au
 
 const fixture = vi.hoisted(() => ({
   state: { cues: [] as Cue[], automations: [] as Automation[], bindings: [] as TriggerBinding[], isLoading: false, currentAutomationId: null as string | null },
-  content: { overlays: [] as { id: string; name: string }[], stages: [] as { id: string; name: string }[], mediaAssets: [] as { id: string; name: string; type: string }[] },
+  content: { overlays: [] as { id: string; name: string }[], stages: [] as { id: string; name: string }[], mediaAssets: [] as { id: string; name: string; type: string }[], timers: [] as { id: string; name: string; kind: string }[] },
   controls: { searchValue: '', viewMode: 'grid', grid: null as { value: number } | null },
   actions: {
     ensureCue: vi.fn(), createBinding: vi.fn(), deleteBinding: vi.fn(), setCurrentAutomationId: vi.fn(),
@@ -33,7 +35,7 @@ vi.mock('@lumacast/ui', async () => {
       <button type="button" disabled={disabled} onClick={onSelect}>{children}</button>,
   };
   return {
-    cn, cv, ContextMenu, InlineRenameInput, List: () => <svg />,
+    cn, cv, ContextMenu, InlineRenameInput, List: () => <svg />, ArrowRight: () => <svg />, ClockCounterClockwise: () => <svg />,
     useConfirm: () => fixture.confirm,
     useContextMenuTrigger: ({ onDelete }: { onDelete: () => void }) => ({
       ref: () => undefined,
@@ -99,6 +101,8 @@ beforeEach(() => {
     { id: 'video', name: 'Intro', type: 'video' },
     { id: 'audio', name: 'Music', type: 'audio' },
   ];
+  fixture.content.timers = [{ id: 'sermon', name: 'Sermon', kind: 'countdown' }, { id: 'service', name: 'Service', kind: 'countdown-to-time' }];
+  useNativeShortcuts.setState({ profile: { scenes: [{ id: 'wide', name: 'Wide', sources: [] }] } as unknown as StreamShortcutProfile });
   fixture.controls.searchValue = '';
   fixture.actions.ensureCue.mockResolvedValue({ id: 'created-cue' });
   fixture.actions.createBinding.mockResolvedValue(undefined);
@@ -120,8 +124,10 @@ describe('slide automation menu', () => {
     fixture.content.overlays = [];
     fixture.content.stages = [];
     fixture.content.mediaAssets = [];
+    fixture.content.timers = [fixture.content.timers[1]!];
+    useNativeShortcuts.setState({ profile: null });
     view.rerender(<SlideAutomationMenu slideId="slide" />);
-    for (const label of ['Stage', 'Overlays', 'Image', 'Video', 'Audio', 'Run automation']) {
+    for (const label of ['Stage', 'Overlays', 'Image', 'Video', 'Audio', 'Start timer', 'Go to scene', 'Run automation']) {
       expect((screen.getByText(label, { selector: 'legend' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
     }
   });
@@ -153,6 +159,7 @@ describe('slide automation menu', () => {
       ['Stage', 'Confidence', 'stage.set', { stageId: 'stage' }],
       ['Overlays', 'Lower third', 'overlay.activate', { overlayId: 'overlay' }],
       ['Video', 'Intro', 'video.arm', { assetId: 'video' }], ['Audio', 'Music', 'audio.arm', { assetId: 'audio' }],
+      ['Start timer', 'Sermon', 'timer.start', { timerId: 'sermon' }], ['Go to scene', 'Wide', 'scene.show', { sceneId: 'wide', name: 'Wide' }],
     ];
     for (const [menu, label, kind, payload] of cases) {
       await act(async () => { fireEvent.click(group(menu).getByRole('button', { name: label })); });

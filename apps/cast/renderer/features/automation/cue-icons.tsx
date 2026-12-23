@@ -1,8 +1,12 @@
-import { Eraser, FilmStrip, FlowArrow, Image, Monitor, Prohibit, SpeakerHigh, Stack } from '@phosphor-icons/react';
+import {
+  Broadcast, Eraser, Eye, EyeSlash, FilmSlate, FilmStrip, FlowArrow, Image, Monitor, Prohibit,
+  SkipBack, SkipForward, SpeakerHigh, SpeakerSlash, Stack, StopCircle, Timer,
+} from '@phosphor-icons/react';
 import type { ComponentProps } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
 import type { Cue } from '@lumacast/automation';
+import { ArrowRight, ClockCounterClockwise } from '@lumacast/ui';
 
 type IconProps = Omit<ComponentProps<typeof FlowArrow>, 'ref'>;
 
@@ -24,6 +28,7 @@ export function CueIcon({
     case 'stage.set':
       return <Monitor {...props} />;
     case 'audio.arm':
+    case 'source.unmute':
       return <SpeakerHigh {...props} />;
     case 'video.arm':
       return <FilmStrip {...props} />;
@@ -32,6 +37,30 @@ export function CueIcon({
       const asset = mediaAssets.find((entry) => entry.id === id);
       return asset?.type === 'video' ? <FilmStrip {...props} /> : <Image {...props} />;
     }
+    case 'slide.next':
+      return <SkipForward {...props} />;
+    case 'slide.previous':
+      return <SkipBack {...props} />;
+    case 'slide.show':
+      return <ArrowRight {...props} />;
+    case 'timer.start':
+    case 'timer.pause':
+    case 'timer.reset':
+      return <Timer {...props} />;
+    case 'scene.show':
+      return <FilmSlate {...props} />;
+    case 'source.show':
+      return <Eye {...props} />;
+    case 'source.hide':
+      return <EyeSlash {...props} />;
+    case 'source.mute':
+      return <SpeakerSlash {...props} />;
+    case 'output.start':
+      return <Broadcast {...props} />;
+    case 'output.stop':
+      return <StopCircle {...props} />;
+    case 'replay.save':
+      return <ClockCounterClockwise {...props} />;
     case 'flow.lifecycle':
       return <Prohibit {...props} />;
     case 'overlay.clear':
