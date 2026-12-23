@@ -51,7 +51,7 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   },
   'triggerBinding.create': {
     title: 'Create trigger binding',
-    description: 'Creates a binding from an automation trigger event to a cue or automation. Returns the snapshot patch with the new binding.',
+    description: 'Creates a binding that runs a cue or automation when something happens: a slide, item, overlay or media, a time of day, a timer, a Stream scene or output, a page being opened, or launch. Returns the snapshot patch with the new binding.',
     risk: 'broadcast',
   },
   'triggerBinding.delete': {

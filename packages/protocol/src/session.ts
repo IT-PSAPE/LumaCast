@@ -13,7 +13,7 @@ import type { AppSnapshot } from './rpc-results';
 import type { SnapshotPatch } from './snapshot-patch';
 
 /** Bumped whenever two versions could misread each other. Machines on different versions cannot join. */
-export const SESSION_PROTOCOL_VERSION = 1;
+export const SESSION_PROTOCOL_VERSION = 2;
 
 // ─── People and roles ───────────────────────────────────────────────
 

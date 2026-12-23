@@ -6,21 +6,67 @@ import type { Id } from '@lumacast/kernel';
 
 export type CueFailurePolicy = 'continue' | 'abort';
 export type CueClearLayer = 'media' | 'video' | 'content' | 'overlay';
-export type CueKind =
-  | 'overlay.activate'
-  | 'overlay.clear'
-  | 'overlay.clearAll'
-  | 'mediaLayer.set'
-  | 'video.arm'
-  | 'video.clear'
-  | 'audio.arm'
-  | 'audio.clear'
-  | 'stage.set'
-  | 'stage.clear'
-  | 'layer.clear'
-  | 'layer.clearAll'
-  | 'flow.lifecycle';
-export type TriggerType = 'slide.take' | 'slide.activate' | 'slide.exit' | 'app.startup';
+/** Every kind of cue, in the order pickers list them. Validation everywhere reads this list. */
+export const CUE_KINDS = [
+  'overlay.activate',
+  'mediaLayer.set',
+  'video.arm',
+  'audio.arm',
+  'stage.set',
+  'slide.next',
+  'slide.previous',
+  'slide.show',
+  'overlay.clear',
+  'overlay.clearAll',
+  'video.clear',
+  'audio.clear',
+  'stage.clear',
+  'layer.clear',
+  'layer.clearAll',
+  'timer.start',
+  'timer.pause',
+  'timer.reset',
+  'scene.show',
+  'source.show',
+  'source.hide',
+  'source.mute',
+  'source.unmute',
+  'output.start',
+  'output.stop',
+  'replay.save',
+  'flow.lifecycle',
+] as const;
+export type CueKind = (typeof CUE_KINDS)[number];
+
+/** Triggers that come from one slide. Only these travel with it in an exported file. */
+export const SLIDE_TRIGGER_TYPES = ['slide.activate', 'slide.take', 'slide.exit'] as const;
+export type SlideTriggerType = (typeof SLIDE_TRIGGER_TYPES)[number];
+/** Every kind of trigger, in the order pickers list them. Validation everywhere reads this list. */
+export const TRIGGER_TYPES = [
+  ...SLIDE_TRIGGER_TYPES,
+  'item.live',
+  'item.exit',
+  'media.started',
+  'media.ended',
+  'overlay.shown',
+  'overlay.hidden',
+  'clock.time',
+  'timer.started',
+  'timer.ended',
+  'timer.reached',
+  'output.started',
+  'output.stopped',
+  'output.failed',
+  'scene.live',
+  'app.startup',
+  'page.opened',
+] as const;
+export type TriggerType = (typeof TRIGGER_TYPES)[number];
+
+/** Where Stream can send its Program picture, plus the two files it can write. */
+export const STREAM_OUTPUTS = ['youtube', 'zoom', 'custom', 'recording', 'replay', 'ndi'] as const;
+export type StreamOutput = (typeof STREAM_OUTPUTS)[number];
+
 export type TriggerBindingTargetType = 'cue' | 'automation';
 
 /** Level an automation's lifetime is bound to. The concrete context is captured from the trigger. */
@@ -38,7 +84,23 @@ export type CuePayload =
   | { stageId: Id }
   | { layer: CueClearLayer }
   | { action: LifecycleAction; target: LifecycleTarget }
+  | { slideId: Id }
+  | { timerId: Id }
+  | { output: StreamOutput }
+  | StreamSceneTarget
+  | StreamSourceTarget
   | Record<string, never>;
+
+/** Stream keeps its scenes per computer, so a scene is also known by name: another computer can have the same one under another id. */
+export interface StreamSceneTarget {
+  sceneId: Id;
+  name: string;
+}
+export interface StreamSourceTarget extends StreamSceneTarget {
+  sourceId: Id;
+  /** `name` is the source's here. */
+  sceneName: string;
+}
 
 export interface Cue {
   id: Id;
@@ -121,9 +183,11 @@ export interface Automation {
 export interface TriggerBinding {
   id: Id;
   triggerType: TriggerType;
+  /** What the trigger watches: a slide, item, timer, scene… Null when there is only one of it. */
   sourceId: Id | null;
   targetType: TriggerBindingTargetType;
   targetId: Id;
+  /** Read through `trigger-settings.ts`. */
   config: Record<string, unknown>;
   enabled: boolean;
   createdAt: string;

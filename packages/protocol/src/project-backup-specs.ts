@@ -2,7 +2,7 @@
 
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { SlideBackgroundSource, SlideElement, SlideElementType, SlideKind, TimerFormat, TimerKind } from '@lumacast/composition';
-import type { CueFailurePolicy, CueKind, OnScopeExit, ScopeLevel, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
+import { CUE_KINDS, TRIGGER_TYPES, type CueFailurePolicy, type OnScopeExit, type ScopeLevel, type TriggerBindingTargetType } from '@lumacast/automation';
 import { PLAYBACK_SCHEDULE_KINDS } from './codecs-automation';
 import type { ProjectBackupTables } from './project-backup';
 
@@ -64,25 +64,9 @@ export const SLIDE_ELEMENT_TYPES: readonly SlideElementType[] = ['text', 'image'
 export const SLIDE_ELEMENT_LAYERS: readonly SlideElement['layer'][] = ['background', 'media', 'content'];
 export const SLIDE_BACKGROUND_SOURCES: readonly SlideBackgroundSource[] = ['theme', 'local'];
 const PLAYLIST_ENTRY_KINDS = ['item', 'separator'] as const;
-export const CUE_KINDS: readonly CueKind[] = [
-  'overlay.activate',
-  'overlay.clear',
-  'overlay.clearAll',
-  'mediaLayer.set',
-  'video.arm',
-  'video.clear',
-  'audio.arm',
-  'audio.clear',
-  'stage.set',
-  'stage.clear',
-  'layer.clear',
-  'layer.clearAll',
-  'flow.lifecycle',
-];
 export const CUE_FAILURE_POLICIES: readonly CueFailurePolicy[] = ['continue', 'abort'];
 const SCOPE_LEVELS: readonly ScopeLevel[] = ['global', 'item', 'slide'];
 export const ON_SCOPE_EXITS: readonly OnScopeExit[] = ['cancel', 'revert', 'none'];
-export const TRIGGER_TYPES: readonly TriggerType[] = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'];
 export const TRIGGER_TARGET_TYPES: readonly TriggerBindingTargetType[] = ['cue', 'automation'];
 /** What `target_type` held before migration v38 renamed macro bindings to automation. */
 export const LEGACY_TRIGGER_TARGET_TYPES = ['cue', 'macro'] as const;

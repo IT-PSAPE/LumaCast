@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, LyricBlankSlideMode, MediaAssetType, SlideBackground, SlideBackgroundSource, SlideElement, OverlayType, OverlayAnimation, ThemeOwnerType } from '@lumacast/composition';
-import type { AutomationStep, CueFailurePolicy, CueKind, CuePayload, OnScopeExit, ScopeLevel, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
+import type { AutomationStep, CueFailurePolicy, CueKind, CuePayload, OnScopeExit, ScopeLevel, SlideTriggerType, TriggerBindingTargetType } from '@lumacast/automation';
 
 // ---------------------------------------------------------------------------
 // The .cst file contract is shared by the archive reader and the repository.
@@ -151,7 +151,7 @@ export interface BundleAutomation {
 /** A slide trigger. `sourceId` is a slide in this file; the target is a cue or automation in this file. */
 export interface BundleTrigger {
   id: Id;
-  triggerType: Exclude<TriggerType, 'app.startup'>;
+  triggerType: SlideTriggerType;
   sourceId: Id;
   targetType: TriggerBindingTargetType;
   targetId: Id;

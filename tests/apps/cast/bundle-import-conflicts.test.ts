@@ -177,6 +177,24 @@ describe('Cast bundle import conflicts', () => {
     expect(manifest.items[0].slides[0].id).toBe(slideId);
   });
 
+  it('points a slide cue at the imported slide, and leaves triggers that are not of a slide behind', () => {
+    const { repo: source } = project();
+    const { repo: target } = project();
+    const { itemId, slideId } = presentation(source, 'Sermon', 'Hello');
+    const otherSlideId = source.createItem({ type: 'presentation', title: 'Welcome' }).patch.upserts.slides![0].id;
+    const [here, elsewhere] = [slideId, otherSlideId]
+      .map((id) => source.createCue({ kind: 'slide.show', payload: { slideId: id } }).upserts.cues![0]);
+    const automation = source.createAutomation({ name: 'Go', steps: [{ kind: 'cue', cueId: here.id }, { kind: 'cue', cueId: elsewhere.id }] }).upserts.automations![0];
+    const start = { targetType: 'automation', targetId: automation.id } as const;
+    source.createTriggerBinding({ ...start, triggerType: 'item.live', sourceId: itemId });
+    source.createTriggerBinding({ ...start, triggerType: 'clock.time', sourceId: null, config: { time: '13:00', days: [0] } });
+    const manifest = source.exportBundle({ itemIds: [itemId], automationIds: [automation.id] });
+    expect(manifest.triggers).toEqual([]);
+    const { snapshot } = target.finalizeImportBundle(manifest, noChoices);
+    const payloads = snapshot.automations[0].steps.map((step) => snapshot.cues.find(({ id }) => step.kind === 'cue' && id === step.cueId)?.payload);
+    expect(payloads).toEqual([{ slideId: snapshot.slides[0].id }, elsewhere.payload]);
+  });
+
   describe('external cue targets', () => {
     function setup() {
       const { repo: source } = project();

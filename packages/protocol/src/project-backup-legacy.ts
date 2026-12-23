@@ -1,7 +1,8 @@
 // Detection and validation of legacy (v1) project backups.
 
+import { CUE_KINDS, TRIGGER_TYPES } from '@lumacast/automation';
 import type { ProjectBackupV1, ProjectBackupV1ScopeLevel, ProjectBackupV1SlideKind, ProjectBackupV1Tables, ProjectBackupV1ThemeKind } from './project-backup';
-import { CUE_FAILURE_POLICIES, CUE_KINDS, ON_SCOPE_EXITS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_VERSION, ProjectBackupValidationError, SLIDE_BACKGROUND_SOURCES, SLIDE_ELEMENT_LAYERS, SLIDE_ELEMENT_TYPES, LEGACY_TRIGGER_TARGET_TYPES, TRIGGER_TYPES } from './project-backup-specs';
+import { CUE_FAILURE_POLICIES, ON_SCOPE_EXITS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_VERSION, ProjectBackupValidationError, SLIDE_BACKGROUND_SOURCES, SLIDE_ELEMENT_LAYERS, SLIDE_ELEMENT_TYPES, LEGACY_TRIGGER_TARGET_TYPES } from './project-backup-specs';
 import type { ProjectBackupColumnSpec } from './project-backup-specs';
 import { assertBackupRowColumns, describeProjectBackupValue } from './project-backup-validation';
 

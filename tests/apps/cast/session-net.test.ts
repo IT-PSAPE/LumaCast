@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionMemberNames, sessionRoleOwnerName, type SessionActionResult, type SessionLiveIntent } from '@lumacast/protocol';
+import { SESSION_PROTOCOL_VERSION, sessionMemberNames, sessionRoleOwnerName, type SessionActionResult, type SessionLiveIntent } from '@lumacast/protocol';
 import type { RemoteStudioState } from '@lumacast/stream-model';
 import { decodeBeaconDatagram, encodeBeacon } from '../../../apps/cast/main/session/discovery';
 import { createIdentity } from '../../../apps/cast/main/session/identity';
@@ -128,7 +128,7 @@ describe('joining a session', () => {
     ben.service.discover();
     const identity = createIdentity();
     network.inject(ben, encodeBeacon({
-      version: 2, sessionId: 'a-later-session-1', epoch: 1, name: 'Later', hostName: 'Zoe', hostKey: identity.publicKey, memberCount: 1, port: 1, ended: false,
+      version: SESSION_PROTOCOL_VERSION + 1, sessionId: 'a-later-session-1', epoch: 1, name: 'Later', hostName: 'Zoe', hostKey: identity.publicKey, memberCount: 1, port: 1, ended: false,
     }, identity));
     const { state } = ben;
     expect(state).toMatchObject({ phase: 'off', listings: [{ name: 'Later', compatible: false }] });
@@ -733,7 +733,7 @@ describe('ending and quitting', () => {
     ben.service.discover();
     const identity = createIdentity();
     network.inject(ben, encodeBeacon({
-      version: 1, sessionId: 'a-silent-session-1', epoch: 1, name: 'Silent', hostName: 'Zoe', hostKey: identity.publicKey, memberCount: 1, port, ended: false,
+      version: SESSION_PROTOCOL_VERSION, sessionId: 'a-silent-session-1', epoch: 1, name: 'Silent', hostName: 'Zoe', hostKey: identity.publicKey, memberCount: 1, port, ended: false,
     }, identity));
     const listingId = ben.state.phase === 'off' ? ben.state.listings[0]!.id : '';
     const joining = expect(ben.service.join({ listingId, operatorName: 'Ben' })).rejects.toThrow();
