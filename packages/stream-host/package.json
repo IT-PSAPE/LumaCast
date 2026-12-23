@@ -16,6 +16,7 @@
     "@lumacast/stream-model": "file:../stream-model",
     "@office-kit/pptx": "0.28.0",
     "@office-kit/pptx-preview": "0.21.0",
+    "@resvg/resvg-js": "2.6.2",
     "sharp": "0.35.5",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"

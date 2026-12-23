@@ -79,6 +79,11 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
     stopApplicationAudioCapture: (sourceId) => applicationAudioRelay.stop(sourceId),
     onApplicationAudioFrame: (listener) => applicationAudioRelay.subscribe(listener),
     importDroppedFiles: (files) => ipcRenderer.invoke(IPC_CHANNELS.importDroppedFiles, files.map((file) => getPathForFile(file))),
+    onPresentationProgress(listener) {
+      const handler = (_event: StreamIpcEvent, progress: Parameters<typeof listener>[0]) => listener(progress);
+      ipcRenderer.on(IPC_CHANNELS.presentationProgress, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.presentationProgress, handler);
+    },
     onGlobalHotkey(listener) {
       const handler = (_event: StreamIpcEvent, action: Parameters<typeof listener>[0]) => listener(action);
       ipcRenderer.on(IPC_CHANNELS.globalHotkey, handler);
