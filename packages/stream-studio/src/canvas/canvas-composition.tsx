@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useRef } from 'react';
-import { type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
+import { flattenSourceNodes, type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
 import { isParked, startCompositionClock } from './composition-clock';
 import type { LiveFrames } from './live-frames';
 import { canMirrorCapture, publishCanvasFrame } from './canvas-frames';
@@ -217,6 +217,20 @@ function drawScene(
   context.restore();
 }
 
+/** The scene and every scene shown inside it. The list stays the same one until any of those changes. */
+function useDrawnScenes(scene: StreamScene, scenes: StreamScene[]): StreamScene[] {
+  const drawn = new Set([scene]);
+  for (const { sources } of drawn) {
+    for (const source of flattenSourceNodes(sources)) {
+      const nested = source.kind === 'scene' && scenes.find((item) => item.id === source.referencedSceneId);
+      if (nested) drawn.add(nested);
+    }
+  }
+  const last = useRef<StreamScene[]>([]);
+  if (last.current.length !== drawn.size || last.current.some((item) => !drawn.has(item))) last.current = [...drawn];
+  return last.current;
+}
+
 export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function CanvasComposition(
   { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, sending = false, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
   canvasRef,
@@ -232,6 +246,9 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
   const renderScaleRef = useRef(renderScale);
   renderScaleRef.current = renderScale;
   const { baseWidth, baseHeight, width: outputWidth, height: outputHeight, frameRate } = project.output;
+  const drawnScenes = useDrawnScenes(scene, project.scenes);
+  // A transition can come from any scene.
+  const scenes = transition ? project.scenes : drawnScenes;
   useEffect(() => {
     const canvas = localCanvas.current;
     if (!canvas || !renderEnabled) return;
@@ -252,8 +269,8 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
     const initialScale = resizeCanvas();
     let finishedTransition = false;
     let keyProcessor: ChromaKeyProcessor | null | undefined;
-    const scenesById = new Map(project.scenes.map((item) => [item.id, item]));
-    const outgoingScenesById = new Map((outgoingProject?.scenes ?? project.scenes).map((item) => [item.id, item]));
+    const scenesById = new Map(scenes.map((item) => [item.id, item]));
+    const outgoingScenesById = new Map((outgoingProject?.scenes ?? scenes).map((item) => [item.id, item]));
     const sceneCanvases = new Map<string, HTMLCanvasElement>();
     const entries = sourceRenderList(scene.sources);
     const mirrorId = canMirrorCapture(entries.map((entry) => entry.source), {
@@ -290,7 +307,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         context.restore();
       };
       const fromScene = transition
-        ? (outgoingScene?.id === transition.fromSceneId ? outgoingScene : (outgoingProject?.scenes ?? project.scenes).find((item) => item.id === transition.fromSceneId))
+        ? (outgoingScene?.id === transition.fromSceneId ? outgoingScene : (outgoingProject?.scenes ?? scenes).find((item) => item.id === transition.fromSceneId))
         : null;
       const progress = transition ? Math.min(1, Math.max(0, (performance.now() - transition.startedAt) / transition.durationMs)) : 1;
       if (transition && fromScene && progress < 1) {
@@ -341,6 +358,6 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       }
       sceneCanvases.clear();
     };
-  }, [baseWidth, baseHeight, outputWidth, outputHeight, frameRate, project.scenes, scene, videoElements, overlayVideoElements, imageElements, maxFrameRate, sending, renderEnabled, outgoingProject, outgoingScene, transition]);
+  }, [baseWidth, baseHeight, outputWidth, outputHeight, frameRate, scenes, scene, videoElements, overlayVideoElements, imageElements, maxFrameRate, sending, renderEnabled, outgoingProject, outgoingScene, transition]);
   return <canvas ref={setCanvas} className="composition-canvas" />;
 });

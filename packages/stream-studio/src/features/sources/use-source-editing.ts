@@ -24,7 +24,10 @@ export function useSourceEditing(params: UseSourcesParams) {
   const updateSource = (sourceId: string, update: (source: StreamSource) => StreamSource) => {
     setProjectValue((current) => ({
       ...current,
-      scenes: current.scenes.map((scene) => ({ ...scene, sources: mapSourceTreeById(scene.sources, sourceId, update) })),
+      scenes: current.scenes.map((scene) => {
+        const sources = mapSourceTreeById(scene.sources, sourceId, update);
+        return sources.every((source, index) => source === scene.sources[index]) ? scene : { ...scene, sources };
+      }),
     }));
   };
 

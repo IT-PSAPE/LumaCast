@@ -213,12 +213,23 @@ export function toRuntimeSources(sources: readonly StreamSource[], browserViewpo
   return sources.map((source) => toRuntimeSource(source, browserViewport));
 }
 
+const runtimeScenes = new WeakMap<StreamScene, { viewport: RuntimeViewport; scene: RuntimeScene }>();
+
+/** An unchanged scene keeps its runtime scene, so editing one restarts nothing that draws the others. */
+export function toRuntimeScene(scene: StreamScene, viewport: RuntimeViewport): RuntimeScene {
+  const known = runtimeScenes.get(scene);
+  if (known && known.viewport.width === viewport.width && known.viewport.height === viewport.height) return known.scene;
+  const runtimeScene = { ...scene, sources: toRuntimeSources(scene.sources, viewport) };
+  runtimeScenes.set(scene, { viewport, scene: runtimeScene });
+  return runtimeScene;
+}
+
 /** Maps every source node to its runtime ID while preserving scene references. */
 export function toRuntimeProject(project: StreamProject): RuntimeProject {
   const browserViewport = { width: project.output.baseWidth, height: project.output.baseHeight };
   return {
     ...project,
-    scenes: project.scenes.map((scene) => ({ ...scene, sources: toRuntimeSources(scene.sources, browserViewport) })),
+    scenes: project.scenes.map((scene) => toRuntimeScene(scene, browserViewport)),
   };
 }
 

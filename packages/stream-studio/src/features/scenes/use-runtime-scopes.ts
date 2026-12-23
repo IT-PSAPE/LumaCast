@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { flattenSourceNodes, getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import type { StreamProject } from '@lumacast/stream-model';
 import { isSlideSource } from '../../source/slideshow';
-import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeSource, toRuntimeSources, type RuntimeSource } from '../../source/source-runtime';
+import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeScene, toRuntimeSource, type RuntimeSource } from '../../source/source-runtime';
 import type { UseProgramResult } from './use-program';
 
 /**
@@ -24,7 +24,7 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
   const programBaseHeight = program.programProject?.output.baseHeight;
   // Encoding changes do not change source runtimes or restart the Program compositor.
   const runtimeProgramScenes = useMemo(() => programScenes && programBaseWidth !== undefined && programBaseHeight !== undefined
-    ? programScenes.map((scene) => ({ ...scene, sources: toRuntimeSources(scene.sources, { width: programBaseWidth, height: programBaseHeight }) }))
+    ? programScenes.map((scene) => toRuntimeScene(scene, { width: programBaseWidth, height: programBaseHeight }))
     : null, [programScenes, programBaseWidth, programBaseHeight]);
   const runtimeProgramProject = useMemo(() => program.programProject && runtimeProgramScenes
     ? { ...program.programProject, scenes: runtimeProgramScenes } : null, [program.programProject, runtimeProgramScenes]);
