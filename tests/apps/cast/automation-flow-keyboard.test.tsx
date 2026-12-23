@@ -35,6 +35,7 @@ vi.mock('@lumacast/ui', async () => {
 vi.mock('../../../apps/cast/renderer/features/automation', async () => ({
   ...await import('../../../apps/cast/renderer/features/automation/flow-layout'),
   useAutomation: () => ({ state: { bindings: [] } }),
+  useCueContext: () => ({}),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/screens/automation-editor/screen-context', () => ({
@@ -70,7 +71,7 @@ vi.mock('../../../apps/cast/renderer/screens/automation-editor/step-icon', () =>
   DecisionIcon: () => null, ParallelIcon: () => null, StepIcon: () => null, TriggerIcon: () => null, WaitIcon: () => null,
 }));
 vi.mock('../../../apps/cast/renderer/screens/automation-editor/use-trigger-sources', () => ({
-  useTriggerSources: () => ({ describeSource: () => '' }),
+  useTriggerSources: () => ({ describeOnCard: () => '' }),
 }));
 
 beforeEach(() => {

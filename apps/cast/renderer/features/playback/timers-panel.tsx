@@ -10,7 +10,8 @@ import { RenameField, type RenameFieldHandle } from '@renderer/components/form/r
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { useSessionLock } from '@renderer/contexts/session/session-store';
 import { filterByText } from '../../utils/filter-by-text';
-import { formatDurationInput, parseDurationSeconds } from './timer-duration-input';
+import { useDurationDraft } from '@renderer/hooks/use-duration-draft';
+import { formatDurationInput, parseDurationSeconds } from '@renderer/utils/duration-input';
 
 type TimerPatch = Partial<Omit<Timer, 'id' | 'createdAt' | 'updatedAt'>>;
 
@@ -395,40 +396,8 @@ function sortThresholds(thresholds: TimerThreshold[]): TimerThreshold[] {
   return [...thresholds].sort((a, b) => a.atSeconds - b.atSeconds);
 }
 
-// ─── Duration draft helpers ──────────────────────────────
-// A local text draft that only reaches `updateTimer` on blur/Enter, per the
-// app's field convention of not committing free-text inputs per keystroke.
-// Shared across the timer duration, elapsed start/end, and threshold fields.
-
-function useDurationDraft(seconds: number, onCommit: (next: number) => void) {
-  const [draft, setDraft] = useState(() => formatDurationInput(seconds));
-
-  useEffect(() => {
-    setDraft(formatDurationInput(seconds));
-  }, [seconds]);
-
-  function commit() {
-    const parsed = parseDurationSeconds(draft);
-    if (parsed === null) {
-      setDraft(formatDurationInput(seconds));
-      return;
-    }
-    if (parsed !== seconds) onCommit(parsed);
-    setDraft(formatDurationInput(parsed));
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      commit();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      setDraft(formatDurationInput(seconds));
-    }
-  }
-
-  return { draft, setDraft, commit, handleKeyDown };
-}
+// ─── Duration draft ──────────────────────────────────────
+// `useDurationDraft` for a time that may be left empty.
 
 function useOptionalDurationDraft(seconds: number | null, onCommit: (next: number | null) => void) {
   const [draft, setDraft] = useState(() => (seconds === null ? '' : formatDurationInput(seconds)));

@@ -3,8 +3,7 @@ import { OTHERWISE, type StepListRef } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
 import { EmptyState, Label, ListRow, type ListRowSurfaceProps } from '@lumacast/ui';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
-import { useProjectContent } from '@renderer/contexts/use-project-content';
-import { useAutomation } from '../../features/automation';
+import { useAutomation, useCueContext } from '../../features/automation';
 import type { DraftStep } from './automation-draft';
 import { useAutomationEditorScreen, type FlowSelection } from './screen-context';
 import { SortableStepRow } from './sortable-step-row';
@@ -32,8 +31,7 @@ function PlainRow({ icon, label, selected, onSelect, surfaceProps }: { icon: Rea
 
 function StepNode({ step }: { step: DraftStep }) {
   const { state: { selection, isRunning }, actions: { select } } = useAutomationEditorScreen();
-  const { overlays, stages, mediaAssets, automations } = useProjectContent();
-  const label = describeStep(step, { overlays, stages, mediaAssets, automations });
+  const label = describeStep(step, useCueContext());
   const selectStep = () => { select({ kind: 'step', stepId: step.id }); };
 
   let inside: ReactNode = null;

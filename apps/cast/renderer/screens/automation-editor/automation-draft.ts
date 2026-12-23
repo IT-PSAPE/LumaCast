@@ -3,6 +3,7 @@
 // never reaches a cue that another automation shares.
 import {
   cueIdsInSteps,
+  isSourceTarget,
   mapSteps,
   type AutomationStep,
   type Cue,
@@ -13,6 +14,9 @@ import {
   type DecisionPath,
   type LifecycleAction,
   type LifecycleTarget,
+  type StreamOutput,
+  type StreamSceneTarget,
+  type StreamSourceTarget,
   type TimeCondition,
 } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
@@ -88,6 +92,22 @@ export function hasCompletePayload(kind: CueKind, payload: CuePayload): boolean 
       return filled((payload as { stageId?: Id }).stageId);
     case 'layer.clear':
       return filled((payload as { layer?: string }).layer);
+    case 'slide.show':
+      return filled((payload as { slideId?: Id }).slideId);
+    case 'timer.start':
+    case 'timer.pause':
+    case 'timer.reset':
+      return filled((payload as { timerId?: Id }).timerId);
+    case 'scene.show':
+      return filled((payload as Partial<StreamSceneTarget>).sceneId) && filled((payload as Partial<StreamSceneTarget>).name);
+    case 'source.show':
+    case 'source.hide':
+    case 'source.mute':
+    case 'source.unmute':
+      return isSourceTarget(payload as Partial<StreamSourceTarget>);
+    case 'output.start':
+    case 'output.stop':
+      return filled((payload as { output?: StreamOutput }).output);
     case 'flow.lifecycle': {
       const { action, target } = payload as { action?: LifecycleAction; target?: LifecycleTarget };
       return (action === 'cancel' || action === 'revert') && filled(target);

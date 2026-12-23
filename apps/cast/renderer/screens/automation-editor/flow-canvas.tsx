@@ -12,7 +12,6 @@ import {
 } from '@lumacast/automation';
 import { EmptyState, Plus, PointContextMenu, Popover, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
-import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { SessionLockLine } from '@renderer/features/session';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import {
@@ -24,6 +23,7 @@ import {
   layoutFlow,
   linePath,
   useAutomation,
+  useCueContext,
   type FlowNode,
 } from '../../features/automation';
 import { AddStepMenu, addStepEntries } from './add-step-menu';
@@ -297,8 +297,8 @@ interface FlowPartProps {
 
 function FlowPart({ node, automationBindings, button }: FlowPartProps) {
   const { state: { steps, run } } = useAutomationEditorScreen();
-  const content = useProjectContent();
-  const { describeSource } = useTriggerSources();
+  const context = useCueContext();
+  const { describeOnCard } = useTriggerSources();
   const step = node.stepId ? findStep(steps, node.stepId) : null;
 
   if (node.kind === 'trigger') {
@@ -311,7 +311,7 @@ function FlowPart({ node, automationBindings, button }: FlowPartProps) {
           kind="trigger"
           icon={<TriggerIcon />}
           action={first ? whenText(first.triggerType) : 'Starts when'}
-          target={first ? `${describeSource(first)}${more}` : 'Choose a trigger'}
+          target={first ? `${describeOnCard(first)}${more}` : 'Choose a trigger'}
         />
       </div>
     );
@@ -319,7 +319,7 @@ function FlowPart({ node, automationBindings, button }: FlowPartProps) {
   if (!step) return null;
 
   if (step.kind === 'cue') {
-    const { action, target, needsTarget } = describeCueLines({ kind: step.cueKind, payload: step.payload }, content);
+    const { action, target, needsTarget } = describeCueLines({ kind: step.cueKind, payload: step.payload }, context);
     const result = run?.steps[step.id];
     return (
       <div className="absolute -translate-x-1/2" style={{ left: node.x, top: node.y, width: FLOW_CARD_WIDTH }}>
