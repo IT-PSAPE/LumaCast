@@ -9,7 +9,7 @@ import { useSourceSelection } from '../../../packages/stream-studio/src/features
 import { useStagePointer } from '../../../packages/stream-studio/src/features/sources/use-stage-pointer';
 import type { UseSourcesParams } from '../../../packages/stream-studio/src/features/sources/types';
 import type { SourceBounds } from '../../../packages/stream-studio/src/source/source-transform';
-import { SceneHistory, sceneEditorState, type SceneHistoryOptions } from '../../../packages/stream-studio/src/shared/scene-history';
+import { SceneHistory, sceneEditorState, sceneHistoryChange, type SceneHistoryOptions } from '../../../packages/stream-studio/src/shared/scene-history';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
 const output = createDefaultProject().output;
@@ -26,48 +26,50 @@ let canvasEdit: CanvasEdit | null;
 let marquee: SourceBounds | null;
 let editText: { change: (text: string) => void; cancel: () => void; end: () => void };
 let setActionError: ReturnType<typeof vi.fn>;
+let pictures: Map<string, HTMLImageElement>;
+let change: (update: (value: StreamProject) => StreamProject) => void;
 
-const source = (id = 'a') => flattenSourceNodes(project.scenes[0]!.sources).find((item) => item.id === id)!;
+const source = (id = 'a') => flattenSourceNodes(project.scenes.flatMap((scene) => scene.sources)).find((item) => item.id === id)!;
 const undoSteps = () => {
   let steps = 0;
   while (history.undo(sceneEditorState(project))) steps += 1;
   return steps;
 };
 
-function Stage({ initial, platform }: { initial: StreamProject; platform: StreamPlatform }) {
+function Stage({ initial, platform, shown = true }: { initial: StreamProject; platform: StreamPlatform; shown?: boolean }) {
   const [current, setCurrent] = useState(initial);
   const projectRef = useRef(initial);
   const recorded = useMemo(() => new SceneHistory(), []);
   const setProjectValue = (update: (value: StreamProject) => StreamProject, options?: SceneHistoryOptions) => {
     const next = update(projectRef.current);
     if (next === projectRef.current) return;
-    recorded.record(sceneEditorState(projectRef.current), options?.historyLabel ?? '', options?.historyGroup, options?.historyReverted);
+    const before = sceneEditorState(projectRef.current);
+    if (sceneHistoryChange(before, sceneEditorState(next))) recorded.record(before, options?.historyLabel ?? '', options?.historyGroup, options?.historyReverted);
     projectRef.current = next;
     setCurrent(next);
   };
-  const picture = document.createElement('img');
-  Object.defineProperty(picture, 'naturalWidth', { value: 800 });
-  Object.defineProperty(picture, 'naturalHeight', { value: 400 });
+  const scene = current.scenes.find((item) => item.id === current.activeSceneId)!;
   const params = {
-    api: { platform }, project: current, projectRef, activeScene: current.scenes[0]!, workspaceKey: 'test', setProjectValue, setActionError,
-    videoElements: { current: new Map() }, imageElements: { current: new Map([['picture', picture]]) }, runtimes: { current: new Map() },
+    api: { platform }, project: current, projectRef, activeScene: scene, workspaceKey: 'test', setProjectValue, setActionError,
+    videoElements: { current: new Map() }, imageElements: { current: pictures }, runtimes: { current: new Map() },
   } as unknown as UseSourcesParams;
-  const selection = useSourceSelection(current.scenes[0]!);
+  const selection = useSourceSelection(scene);
   const arrangement = useSourceArrangement(params, selection, vi.fn());
   const editing = useCanvasEdit(params, selection);
   const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies, editing);
   project = current;
   history = recorded;
   selected = selection.selectedSourceIds;
+  change = setProjectValue;
   copyOffset = pointer.copyOffset;
   canvasEdit = editing.canvasEdit;
   marquee = pointer.marquee;
   editText = { change: editing.editSourceText, cancel: editing.cancelSourceText, end: editing.endCanvasEdit };
-  return <div data-testid="stage" onPointerDown={(event) => pointer.handleStagePointerDown(event, current.scenes[0]!)}
+  return shown && <div data-testid="stage" onPointerDown={(event) => pointer.handleStagePointerDown(event, scene)}
     onPointerMove={pointer.handleStagePointerMove} onPointerUp={pointer.handleStagePointerUp}
     onPointerCancel={pointer.handleStagePointerUp} onLostPointerCapture={pointer.handleStagePointerUp}
-    onDoubleClick={(event) => pointer.handleStageDoubleClick(event, current.scenes[0]!)}
-    onContextMenu={(event) => pointer.handleStageContextMenu(event, current.scenes[0]!)}>
+    onDoubleClick={(event) => pointer.handleStageDoubleClick(event, scene)}
+    onContextMenu={(event) => pointer.handleStageContextMenu(event, scene)}>
     {['nw', 'n', 'e', 'se', 's'].map((handle) => <span key={handle} data-testid={handle} data-resize-handle={handle} />)}
     <span data-testid="rotate" data-rotate-handle="top" />
   </div>;
@@ -87,8 +89,15 @@ const keyUp = (key: string, keys: Keys = {}) => fireEvent.keyUp(document.body, {
 
 function setup(sources: StreamSource[], platform: StreamPlatform = 'linux') {
   const base = createDefaultProject();
-  render(<Stage platform={platform} initial={{ ...base, studioMode: true, scenes: [{ ...base.scenes[0]!, sources }] }} />);
+  const scene = { ...base.scenes[0]!, sources };
+  const initial = { ...base, studioMode: true, activeSceneId: scene.id, scenes: [scene, { ...scene, id: 'other', name: 'Other', sources: [] }] };
+  const { rerender } = render(<Stage platform={platform} initial={initial} />);
+  return { show: (shown: boolean) => rerender(<Stage platform={platform} initial={initial} shown={shown} />) };
 }
+const changeSource = (id: string, value: Partial<StreamSource>) => act(() => change((current) => ({
+  ...current, scenes: current.scenes.map((scene) => ({ ...scene, sources: scene.sources.map((item) => item.id === id ? { ...item, ...value } : item) })),
+})));
+const openScene = (activeSceneId: string) => act(() => change((current) => ({ ...current, activeSceneId })));
 /** Selects `a` with a plain click. */
 async function setupSelected(sources: StreamSource[], platform?: StreamPlatform) {
   setup(sources, platform);
@@ -98,6 +107,10 @@ async function setupSelected(sources: StreamSource[], platform?: StreamPlatform)
 
 beforeEach(() => {
   setActionError = vi.fn();
+  const picture = document.createElement('img');
+  Object.defineProperty(picture, 'naturalWidth', { value: 800 });
+  Object.defineProperty(picture, 'naturalHeight', { value: 400 });
+  pictures = new Map([['picture', picture]]);
   HTMLElement.prototype.setPointerCapture = vi.fn();
   HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
   // One window pixel is one canvas pixel.
@@ -462,4 +475,128 @@ it('selects what a right click lands on, and keeps a selection it lands in', asy
   expect(selected).toEqual(['b', 'a']);
   rightClick(20);
   expect(selected).toEqual(['b', 'a']);
+});
+
+it('keeps the selection when the menu key opens the menu, which reports the middle of the canvas', async () => {
+  await setupSelected([color('a'), color('middle', { x: 800, y: 440 })]);
+  fireEvent.contextMenu(screen.getByTestId('stage'), { clientX: 960, clientY: 540, button: -1 });
+  expect(selected).toEqual(['a']);
+});
+
+it('lets go of a drag when its canvas is taken away', async () => {
+  const { show } = setup([color('a')]);
+  press(120, 220);
+  move(190, 251);
+  show(false);
+  const dropped = source().transform;
+  expect(dropped).toMatchObject({ x: 170, y: 231 });
+  const onKey = vi.fn();
+  window.addEventListener('keydown', onKey);
+  keyDown('Control', { ctrlKey: true });
+  keyDown('Escape');
+  window.removeEventListener('keydown', onKey);
+  expect(onKey).toHaveBeenCalledTimes(2);
+  show(true);
+  move(900, 700);
+  expect(source().transform).toEqual(dropped);
+});
+
+it('lets go of a drag when the release is lost along with the canvas', () => {
+  const { show } = setup([color('a')]);
+  press(120, 220);
+  move(190, 251);
+  show(false);
+  fireEvent(document, new Event('lostpointercapture'));
+  show(true);
+  move(900, 700);
+  expect(source().transform).toMatchObject({ x: 170, y: 231 });
+});
+
+it('ends a drag when another scene comes up, and drops no copy into it', async () => {
+  setup([color('a')]);
+  press(120, 220);
+  move(190, 251);
+  openScene('other');
+  move(900, 700);
+  await release();
+  expect(source().transform).toMatchObject({ x: 170, y: 231 });
+  openScene(project.scenes[0]!.id);
+  press(200, 260, { ctrlKey: true });
+  move(400, 300, { ctrlKey: true });
+  expect(copyOffset).not.toBeNull();
+  openScene('other');
+  await release({ ctrlKey: true });
+  expect(copyOffset).toBeNull();
+  expect(project.scenes.map((scene) => scene.sources.length)).toEqual([1, 0]);
+});
+
+it('stretches a turned source in a shared box along the side it shows', async () => {
+  // Turned by a quarter, `a` covers 200..400 by 100..500.
+  await setupSelected([color('a', { rotation: 90 }), color('b', { x: 600, y: 100, width: 200, height: 400 })]);
+  press(300, 300);
+  await release();
+  press(700, 300, { ctrlKey: true });
+  await release({ ctrlKey: true });
+  press(800, 300, {}, 'e');
+  move(1400, 300, { altKey: true });
+  // Alt resizes from the center, so the box grows from 600 to 1800 wide around 500.
+  expect(source('a').transform).toMatchObject({ width: 400, height: 600, rotation: 90 });
+  expect(source('b').transform).toMatchObject({ width: 600, height: 400 });
+  const { x, y, width, height } = source('a').transform;
+  expect([x + width / 2, y + height / 2]).toEqual([-100, 300]);
+});
+
+it('leaves nothing to undo when a resize or a crop ends where it began', async () => {
+  await setupSelected([createSource('image', output, 'Picture', { id: 'picture', transform: { x: 0, y: 0, width: output.baseWidth, height: output.baseHeight, rotation: 0 } })]);
+  const before = source('picture');
+  for (const keys of [{}, { ctrlKey: true }]) {
+    press(output.baseWidth, 540, keys, 'e');
+    move(1700, 540, keys);
+    expect(source('picture').transform.width).toBeLessThan(1701);
+    // Close enough to snap back to the edge.
+    move(output.baseWidth - 3, 540, keys);
+    await release(keys);
+    expect(source('picture')).toEqual({ ...before, crop: source('picture').crop });
+    expect(history.canUndo).toBe(false);
+  }
+});
+
+it('leaves the crop of one picture alone on a double-click on a handle around several sources', async () => {
+  const picture = createSource('image', output, 'Picture', { id: 'picture', transform: { ...box, rotation: 0 }, crop: { left: 100, top: 0, right: 0, bottom: 0 } });
+  await setupSelected([picture, color('b', { x: 700 })]);
+  press(720, 220, { ctrlKey: true });
+  await release({ ctrlKey: true });
+  press(120, 220);
+  await release();
+  expect(selected).toHaveLength(2);
+  press(1100, 300, { ctrlKey: true }, 'e');
+  await release({ ctrlKey: true });
+  fireEvent.doubleClick(screen.getByTestId('e'), { ctrlKey: true });
+  expect(source('picture')).toMatchObject({ transform: box, crop: { left: 100 } });
+});
+
+it('does not open text or a crop again when its source is shown or unlocked', () => {
+  setup([createSource('image', output, 'Picture', { id: 'picture', transform: { ...box, rotation: 0 } }), createSource('text', output, 'Title', { id: 'text', text: 'Welcome', transform: { ...box, x: 700, rotation: 0 } })]);
+  const open = (x: number) => fireEvent.doubleClick(screen.getByTestId('stage'), { clientX: x, clientY: 220 });
+  open(720);
+  expect(canvasEdit?.kind).toBe('text');
+  changeSource('text', { visible: false });
+  changeSource('text', { visible: true });
+  expect(canvasEdit).toBeNull();
+  open(120);
+  expect(canvasEdit?.kind).toBe('crop');
+  changeSource('picture', { locked: true });
+  changeSource('picture', { locked: false });
+  expect(canvasEdit).toBeNull();
+});
+
+it('keeps cropping for the whole drag when the picture goes away', () => {
+  setup([createSource('image', output, 'Picture', { id: 'picture', transform: { ...box, rotation: 0 } })]);
+  fireEvent.doubleClick(screen.getByTestId('stage'), { clientX: 120, clientY: 220 });
+  press(500, 300, {}, 'e');
+  move(440, 300);
+  pictures.delete('picture');
+  move(430, 300);
+  move(400, 300);
+  expect(source('picture')).toMatchObject({ transform: { width: 300, height: 200 }, crop: { right: 200 } });
 });

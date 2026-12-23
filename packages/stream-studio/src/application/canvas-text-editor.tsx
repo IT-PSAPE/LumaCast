@@ -21,6 +21,8 @@ export interface CanvasTextEditorProps {
  */
 export function CanvasTextEditor({ source, style, scale, isDarwin, onChange, onCancel, onDone }: CanvasTextEditorProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** The Enter that opened the text may still be held, and everything is selected. */
+  const isOpeningKeyHeld = useRef(true);
   const textStyle = source.textStyle;
   useLayoutEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -47,6 +49,8 @@ export function CanvasTextEditor({ source, style, scale, isDarwin, onChange, onC
         onBlur={onDone}
         onKeyDown={(event) => {
           event.stopPropagation();
+          if (!event.repeat) isOpeningKeyHeld.current = false;
+          if (isOpeningKeyHeld.current) { event.preventDefault(); return; }
           if (event.nativeEvent.isComposing) return;
           if (event.key === 'Escape') onCancel();
           else if (event.key !== 'Enter' || !(isDarwin ? event.metaKey : event.ctrlKey)) return;

@@ -201,7 +201,10 @@ function recomputeGroupTransform(previous: SourceTransform, children: readonly S
   return bounds ? { ...bounds, ...(previous.rotation === undefined ? {} : { rotation: normalizeSourceRotation(previous.rotation) }) } : previous;
 }
 
-/** Scales and moves a group's leaf sources from one scene-space bound to another. */
+/**
+ * Scales and moves a group's leaf sources from one scene-space bound to another. A source turned within that bound is
+ * scaled along its own sides, by how far the change stretches them, as no source can be slanted.
+ */
 export function transformGroupChildren(
   children: readonly StreamSource[],
   from: SourceTransform,
@@ -209,13 +212,21 @@ export function transformGroupChildren(
 ): StreamSource[] {
   const scaleX = to.width / Math.max(1, from.width);
   const scaleY = to.height / Math.max(1, from.height);
-  const transformChild = (transform: SourceTransform): SourceTransform => ({
-    x: Math.max(-32768, Math.min(32768, Math.round(to.x + (transform.x - from.x) * scaleX))),
-    y: Math.max(-32768, Math.min(32768, Math.round(to.y + (transform.y - from.y) * scaleY))),
-    width: Math.max(1, Math.min(32768, Math.round(transform.width * scaleX))),
-    height: Math.max(1, Math.min(32768, Math.round(transform.height * scaleY))),
-    ...(transform.rotation === undefined ? {} : { rotation: transform.rotation }),
-  });
+  const transformChild = (transform: SourceTransform): SourceTransform => {
+    const turn = normalizeSourceRotation((transform.rotation ?? 0) - (from.rotation ?? 0)) * Math.PI / 180;
+    const upright = turn === 0 || scaleX === scaleY;
+    const width = transform.width * (upright ? scaleX : Math.hypot(scaleX * Math.cos(turn), scaleY * Math.sin(turn)));
+    const height = transform.height * (upright ? scaleY : Math.hypot(scaleX * Math.sin(turn), scaleY * Math.cos(turn)));
+    const left = to.x + (transform.x - from.x) * scaleX + (transform.width * scaleX - width) / 2;
+    const top = to.y + (transform.y - from.y) * scaleY + (transform.height * scaleY - height) / 2;
+    return {
+      x: Math.max(-32768, Math.min(32768, Math.round(left))),
+      y: Math.max(-32768, Math.min(32768, Math.round(top))),
+      width: Math.max(1, Math.min(32768, Math.round(width))),
+      height: Math.max(1, Math.min(32768, Math.round(height))),
+      ...(transform.rotation === undefined ? {} : { rotation: transform.rotation }),
+    };
+  };
   const rotationDelta = normalizeSourceRotation((to.rotation ?? 0) - (from.rotation ?? 0));
   const rotateTransform = (transform: SourceTransform): SourceTransform => {
     if (rotationDelta === 0) return transform;

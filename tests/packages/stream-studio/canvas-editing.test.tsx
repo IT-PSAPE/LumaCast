@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject } from '@lumacast/stream-model';
 import { buildCanvasMenuEntries } from '../../../packages/stream-studio/src/application/canvas-menu';
 import { CanvasTextEditor } from '../../../packages/stream-studio/src/application/canvas-text-editor';
+import { useOperatorLock } from '../../../packages/stream-studio/src/application/operator-lock';
 import { SelectionFrames, type SelectionHandles } from '../../../packages/stream-studio/src/application/selection-frames';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
@@ -61,6 +62,28 @@ it('types into text over the canvas, keeps its keys to itself and hands the focu
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(onCancel).toHaveBeenCalledOnce();
   expect(onStage).not.toHaveBeenCalled();
+});
+
+it('ignores the Enter that opened the text for as long as it is held', () => {
+  render(<CanvasTextEditor source={{ ...source('text', 'title'), text: 'Welcome' }} style={{}} scale={1} isDarwin={false} onChange={vi.fn()} onCancel={vi.fn()} onDone={vi.fn()} />);
+  const input = screen.getByRole('textbox');
+  // `fireEvent` returns false when the key would do nothing.
+  expect(fireEvent.keyDown(input, { key: 'Enter', repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: 'Enter', repeat: true })).toBe(true);
+});
+
+it('tells an operator who holds the controls on a drag over Program, not on passing over it', () => {
+  const setActionError = vi.fn();
+  const { result } = renderHook(() => useOperatorLock({ reason: 'Ana runs Stream', setProjectValue: vi.fn(), setActionError }));
+  const features = { sources: { handleStagePointerMove: vi.fn() } } as unknown as Parameters<typeof result.current.protect>[0];
+  const { sources } = result.current.protect(features, false);
+  const move = (buttons: number) => sources.handleStagePointerMove({ buttons } as Parameters<typeof sources.handleStagePointerMove>[0]);
+  move(0);
+  expect(setActionError).not.toHaveBeenCalled();
+  move(1);
+  expect(setActionError).toHaveBeenCalledExactlyOnceWith('Ana runs Stream');
+  expect(features.sources.handleStagePointerMove).not.toHaveBeenCalled();
 });
 
 it('offers only what the selection allows in the right-click menu', () => {

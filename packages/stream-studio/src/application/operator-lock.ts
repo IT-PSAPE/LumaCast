@@ -46,7 +46,7 @@ const CAPTURE_ACTIONS = ['switchInputDevice', 'updateCameraAudioSettings', 'upda
 const ON_AIR_SCENE_ACTIONS = ['deleteScenes', 'deleteActiveScene'] as const;
 const ON_AIR_SOURCE_ACTIONS = [
   'removeSelectedSource', 'cutSelectedSource', 'pasteSource', 'duplicateSelectedSource', 'deleteLibrarySource',
-  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'reuseSource', 'handleStagePointerMove', 'handleStageDoubleClick', 'editSelectedSource',
+  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'reuseSource', 'handleStageDoubleClick', 'editSelectedSource',
 ] as const;
 const ON_AIR_CAPTURE_ACTIONS = [
   'openCapturePicker', 'openApplicationAudioPicker', 'openInputDevicePicker', 'addSystemAudioCapture', 'addDesktopCapture', 'chooseInputDevice',
@@ -125,6 +125,7 @@ export function useOperatorLock({ reason, setProjectValue, setActionError }: {
           sources.handleStagePointerDown(event, scene);
           sources.handleStagePointerUp(event);
         },
+        handleStagePointerMove: (event) => { if (event.buttons & 1) refuse(); },
       },
       ndi: {
         ...ndi,

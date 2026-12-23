@@ -41,6 +41,8 @@ export interface SourceCanvasDrag {
   rotateSide: RotateHandleSide;
   /** Null when the source's picture cannot be cropped. */
   cropSize: { width: number; height: number } | null;
+  /** Crop mode was on at the press, so the handles crop without a key. */
+  cropMode: boolean;
   /** Identifies the step in the project now; null while that is still the origin. */
   applied: string | null;
   /** Where a dragged copy would land, relative to its original. */

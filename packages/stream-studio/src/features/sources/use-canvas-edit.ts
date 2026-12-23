@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { flattenSourceNodes, mapSourceTreeById, type StreamSource } from '@lumacast/stream-model';
 import { isSourceTransformableInTree } from '../../source/source-selection';
 import type { SourceSize } from '../../source/source-transform';
@@ -34,6 +34,12 @@ export function useCanvasEdit(params: UseSourcesParams, selection: SourceSelecti
     return picture && pictureSize ? { kind: 'crop', source, picture, pictureSize } : null;
   };
 
+  const canvasEdit = readEdit();
+
+  // Showing, unlocking or selecting the source again must not open it again.
+  const ended = open !== null && canvasEdit === null;
+  useEffect(() => { if (ended) setOpen(null); }, [ended]);
+
   const beginCanvasEdit = (source: StreamSource) => {
     const kind = source.kind === 'text' ? 'text'
       : cropDimensionsForSource(source, videoElements.current, imageElements.current) ? 'crop' : null;
@@ -55,7 +61,7 @@ export function useCanvasEdit(params: UseSourcesParams, selection: SourceSelecti
   const endCanvasEdit = () => setOpen(null);
 
   return {
-    canvasEdit: readEdit(),
+    canvasEdit,
     beginCanvasEdit,
     endCanvasEdit,
     /** Opens the selected source when it holds text or a picture. */
