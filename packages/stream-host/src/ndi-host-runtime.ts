@@ -12,6 +12,8 @@ const MAX_RECEIVE_WAIT_MS = 0;
 const ACTIVE_POLL_MS = 3;
 const IDLE_POLL_MS = 16;
 const IDLE_AFTER_MS = 1_000;
+/** What the addon reports when a sender goes away. The receiver reconnects by itself when it returns. */
+const CONNECTION_LOST = 'NDI receiver lost its connection to the source.';
 const MAX_RENDER_AUDIO_CHANNELS = 16;
 const MAX_RENDER_AUDIO_SAMPLES_PER_CHANNEL = 192_000;
 const MAX_RENDER_AUDIO_SAMPLE_RATE = 192_000;
@@ -122,7 +124,10 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
     port.start();
     try {
       while (active()) {
-        const frame = await getNative().receiveFrame(id, MAX_RECEIVE_WAIT_MS);
+        const frame = await getNative().receiveFrame(id, MAX_RECEIVE_WAIT_MS).catch((error: unknown) => {
+          if (error instanceof Error && error.message === CONNECTION_LOST) return null;
+          throw error;
+        });
         if (!active()) return;
         if (!frame) {
           const idle = performance.now() - lastFrameAt > IDLE_AFTER_MS;

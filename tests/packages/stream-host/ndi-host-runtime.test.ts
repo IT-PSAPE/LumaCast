@@ -52,6 +52,15 @@ describe('Stream NDI host', () => {
     expect(native.receiveFrame.mock.calls.length).toBe(reads);
   });
 
+  it('keeps listening after the sender drops out, so its picture returns by itself', async () => {
+    const native = receiver([videoFrame(1), new Error('NDI receiver lost its connection to the source.'), videoFrame(2)]);
+    const host = createNdiHostRuntime(() => native as unknown as NdiNativeApi);
+    const port = mediaPort();
+    await host.handle(startReceive, port);
+    await vi.waitFor(() => expect(port.postMessage.mock.calls.map(([message]) => message.frame?.id)).toEqual([1, 2]));
+    await host.handle({ requestId: '2', type: 'stopReceive', receiverId: 'native' });
+  });
+
   it('stops reading when the window goes away without stopping the session', async () => {
     const native = receiver([]);
     const host = createNdiHostRuntime(() => native as unknown as NdiNativeApi);

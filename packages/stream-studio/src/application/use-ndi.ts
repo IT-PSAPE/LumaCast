@@ -132,7 +132,8 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           const pendingTeardowns = [...receiverTeardowns.current];
           if (pendingTeardowns.length > 0) await Promise.all(pendingTeardowns);
           if (session.cancelled) return;
-          session.creation = api.startReceive({ name: source.ndiSourceName!, urlAddress: source.ndiUrlAddress }, source.captureAudioEnabled !== false);
+          // A sender gets a new address each time it starts, so the saved one can be out of date. NDI finds the name.
+          session.creation = api.startReceive({ name: source.ndiSourceName! }, source.captureAudioEnabled !== false);
           const id = await session.creation;
           session.id = id;
           if (session.cancelled) { await session.close(); return; }

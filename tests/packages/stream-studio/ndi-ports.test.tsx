@@ -21,7 +21,7 @@ let port: FakePort;
 beforeEach(() => { port = new FakePort(); test.port = port; test.track.stream = { getTracks: () => [] }; });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-const source = { id: 'ndi', kind: 'ndi', ndiSourceName: 'Camera', captureAudioEnabled: false } as unknown as StreamSource;
+const source = { id: 'ndi', kind: 'ndi', ndiSourceName: 'Camera', ndiUrlAddress: '192.168.1.20:5961', captureAudioEnabled: false } as unknown as StreamSource;
 const sources = [source];
 const activeIds = new Set(['ndi']);
 function receive() {
@@ -35,6 +35,8 @@ function receive() {
 it('acknowledges each picture, shows signal loss and recovers', async () => {
   const { api, hook } = receive();
   await waitFor(() => expect(port.onmessage).toBeTruthy());
+  // By name only: the address saved with the source changes when the sender restarts.
+  expect(api.startReceive).toHaveBeenCalledExactlyOnceWith({ name: 'Camera' }, false);
   const frame = { kind: 'video', width: 1, height: 1, stride: 4, data: new Uint8Array(4) };
   act(() => port.onmessage!({ data: { type: 'frame', frame } }));
   expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'video-received' });
