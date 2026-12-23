@@ -8,6 +8,11 @@ export const RECOVERY_CHANNELS = {
   reloadRenderer: 'cast:recovery:reload-renderer',
 } as const;
 
+export const PROJECT_CHANNELS = {
+  /** The whole open project as JSON text, which crosses into the page in one piece. */
+  readText: 'cast:project:read-text',
+} as const;
+
 export const PATH_GRANT_CHANNELS = {
   grantDroppedPath: 'cast:path-grants:dropped',
 } as const;

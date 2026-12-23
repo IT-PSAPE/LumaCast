@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SESSION_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type MainApi, type NdiFrameTelemetry, type NdiOutputName, type PersistenceProgress, type RpcSurface } from '@lumacast/protocol';
 import { createStreamApi, type StreamShortcutProfile } from '@lumacast/stream-model';
-import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
+import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, PROJECT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 
 // Every request/response operation is forwarded by name to its `IPC` channel; `IPC` stays the explicit allow-list,
@@ -118,6 +118,12 @@ const recoveryApi = {
   reloadRenderer: () => ipcRenderer.send(RECOVERY_CHANNELS.reloadRenderer),
 };
 
+// `getSnapshot` answers with objects, which contextBridge copies into the page property by property. For a large
+// library that takes longer than the read itself, and text is copied whole.
+const projectApi = {
+  getSnapshotText: () => ipcRenderer.invoke(PROJECT_CHANNELS.readText) as Promise<string>,
+};
+
 // The stream runtime lives in main and costs nothing until this is called; the renderer awaits it before using
 // `window.streamApi`, whose handlers it registers.
 const streamRuntimeApi = {
@@ -140,7 +146,7 @@ const outputShortcutsApi = {
   setShortcutCapture: (active: boolean) => ipcRenderer.invoke(OUTPUT_SHORTCUT_CHANNELS.capture, active) as Promise<void>,
 };
 
-contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi, ...outputShortcutsApi });
+contextBridge.exposeInMainWorld('castApi', { ...api, ...projectApi, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi, ...outputShortcutsApi });
 // The studio's API, built from the same channels LumaStream's preload uses. Until the runtime starts, main answers
 // none of them.
 contextBridge.exposeInMainWorld('streamApi', createStreamApi({

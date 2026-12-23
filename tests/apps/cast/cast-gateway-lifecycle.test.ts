@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  castApi, errorMessage, getCastApi, guarded, hasCastApi, optimistic, reportCastError, setCastErrorReporter,
+  castApi, errorMessage, getCastApi, guarded, hasCastApi, optimistic, readProject, reportCastError, setCastErrorReporter,
 } from '../../../apps/cast/renderer/runtime/cast-gateway';
 
 afterEach(() => {
@@ -27,6 +27,15 @@ describe('Cast gateway', () => {
     expect(hasCastApi()).toBe(false);
     expect(castApi.getSnapshot).toBeUndefined();
     expect('getSnapshot' in castApi).toBe(false);
+  });
+
+  it('reads the project as text where the bridge offers it', async () => {
+    const getSnapshot = vi.fn(async () => ({ slides: ['objects'] }));
+    vi.stubGlobal('castApi', { getSnapshot });
+    await expect(readProject()).resolves.toEqual({ slides: ['objects'] });
+    vi.stubGlobal('castApi', { getSnapshot, getSnapshotText: async () => '{"slides":["text"]}' });
+    await expect(readProject()).resolves.toEqual({ slides: ['text'] });
+    expect(getSnapshot).toHaveBeenCalledOnce();
   });
 
   it('reports failures once to the current reporter and leaves newer registrations intact', async () => {

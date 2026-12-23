@@ -21,6 +21,7 @@ import { NdiServiceProxy } from './ndi/ndi-service-proxy';
 import { NoopNdiService, NdiConfigStore, type NdiServiceLike } from '@lumacast/engine';
 import { resolveAppIdentity } from './app-identity';
 import { PersistenceServiceProxy } from './persistence/persistence-service-proxy';
+import { readAhead } from './persistence/read-ahead';
 import { startPersistenceShell } from './persistence/start-persistence-shell';
 import { forkPersistenceHost } from './persistence/utility-process-transport';
 import { describeLibraryFailure } from './persistence/library-failure';
@@ -521,7 +522,7 @@ app.whenReady().then(() => {
       return service;
     },
     registerHandlers: (service) => registerIpcHandlers(
-      service,
+      readAhead(service),
       ndiService!,
       () => mainWindow,
       {

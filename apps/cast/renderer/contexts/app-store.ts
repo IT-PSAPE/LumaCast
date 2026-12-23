@@ -15,7 +15,7 @@ import {
 } from '@lumacast/protocol';
 import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState, PersistenceProgress } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, readProject } from '@renderer/runtime/cast-gateway';
 import { markErrorShown, readableError } from '@renderer/runtime/readable-error';
 import { rebaseMediaRows } from './media-library-adoption';
 import {
@@ -508,7 +508,7 @@ const finishProjectRead = (read: ProjectRead, loaded: AppSnapshot) => read.patch
 async function rereadProject(set: SetState): Promise<void> {
   const read = startProjectRead();
   try {
-    snapshotMirror = finishProjectRead(read, await castApi.getSnapshot());
+    snapshotMirror = finishProjectRead(read, await readProject());
     ownProjectRead();
     set({ snapshot: snapshotMirror, project, snapshotLoadError: null, ...historyState() });
   } catch (error) {
@@ -1028,7 +1028,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     const read = startProjectRead();
     try {
       const loaded = await Promise.race<AppSnapshot>([
-        castApi.getSnapshot(),
+        readProject(),
         inactivity,
       ]);
       await enqueueStoreWork(async () => {

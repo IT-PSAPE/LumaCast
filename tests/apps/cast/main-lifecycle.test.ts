@@ -163,6 +163,10 @@ async function start(options: {
   if (!options.failStartup) {
     expect(register).toHaveBeenCalledOnce();
     receive({ type: 'ready' });
+    // The project is read before the window asks for it.
+    const early = transport.postMessage.mock.lastCall![0];
+    if (early.type !== 'call' || early.method !== 'getSnapshot') throw new Error('Expected the project to be read at once');
+    receive({ type: 'result', requestId: early.requestId, result: {} });
   }
   const [repository, service, getWindow, ipc] = register.mock.calls[0] ?? [];
   return {

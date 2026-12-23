@@ -14,7 +14,7 @@
  *  - an optimistic-update helper (`optimistic`) that applies local state first
  *    and rolls it back if the main-process call fails.
  */
-import type { MainApi } from '@lumacast/protocol';
+import type { AppSnapshot, MainApi } from '@lumacast/protocol';
 import type { StreamShortcutProfile } from '@lumacast/stream-model';
 import { wasErrorShown } from './readable-error';
 
@@ -35,6 +35,11 @@ export interface CastRecoveryApi {
   takeRecoveryInfo: () => Promise<RecoveryInfo>;
   /** Reloads the window through main recovery so the last live slide is restored. */
   reloadRenderer: () => void;
+}
+
+export interface CastProjectApi {
+  /** `getSnapshot` as JSON text. Read it with `readProject`. */
+  getSnapshotText: () => Promise<string>;
 }
 
 /** The stream runtime lives in main and costs nothing until a renderer asks for it. */
@@ -65,7 +70,7 @@ export interface CastOutputShortcutsApi {
   setShortcutCapture: (active: boolean) => Promise<void>;
 }
 
-export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi> & Partial<CastOutputDisplaysApi> & Partial<CastOutputShortcutsApi>;
+export type CastApi = MainApi & Partial<CastProjectApi> & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi> & Partial<CastOutputDisplaysApi> & Partial<CastOutputShortcutsApi>;
 
 /** The live bridge, or `undefined` outside Electron (browser preview, tests). */
 export function getCastApi(): CastApi | undefined {
@@ -87,6 +92,12 @@ export const castApi: CastApi = new Proxy({} as CastApi, {
     return api ? Reflect.has(api, property) : false;
   },
 });
+
+/** Reads the whole open project. As text where the bridge offers it, because it copies objects slowly. */
+export async function readProject(): Promise<AppSnapshot> {
+  if (!castApi.getSnapshotText) return castApi.getSnapshot();
+  return JSON.parse(await castApi.getSnapshotText()) as AppSnapshot;
+}
 
 export interface CastErrorReport {
   /** Short operator-facing description of what failed, e.g. "Delete theme". */

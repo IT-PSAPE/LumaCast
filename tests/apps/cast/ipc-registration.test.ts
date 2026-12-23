@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type AppSnapshot, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SNAPSHOT_TABLE_KEYS } from '@lumacast/protocol';
-import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS } from '../../../apps/cast/main/bridge-channels';
+import { PATH_GRANT_CHANNELS, PROJECT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS } from '../../../apps/cast/main/bridge-channels';
 import { disposeIpcHandlers, fetchSessionMedia, registerIpcHandlers } from '../../../apps/cast/main/ipc';
 import { WindowProjects } from '../../../apps/cast/main/session/project/window-projects';
 import { workbenchReloadHandlers } from '../../../apps/cast/main/stream/workbench-reload';
@@ -79,7 +79,7 @@ describe('IPC registration and lifecycle', () => {
     vi.useFakeTimers();
     const progress = vi.fn();
     const { event, repo, snapshot } = setup({ onPersistenceProgress: progress });
-    expect(electronHarness.handles.size).toBe(RPC_CHANNEL_NAMES.length + 1);
+    expect(electronHarness.handles.size).toBe(RPC_CHANNEL_NAMES.length + 2);
     for (const name of RPC_CHANNEL_NAMES) expect(electronHarness.handles.has(IPC[name])).toBe(true);
     let resolveSnapshot: (value: AppSnapshot) => void = () => {};
     repo.getSnapshot.mockImplementationOnce(() => new Promise<AppSnapshot>((resolve) => { resolveSnapshot = resolve; }));
@@ -89,6 +89,7 @@ describe('IPC registration and lifecycle', () => {
     expect(progress).toHaveBeenCalledTimes(2);
     resolveSnapshot(snapshot);
     await expect(pending).resolves.toEqual(snapshot);
+    await expect(invokeIpc(PROJECT_CHANNELS.readText, event)).resolves.toBe(JSON.stringify(snapshot));
     expect(progress).toHaveBeenLastCalledWith({ operation: 'getSnapshot', phase: 'complete', completed: 1, total: 1 });
     expect(vi.getTimerCount()).toBe(0);
   });
