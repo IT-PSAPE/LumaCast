@@ -57,14 +57,17 @@ export class MediaMirror {
     }
   }
 
+  /** A change starts a new list, but only once this one has moved a file on: under steady edits there is always another. */
   private async pass(names: string[]): Promise<void> {
     const { clock, retryMs } = this.options;
     let pending = names.length;
     if (this.stopped) return;
     this.options.onPending(pending);
+    let tried = false;
     for (const name of names) {
-      if (this.stopped || this.dirty) return;
+      if (this.stopped || (this.dirty && tried)) return;
       if ((this.retryAt.get(name) ?? 0) > clock.now()) continue;
+      tried = true;
       if (await this.copy(name)) {
         this.retryAt.delete(name);
         pending -= 1;
