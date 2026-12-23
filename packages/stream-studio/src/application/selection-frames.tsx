@@ -32,7 +32,7 @@ export interface SelectionFramesProps {
 
 /** Outline (and resize handles) drawn over the canvas for the selected sources. */
 export function SelectionFrames({ frames, output, canResize, primarySourceId, modifierLabel }: SelectionFramesProps) {
-  const handleTitle = `Drag to resize · Shift: preserve aspect · ${modifierLabel}: crop · Alt: ignore snapping`;
+  const handleTitle = `Drag to resize · Shift: preserve aspect · ${modifierLabel}: crop · ${modifierLabel} + double-click: reset crop · Alt: ignore snapping`;
   return <>
     {frames.map((frame) => <div key={frame.source.id} className={`selection-frame ${frame.source.locked ? 'locked' : ''}`} style={selectionFrameStyle(frame, output)}>
       {canResize && frame.source.id === primarySourceId && SELECTION_HANDLES.map((handle) => (

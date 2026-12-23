@@ -224,7 +224,7 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
         history = new SceneHistory();
         historiesRef.current.set(owner.collectionId, history);
       }
-      history.record(previousState, options?.historyLabel ?? describeSceneEdit(previousState, nextState), options?.historyGroup);
+      history.record(previousState, options?.historyLabel ?? describeSceneEdit(previousState, nextState), options?.historyGroup, options?.historyReverted);
       updateHistoryLabels(owner.collectionId);
     }
     ownerRef.current = { ...owner, project: next };

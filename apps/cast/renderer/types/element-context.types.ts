@@ -44,7 +44,7 @@ export interface ElementContextValue {
   copySelection: (elementIds?: readonly Id[]) => boolean;
   cutSelection: () => Promise<void>;
   pasteSelection: () => Promise<void>;
-  duplicateSelection: () => Promise<void>;
+  duplicateSelection: (elementIds?: readonly Id[], offset?: { x: number; y: number }) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   canUndo: boolean;

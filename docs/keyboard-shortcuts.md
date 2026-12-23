@@ -73,6 +73,7 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
 | Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
 | Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |
+| Editable canvas | Drag with the [canvas drag keys](#canvas-drag-keys) |
 | Media transport | Space play/pause the focused source |
 | Interactive browser | Esc returns control to LumaCast |
 
@@ -90,6 +91,19 @@ Source copy and paste stay within Stream. Cut is limited to reversible Preview s
 | Layers | F2 rename · L lock/unlock · H hide/show · [ / ] move back/forward · add Shift for back/front |
 | Text | Mod+Enter edit or commit · Esc cancel · Mod+B / I / U bold / italic / underline |
 | Lyrics | Mod+Enter save · Mod+F find · Enter / Shift+Enter next / previous match · ↑ / ↓ move selected blocks |
+
+## Canvas drag keys
+
+The Stream, Edit, Themes, Overlay and Stage canvases share these. A key can be pressed or released at any point in the drag.
+
+| Drag | Keys and actions |
+| --- | --- |
+| Handle | Shift keep proportions · Mod crop an image, video or source · Alt ignore snapping |
+| Handle, except in Stream | Alt also resizes from the center · Shift rotates in 15° steps |
+| Selection | Shift move along one axis · Mod drag a copy · Alt ignore snapping |
+| Any | Esc cancel |
+
+Mod with a double-click on a handle resets the crop.
 
 ## Other controls
 

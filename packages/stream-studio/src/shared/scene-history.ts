@@ -10,6 +10,8 @@ export interface SceneHistoryOptions {
   historyLabel?: string;
   /** A unique key for one drag or held key. Adjacent edits with the same key form one action. */
   historyGroup?: string;
+  /** The edit puts back what was there before its group, so the group leaves nothing to undo. */
+  historyReverted?: boolean;
 }
 
 export function sceneEditorState(project: Pick<StreamProject, 'scenes' | 'playlists'>): SceneEditorState {
@@ -166,11 +168,13 @@ export class SceneHistory {
   get undoLabel(): string | null { return this.undoStack.at(-1)?.label ?? null; }
   get redoLabel(): string | null { return this.redoStack.at(-1)?.label ?? null; }
 
-  record(previous: SceneEditorState, label: string, group?: string): void {
-    if (!group || this.undoStack.at(-1)?.group !== group) {
+  record(previous: SceneEditorState, label: string, group?: string, reverted = false): void {
+    const latest = this.undoStack.at(-1);
+    if (!group || latest?.group !== group) {
       this.undoStack.push({ state: copyState(previous), label, group });
       if (this.undoStack.length > this.capacity) this.undoStack.shift();
-    }
+    } else if (reverted) this.undoStack.pop();
+    else latest.label = label;
     this.redoStack.length = 0;
   }
 

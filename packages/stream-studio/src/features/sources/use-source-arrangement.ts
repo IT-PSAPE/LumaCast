@@ -183,11 +183,11 @@ export function useSourceArrangement(
     removeSources(true);
   };
 
-  const insertCopies = async (originals: StreamSource[], historyLabel: string) => {
+  const insertCopies = async (originals: StreamSource[], historyLabel: string, offset?: { x: number; y: number }) => {
     if (!activeScene || !project || !originals.length) return;
     const sceneId = activeScene.id;
     const workspaceKey = workspaceKeyRef.current;
-    const copies = originals.map((original) => duplicateSource(original));
+    const copies = originals.map((original) => duplicateSource(original, undefined, offset));
     setSourceActionsMenuOpen(false);
     const validationError = getPasteValidationError(projectRef.current, sceneId, copies);
     if (validationError) {
@@ -247,6 +247,8 @@ export function useSourceArrangement(
 
   const pasteSource = () => insertCopies(sourceClipboardRef.current, 'paste source');
   const duplicateSelectedSource = () => insertCopies(selectedSourceRoots(activeScene?.sources ?? [], selectedSourceIds), 'duplicate source');
+  /** Places copies of sources dragged on the canvas. */
+  const placeSourceCopies = (originals: StreamSource[], offset: { x: number; y: number }) => insertCopies(originals, 'duplicate source', offset);
 
   const moveSource = (sourceId: string, direction: -1 | 1) => {
     if (!activeScene) return;
@@ -342,7 +344,7 @@ export function useSourceArrangement(
 
   return {
     sourceClipboardAvailable, canCutSelectedSource, resetClipboard,
-    renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, moveSource, moveSourceTo,
+    renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, placeSourceCopies, moveSource, moveSourceTo,
     onReorderSources, groupSelectedSources, ungroupSelectedSource,
   };
 }

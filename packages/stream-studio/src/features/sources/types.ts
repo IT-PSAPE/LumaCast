@@ -1,6 +1,6 @@
-import { type Dispatch, type RefObject, type SetStateAction, type PointerEvent as ReactPointerEvent } from 'react';
+import { type Dispatch, type RefObject, type SetStateAction, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { type SelectionModifiers } from '@lumacast/selection';
-import { type SourceSnapGuide } from '../../source/source-transform';
+import { type SourcePoint, type SourceSnapGuide } from '../../source/source-transform';
 import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
 import type { LibrarySource } from '../../library/source-library-model';
 import type { SceneHistoryOptions } from '../../shared/scene-history';
@@ -47,6 +47,8 @@ export interface UseSourcesParams {
 export interface UseSourcesResult extends SourceShortcutActions {
   selectedSourceId: string | null;
   snapGuides: SourceSnapGuide[];
+  /** Where dropping the sources dragged with the copy key places their copies, relative to the originals. */
+  copyOffset: SourcePoint | null;
   selectSource: (sourceId: string | null) => void;
   selectSourceRow: (event: SourceSelectionEvent, sourceId: string) => void;
   setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
@@ -102,6 +104,7 @@ export interface UseSourcesResult extends SourceShortcutActions {
   handleStagePointerDown: (event: ReactPointerEvent<HTMLDivElement>, scene: StreamScene) => void;
   handleStagePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStagePointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  handleStageDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
 
   /** Resets selection, dialogs and the clipboard — called when the active scene collection changes. */
   resetForWorkspaceChange: () => void;

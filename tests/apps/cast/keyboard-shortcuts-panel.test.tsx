@@ -46,6 +46,12 @@ it('uses platform modifiers consistently across shared and scoped shortcuts', ()
   expect(filterShortcutGroups(windows, 'Control+Shift+Backspace').map((group) => group.title)).toEqual(['Show playback']);
   expect(filterShortcutGroups(mac, 'Command+Shift+Backspace').map((group) => group.title)).toEqual(['Show playback']);
 
+  for (const canvas of ['Canvas objects', 'Stream source canvas']) {
+    expect(row(mac, canvas, 'Crop image or video')?.keys).toBe('Cmd+Drag handle');
+    expect(row(windows, canvas, 'Drag a copy')?.keys).toBe('Ctrl+Drag');
+    expect(row(windows, canvas, 'Ignore snapping')?.keys).toBe('Alt+Drag');
+  }
+
   gateway.platform = 'win32';
   render(<KeyboardShortcutsPanel />);
   const files = within(screen.getByRole('region', { name: 'Files' }));

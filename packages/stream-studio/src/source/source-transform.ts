@@ -1,5 +1,5 @@
 import type { SourceTransform } from '@lumacast/stream-model';
-import { normalizeSourceRotation } from '@lumacast/stream-model';
+import { MAX_SOURCE_COORDINATE, normalizeSourceRotation } from '@lumacast/stream-model';
 
 export interface SourceSize {
   width: number;
@@ -255,6 +255,21 @@ export function sourceCropFromPointer(
     transform: resizeSourceToDimensions(transform, handle, nextWidth, nextHeight),
     crop: nextCrop,
   };
+}
+
+/** The frame that shows the whole picture again, with the part already visible left where it is. */
+export function transformWithoutCrop(
+  transform: SourceTransform,
+  crop: { top: number; right: number; bottom: number; left: number },
+  sourceSize: SourceSize,
+): SourceTransform {
+  const scaleX = transform.width / Math.max(1, sourceSize.width - crop.left - crop.right);
+  const scaleY = transform.height / Math.max(1, sourceSize.height - crop.top - crop.bottom);
+  const topLeft = resizeSourceToDimensions(transform, 'nw', transform.width + crop.left * scaleX, transform.height + crop.top * scaleY);
+  const full = resizeSourceToDimensions(topLeft, 'se', topLeft.width + crop.right * scaleX, topLeft.height + crop.bottom * scaleY);
+  // A tiny part of a picture can be enlarged so far that the whole of it is beyond what a project stores.
+  const largest = Math.max(full.width, full.height, Math.abs(full.x), Math.abs(full.y));
+  return largest <= MAX_SOURCE_COORDINATE ? full : transform;
 }
 
 function clampCropValue(value: number, maximum: number): number {

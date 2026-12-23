@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button, Label, ResizeHandle, StatusDot, Tooltip } from '@lumacast/ui';
 import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
@@ -98,7 +98,8 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   const selectedSourceFrames = visibleSelectedSourceRoots(activeScene.sources, sources.selectedSourceIds).map((source) => ({
     source,
     rect: outputRectFromCanvasRect(
-      source.transform,
+      // The outline shows where a dragged copy lands; the picture stays with the original until then.
+      { ...source.transform, x: source.transform.x + (sources.copyOffset?.x ?? 0), y: source.transform.y + (sources.copyOffset?.y ?? 0) },
       { width: project.output.baseWidth, height: project.output.baseHeight },
       { width: project.output.width, height: project.output.height },
     ),
@@ -163,6 +164,7 @@ function stagePointerHandlers(sources: ReturnType<typeof useWorkbenchContext>['f
     onPointerUp: release,
     onPointerCancel: release,
     onLostPointerCapture: release,
+    onDoubleClick: (event: MouseEvent<HTMLDivElement>) => sources.handleStageDoubleClick(event, scene),
   };
 }
 
@@ -185,7 +187,7 @@ export function PreviewMonitor() {
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
       <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel="stream-canvas" data-stream-preview={activeScene.id}
-        aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize}
+        aria-label={STAGE_LABEL('Preview', activeScene.name)} style={{ ...previewSize, cursor: sources.copyOffset ? 'copy' : undefined }}
         {...stagePointerHandlers(sources, activeScene)}>
         <CanvasComposition ref={monitor.previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} overlayVideoElements={previewVideoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
         {stageSnapGuides}
@@ -219,7 +221,7 @@ export function ProgramMonitor() {
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
       <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel={editable ? 'stream-canvas' : 'stream-program'}
-        aria-label={editable ? STAGE_LABEL('Program', liveScene.name) : `Program monitor, ${liveScene.name}`} style={programSize}
+        aria-label={editable ? STAGE_LABEL('Program', liveScene.name) : `Program monitor, ${liveScene.name}`} style={{ ...programSize, cursor: sources.copyOffset ? 'copy' : undefined }}
         {...(editable ? stagePointerHandlers(sources, liveScene) : {})}>
         <ProgramSlot host={monitor.programHost} />
         {editable && stageSnapGuides}

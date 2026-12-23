@@ -1,9 +1,15 @@
-import { sourceBounds, type SourceBounds, type SourceSnapGuide, type SourceSnapTargets } from '../../source/source-transform';
+import type { ResolvedSelection } from '@lumacast/selection';
+import { sourceBounds, type SourceBounds, type SourcePoint, type SourceSnapGuide, type SourceSnapTargets, type SourceSnapTolerance } from '../../source/source-transform';
 import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../source/slideshow';
-import { flattenSourceNodes, type SourceCrop, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source/source-selection';
 
 export const SNAP_TOLERANCE_CSS_PX = 6;
+
+/** How far a press with a selection key travels before it is a drag instead of a click. */
+export const DRAG_THRESHOLD_CSS_PX = 3;
+
+type ModifierKeys = { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean };
 
 export interface SourceCanvasDrag {
   historyGroup: string;
@@ -12,23 +18,52 @@ export interface SourceCanvasDrag {
   sourceIds: string[];
   movableSourceIds: string[];
   sceneId: string;
-  startX: number;
-  startY: number;
-  appliedMoveX: number;
-  appliedMoveY: number;
-  originX: number;
-  originY: number;
-  originWidth: number;
-  originHeight: number;
-  originRotation: number;
+  /** Pointer position in canvas pixels, at the press and now. */
+  start: SourcePoint;
+  point: SourcePoint;
+  tolerance: SourceSnapTolerance;
+  /** The press in window pixels while it can still be a click with a selection key; null once it is a drag. */
+  clickOrigin: SourcePoint | null;
+  /** The selection that click makes. */
+  clickSelection: ResolvedSelection | null;
+  /** Keys held now. They can change at any time during the drag. */
+  keys: ModifierKeys;
+  origin: SourceTransform;
   originCrop: SourceCrop;
-  cropSize: { width: number; height: number } | null;
   originBounds: SourceBounds | null;
+  /** Everything the drag can change, as it was at the press. Each step starts from here. */
+  origins: ReadonlyMap<string, Pick<StreamSource, 'transform' | 'crop'>>;
   snapExcludedSourceIds: string[];
-  originIsGroup: boolean;
   resizeHandle: string | null;
-  aspectLocked: boolean;
-  cropMode: boolean;
+  /** Null when the source's picture cannot be cropped. */
+  cropSize: { width: number; height: number } | null;
+  /** Identifies the step in the project now; null while that is still the origin. */
+  applied: string | null;
+  /** Where a dragged copy would land, relative to its original. */
+  copyOffset: SourcePoint | null;
+}
+
+export function heldKeys({ shiftKey, altKey, ctrlKey, metaKey }: ModifierKeys): ModifierKeys {
+  return { shiftKey, altKey, ctrlKey, metaKey };
+}
+
+export function sourceOrigins(sources: readonly StreamSource[], affectedIds: ReadonlySet<string>): SourceCanvasDrag['origins'] {
+  return new Map(flattenSourceNodes(sources).filter((source) => affectedIds.has(source.id))
+    .map(({ id, transform, crop }) => [id, { transform, crop }]));
+}
+
+/** Puts dragged sources back where they were, leaving any other change made to them since. */
+export function restoreSourceOrigins(sources: readonly StreamSource[], origins: SourceCanvasDrag['origins']): StreamSource[] {
+  return sources.map((source) => {
+    const origin = origins.get(source.id);
+    if (!origin) return source;
+    return {
+      ...source,
+      transform: origin.transform,
+      ...(source.crop === origin.crop ? {} : { crop: origin.crop }),
+      ...(source.kind === 'group' ? { children: restoreSourceOrigins(source.children ?? [], origins) } : {}),
+    };
+  });
 }
 
 export function sourceIdsAffectedBySelection(sources: readonly StreamSource[], selectedIds: readonly string[]): Set<string> {

@@ -44,6 +44,11 @@ class TestSceneNode {
   rotation() { return this.attrs.rotation; }
   scaleX() { return this.attrs.scaleX; }
   scaleY() { return this.attrs.scaleY; }
+  getTransform() {
+    const { x, y, scaleX, scaleY } = this.attrs;
+    return { getMatrix: () => [scaleX, 0, 0, scaleY, x, y],
+      point: (point: { x: number; y: number }) => ({ x: x + point.x * scaleX, y: y + point.y * scaleY }) };
+  }
   _transformedRect(rect: { x: number; y: number; width: number; height: number }) {
     return { ...rect, x: this.x(), y: this.y() };
   }

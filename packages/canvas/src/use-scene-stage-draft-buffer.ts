@@ -37,11 +37,22 @@ export function useSceneStageDraftBuffer({ setDraftElements }: UseSceneStageDraf
     schedule();
   }, [schedule]);
 
+  /** Forgets the preview of these elements, shown or still waiting for its frame. */
+  const discardDrafts = useCallback((ids: readonly Id[]) => {
+    for (const id of ids) delete pendingRef.current[id];
+    setDraftElements((current) => {
+      if (!ids.some((id) => id in current)) return current;
+      const next = { ...current };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+  }, [setDraftElements]);
+
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
-  return { applyDraftPatch, flushDraftBuffer: flush };
+  return { applyDraftPatch, flushDraftBuffer: flush, discardDrafts };
 }

@@ -25,7 +25,7 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
   const editing = useSourceEditing(params);
   const creation = useSourceCreation(params, selection, editing.updateSource, setSourceMenuOpen);
   const arrangement = useSourceArrangement(params, selection, setSourceActionsMenuOpen);
-  const pointer = useStagePointer(params, selection);
+  const pointer = useStagePointer(params, selection, arrangement.placeSourceCopies);
   const reuseSource = (sourceId: string) => {
     const project = params.projectRef.current;
     const source = params.allSources.find((item) => item.id === sourceId);

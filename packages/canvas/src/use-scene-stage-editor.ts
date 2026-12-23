@@ -3,11 +3,11 @@ import Konva from 'konva';
 import type { Id } from '@lumacast/kernel';
 import type { GroupElementPayload, SlideElement, TextElementPayload } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
-import { resolveSnap, resolveTransformSnap } from './snap-guides';
 import { type RichBody, richBodyToText, isRichBody, type GuideLine, type RenderScene } from '@lumacast/composition';
-import { createDragSession, type DragSession } from './scene-stage-drag-session';
-import { isCanvasElementMovable, mapSnapBoxes, scaleGroupChildren } from './scene-stage-editor-utils';
+import { isCanvasElementMovable, scaleGroupChildren } from './scene-stage-editor-utils';
+import { useSceneStageDrag } from './use-scene-stage-drag';
 import { useSceneStageShift } from './use-scene-stage-shift';
+import { useSceneStageTransform } from './use-scene-stage-transform';
 import { useSceneStageMarquee } from './use-scene-stage-marquee';
 import { useSceneStageDraftBuffer } from './use-scene-stage-draft-buffer';
 import { bindFixedClientRect } from './scene-node-bounds';
@@ -28,6 +28,7 @@ export interface SceneStageElementsPort {
   clearSelection: () => void;
   setDraftElements: React.Dispatch<React.SetStateAction<Record<Id, Partial<SlideElement>>>>;
   commitElementUpdates: (updates: ElementUpdateInput[], withHistory?: boolean) => Promise<void>;
+  duplicateSelection: (elementIds: readonly Id[], offset: { x: number; y: number }) => Promise<void>;
   setCanvasInteracting: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
@@ -48,14 +49,13 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     clearSelection,
     setDraftElements,
     commitElementUpdates,
+    duplicateSelection,
     setCanvasInteracting,
   } = elements;
 
   const stageRef = useRef<Konva.Stage | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
   const nodeRefs = useRef<Map<Id, Konva.Group>>(new Map());
-  const dragStartByIdRef = useRef<Map<Id, { x: number; y: number }>>(new Map());
-  const dragSessionRef = useRef<DragSession | null>(null);
   const effectiveElementsRef = useRef(effectiveElements);
   const selectedElementIdsRef = useRef(selectedElementIds);
   const baseElementsRef = useRef(baseElements);
@@ -75,13 +75,12 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     () => selectedElementIds.filter((id) => movableElementIds.has(id)),
     [movableElementIds, selectedElementIds],
   );
-  const { applyDraftPatch, flushDraftBuffer } = useSceneStageDraftBuffer({ setDraftElements });
+  const { applyDraftPatch, flushDraftBuffer, discardDrafts } = useSceneStageDraftBuffer({ setDraftElements });
   const mediaCrop = useSceneStageMediaCrop({
     editable, stageRef, transformerRef, nodeRefs, effectiveElementsRef, baseElementsRef,
     selectedElementIdsRef, applyDraftPatch, flushDraftBuffer,
     elements: { commitElementUpdates, setDraftElements, setCanvasInteracting },
   });
-  const { handleTransform: handleMediaCropTransform, handleTransformEnd: handleMediaCropTransformEnd } = mediaCrop;
   const marquee = useSceneStageMarquee({
     editable,
     stageRef,
@@ -254,152 +253,16 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     setEditingTextId(null);
   }, [editingTextId, clearTextDraft]);
 
-  const handleNodeDragStart = useCallback((id: Id) => {
-    if (!editable || !movableElementIds.has(id)) return;
-    setCanvasInteracting(true);
-    const selectedIds = selectedElementIdsRef.current;
-    const selectedIdsSet = new Set(selectedIds);
-    const nextSelection = selectedIdsSet.has(id) ? selectedIds : [id];
-    const movingIds = nextSelection.filter((selectedId) => movableElementIds.has(selectedId));
-    const session = createDragSession(effectiveElementsRef.current, movingIds);
-    selectElements(nextSelection);
-    dragStartByIdRef.current.clear();
-    for (const selectedId of movingIds) {
-      const element = session.elementById.get(selectedId);
-      if (!element) continue;
-      dragStartByIdRef.current.set(selectedId, { x: element.x, y: element.y });
-    }
-    dragSessionRef.current = session;
-  }, [editable, movableElementIds, selectElements, setCanvasInteracting]);
-
-  const handleNodeDragMove = useCallback((id: Id) => {
-    if (!editable) return;
-    const node = nodeRefs.current.get(id);
-    if (!node) return;
-    const session = dragSessionRef.current;
-    const selectedIds = session?.selectedSet.has(id) ? session.selectedIds : [id];
-    const activeElement = session?.elementById.get(id) ?? effectiveElementsRef.current.find((element) => element.id === id);
-    if (!activeElement) return;
-
-    const rawX = node.x();
-    const rawY = node.y();
-
-    const snap = resolveSnap(
-      { id, x: rawX, y: rawY, width: activeElement.width, height: activeElement.height },
-      session?.snapBoxes ?? mapSnapBoxes(effectiveElementsRef.current, new Set(selectedIds)),
-      scene.width,
-      scene.height,
-    );
-
-    node.position({ x: snap.x, y: snap.y });
-    setGuideLines(snap.guides);
-
-    const anchorStart = dragStartByIdRef.current.get(id);
-    if (!anchorStart) return;
-    const dx = snap.x - anchorStart.x;
-    const dy = snap.y - anchorStart.y;
-
-    for (const selectedId of selectedIds) {
-      const start = dragStartByIdRef.current.get(selectedId);
-      if (!start) continue;
-      const selectedNode = nodeRefs.current.get(selectedId);
-      selectedNode?.position({ x: start.x + dx, y: start.y + dy });
-      applyDraftPatch(selectedId, { x: start.x + dx, y: start.y + dy });
-    }
-  }, [applyDraftPatch, editable, scene.height, scene.width]);
-
-  const handleNodeDragEnd = useCallback(async () => {
-    setGuideLines([]);
-    const movedIds = dragSessionRef.current?.selectedIds ?? [];
-    dragSessionRef.current = null;
-    if (movedIds.length > 0) await commitSelectionFromNodes(movedIds);
-    else setCanvasInteracting(false);
-  }, [commitSelectionFromNodes, setCanvasInteracting]);
-
-  const handleNodeTransform = useCallback(() => {
-    if (handleMediaCropTransform()) { setGuideLines([]); return; }
-    setCanvasInteracting(true);
-    let nextGuides: GuideLine[] = [];
-    const activeAnchor = transformerRef.current?.getActiveAnchor() ?? null;
-    const canSnapTransform = activeAnchor !== null && activeAnchor !== 'rotater';
-    const selectedIds = movableSelectionIds;
-
-    for (const id of selectedIds) {
-      const node = nodeRefs.current.get(id);
-      if (!node) continue;
-      const activeElement = effectiveElementsRef.current.find((element) => element.id === id);
-      if (!activeElement) continue;
-      // Group resize (#111): leave the Konva node's live scale alone instead
-      // of baking it into width/height on every tick. Konva already composes
-      // scale/rotate/translate through the whole nested-Group subtree, so
-      // the group's children preview the resize correctly for free without
-      // any of this tick touching them; readGroupNodeUpdate bakes the
-      // cumulative scale into the group's (and its children's) geometry
-      // exactly once, at transform end. The tradeoffs: no resize-to-guide
-      // snapping and no live numeric feedback (inspector fields) while
-      // dragging a group's handles — only rotation/position read live for
-      // everything else, and the final committed layout is what a group
-      // resize snaps to.
-      if (activeElement.type === 'group') continue;
-      const shouldSnapTransform = canSnapTransform;
-
-      const scaleX = node.scaleX();
-      const scaleY = node.scaleY();
-      let width = Math.max(1, node.width() * Math.abs(scaleX));
-      let height = Math.max(1, node.height() * Math.abs(scaleY));
-      let x = node.x();
-      let y = node.y();
-
-      if (shouldSnapTransform) {
-        const snap = resolveTransformSnap(
-          { id, x, y, width, height },
-          mapSnapBoxes(effectiveElementsRef.current, new Set(selectedIds)),
-          scene.width,
-          scene.height,
-          activeAnchor,
-        );
-        x = snap.x;
-        y = snap.y;
-        width = snap.width;
-        height = snap.height;
-        nextGuides = snap.guides;
-      }
-
-      node.setAttrs({
-        x,
-        y,
-        scaleX: scaleX < 0 ? -1 : 1,
-        scaleY: scaleY < 0 ? -1 : 1,
-        width,
-        height,
-        offsetX: scaleX < 0 ? width : 0,
-        offsetY: scaleY < 0 ? height : 0,
-      });
-
-      for (const child of node.children ?? []) {
-        if (activeElement.type === 'text' && !child.hasName('element-bounds')) {
-          child.setAttrs({ width });
-          continue;
-        }
-        child.setAttrs({ width, height });
-      }
-
-      applyDraftPatch(id, {
-        x: node.x(),
-        y: node.y(),
-        width,
-        height,
-        rotation: node.rotation(),
-      });
-    }
-    setGuideLines(nextGuides);
-  }, [applyDraftPatch, movableSelectionIds, scene.height, scene.width, setCanvasInteracting, handleMediaCropTransform]);
-
-  const handleNodeTransformEnd = useCallback(async () => {
-    setGuideLines([]);
-    if (await handleMediaCropTransformEnd()) return;
-    await commitSelectionFromNodes(movableSelectionIds);
-  }, [commitSelectionFromNodes, handleMediaCropTransformEnd, movableSelectionIds]);
+  const drag = useSceneStageDrag({
+    scene, editable, nodeRefs, effectiveElementsRef, selectedElementIdsRef, movableElementIds,
+    setGuideLines, applyDraftPatch, discardDrafts, commitSelectionFromNodes,
+    elements: { selectElements, setCanvasInteracting, duplicateSelection },
+  });
+  const transform = useSceneStageTransform({
+    scene, editable, transformerRef, nodeRefs, effectiveElementsRef, movableSelectionIds, mediaCrop,
+    setGuideLines, applyDraftPatch, discardDrafts, commitSelectionFromNodes,
+    elements: { setCanvasInteracting },
+  });
 
   return {
     stageRef,
@@ -416,12 +279,8 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     commitTextEdit,
     cancelTextEdit,
     liveUpdateTextEdit,
-    handleNodeDragStart,
-    handleNodeDragMove,
-    handleNodeDragEnd,
-    handleNodeTransform,
-    handleNodeTransformStart: mediaCrop.handleTransformStart,
-    handleNodeTransformEnd,
+    ...drag,
+    ...transform,
     handleStageMouseDown: marquee.handleStageMouseDown,
     handleStageMouseMove: marquee.handleStageMouseMove,
     handleStageMouseUp: marquee.handleStageMouseUp,

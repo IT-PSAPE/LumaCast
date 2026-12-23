@@ -130,7 +130,7 @@ describe('scene rendering surfaces', () => {
     fireEvent.dragStart(editable);
     fireEvent.drag(editable);
     fireEvent.dragEnd(editable);
-    expect(interactions.onDragStart).toHaveBeenCalledWith('editable');
+    expect(interactions.onDragStart).toHaveBeenCalledWith('editable', expect.any(Event));
     expect(interactions.onDragMove).toHaveBeenCalledWith('editable');
     expect(interactions.onDragEnd).toHaveBeenCalledOnce();
     expect(fireEvent.contextMenu(editable, { clientX: 42, clientY: 12 })).toBe(false);

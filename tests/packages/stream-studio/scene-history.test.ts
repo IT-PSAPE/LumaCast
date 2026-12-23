@@ -42,6 +42,22 @@ describe('Stream scene history', () => {
     expect(history.undoLabel).toBe('rename playlist');
   });
 
+  it('drops the step of a gesture that was put back, and only that step', () => {
+    const state = sceneEditorState(project());
+    const history = new SceneHistory();
+    history.record(state, 'rename scene');
+    history.record(state, 'move source', 'drag-1');
+    history.record(state, 'move source', 'drag-1', true);
+    expect(history.undoLabel).toBe('rename scene');
+    history.record(state, 'move source', 'drag-1');
+    history.record(state, 'crop source', 'drag-1');
+    expect(history.undoLabel).toBe('crop source');
+    history.record(state, 'add source');
+    history.record(state, 'move source', 'drag-1', true);
+    history.undo(state);
+    expect(history.undoLabel).toBe('add source');
+  });
+
   it('ignores selection and routing changes in history', () => {
     const before = project();
     const selected = { ...before, activeSceneId: 'other', liveSceneId: 'other' };
