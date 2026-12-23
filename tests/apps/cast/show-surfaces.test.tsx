@@ -38,8 +38,8 @@ vi.mock('@lumacast/canvas', async () => {
 });
 vi.mock('../../../apps/cast/renderer/rendering/scene-render-stage', async () => {
   const { createElement } = await import('react');
-  return { SceneRenderStage: ({ surface, fixedViewport, ndiCaptureSource }: { surface: string; fixedViewport?: object; ndiCaptureSource?: string }) =>
-    createElement('div', { 'data-testid': `scene-${surface}`, 'data-fixed': JSON.stringify(fixedViewport ?? null), 'data-source': ndiCaptureSource }) };
+  return { SceneRenderStage: ({ surface, fixedViewport }: { surface: string; fixedViewport?: object }) =>
+    createElement('div', { 'data-testid': `scene-${surface}`, 'data-fixed': JSON.stringify(fixedViewport ?? null) }) };
 });
 vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useProgramScene: () => fixture.program,
@@ -125,7 +125,8 @@ describe('show surfaces', () => {
   it('switches feed layouts and picks surfaces while controlling program audio visibility', async () => {
     render(<WorkbenchProvider><ProgramModeHeader /><SurfacesArea /><ProgramVideoBoundary><span>Playback</span></ProgramVideoBoundary><ModeControls /></WorkbenchProvider>);
     expect(await screen.findByTestId('scene-show')).toBeTruthy();
-    expect(screen.getByTestId('scene-show').getAttribute('data-source')).toBe('audience');
+    // Nothing reads the panels any more, so they paint at the size they are shown.
+    expect(screen.getByTestId('scene-show').getAttribute('data-fixed')).toBe('null');
     expect(screen.getByTestId('video-boundary').getAttribute('data-audible')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Retain video' }));
     expect(fixture.retain).toHaveBeenCalledWith(expect.any(HTMLVideoElement), { onCaptureConnected: expect.any(Function) });
@@ -135,7 +136,7 @@ describe('show surfaces', () => {
     expect(screen.getByTestId('video-boundary').getAttribute('data-audible')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Stage' }));
-    expect((await screen.findByTestId('scene-stage')).getAttribute('data-source')).toBe('stage');
+    expect((await screen.findByTestId('scene-stage')).getAttribute('data-fixed')).toBe('null');
     fixture.alpha = true;
     fireEvent.click(screen.getByRole('button', { name: 'Stage' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Preview' }));
