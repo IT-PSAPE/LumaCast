@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { flattenSourceNodes, getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import type { StreamProject } from '@lumacast/stream-model';
 import { isSlideSource } from '../../source/slideshow';
-import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeScene, toRuntimeSource, type RuntimeSource } from '../../source/source-runtime';
+import { getOriginSourceId, hiddenStandbySources, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeScene, toRuntimeSource, type RuntimeSource } from '../../source/source-runtime';
 import type { UseProgramResult } from './use-program';
 
 /**
@@ -39,6 +39,11 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
     draftScenes: runtimeDraftProject?.scenes ?? [], programScenes: runtimeProgramProject?.scenes ?? [], outgoingScenes: runtimeOutgoingProject?.scenes,
     draftSourceIds: draftOriginIds, programSourceIds: programOriginIds, outgoingSourceIds: outgoingOriginIds,
   }), [runtimeDraftProject?.scenes, runtimeProgramProject?.scenes, runtimeOutgoingProject?.scenes, draftOriginIds, programOriginIds, outgoingOriginIds]);
+  // Program's scene first: what the audience is about to see matters most.
+  const mountedSources = useMemo(() => [...runtimeSources, ...hiddenStandbySources([
+    runtimeProgramScenes?.find((scene) => scene.id === liveSceneId),
+    runtimeDraftProject?.scenes.find((scene) => scene.id === activeSceneId),
+  ], runtimeSources)], [runtimeSources, runtimeProgramScenes, liveSceneId, runtimeDraftProject, activeSceneId]);
   const editorRuntimeSources = useMemo(() => runtimeDraftProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? [], [runtimeDraftProject]);
   const referencedSourceIds = useMemo(() => new Set([
     ...editorRuntimeSources,
@@ -88,7 +93,7 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
 
   return {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
-    draftOriginIds, programOriginIds, runtimeSources, editorRuntimeSources, referencedSourceIds,
+    draftOriginIds, programOriginIds, runtimeSources, mountedSources, editorRuntimeSources, referencedSourceIds,
     visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
     retainedSourceIds, slideshowPlaybackSources,
   };

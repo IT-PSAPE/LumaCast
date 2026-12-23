@@ -163,17 +163,17 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const program = useProgram({ project, workspaceKey });
   const {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
-    draftOriginIds, programOriginIds, runtimeSources, referencedSourceIds,
+    draftOriginIds, programOriginIds, runtimeSources, mountedSources, referencedSourceIds,
     visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
     retainedSourceIds, slideshowPlaybackSources,
   } = useRuntimeScopes(project, program);
   const runtimeSourcesRef = useRef(runtimeSources);
   runtimeSourcesRef.current = runtimeSources;
   useEffect(() => {
-    const ownedIds = new Set(runtimeSources.map((source) => source.id));
+    const ownedIds = new Set(mountedSources.map((source) => source.id));
     setResourceStatuses((current) => Object.keys(current).some((id) => !ownedIds.has(id))
       ? Object.fromEntries(Object.entries(current).filter(([id]) => ownedIds.has(id))) : current);
-  }, [runtimeSources]);
+  }, [mountedSources]);
   const runtimeProjectRef = useRef(runtimeDraftProject);
   runtimeProjectRef.current = runtimeDraftProject;
   const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
@@ -410,7 +410,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
               videoElements={videoElements.current} imageElements={imageElements.current}
               transition={scenes.transition} onTransitionEnd={scenes.finishTransition} />
           </ProgramHostPortal>
-          <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds}
+          <RuntimeVideoBank key={workspace.activeCollectionId} sources={mountedSources} referencedSourceIds={referencedSourceIds}
             runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current}
             images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds}
             playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources}
