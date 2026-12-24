@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type BrowserWindowConstructorOptions, type CustomScheme, type WebContents, type WindowOpenHandlerResponse } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell, type BrowserWindowConstructorOptions, type CustomScheme, type WebContents, type WindowOpenHandlerResponse } from 'electron';
 import { IPC_CHANNELS, PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, toStreamPlatform, type StreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { ApplicationAudioCapture } from './application-audio-capture';
@@ -24,6 +24,7 @@ import { StreamOutput } from './stream-output';
 import { StreamSettingsStore } from './stream-settings-store';
 import { WorkspaceShutdown } from './workspace-shutdown';
 import { YouTubeLiveService } from './youtube-live';
+import { YouTubeThumbnailStore } from './youtube-thumbnails';
 import { ZoomLiveService } from './zoom-live';
 import { ZoomSdkStreaming, type ZoomSdkPaths } from './zoom-sdk-streaming';
 
@@ -92,6 +93,7 @@ export interface StreamHostServices {
   recordingRemuxer: RecordingRemuxer;
   streamOutput: StreamOutput;
   youtubeLive: YouTubeLiveService;
+  youtubeThumbnails: YouTubeThumbnailStore;
   zoomLive: ZoomLiveService;
   zoomStreaming: ZoomSdkStreaming;
   browserSources: BrowserSourceManager;
@@ -186,6 +188,12 @@ const electronMessageBox = (getWindow: () => BrowserWindow | null): ShowMessageB
 const NO_ACTIVITY: LiveActivity = { streamOutputs: 0, recordings: 0 };
 const PROJECTOR_FRAME_NAMES: ReadonlySet<string> = new Set(Object.values(PROJECTOR_WINDOW_NAMES));
 
+/** Twice the size it is drawn at, for sharp screens. */
+function createImagePreview(bytes: Buffer): string {
+  const image = nativeImage.createFromBuffer(bytes);
+  return image.isEmpty() ? '' : `data:image/jpeg;base64,${image.resize({ width: 320 }).toJPEG(80).toString('base64')}`;
+}
+
 function defaultServices({ options, platform, openExternal, trackWindow, shortcutServices }: StreamHostServiceContext): StreamHostServices {
   const { dataDirectory, resources, getWindow, env } = options;
   const projectStore = shortcutServices?.projectStore ?? new ProjectStore(dataDirectory, { platform });
@@ -203,6 +211,7 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     env.LUMASTREAM_ZOOM_CLIENT_SECRET ?? '',
     signInBrand,
   );
+  const youtubeThumbnails = new YouTubeThumbnailStore(dataDirectory, createImagePreview);
   return {
     projectStore,
     audioSettings: new AudioSettingsStore(dataDirectory),
@@ -218,7 +227,8 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
       clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET?.trim(),
       tokenEndpoint: options.youtubeTokenEndpoint,
       ...signInBrand,
-    }),
+    }, youtubeThumbnails),
+    youtubeThumbnails,
     zoomLive,
     zoomStreaming: new ZoomSdkStreaming(zoomLive, () => getWindow()?.webContents ?? null, resources.zoomSdk),
     browserSources: new BrowserSourceManager(() => getWindow()?.webContents ?? null, (windowOptions: BrowserWindowConstructorOptions) => trackWindow(new BrowserWindow(windowOptions))),

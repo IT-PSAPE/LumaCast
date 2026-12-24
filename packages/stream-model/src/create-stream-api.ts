@@ -7,7 +7,7 @@ import type { StreamIpcEvent, StreamIpcRenderer } from './ipc-port';
 
 /** StreamAPI methods that forward their arguments unchanged to the IPC channel of the same name. */
 const INVOKE_METHODS = [
-  'readClipboardText', 'quit', 'loadProject', 'saveProject',
+  'readClipboardText', 'writeClipboardText', 'quit', 'loadProject', 'saveProject',
   'loadAudioSettings', 'saveAudioSettings', 'loadRecordingPreferences', 'saveRecordingFilenameFormat',
   'chooseRecordingDirectory', 'useDefaultRecordingDirectory', 'showRecordingsFolder', 'listRecoveryFiles',
   'recoverRecordingFile', 'discardRecoveryFile', 'createCollection', 'activateCollection',
@@ -18,8 +18,10 @@ const INVOKE_METHODS = [
   'importPresentation', 'remuxRecording', 'openRecording', 'writeRecordingChunk',
   'closeRecording', 'abortRecording', 'startStreaming', 'getYouTubeAccount',
   'connectYouTubeAccount', 'disconnectYouTubeAccount', 'listYouTubeBroadcasts', 'getYouTubeLiveDetails',
-  'createYouTubeBroadcast', 'startYouTubeStreaming', 'getZoomAccount', 'connectZoomAccount',
-  'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'startZoomStreaming',
+  'getYouTubeStreamOptions', 'createYouTubeStream', 'applyYouTubeStreamParts', 'getYouTubeStream',
+  'updateYouTubeStream', 'chooseYouTubeThumbnail', 'fetchYouTubeThumbnail', 'getLastYouTubeThumbnail',
+  'startYouTubeStreaming', 'getZoomAccount', 'connectZoomAccount',
+  'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'getZoomMeeting', 'updateZoomMeeting', 'startZoomStreaming',
   'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'stopStreaming',
   'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
   'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'loadStreamServiceSettings',

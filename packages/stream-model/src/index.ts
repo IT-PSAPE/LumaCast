@@ -5,6 +5,7 @@ export * from './application-menu';
 export * from './capture-audio';
 export * from './capture-resource';
 export * from './capture-target';
+export * from './channel-setup';
 export * from './create-stream-api';
 export * from './desktop-api';
 export * from './global-shortcut';

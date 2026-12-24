@@ -86,3 +86,13 @@ it.each(['denied', 'provider error', 'bad state', 'missing code', 'exchange', 'm
     expect(await service.getAccount()).toBeNull();
   },
 );
+
+it.each([
+  ['meeting:write:meeting meeting:read:meeting meeting:update:meeting', true],
+  ['meeting:write:meeting meeting:read:list_meetings', false],
+])('knows whether Zoom lets the app edit meetings with %s', async (scope, canEditMeetings) => {
+  const { connection, url, fetcher } = await setup();
+  fetcher.mockResolvedValueOnce(Response.json({ access_token: 'access-example', refresh_token: 'refresh-example', expires_in: 3600, scope })).mockResolvedValueOnce(profile());
+  await fetch(url);
+  expect(await connection).toMatchObject({ canEditMeetings });
+});

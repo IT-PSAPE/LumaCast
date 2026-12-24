@@ -1,4 +1,9 @@
 /** Shared argument validators for the Stream IPC surface. Each throws the given user-facing message. */
+import {
+  YOUTUBE_DESCRIPTION_LENGTH, YOUTUBE_LATENCIES, YOUTUBE_TAGS_LENGTH, YOUTUBE_TITLE_LENGTH, youtubeTagsLength, ZOOM_AGENDA_LENGTH, ZOOM_ARRIVALS, ZOOM_AUDIO,
+  ZOOM_MAX_DURATION_MINUTES, ZOOM_MAX_OCCURRENCES, ZOOM_PASSCODE_LENGTH, ZOOM_REGISTRATIONS, ZOOM_REPEATS, ZOOM_SERIES_ENDS, ZOOM_TOPIC_LENGTH,
+  type YouTubeStreamDraft, type YouTubeStreamPart, type ZoomMeetingSetup, type ZoomMeetingUpdate,
+} from '@lumacast/stream-model';
 import { isAudioTrack, isStreamKeyDestination, isVideoEncoderFamily, MAX_CUSTOM_STREAM_SERVER_LENGTH, supportsVideoRateControl, type AudioTrack, type RecordingOutputSettings, type StreamOutputSettings, type StreamProject, type StreamServiceSettings } from '@lumacast/stream-model';
 
 export const MAX_ID_LENGTH = 128;
@@ -86,6 +91,87 @@ export function decodeRecordingOutputSettings(value: unknown): RecordingOutputSe
   };
 }
 
+function requireStrings(value: unknown, maxItems: number, maxLength: number, message: string): string[] {
+  if (!Array.isArray(value) || value.length > maxItems) throw new Error(message);
+  return value.map((item) => requireBoundedString(item, maxLength, message));
+}
+
+export function decodeYouTubeStreamDraft(value: unknown): YouTubeStreamDraft {
+  const message = 'The YouTube stream details are invalid.';
+  const raw = requireRecord(value, message);
+  const tags = requireStrings(raw.tags, 250, YOUTUBE_TAGS_LENGTH, message);
+  if (youtubeTagsLength(tags) > YOUTUBE_TAGS_LENGTH) throw new Error(message);
+  return {
+    title: requireBoundedString(raw.title, YOUTUBE_TITLE_LENGTH, message),
+    description: requireBoundedString(raw.description, YOUTUBE_DESCRIPTION_LENGTH, message),
+    scheduledStartTime: requireBoundedString(raw.scheduledStartTime, 64, message),
+    privacy: requireOneOf(raw.privacy, ['public', 'unlisted', 'private'] as const, message),
+    madeForKids: raw.madeForKids === null ? null : requireBoolean(raw.madeForKids, message),
+    thumbnailId: requireId(raw.thumbnailId, message),
+    categoryId: requireId(raw.categoryId, message),
+    playlistId: requireId(raw.playlistId, message),
+    tags,
+    language: requireBoundedString(raw.language, 35, message),
+    paidPromotion: requireBoolean(raw.paidPromotion, message),
+    alteredContent: requireBoolean(raw.alteredContent, message),
+    latency: requireOneOf(raw.latency, YOUTUBE_LATENCIES, message),
+    rewind: requireBoolean(raw.rewind, message),
+    embedding: requireBoolean(raw.embedding, message),
+    autoStart: requireBoolean(raw.autoStart, message),
+    autoStop: requireBoolean(raw.autoStop, message),
+  };
+}
+
+export function decodeYouTubeStreamParts(value: unknown): YouTubeStreamPart[] {
+  const message = 'The YouTube stream details are invalid.';
+  if (!Array.isArray(value) || value.length > 3) throw new Error(message);
+  return value.map((part) => requireOneOf(part, ['details', 'thumbnail', 'playlist'] as const, message));
+}
+
+export function decodeZoomMeetingSetup(value: unknown): ZoomMeetingSetup {
+  const message = 'The Zoom meeting details are invalid.';
+  const raw = requireRecord(value, message);
+  if (!Array.isArray(raw.weekdays) || raw.weekdays.length > 7) throw new Error(message);
+  return {
+    topic: requireBoundedString(raw.topic, ZOOM_TOPIC_LENGTH, message),
+    agenda: requireBoundedString(raw.agenda, ZOOM_AGENDA_LENGTH, message),
+    startTime: requireBoundedString(raw.startTime, 16, message),
+    durationMinutes: requireIntegerInRange(raw.durationMinutes, 1, ZOOM_MAX_DURATION_MINUTES, message),
+    timeZone: requireBoundedString(raw.timeZone, 64, message),
+    repeat: requireOneOf(raw.repeat, ZOOM_REPEATS, message),
+    repeatInterval: requireIntegerInRange(raw.repeatInterval, 1, 99, message),
+    weekdays: raw.weekdays.map((day) => requireIntegerInRange(day, 0, 6, message)),
+    monthlyWeek: requireIntegerInRange(raw.monthlyWeek, -1, 4, message),
+    ends: requireOneOf(raw.ends, ZOOM_SERIES_ENDS, message),
+    endDate: requireBoundedString(raw.endDate, 10, message),
+    endCount: requireIntegerInRange(raw.endCount, 1, ZOOM_MAX_OCCURRENCES, message),
+    passcode: requireBoundedString(raw.passcode, ZOOM_PASSCODE_LENGTH, message),
+    arrival: requireOneOf(raw.arrival, ZOOM_ARRIVALS, message),
+    signedInOnly: requireBoolean(raw.signedInOnly, message),
+    registration: requireOneOf(raw.registration, ZOOM_REGISTRATIONS, message),
+    alternativeHosts: requireStrings(raw.alternativeHosts, 50, 254, message),
+    muteOnEntry: requireBoolean(raw.muteOnEntry, message),
+    participantVideo: requireBoolean(raw.participantVideo, message),
+    audio: requireOneOf(raw.audio, ZOOM_AUDIO, message),
+    cloudRecording: requireBoolean(raw.cloudRecording, message),
+    keepChat: requireBoolean(raw.keepChat, message),
+  };
+}
+
+export function decodeZoomMeetingUpdate(value: unknown): ZoomMeetingUpdate {
+  const message = 'The Zoom meeting details are invalid.';
+  const raw = requireRecord(value, message);
+  const occurrenceId = raw.occurrenceId;
+  if (occurrenceId !== null && (typeof occurrenceId !== 'string' || !/^\d{1,20}$/.test(occurrenceId))) throw new Error(message);
+  return { setup: decodeZoomMeetingSetup(raw.setup), previous: decodeZoomMeetingSetup(raw.previous), occurrenceId };
+}
+
+/** A remembered setup from an older or damaged file is dropped, not repaired: the next one starts fresh. */
+export function decodeRemembered<T>(value: unknown, decode: (value: unknown) => T): T | null {
+  if (value === null || value === undefined) return null;
+  try { return decode(value); } catch { return null; }
+}
+
 /** Decodes service settings strictly; the store still clamps and normalises what it persists. */
 export function decodeStreamServiceSettingsPayload(value: unknown): StreamServiceSettings {
   const message = 'The streaming service settings are invalid.';
@@ -116,12 +202,14 @@ export function decodeStreamServiceSettingsPayload(value: unknown): StreamServic
       privacy: requireOneOf(youtube.privacy, ['public', 'unlisted', 'private'] as const, message),
       broadcastId: requireBoundedString(youtube.broadcastId, MAX_ID_LENGTH, message),
       scheduledStartTime: requireBoundedString(youtube.scheduledStartTime, 64, message),
+      lastStream: youtube.lastStream === null ? null : decodeYouTubeStreamDraft(youtube.lastStream),
     },
     zoom: {
       selectedMeetingId: requireBoundedString(zoom.selectedMeetingId, 32, message),
       topic: requireBoundedString(zoom.topic, 200, message),
       startTime: requireBoundedString(zoom.startTime, 64, message),
       durationMinutes: requireIntegerInRange(zoom.durationMinutes, 1, 1440, message),
+      lastMeeting: zoom.lastMeeting === null ? null : decodeZoomMeetingSetup(zoom.lastMeeting),
     },
   };
 }
