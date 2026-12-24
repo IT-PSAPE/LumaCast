@@ -3,8 +3,8 @@
 // key it writes rather than by guessing a path.
 //
 // The registry shape is messier than the key name suggests: the entry key is
-// an opaque GUID, `DisplayName` carries a version suffix (`LumaChord 0.1.1`,
-// not `LumaChord`), and `InstallLocation` is usually absent. Matching is
+// an opaque GUID, `DisplayName` carries a version suffix (`LumaCast 0.1.1`,
+// not `LumaCast`), and `InstallLocation` is usually absent. Matching is
 // therefore done per app descriptor — version-suffix-tolerant display-name
 // comparison plus the executable name as an app-id signal in the uninstall
 // and icon paths — and the install location is inferred from
@@ -66,7 +66,7 @@ function normalizeDisplayName(name: string): string {
 
 /**
  * Strips the version suffix NSIS appends to the registry display name
- * (`LumaChord 0.1.1` -> `LumaChord`); a bare product name is returned
+ * (`LumaCast 0.1.1` -> `LumaCast`); a bare product name is returned
  * unchanged.
  */
 function stripVersionSuffix(displayName: string): string {
@@ -75,7 +75,7 @@ function stripVersionSuffix(displayName: string): string {
 
 /**
  * Whether an uninstall registry entry belongs to `app`: the display name must
- * equal the descriptor's, version-suffix-tolerantly (`LumaChord 0.1.1`). The
+ * equal the descriptor's, version-suffix-tolerantly (`LumaCast 0.1.1`). The
  * entry's uninstall/icon paths are deliberately NOT consulted: matching on a
  * substring of them let a foreign entry mentioning the executable name steer
  * an uninstall.
@@ -167,7 +167,7 @@ async function entryToInstalled(
 /**
  * Finds a subdirectory of `baseDir` containing `exeName`. The NSIS install
  * directory is derived from the npm package name rather than the product
- * name (`@lumacast/chord` -> `@lumacastchord`, `@lumacast/cast` ->
+ * name (`@lumacast/cloud` -> `@lumacastcloud`, `@lumacast/cast` ->
  * `lumacast`), so the directory cannot be guessed from the descriptor alone
  * and is searched instead.
  */

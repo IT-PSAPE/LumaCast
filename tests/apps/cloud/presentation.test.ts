@@ -71,10 +71,10 @@ describe('selection and bulk updates', () => {
       app({ status: 'update-available' }),
       app({ app: 'flux', status: 'update-available' }),
       app({ app: 'cloud', status: 'update-available' }),
-      app({ app: 'chord' }),
     ];
     const busy = operation({ app: 'flux', status: 'downloading', finishedAt: null });
     expect(updatableApps(apps, []).map((state) => state.app)).toEqual(['cast', 'flux']);
+    expect(updatableApps([app()], [])).toEqual([]);
     expect(updatableApps(apps, [busy]).map((state) => state.app)).toEqual(['cast']);
   });
 
@@ -82,7 +82,7 @@ describe('selection and bulk updates', () => {
     expect(selectionSentence(0)).toBe('No apps selected');
     expect(selectionSentence(1)).toBe('1 app selected');
     expect(selectionSentence(2)).toBe('2 apps selected');
-    expect(joinNames(['LumaCast', 'Lumaflux', 'LumaChord'])).toBe('LumaCast, Lumaflux and LumaChord');
+    expect(joinNames(['LumaCast', 'Lumaflux', 'LumaCloud'])).toBe('LumaCast, Lumaflux and LumaCloud');
   });
 });
 

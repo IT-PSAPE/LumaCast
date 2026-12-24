@@ -48,11 +48,23 @@ describe('LumaCloud shell', () => {
     await renderShell();
     expect(within(card('LumaCast')).getByRole('button', { name: 'Update to 0.1.27' })).toBeTruthy();
     expect(within(card('Lumaflux')).getByRole('button', { name: 'Install' })).toBeTruthy();
-    const comingSoon = within(card('LumaChord')).getByRole('button', { name: 'Coming Soon' }) as HTMLButtonElement;
-    expect(comingSoon.disabled).toBe(true);
     expect(within(card('LumaCloud')).getByRole('button', { name: 'Check for Updates' })).toBeTruthy();
     expect(screen.queryByText(/Applications\//)).toBeNull();
     expect(screen.queryByText(/Not released for/)).toBeNull();
+  });
+
+  it('marks an app without a release as Coming Soon and keeps it out of the selection', async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    const flux = overview.apps.find((state) => state.app === 'flux')!;
+    Object.assign(flux, { status: 'not-installed', latest: null, releases: [] });
+    vi.spyOn(api, 'overview').mockResolvedValue(overview);
+    vi.stubGlobal('lumacloud', api);
+    await renderShell();
+    const comingSoon = within(card('Lumaflux')).getByRole('button', { name: 'Coming Soon' }) as HTMLButtonElement;
+    expect(comingSoon.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(within(card('Lumaflux')).getByRole('checkbox').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('launches an installed app without a catalog result through the normal permission flow', async () => {
@@ -75,15 +87,14 @@ describe('LumaCloud shell', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   });
 
-  it('shows checkboxes only in select mode, and only released apps can be ticked', async () => {
+  it('shows checkboxes only in select mode, and never lets LumaCloud be ticked', async () => {
     await renderShell();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     expect(screen.getByText('No apps selected')).toBeTruthy();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(within(card('LumaCloud')).getByRole('checkbox').getAttribute('aria-disabled')).toBe('true');
-    expect(within(card('LumaChord')).getByRole('checkbox').getAttribute('aria-disabled')).toBe('true');
     expect(within(card('LumaCast')).queryByRole('button', { name: /More actions/ })).toBeNull();
 
     fireEvent.click(within(card('LumaCast')).getByText('Presentation and NDI output'));
