@@ -1,5 +1,4 @@
 import { createContext, useContext, type RefObject } from 'react';
-import type { MenubarMenu } from '@lumacast/ui';
 import type { StreamAPI, StreamPlatform, VideoEncoderFamily } from '@lumacast/stream-model';
 import type { useHotkeys } from '../features/hotkeys';
 import type { useFileDrop } from '../features/sources';
@@ -43,8 +42,6 @@ export interface StreamStudioContextValue {
   ready: boolean;
   loadingError: string;
   retryLoad: () => void;
-  /** The application menu model (hamburger menu on Windows and Linux, native on macOS once `useStreamApplicationMenu` runs). */
-  appMenus: MenubarMenu[];
   hotkeys: ReturnType<typeof useHotkeys>;
   settings: StreamStudioSettings;
   fileDrop: { isDragActive: boolean; handlers: Omit<ReturnType<typeof useFileDrop>, 'isDragActive'> };

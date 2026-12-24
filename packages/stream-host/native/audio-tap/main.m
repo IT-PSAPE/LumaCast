@@ -1,11 +1,11 @@
-// LumaStream macOS audio helper.
+// LumaCast macOS audio helper.
 //
 // Mirrors the Windows AudioLoopback.exe contract so the Electron main process can
 // drive both with the same code:
 //   list                                   -> JSON [{ "pid", "name", "path" }] on stdout
 //   capture --pid <pid> --path <exe path>  -> raw 48 kHz stereo float32 LE PCM on stdout
 //   capture --system                       -> same PCM for the whole system mix,
-//                                             excluding LumaStream's own playback
+//                                             excluding LumaCast's own playback
 // Capture ends when stdin reaches EOF or the selected process exits. Diagnostics
 // go to stderr. Process taps need macOS 14.2 and the "System Audio Recording Only"
 // privacy permission.
@@ -13,7 +13,7 @@
 // Built with plain clang (no Swift runtime, no third-party code):
 //   clang -fobjc-arc -O2 -mmacosx-version-min=13.0 -arch arm64 -arch x86_64 main.m pcm-writer.c \
 //     -framework Foundation -framework AppKit -framework CoreAudio -framework AVFoundation \
-//     -o build/lumastream-audio-tap
+//     -o build/lumacast-audio-tap
 
 #import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -30,7 +30,7 @@
 #include <unistd.h>
 #include "pcm-writer.h"
 
-static NSString *const kFailureDomain = @"lumastream.audio-tap";
+static NSString *const kFailureDomain = @"lumacast.audio-tap";
 static const double kOutputSampleRate = 48000.0;
 static const AVAudioChannelCount kOutputChannels = 2;
 
@@ -266,7 +266,7 @@ static NSError *CheckStatus(OSStatus status, NSString *operation) {
   if (status == noErr) return nil;
   if (status == kAudioHardwareIllegalOperationError || status == kAudioHardwareNotRunningError || status == 1852797029 /* 'nope' */) {
     return Failure(ExitPermissionRefused, [NSString stringWithFormat:
-      @"%@ was refused by macOS (%@). Allow LumaStream under System Settings › Privacy & Security › Screen & System Audio Recording, then try again.",
+      @"%@ was refused by macOS (%@). Allow LumaCast under System Settings › Privacy & Security › Screen & System Audio Recording, then try again.",
       operation, CoreAudioMessage(status)]);
   }
   return Failure(ExitFailure, [NSString stringWithFormat:@"%@ failed: %@.", operation, CoreAudioMessage(status)]);
@@ -403,7 +403,7 @@ static void OutputFailed(PCMWriterState state, int errorNumber, void *context) {
   _passthrough = [_inputFormat isEqual:_outputFormat] && _inputFormat.isInterleaved;
 
   NSDictionary *aggregateDescription = @{
-    @kAudioAggregateDeviceNameKey: @"LumaStream Audio Tap",
+    @kAudioAggregateDeviceNameKey: @"LumaCast Audio Tap",
     @kAudioAggregateDeviceUIDKey: [NSUUID UUID].UUIDString,
     @kAudioAggregateDeviceIsPrivateKey: @YES,
     @kAudioAggregateDeviceIsStackedKey: @NO,
@@ -412,7 +412,7 @@ static void OutputFailed(PCMWriterState state, int errorNumber, void *context) {
   };
   if ((*error = CheckStatus(AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)aggregateDescription, &_aggregateID), @"Creating the capture device"))) return NO;
 
-  dispatch_queue_t ioQueue = dispatch_queue_create("lumastream.audio-tap.io", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+  dispatch_queue_t ioQueue = dispatch_queue_create("lumacast.audio-tap.io", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
   __weak TapSession *weakSelf = self;
   OSStatus status = AudioDeviceCreateIOProcIDWithBlock(&_ioProcID, _aggregateID, ioQueue,
     ^(const AudioTimeStamp *inNow, const AudioBufferList *inInputData, const AudioTimeStamp *inInputTime, AudioBufferList *outOutputData, const AudioTimeStamp *inOutputTime) {
@@ -662,7 +662,7 @@ static int CaptureApplication(pid_t pid, NSString *expectedPath) {
 
 /// The Electron process that owns this helper. When the direct parent is a helper inside the same
 /// .app bundle as its own parent (Electron's main process), the bundle root is used so every
-/// LumaStream process is excluded from the system mix.
+/// LumaCast process is excluded from the system mix.
 static pid_t HostProcessRoot(pid_t pid) {
   pid_t parent = ParentProcessIdentifier(pid);
   if (parent <= 1) return -1;
@@ -679,7 +679,7 @@ static pid_t HostProcessRoot(pid_t pid) {
 
 static int CaptureSystem(void) {
   if (@available(macOS 14.2, *)) {
-    // Exclude LumaStream itself (the helper's parent Electron process and all of its children) so
+    // Exclude LumaCast itself (the helper's parent Electron process and all of its children) so
     // monitored program audio is not captured a second time.
     pid_t hostRoot = HostProcessRoot(getpid());
     TapDescriptionBuilder builder = ^CATapDescription *{
@@ -705,6 +705,6 @@ int main(int argc, const char *argv[]) {
       NSString *expectedPath = [arguments[4] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
       if ([scanner scanInt:&pid] && scanner.atEnd && expectedPath.length > 0) return CaptureApplication((pid_t)pid, arguments[4]);
     }
-    return ExitWithError(Failure(ExitUsage, @"Usage: lumastream-audio-tap list | capture --pid <pid> --path <expected-executable-path> | capture --system"));
+    return ExitWithError(Failure(ExitUsage, @"Usage: lumacast-audio-tap list | capture --pid <pid> --path <expected-executable-path> | capture --system"));
   }
 }

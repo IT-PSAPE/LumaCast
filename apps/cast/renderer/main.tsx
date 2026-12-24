@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { migrateLegacyRecastStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
+import { migrateLegacyRecastStorage, migrateLegacyStreamStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
 import { installShortcutPreflight } from './application/shortcut-preflight';
 import { advanceLoadingScreen, dismissLoadingScreen } from './runtime/loading-screen';
 
@@ -22,6 +22,7 @@ async function start() {
   setTimeout(dismissLoadingScreen, LOADING_SCREEN_LIMIT_MS);
   installShortcutPreflight();
   migrateLegacyRecastStorage();
+  migrateLegacyStreamStorage();
   removeOrphanedLegacyStorage();
   const [{ App }, { DuotoneIcons }] = await Promise.all([import('./App'), import('@lumacast/ui')]);
   advanceLoadingScreen();

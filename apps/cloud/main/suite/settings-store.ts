@@ -15,9 +15,8 @@ function defaultSettings(): CloudSettings {
 }
 
 // Structural validation only: a grant's `app` is checked against the live
-// suite registry afterwards, so a settings.json written by an older or newer
-// Cloud build (with a since-removed app id) is treated the same as any other
-// invalid file — defaults, not a crash.
+// suite registry afterwards. A grant for an app this build does not manage
+// (since removed, or added by a newer Cloud) is dropped and the rest is kept.
 const grantShapeSchema = z.object({
   bundleId: z.string().min(1),
   app: z.string().min(1),
@@ -33,12 +32,9 @@ const settingsShapeSchema = z.object({
 
 function parseCloudSettings(raw: unknown): CloudSettings {
   const shape = settingsShapeSchema.parse(raw);
-  const grants: PermissionGrant[] = shape.grants.map((grant) => {
-    if (!isSuiteAppId(grant.app)) {
-      throw new Error(`settings.json: unknown suite app id "${grant.app}"`);
-    }
-    return { bundleId: grant.bundleId, app: grant.app, grantedAt: grant.grantedAt };
-  });
+  const grants: PermissionGrant[] = shape.grants.flatMap(({ bundleId, app, grantedAt }) => (
+    isSuiteAppId(app) ? [{ bundleId, app, grantedAt }] : []
+  ));
   return {
     installScope: shape.installScope,
     checkOnLaunch: shape.checkOnLaunch,

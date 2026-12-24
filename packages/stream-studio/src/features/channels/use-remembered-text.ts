@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 
 /** The NDI sender name this computer uses. */
-export const NDI_NAME_STORAGE_KEY = 'lumastream.ndi-sender-name';
+export const NDI_NAME_STORAGE_KEY = 'lumacast.stream.ndi-sender-name';
 
 /** A short text remembered per computer, for example the NDI sender name. */
 export function useRememberedText(storageKey: string, fallback: string): [string, (next: string) => void] {

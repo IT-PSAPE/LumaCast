@@ -3,20 +3,10 @@ import { cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StreamPlatform } from '@lumacast/stream-model';
 import { useHotkeys, type UseHotkeysParams } from '../../../packages/stream-studio/src/features/hotkeys/use-hotkeys';
-import { serializeAppMenus } from '../../../packages/stream-studio/src/shared/app-menu';
 
 afterEach(() => {
   cleanup();
   document.body.replaceChildren();
-});
-
-it('shows canvas keys without registering shifted letters as native macOS accelerators', () => {
-  const [menu] = serializeAppMenus([{ id: 'edit', label: 'Edit', entries: [
-    { id: 'edit.transform.stretch', label: 'Stretch', shortcut: '⇧S' },
-    { id: 'edit.delete', label: 'Delete', shortcut: 'Delete' },
-  ] }], 'darwin');
-  expect(menu?.submenu?.[0]?.label).toContain('⇧S');
-  expect(menu?.submenu?.map((item) => item.accelerator)).toEqual([undefined, undefined]);
 });
 
 function setup(platform: StreamPlatform = 'darwin', canvasEdit: unknown = null) {

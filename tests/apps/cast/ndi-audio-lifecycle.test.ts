@@ -178,7 +178,7 @@ describe('NDI audio capture lifecycle', () => {
     await import('../../../apps/cast/renderer/runtime/ndi-audio-capture');
     const stream = port();
     window.dispatchEvent(new MessageEvent('message', {
-      data: { source: 'lumastream-main', type: 'ndi-media-port', sessionId: 'camera' },
+      data: { source: 'stream-main', type: 'ndi-media-port', sessionId: 'camera' },
       source: window, origin: window.location.origin, ports: [stream as never],
     }));
     expect(stream.close).not.toHaveBeenCalled();

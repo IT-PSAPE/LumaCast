@@ -1,6 +1,6 @@
 # Presentation import dependencies
 
-LumaStream imports static slides locally using these packages:
+LumaCast imports static slides locally using these packages:
 
 - `@office-kit/pptx` 0.28.0 and `@office-kit/pptx-preview` 0.21.0:
   [office-kit/pptx](https://github.com/office-kit/pptx), MIT.
@@ -19,4 +19,4 @@ LumaStream imports static slides locally using these packages:
   `LICENSES-fonts.md`.
 
 The accompanying files preserve upstream license texts and notices. These
-notices and the font licenses ship with every LumaStream package.
+notices and the font licenses ship with every LumaCast package.

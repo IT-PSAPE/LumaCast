@@ -125,7 +125,7 @@ export class ZoomLiveService {
 
   /** Main-process-only Meeting SDK app key; never return this through renderer IPC. */
   getSdkPublicAppKey(): string {
-    if (!this.publicClientId) throw new Error('Zoom Meeting SDK is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
+    if (!this.publicClientId) throw new Error('Zoom Meeting SDK is not configured. Set LUMACAST_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
     return this.publicClientId;
   }
 
@@ -238,7 +238,7 @@ export class ZoomLiveService {
   }
 
   private async authorize(signal: AbortSignal, generation: number): Promise<ZoomAccount> {
-    if (!this.publicClientId) throw new Error('Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
+    if (!this.publicClientId) throw new Error('Zoom account connection is not configured. Set LUMACAST_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so Zoom cannot be connected safely.');
     const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
-  "description": "The LumaStream main-process host as a reusable package: IPC handlers, project and recording stores, capture, outputs, YouTube and Zoom services, NDI host, and the native helpers, media-engine scripts and notices they ship with. Electron main process only.",
+  "description": "The Stream main-process host as a reusable package: IPC handlers, project and recording stores, capture, outputs, YouTube and Zoom services, NDI host, and the native helpers, media-engine scripts and notices they ship with. Electron main process only.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

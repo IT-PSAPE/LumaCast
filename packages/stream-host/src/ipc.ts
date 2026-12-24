@@ -10,7 +10,6 @@ import type { RecordingPreferencesStore } from './recording-preferences-store';
 import type { StreamSettingsStore } from './stream-settings-store';
 import { DesktopCaptureController } from './desktop-capture';
 import { BrowserSourceManager } from './browser-sources';
-import { applyApplicationMenu, validateSerializedMenu } from './application-menu';
 import {
   decodeRecordingOutputSettings, decodeStreamOutputSettings, decodeStreamServiceSettingsPayload, decodeYouTubeStreamDraft, decodeYouTubeStreamParts,
   decodeZoomMeetingSetup, decodeZoomMeetingUpdate, MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf, requireProjectPayload,
@@ -89,8 +88,6 @@ export interface StreamIpcDependencies {
   isClosing?: () => boolean;
   acceptsRecordingOpens?: () => boolean;
   isTrustedUrl: (url: string) => boolean;
-  /** Channels another host owns (an embedding app's quit and native menu). They are not registered here. */
-  excludeChannels?: readonly string[];
   /** The folder recordings go to, for its free space. Null while unknown. */
   recordingDirectory?: () => string | null;
 }
@@ -110,7 +107,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   const {
     projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
     recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
-    youtubeLive, youtubeThumbnails, zoomLive, zoomStreaming, getContents, isTrustedUrl, excludeChannels = [], recordingDirectory,
+    youtubeLive, youtubeThumbnails, zoomLive, zoomStreaming, getContents, isTrustedUrl, recordingDirectory,
   } = dependencies;
   const readSystemFigures = createSystemFiguresReader({ app, diskPath: recordingDirectory });
   const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>): WebContents => {
@@ -131,7 +128,6 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       if (typeof text !== 'string' || text.length > 4096) throw new Error('This text cannot be copied.');
       return clipboard.writeText(text);
     }],
-    [IPC_CHANNELS.quit, () => { app.quit(); }],
     [IPC_CHANNELS.openExternal, (_, url: string) => {
       if (!isAllowedExternalStreamUrl(url)) throw new Error('This link cannot be opened.');
       return shell.openExternal(url);
@@ -139,11 +135,6 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.runtimeStats, async () => {
       const { cpuPercent, memoryBytes, diskFreeBytes } = await readSystemFigures();
       return { cpuPercent, memoryMb: Math.round(memoryBytes / (1024 * 1024)), diskFreeBytes, recordingBytes: recordings.writtenBytes };
-    }],
-    [IPC_CHANNELS.setApplicationMenu, (contents, template: unknown) => {
-      applyApplicationMenu(validateSerializedMenu(template), (id) => {
-        if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.menuAction, id);
-      });
     }],
     [IPC_CHANNELS.setGlobalHotkeys, (_, hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>) => {
       globalHotkeys.set(hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys);
@@ -166,7 +157,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       const result = await dialog.showOpenDialog(requireWindow(contents), {
         title: 'Import Profile',
         properties: ['openFile'],
-        filters: [{ name: 'LumaStream Profile', extensions: ['lumaprofile', 'json'] }],
+        filters: [{ name: 'LumaCast Profile', extensions: ['lumaprofile', 'json'] }],
       });
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath) return null;
@@ -185,7 +176,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       const result = await dialog.showSaveDialog(window, {
         title: 'Export Profile',
         defaultPath: `${profileFileStem(document.name)}.lumaprofile`,
-        filters: [{ name: 'LumaStream Profile', extensions: ['lumaprofile'] }],
+        filters: [{ name: 'LumaCast Profile', extensions: ['lumaprofile'] }],
       });
       if (result.canceled || !result.filePath) return false;
       const filePath = path.extname(result.filePath).toLowerCase() === '.lumaprofile' ? result.filePath : `${result.filePath}.lumaprofile`;
@@ -305,8 +296,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   // A delayed renderer startup must not outlive stopAll on reload or quit.
   // Recording/replay saves in progress still have to finish opening and writing.
   const starts = new Set<string>([IPC_CHANNELS.startStreaming, IPC_CHANNELS.startYouTubeStreaming, IPC_CHANNELS.startZoomStreaming]);
-  const handlers: Array<[string, IpcHandler]> = table.filter(([channel]) => !excludeChannels.includes(channel))
-    .map(([channel, run]) => [channel, (event, ...args) => {
+  const handlers: Array<[string, IpcHandler]> = table.map(([channel, run]) => [channel, (event, ...args) => {
       const contents = authorize(event);
       if (starts.has(channel) && dependencies.isClosing?.()) throw new Error('Stream is closing.');
       if (channel === IPC_CHANNELS.openRecording && dependencies.acceptsRecordingOpens?.() === false) throw new Error('Stream is closing.');
@@ -317,7 +307,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     try { authorize(event); } catch { return; }
     browserSources.acknowledgeFrame(id, sequence);
   };
-  if (!excludeChannels.includes(IPC_CHANNELS.ackBrowserSourceFrame)) ipcMain.on(IPC_CHANNELS.ackBrowserSourceFrame, acknowledgeBrowserFrame);
+  ipcMain.on(IPC_CHANNELS.ackBrowserSourceFrame, acknowledgeBrowserFrame);
   return () => {
     for (const [channel] of handlers) ipcMain.removeHandler(channel);
     ipcMain.removeListener(IPC_CHANNELS.ackBrowserSourceFrame, acknowledgeBrowserFrame);

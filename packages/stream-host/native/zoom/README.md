@@ -1,4 +1,4 @@
-# LumaStream Zoom Meeting SDK addon
+# Zoom Meeting SDK addon
 
 This Node-API addon adapts `zoom-sdk-bridge.h` to a JavaScript singleton. It is
 loaded by the Electron main process, not the renderer. The native layer accepts
@@ -22,11 +22,11 @@ npx node-gyp rebuild --directory packages/stream-host/native/zoom --target=44.10
 ```
 
 On macOS, set the same variable to the SDK's `ZoomSDK` directory and run the
-build on macOS. Use the corresponding Electron version installed by LumaStream in place of
+build on macOS. Use the corresponding Electron version installed by LumaCast in place of
 `44.10.2` when it changes. The addon uses Node-API, but the SDK platform binary
 and architecture still have to match the packaged application.
 
-Expected output: `packages/stream-host/native/zoom/build/Release/lumastream-zoom-sdk.node`.
+Expected output: `packages/stream-host/native/zoom/build/Release/lumacast-zoom-sdk.node`.
 Keep the SDK packages outside source control. Windows needs the SDK `lib`
 directory at build time and the vendor runtime DLLs from its `bin` directory at
 runtime. Package those DLLs beside the app executable or in a directory added
@@ -34,13 +34,13 @@ to the process DLL search path before the addon is loaded. macOS needs the
 SDK runtime in `Contents/Frameworks` and the audio driver in `Contents/PlugIns`.
 The addon can load successfully while SDK authorization fails if the
 frameworks are only beside the addon in Resources.
-LumaStream packaging must place the `.node` file and native SDK runtime files in
+LumaCast packaging must place the `.node` file and native SDK runtime files in
 an unpacked resources location so Electron can load them outside ASAR.
 
 ## JavaScript API
 
 ```js
-const zoom = require('./build/Release/lumastream-zoom-sdk.node');
+const zoom = require('./build/Release/lumacast-zoom-sdk.node');
 zoom.initialize(publicAppKey, ({ state, message }) => onZoomEvent(state, message));
 zoom.startMeeting(meetingNumber, zak, zoomUserId, displayName);
 zoom.startProductionStudio(width, height);

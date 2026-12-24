@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { dialog, type BrowserWindow } from 'electron';
 import type { MediaAsset, MediaKind } from '@lumacast/stream-model';
 
-export const MEDIA_SCHEME = 'lumastream';
+export const MEDIA_SCHEME = 'stream-media';
 export const MEDIA_SCHEME_PRIVILEGES = { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, bypassCSP: false } as const;
 
 const EXTENSIONS: Record<MediaKind, readonly string[]> = {

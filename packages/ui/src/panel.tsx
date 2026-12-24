@@ -131,8 +131,8 @@ function Header({ children, divided, height, className, ...rest }: PanelHeaderPr
 }
 
 // Deliberately no `count`. A count badge beside a title restates what the
-// list underneath already shows, and once the prop exists it spreads: the
-// soundboard ended up showing the same number four times on one screen. Name
+// list underneath already shows, and once the prop exists it spreads:
+// one app ended up showing the same number four times on one screen. Name
 // the thing; do not number it. A count that IS the payload — "Delete 12 cues",
 // a search position, a selection summary — belongs at that call site, phrased
 // as a sentence.

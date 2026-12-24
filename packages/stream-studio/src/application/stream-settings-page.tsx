@@ -51,7 +51,7 @@ function ChannelsSettings({ draft }: { draft: SettingsDraftController }) {
 
 /**
  * One page of the Stream settings (channels, encoding, recording, video, audio, hotkeys, advanced) for an app that
- * shows settings as a screen. Edits are validated as in LumaStream's dialog and applied as soon as they are valid, so
+ * shows settings as a screen. Edits are validated and applied as soon as they are valid, so
  * there is no OK or Apply; a page with an invalid field keeps the last good value.
  */
 export function StreamSettingsPage({ page }: StreamSettingsPageProps) {

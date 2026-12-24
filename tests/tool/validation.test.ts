@@ -6,24 +6,24 @@ import { checkCiResults } from '../../tool/ci/check-results.mjs';
 import { profileLaunchConfig } from '../../tool/ci/launch-smoke.mjs';
 import { decideStableRelease } from '../../tool/release-version.mjs';
 
-it('validates both Stream consumers once for shared changes without launching a window', () => {
+it('validates every app a shared change reaches once, without launching a window', () => {
   const graph = buildDependencyGraph(process.cwd());
   const { apps } = affectedAppsFor(['packages/stream-host/src/recording-store.ts'], graph);
-  expect(apps).toEqual(['cast', 'stream']);
+  expect(apps).toEqual(['cast']);
   const plan = planForSelection(apps, graph, parseArgs(['--affected', '--only', 'unit']));
   expect(plan).toHaveLength(1);
   expect(plan[0]?.args.slice(0, 2)).toEqual(['vitest', 'run']);
   expect(plan[0]?.args).toEqual(expect.arrayContaining([
-    'tests/apps/cast/', 'tests/apps/stream/', 'tests/packages/stream-host/', 'tests/tool/',
+    'tests/apps/cast/', 'tests/packages/stream-host/', 'tests/tool/',
   ]));
   expect(new Set(plan[0]?.args).size).toBe(plan[0]?.args.length);
   expect(affectedAppsFor(['docs/ARCHITECTURE.md'], graph).apps).toEqual([]);
 });
 
-it('isolates startup checks even with an inherited Stream profile override', () => {
+it('isolates startup checks even with an inherited Flux profile override', () => {
   const profile = profileLaunchConfig('/scratch');
-  const env = { LUMASTREAM_DATA_DIR: '/real-project', ...profile.env };
-  expect(env.LUMASTREAM_DATA_DIR).toBe('/scratch');
+  const env = { LUMAFLUX_DATA_DIR: '/real-project', ...profile.env };
+  expect(env.LUMAFLUX_DATA_DIR).toBe('/scratch');
   expect(profile.env.LUMACAST_DOCUMENTS_DIR).toBe(path.join('/scratch', 'Documents'));
   expect(profile.args).toContain('--user-data-dir=/scratch');
 });
@@ -31,7 +31,7 @@ it('isolates startup checks even with an inherited Stream profile override', () 
 it('requires results for every selected app even when other jobs pass', () => {
   const jobs = {
     detect: { result: 'success', outputs: { apps: '["cast"]' } },
-    stream: { result: 'skipped' },
+    recast: { result: 'skipped' },
   };
   expect(() => checkCiResults(jobs)).toThrow(/cast/);
   expect(() => checkCiResults({ ...jobs, cast: { result: 'skipped' } })).toThrow(/cast/);

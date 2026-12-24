@@ -12,7 +12,7 @@
 //   node tool/ci/run.mjs --affected [--base <ref>]  what the gate would run
 //                                                   (default base: origin/main)
 //   node tool/ci/run.mjs --list-steps
-//   node tool/ci/run.mjs --app cast --app stream --dry-run
+//   node tool/ci/run.mjs --app cast --app flux --dry-run
 //
 // --coverage replaces scoped units with one full Vitest run and coverage report.
 // --e2e adds an Electron launch for each selected app and Cast's Playwright flow.

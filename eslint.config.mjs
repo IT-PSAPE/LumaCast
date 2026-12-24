@@ -98,7 +98,7 @@ export default defineConfig([
   // files.
   {
     files: ['apps/*/main/**/*.ts', 'packages/desktop/**/*.ts', 'packages/protocol/**/*.ts', 'packages/persistence-sqlite/**/*.ts', 'packages/engine/**/*.ts', 'packages/stream-host/**/*.ts', 'tool/**/*.ts'],
-    // The ambient yazl declaration is excluded from the root tsconfig (it would shadow @types/yazl for other apps); apps/stream's tsconfig includes it.
+    // The ambient yazl declaration is excluded from the root tsconfig (it would shadow @types/yazl for other apps).
     ignores: ['packages/stream-host/src/yazl.d.ts'],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     rules: {

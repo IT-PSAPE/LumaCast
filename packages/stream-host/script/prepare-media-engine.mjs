@@ -41,7 +41,7 @@ function probe(executable, flag) {
 function verifyEngine(executable, { allowGpl }) {
   const version = probe(executable, '-version');
   const configuration = inspectBuildConfiguration(version);
-  if (configuration.gpl && !allowGpl) throw new Error('The Stream media engine was built with GPL or nonfree components and cannot be redistributed with LumaStream.');
+  if (configuration.gpl && !allowGpl) throw new Error('The Stream media engine was built with GPL or nonfree components and cannot be redistributed with LumaCast.');
   const license = probe(executable, '-L');
   if (!configuration.gpl && !/Lesser General Public License|LGPL/i.test(license)) throw new Error('The Stream media engine did not identify itself as an LGPL build.');
   const licenseVersion = license.match(/Lesser General Public License[\s\S]*?\bversion\s+(\d+(?:\.\d+)?)/i)?.[1];
@@ -69,7 +69,7 @@ async function prepareWindowsDownload(bundle) {
     return;
   }
 
-  const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-ffmpeg-'));
+  const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumacast-ffmpeg-'));
   const archivePath = path.join(temporaryDirectory, 'ffmpeg.zip');
   const extractDirectory = path.join(temporaryDirectory, 'extract');
   let replacementDirectory;
@@ -188,11 +188,11 @@ async function prepareDevelopmentEngine(command) {
   } catch {
     located = '';
   }
-  if (!located) throw new Error(`No ${command} was found on PATH. Install one (for example \`brew install ffmpeg\`) or set LUMASTREAM_MEDIA_ENGINE.`);
+  if (!located) throw new Error(`No ${command} was found on PATH. Install one (for example \`brew install ffmpeg\`) or set LUMACAST_MEDIA_ENGINE.`);
   const resolved = await realpath(located);
   const verified = verifyEngine(resolved, { allowGpl: true });
   if (verified.configuration.gpl) {
-    console.warn(`Using the development media engine at ${resolved}. It is a GPL build and is never packaged; set LUMASTREAM_MEDIA_ENGINE to a static LGPL FFmpeg before running dist:mac.`);
+    console.warn(`Using the development media engine at ${resolved}. It is a GPL build and is never packaged; set LUMACAST_MEDIA_ENGINE to a static LGPL FFmpeg before running dist:mac.`);
   }
   const existing = await readMarker();
   let linkTarget = null;

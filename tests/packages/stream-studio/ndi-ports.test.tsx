@@ -148,7 +148,7 @@ it('acknowledges every picture but signals only the first, a new rate and now an
 it('matches ports by session, before or after the wait, and closes discarded ones', async () => {
   const ports = createSessionPorts('test-port', 'test');
   const arrive = (sessionId: string, opened: unknown, type = 'test-port') => {
-    const event = new MessageEvent('message', { data: { source: 'lumastream-main', type, sessionId }, source: window });
+    const event = new MessageEvent('message', { data: { source: 'stream-main', type, sessionId }, source: window });
     Object.defineProperty(event, 'ports', { value: [opened] });
     window.dispatchEvent(event);
   };

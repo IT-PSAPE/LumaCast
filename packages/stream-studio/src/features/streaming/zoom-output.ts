@@ -145,7 +145,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       if (active.stopped || zoomStreaming.current !== active) return;
       const audioStream = new MediaStream([active.audioTrack]);
       const source = active.mixer.context.createMediaStreamSource(audioStream);
-      const audioNode = new AudioWorkletNode(active.mixer.context, 'lumastream-zoom-pcm16', {
+      const audioNode = new AudioWorkletNode(active.mixer.context, 'stream-zoom-pcm16', {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [2],

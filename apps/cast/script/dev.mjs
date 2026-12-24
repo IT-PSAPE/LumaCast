@@ -15,8 +15,8 @@ const vitePackage = require.resolve('electron-vite/package.json');
 const environment = { ...process.env, ELECTRON_EXEC_PATH: electronPath };
 delete environment.ELECTRON_RUN_AS_NODE;
 // Keep OAuth credentials in the local process, out of Vite's build defines.
-const { LUMASTREAM_GOOGLE_CLIENT_SECRET } = require('vite').loadEnv('development', path.resolve(appDir, '../..'), 'LUMASTREAM_GOOGLE_CLIENT_SECRET');
-if (LUMASTREAM_GOOGLE_CLIENT_SECRET) environment.LUMASTREAM_GOOGLE_CLIENT_SECRET = LUMASTREAM_GOOGLE_CLIENT_SECRET;
+const { LUMACAST_GOOGLE_CLIENT_SECRET } = require('vite').loadEnv('development', path.resolve(appDir, '../..'), 'LUMACAST_GOOGLE_CLIENT_SECRET');
+if (LUMACAST_GOOGLE_CLIENT_SECRET) environment.LUMACAST_GOOGLE_CLIENT_SECRET = LUMACAST_GOOGLE_CLIENT_SECRET;
 // Anything after the mode is forwarded to Electron (e.g. --user-data-dir, --remote-debugging-port).
 const appArgs = process.argv.slice(3);
 const child = spawn(process.execPath, [path.join(path.dirname(vitePackage), 'bin/electron-vite.js'), mode, ...(appArgs.length ? ['--', ...appArgs] : [])], {

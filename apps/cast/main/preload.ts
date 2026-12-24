@@ -147,7 +147,7 @@ const outputShortcutsApi = {
 };
 
 contextBridge.exposeInMainWorld('castApi', { ...api, ...projectApi, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi, ...outputShortcutsApi });
-// The studio's API, built from the same channels LumaStream's preload uses. Until the runtime starts, main answers
+// The studio's API. Until the runtime starts, main answers
 // none of them.
 contextBridge.exposeInMainWorld('streamApi', createStreamApi({
   ipcRenderer,

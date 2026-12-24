@@ -174,7 +174,7 @@ export class ZoomSdkStreaming {
     if (process.platform !== 'win32' && process.platform !== 'darwin') {
       throw new Error('Zoom Meeting SDK streaming is supported on Windows and macOS only.');
     }
-    const filename = process.platform === 'win32' ? 'lumastream-zoom-sdk.node' : 'lumastream-zoom-sdk.node';
+    const filename = process.platform === 'win32' ? 'lumacast-zoom-sdk.node' : 'lumacast-zoom-sdk.node';
     const addonPath = app.isPackaged
       ? path.join(process.resourcesPath, 'zoom-sdk', filename)
       : path.join(this.paths.developmentAddonDirectory, filename);

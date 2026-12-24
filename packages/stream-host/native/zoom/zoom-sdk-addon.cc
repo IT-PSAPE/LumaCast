@@ -88,7 +88,7 @@ class EventDispatcher {
 };
 
 struct Session {
-  lumastream::zoom::SdkBridge* bridge = nullptr;
+  lumacast::zoom::SdkBridge* bridge = nullptr;
   std::shared_ptr<EventDispatcher> dispatcher;
 
   ~Session() noexcept {
@@ -96,7 +96,7 @@ struct Session {
     if (dispatcher) dispatcher->close();
     if (bridge) {
       try { bridge->stop(); } catch (...) {}
-      try { lumastream::zoom::destroyPlatformSdkBridge(bridge); } catch (...) {}
+      try { lumacast::zoom::destroyPlatformSdkBridge(bridge); } catch (...) {}
     }
   }
 };
@@ -155,7 +155,7 @@ void registerEnvironment(Napi::Env env) {
   environment.release();
 }
 
-lumastream::zoom::SdkBridge* ownedBridge(Napi::Env env) {
+lumacast::zoom::SdkBridge* ownedBridge(Napi::Env env) {
   std::lock_guard<std::mutex> lock(g_bridgeMutex);
   if (g_owner && g_owner != env)
     throw Napi::Error::New(env, "Zoom Meeting SDK addon belongs to another JavaScript environment.");
@@ -178,7 +178,7 @@ auto sdkCall(Napi::Env env, Function&& function) -> decltype(function()) {
   }
 }
 
-Napi::Value resultValue(Napi::Env env, const lumastream::zoom::Result& result) {
+Napi::Value resultValue(Napi::Env env, const lumacast::zoom::Result& result) {
   Napi::Object value = Napi::Object::New(env);
   value.Set("ok", Napi::Boolean::New(env, result.ok));
   value.Set("message", Napi::String::New(env, result.message));
@@ -225,7 +225,7 @@ Napi::Value initialize(const Napi::CallbackInfo& info) {
   return sdkCall(env, [&]() -> Napi::Value {
     auto session = std::make_unique<Session>();
     session->dispatcher = std::make_shared<EventDispatcher>(env, info[1].As<Napi::Function>());
-    session->bridge = lumastream::zoom::createPlatformSdkBridge();
+    session->bridge = lumacast::zoom::createPlatformSdkBridge();
     if (!session->bridge)
       throw Napi::Error::New(env, "Could not create the platform Zoom SDK bridge.");
 
@@ -276,7 +276,7 @@ Napi::Value startProductionStudio(const Napi::CallbackInfo& info) {
 }
 
 Napi::Value spotlightProductionFeed(const Napi::CallbackInfo& info) {
-  using lumastream::zoom::SpotlightStatus;
+  using lumacast::zoom::SpotlightStatus;
   Napi::Env env = info.Env();
   auto* bridge = ownedBridge(env);
   const auto status = sdkCall(env, [&] { return bridge->spotlightProductionFeed(); });
@@ -363,4 +363,4 @@ Napi::Object initializeAddon(Napi::Env env, Napi::Object exports) {
 
 }  // namespace
 
-NODE_API_MODULE(lumastream_zoom_sdk, initializeAddon)
+NODE_API_MODULE(lumacast_zoom_sdk, initializeAddon)

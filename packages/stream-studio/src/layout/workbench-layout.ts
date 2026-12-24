@@ -55,7 +55,7 @@ const FALLBACK_BOTTOM_PANEL_HEIGHT = 238;
 
 export const BOTTOM_PANEL_MIN_HEIGHT = 150;
 export const MONITOR_MIN_HEIGHT = 240;
-export const WORKBENCH_LAYOUT_STORAGE_KEY = 'lumastream.workbench-layout';
+export const WORKBENCH_LAYOUT_STORAGE_KEY = 'lumacast.stream.workbench-layout';
 
 export interface WorkbenchLayout {
   /** Relative dock widths keyed by dock id, or null for the stylesheet defaults. Docks absent from the record use their default weight. */

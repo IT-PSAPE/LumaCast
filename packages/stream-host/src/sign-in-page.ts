@@ -17,7 +17,6 @@ type Outcome = 'connected' | 'failed' | 'cancelled';
 /** This page runs on the loopback callback. Only render fixed copy and app artwork, never callback or account data. */
 export function writeSignInResult(response: ServerResponse, provider: SignInProvider, outcome: Outcome, brand: SignInBrand, error?: unknown): void {
   if (response.destroyed || response.writableEnded) return;
-  const app = brand.appName === 'LumaCast' ? 'LumaCast' : 'LumaStream';
   const logo = logos[provider];
   const clientError = provider === 'YouTube' && error instanceof Error ? youtubeClientErrorMessage(error.message) : undefined;
   const icon = brand.icon ? `<img alt="" width="56" height="56" src="data:image/svg+xml;base64,${Buffer.from(brand.icon).toString('base64')}">` : '';
@@ -25,18 +24,18 @@ export function writeSignInResult(response: ServerResponse, provider: SignInProv
     connected: {
       title: `${provider} connected`,
       detail: provider === 'Zoom'
-        ? `You can close this tab and choose a meeting in ${app}.`
-        : `You can close this tab and choose a scheduled stream in ${app}.`,
+        ? `You can close this tab and choose a meeting in LumaCast.`
+        : `You can close this tab and choose a scheduled stream in LumaCast.`,
       color: '#43d981', glyph: '<path d="m7.5 12 3 3 6-6"/>',
     },
     failed: {
       title: `Couldn’t connect ${provider}`,
-      detail: clientError ?? `Return to ${app} to see what went wrong and how to reconnect.`,
+      detail: clientError ?? `Return to LumaCast to see what went wrong and how to reconnect.`,
       color: '#fd5f6a', glyph: '<path d="M12 7.5v5M12 16h.01"/>',
     },
     cancelled: {
       title: 'Sign-in cancelled',
-      detail: `You can close this tab. To connect ${provider}, start again in ${app}.`,
+      detail: `You can close this tab. To connect ${provider}, start again in LumaCast.`,
       color: '#ff9960', glyph: '<path d="M8 12h8"/>',
     },
   }[outcome];
@@ -51,7 +50,7 @@ export function writeSignInResult(response: ServerResponse, provider: SignInProv
   });
   response.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title} · ${app}</title>
+<title>${title} · LumaCast</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:16px;min-height:100vh;display:grid;place-items:center;background:#171717;color:#f6f6f6;

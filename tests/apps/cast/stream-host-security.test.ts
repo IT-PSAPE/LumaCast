@@ -36,7 +36,7 @@ describe('embedded Stream host', () => {
     }));
     expect(fixture.createHost).toHaveBeenCalledWith(expect.objectContaining({
       dataDirectory: path.join('/user/data', 'stream'), resources, getWindow, isTrustedUrl: fixture.trustedUrl,
-      mode: 'embedded', appName: 'LumaCast', windowIcon: '/icon',
+      appName: 'LumaCast', windowIcon: '/icon',
     }));
     expect(host.start).not.toHaveBeenCalled();
   });

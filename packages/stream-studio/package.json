@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "UNLICENSED",
-  "description": "The LumaStream studio renderer as a reusable package: scenes, sources, canvas composition, audio mixer, docks, dialogs and the feature hooks behind them, plus the styles.css it needs. Renderer only.",
+  "description": "The Stream studio renderer as a reusable package: scenes, sources, canvas composition, audio mixer, docks, dialogs and the feature hooks behind them, plus the styles.css it needs. Renderer only.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

@@ -385,7 +385,7 @@ export function activityTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
-/** "LumaCast", "LumaCast and Lumaflux", "LumaCast, Lumaflux and LumaChord". */
+/** "LumaCast", "LumaCast and Lumaflux", "LumaCast, Lumaflux and LumaCloud". */
 export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

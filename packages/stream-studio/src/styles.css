@@ -1,6 +1,5 @@
-/* LumaStream studio styles: every class the studio components use, so an app only adds its own shell rules.
+/* Stream studio styles: every class the studio components use, so an app only adds its own shell rules.
  * Cast owns the suite's palette and type scale in @lumacast/ui/theme.css; this file uses shared semantic tokens only. */
-
 
 .workbench { min-width: 0; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 1fr) 238px; overflow: hidden; background: var(--background-color-secondary); }
 .workbench-panel-resizer { position: absolute; left: 0; right: 0; bottom: 0; }
@@ -11,11 +10,8 @@
 .workbench.resizing-rows .workbench-panel-resizer { pointer-events: auto; }
 .workbench.reordering { cursor: grabbing; user-select: none; }
 .workbench.reordering * { pointer-events: none; }
-.dock-drop-indicator { position: absolute; width: var(--stroke-regular); background: var(--color-brand); z-index: 6; pointer-events: none; }
 .monitor-dock { position: relative; min-width: 0; min-height: 0; grid-column: 1 / -1; grid-row: 1; display: flex; flex-direction: column; background: var(--background-color-secondary); }
 .workbench-docks { min-width: 0; min-height: 0; grid-column: 1 / -1; grid-row: 2; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--border-color-primary) transparent; }
-.workbench-docks-grid { display: grid; height: 100%; grid-template-columns: minmax(200px, .9fr) minmax(185px, 1fr) minmax(225px, 1.2fr) minmax(180px, .95fr); grid-template-rows: minmax(0, 1fr); }
-
 
 .monitor-stage { flex: 1; min-height: 0; display: grid; place-items: start center; padding: var(--space-3) var(--space-4) var(--space-2); }
 .monitor-stage.studio { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-3); padding-inline: var(--space-3); }
@@ -84,8 +80,6 @@
 .settings-audio-tracks { margin: var(--space-1) 0 var(--space-2); }
 
 .popover-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); color: var(--text-color-primary); font-size: var(--text-label-sm); line-height: var(--text-label-sm--line-height); font-weight: var(--text-label-sm--font-weight); }
-
-
 
 .stream-modal form { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .stream-footer-note { flex: 1; color: var(--text-color-tertiary); font-size: var(--text-body-sm); line-height: var(--text-body-sm--line-height); font-weight: var(--text-body-sm--font-weight); }

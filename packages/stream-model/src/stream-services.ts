@@ -24,7 +24,7 @@ export interface StreamServicePreset {
 // sourcing notes. The YouTube backup server (`.../live2?backup=1`) is
 // deliberately omitted: appending the stream key ahead of the query string
 // still leaves a non-empty `url.search`, which `validateDestination` in
-// `apps/stream/main/stream-output.ts` rejects for rtmp(s) destinations (no
+// `packages/stream-host/src/stream-output.ts` rejects for rtmp(s) destinations (no
 // query strings allowed), so there is no way to route the backup ingest
 // through that validator today.
 export const STREAM_SERVICES: readonly StreamServicePreset[] = [
@@ -158,7 +158,7 @@ function joinServerAndKey(serverUrl: string, key: string): string {
 
 /**
  * Mirrors the destination shape enforced by the unexported `validateDestination`
- * in `apps/stream/main/stream-output.ts`, so a destination this module resolves
+ * in `packages/stream-host/src/stream-output.ts`, so a destination this module resolves
  * is never handed to the renderer's Go Live action only to be rejected by the
  * output process. Duplicated rather than imported because that function is a
  * main-process-only internal of `StreamOutput`; keep the two in sync if either

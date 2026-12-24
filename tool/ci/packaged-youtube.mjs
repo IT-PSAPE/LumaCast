@@ -9,14 +9,14 @@ import { profileLaunchConfig } from './launch-smoke.mjs';
 import { youtubeTokenEndpoint } from '../youtube-sign-in/endpoint.mjs';
 
 const endpoint = youtubeTokenEndpoint(process.env.LUMACAST_YOUTUBE_TOKEN_ORIGIN);
-const clientId = process.env.LUMASTREAM_GOOGLE_CLIENT_ID;
+const clientId = process.env.LUMACAST_GOOGLE_CLIENT_ID;
 assert(endpoint && clientId && process.argv[2], 'Set the public build variables and specify the packaged executable.');
 const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-youtube-'));
 const profile = profileLaunchConfig(directory);
 const env = { ...process.env, ...profile.env };
 if (process.platform === 'darwin') env.HOME = process.env.HOME; // Keep the macOS login keychain available.
 for (const key of Object.keys(env)) {
-  if (/^LUMASTREAM_GOOGLE_|^LUMACAST_YOUTUBE_|^ELECTRON_RENDERER_URL$/.test(key)) delete env[key];
+  if (/^LUMACAST_GOOGLE_|^LUMACAST_YOUTUBE_|^ELECTRON_RENDERER_URL$/.test(key)) delete env[key];
 }
 
 let instance;

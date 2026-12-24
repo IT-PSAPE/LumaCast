@@ -76,7 +76,7 @@ it('connects and refreshes an installer with only a public ID and the trusted to
   const tokenEndpoint = youtubeTokenEndpoint('https://signin.example');
   const { connection, url, fetcher, auth, service } = await setup({ tokenEndpoint });
   const google = vi.fn<typeof fetch>().mockResolvedValueOnce(granted()).mockResolvedValueOnce(Response.json({ access_token: 'renewed' }));
-  const settings = { LUMASTREAM_GOOGLE_CLIENT_ID: 'example-id', LUMASTREAM_GOOGLE_CLIENT_SECRET: 'server-only' };
+  const settings = { LUMACAST_GOOGLE_CLIENT_ID: 'example-id', LUMACAST_GOOGLE_CLIENT_SECRET: 'server-only' };
   const requestToken: typeof fetch = async (endpoint, init) => {
     expect(endpoint).toBe('https://signin.example/youtube/token');
     expect(init?.redirect).toBe('error');

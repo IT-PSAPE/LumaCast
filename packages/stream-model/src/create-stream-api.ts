@@ -7,7 +7,7 @@ import type { StreamIpcEvent, StreamIpcRenderer } from './ipc-port';
 
 /** StreamAPI methods that forward their arguments unchanged to the IPC channel of the same name. */
 const INVOKE_METHODS = [
-  'readClipboardText', 'writeClipboardText', 'quit', 'loadProject', 'saveProject',
+  'readClipboardText', 'writeClipboardText', 'loadProject', 'saveProject',
   'loadAudioSettings', 'saveAudioSettings', 'loadRecordingPreferences', 'saveRecordingFilenameFormat',
   'chooseRecordingDirectory', 'useDefaultRecordingDirectory', 'showRecordingsFolder', 'listRecoveryFiles',
   'recoverRecordingFile', 'discardRecoveryFile', 'createCollection', 'activateCollection',
@@ -25,7 +25,7 @@ const INVOKE_METHODS = [
   'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'stopStreaming',
   'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
   'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'loadStreamServiceSettings',
-  'saveStreamServiceSettings', 'openExternal', 'setApplicationMenu',
+  'saveStreamServiceSettings', 'openExternal',
 ] as const;
 type InvokeMethod = (typeof INVOKE_METHODS)[number];
 /** Methods with their own wiring below. */
@@ -103,11 +103,6 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
     },
     ackBrowserSourceFrame: (id, sequence) => ipcRenderer.send(IPC_CHANNELS.ackBrowserSourceFrame, id, sequence),
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
-    onMenuAction(listener) {
-      const handler = (_event: StreamIpcEvent, id: string) => listener(id);
-      ipcRenderer.on(IPC_CHANNELS.menuAction, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.menuAction, handler);
-    },
     ndi: {
       discover: () => ipcRenderer.invoke(IPC_CHANNELS.ndiDiscover),
       startReceive: (source: NdiSource, includeAudio?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio),
@@ -121,7 +116,7 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
   const forwardPort = (channel: string, type: string) => ipcRenderer.on(channel, (event, sessionId: string) => {
     const port = event.ports[0];
     if (!port || typeof sessionId !== 'string') return;
-    post({ source: 'lumastream-main', type, sessionId }, '*', [port]);
+    post({ source: 'stream-main', type, sessionId }, '*', [port]);
   });
   forwardPort(IPC_CHANNELS.zoomMediaPort, 'zoom-media-port');
   forwardPort(IPC_CHANNELS.ndiMediaPort, 'ndi-media-port');

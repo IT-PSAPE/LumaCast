@@ -62,7 +62,7 @@ async function prepareCastRelease() {
     }
     const sdk = path.join(bundle, 'zoom-sdk', 'SDK');
     if (platform !== 'linux') await requireFile(path.join(bundle, 'zoom-sdk', 'OSS-LICENSE.pdf'));
-    const environment = { ...process.env, LUMASTREAM_MEDIA_ENGINE: engine, ZOOM_MEETING_SDK_ROOT: sdk };
+    const environment = { ...process.env, LUMACAST_MEDIA_ENGINE: engine, ZOOM_MEETING_SDK_ROOT: sdk };
     // The asset token is only needed for the download.
     delete environment.CAST_RELEASE_BUNDLE_TOKEN;
     runPreparation('prepare-media-engine.mjs', environment);

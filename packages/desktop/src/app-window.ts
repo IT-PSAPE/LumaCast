@@ -20,8 +20,8 @@ export interface AppWindowOptions {
   /** Extra constructor options, e.g. `windowChromeOptions(process.platform)`. Cannot override the options above. */
   chrome?: Pick<BrowserWindowConstructorOptions, 'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition'>;
   /**
-   * The app's theme when its interface never follows the OS (LumaFlux and
-   * LumaSoundboard are dark only). The native window buttons on Windows and
+   * The app's theme when its interface never follows the OS (LumaFlux is
+   * dark only). The native window buttons on Windows and
    * Linux then keep it. Omit for an app that follows the OS theme.
    */
   fixedTheme?: OverlayTheme;
@@ -49,9 +49,9 @@ export interface AppWindowOptions {
 }
 
 /**
- * Creates a main window with the behaviour LumaChord, LumaCloud, LumaFlux,
- * LumaSoundboard and Recast share: shown on first paint with a timed fallback (a never-visible window
- * reads as a hung app), diagnostic logging of load/renderer/preload failures,
+ * Creates a main window with the behaviour LumaCloud, LumaFlux and Recast share:
+ * shown on first paint with a timed fallback (a never-visible window reads as
+ * a hung app), diagnostic logging of load/renderer/preload failures,
  * navigation confined to the app's own renderer, no in-app windows (approved
  * https URLs go to the OS browser), and dev-server-or-file loading. Size,
  * title, colors and web preferences stay the caller's.

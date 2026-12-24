@@ -5,7 +5,7 @@ import { youtubeTokenEndpoint } from '../../tool/youtube-sign-in/endpoint.mjs';
 
 const origin = 'https://signin.example';
 const endpoint = origin + '/youtube/token';
-const config = { LUMASTREAM_GOOGLE_CLIENT_ID: 'desktop', LUMASTREAM_GOOGLE_CLIENT_SECRET: 'server-only' };
+const config = { LUMACAST_GOOGLE_CLIENT_ID: 'desktop', LUMACAST_GOOGLE_CLIENT_SECRET: 'server-only' };
 const exchange = {
   client_id: 'desktop', grant_type: 'authorization_code', code: 'fake-code',
   code_verifier: 'a'.repeat(43), redirect_uri: 'http://127.0.0.1:10373/oauth2callback',
@@ -14,7 +14,7 @@ const request = (body = new URLSearchParams(exchange)) => new Request(endpoint, 
 
 it.each(['win32', 'darwin', 'linux'])('checks the public endpoint before %s CI packaging', (platform) => {
   const env = {
-    GITHUB_ACTIONS: 'true', LUMASTREAM_GOOGLE_CLIENT_ID: 'desktop', LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: 'zoom',
+    GITHUB_ACTIONS: 'true', LUMACAST_GOOGLE_CLIENT_ID: 'desktop', LUMACAST_ZOOM_PUBLIC_CLIENT_ID: 'zoom',
     CAST_RELEASE_BUNDLE_PATH: 'fixture.zip', CAST_RELEASE_BUNDLE_SHA256: 'a'.repeat(64),
   };
   expect(() => castReleaseConfiguration(env, platform, 'x64')).toThrow('LUMACAST_YOUTUBE_TOKEN_ORIGIN');
@@ -48,7 +48,7 @@ it('refuses invalid request shapes and missing server configuration before conta
   browser.headers.set('origin', 'https://example.com');
   expect((await handleTokenRequest(browser, config, send)).ok).toBe(false);
   expect((await handleTokenRequest(new Request(endpoint), config, send)).status).toBe(405);
-  expect((await handleTokenRequest(request(), { ...config, LUMASTREAM_GOOGLE_CLIENT_SECRET: '' }, send)).status).toBe(503);
+  expect((await handleTokenRequest(request(), { ...config, LUMACAST_GOOGLE_CLIENT_SECRET: '' }, send)).status).toBe(503);
   expect(send).not.toHaveBeenCalled();
 });
 

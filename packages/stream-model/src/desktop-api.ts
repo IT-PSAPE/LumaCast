@@ -8,11 +8,6 @@ import type { StreamServiceId } from './stream-services';
 import type { StreamNdiAPI } from './ndi';
 import type { StreamPlaylist } from './playlists';
 import { DEFAULT_STREAM_APP_NAME } from './projector';
-// Type-only: `SerializedMenuItem` is the renderer's own menu-template shape
-// (produced by `chrome/app-menu.ts`'s `serializeAppMenus`); referencing it
-// here only shapes the `StreamAPI` contract below and is erased at build time,
-// so it adds no runtime dependency from `shared` on the renderer.
-import type { SerializedMenuItem } from './application-menu';
 export type CaptureKind = 'screen' | 'window';
 export type CaptureCursorMode = 'never' | 'motion' | 'always';
 export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'text' | 'color' | 'group' | 'scene' | 'ndi' | 'host-feed';
@@ -412,7 +407,7 @@ export interface StreamProfile extends StreamProfileSummary {
 }
 
 export interface StreamProfileDocument {
-  format: 'lumastream-profile';
+  format: 'lumacast-profile';
   version: 1;
   name: string;
   output: StreamOutputConfiguration;
@@ -523,8 +518,6 @@ export interface StreamAPI {
   readonly platform: StreamPlatform;
   readClipboardText(): Promise<string>;
   writeClipboardText(text: string): Promise<void>;
-  /** Requests main-owned graceful project persistence and output teardown before quitting. */
-  quit(): Promise<void>;
   loadProject(): Promise<StreamWorkspace>;
   saveProject(collectionId: string, profileId: string, project: StreamProject): Promise<void>;
   /** closing=true freezes edits and flushes; false resumes edits after a failed or cancelled close. */
@@ -537,7 +530,7 @@ export interface StreamAPI {
   useDefaultRecordingDirectory(): Promise<StreamRecordingPreferences>;
   /** Reveals the configured (or default) recordings folder in the OS file manager. */
   showRecordingsFolder(): Promise<void>;
-  /** Hidden `.lumastream-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
+  /** Hidden `.lumacast-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
   listRecoveryFiles(): Promise<RecoveryFile[]>;
   /** Makes one recovery file a normal, visible `.webm`; resolves to its new file name. */
   recoverRecordingFile(name: string): Promise<string>;
@@ -626,14 +619,10 @@ export interface StreamAPI {
   openExternal(url: string): Promise<void>;
   /** CPU and memory usage across the app's processes, for the status bar; polled at 1Hz while the window is visible. */
   getRuntimeStats(): Promise<StreamRuntimeStats>;
-  /** macOS only: installs the real application menu (`Menu.setApplicationMenu`) from the renderer's current menu model; a no-op on other platforms. */
-  setApplicationMenu(template: SerializedMenuItem[]): Promise<void>;
-  /** Fires with an item's id when a native application-menu item (or, on macOS, the Settings…/About items this app adds to the App menu) is clicked. */
-  onMenuAction(listener: (id: string) => void): () => void;
 }
 
 export function mediaAssetUrl(id: string, extension: string): string {
-  return `lumastream://media/${encodeURIComponent(id)}.${encodeURIComponent(extension)}`;
+  return `stream-media://media/${encodeURIComponent(id)}.${encodeURIComponent(extension)}`;
 }
 
 export function createDefaultProject(platform: StreamPlatform = 'win32'): StreamProject {

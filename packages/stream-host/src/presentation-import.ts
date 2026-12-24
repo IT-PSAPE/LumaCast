@@ -155,7 +155,7 @@ export class PresentationImporter {
       await validatePresentationFile(sourcePath);
       const onProgress = (progress: PresentationProgress) => { if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.presentationProgress, progress); };
       onProgress({ done: 0, total: 0 });
-      temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-'));
+      temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumacast-presentation-'));
       const pages = await convertPresentation(this.dependencies.runWorker ?? runPresentationWorker, this.workerPath, {
         sourcePath,
         outputDirectory: temporaryDirectory,

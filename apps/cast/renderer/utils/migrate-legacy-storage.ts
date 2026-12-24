@@ -23,6 +23,22 @@ export function migrateLegacyRecastStorage(): void {
   }
 }
 
+// Stream settings saved by earlier versions sit under another Luma prefix. Carry them over once, so the mixer,
+// channel list, NDI name, layout and open property sections stay as the operator left them.
+const EARLIER_STREAM_KEY = /^luma(?!cast\.)[a-z]+\.(mixer-layout|channels|ndi-sender-name|workbench-layout|source-property-sections)$/;
+
+export function migrateLegacyStreamStorage(): void {
+  if (typeof localStorage === 'undefined') return;
+  for (const key of Object.keys(localStorage)) {
+    const name = EARLIER_STREAM_KEY.exec(key)?.[1];
+    if (!name) continue;
+    const newKey = `lumacast.stream.${name}`;
+    const value = localStorage.getItem(key);
+    if (value !== null && localStorage.getItem(newKey) === null) localStorage.setItem(newKey, value);
+    localStorage.removeItem(key);
+  }
+}
+
 // Discard retired collection, library and workspace navigation keys after the rename.
 const ORPHANED_STORAGE_PREFIX = 'lumacast.bin.activeCollection.';
 const ORPHANED_STORAGE_KEYS = [

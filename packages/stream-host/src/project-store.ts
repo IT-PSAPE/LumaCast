@@ -301,7 +301,7 @@ export class ProjectStore {
       const profile = profileIndex.profiles.find((item) => item.id === id);
       if (!profile) throw new Error('The profile does not exist.');
       return {
-        format: 'lumastream-profile',
+        format: 'lumacast-profile',
         version: 1,
         name: profile.name,
         output: { ...profile.output, recordingAudioTracks: [...profile.output.recordingAudioTracks] },

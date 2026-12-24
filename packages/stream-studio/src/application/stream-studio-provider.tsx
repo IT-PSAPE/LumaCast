@@ -44,10 +44,8 @@ const NO_HOST_FEEDS: readonly HostFeed[] = [];
 
 export interface StreamStudioProviderProps {
   api: StreamAPI;
-  /** The name of the app hosting the studio. Shown in About and used for the default NDI sender name and popout window titles. Default `LumaStream`. */
+  /** The name of the app hosting the studio. Used for the default NDI sender name and popout window titles. Default `LumaCast`. */
   appName?: string;
-  /** Shown in the About dialog; the dialog falls back to the product name alone when absent. */
-  appVersion?: string;
   /** Called instead of the provider's own Settings state when an app shows settings itself. */
   onOpenSettings?: () => void;
   /** Return true for an output whose failure is already shown on its own card, so no global notification is raised for it. Default: none suppressed. */
@@ -82,7 +80,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -97,8 +95,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const providerOperations = useProviderOperations();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const windowShortcutsEnabled = useRef(false);
-  const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
-  const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [ndiOutputDialogOpen, setNdiOutputDialogOpen] = useState(false);
   const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
 
@@ -316,9 +312,9 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     if (!workbench.visibleDockIds.includes('sources')) workbench.toggleDock('sources');
   };
 
-  const { hotkeys, appMenus } = useAppCommands({
-    api, appName, platform, workbench, multiviewWindowOpen, setActionError, openSettings: () => openSettings(), startSelectedDestinations: startOperatorDestinations,
-    setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled, working, hostOwnsSettings: Boolean(onOpenSettings),
+  const hotkeys = useAppCommands({
+    api, setActionError, openSettings: () => openSettings(), startSelectedDestinations: startOperatorDestinations,
+    windowShortcutsEnabled, working, hostOwnsSettings: Boolean(onOpenSettings),
     features,
   });
 
@@ -375,7 +371,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const studio: StreamStudioContextValue = {
     api, appName, platform, ready, loadingError: workspace.loadingError, retryLoad: workspace.retryLoad,
-    appMenus, hotkeys,
+    hotkeys,
     settings: {
       open: settingsOpen, openerRef: settingsOpenerRef, close: () => setSettingsOpen(false),
       videoEncoderOptions, systemVideoEncoder, monitorDeviceSelectionSupported,
@@ -441,9 +437,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
             onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
           <AppDialogs
             appName={appName} ndiOutputDialogOpen={ndiOutputDialogOpen} setNdiOutputDialogOpen={setNdiOutputDialogOpen}
-            shortcutsDialogOpen={shortcutsDialogOpen} setShortcutsDialogOpen={setShortcutsDialogOpen}
-            aboutDialogOpen={aboutDialogOpen} setAboutDialogOpen={setAboutDialogOpen}
-            appVersion={appVersion}
             videoEncoderOptions={videoEncoderOptions}
             systemVideoEncoder={systemVideoEncoder}
           />

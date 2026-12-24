@@ -13,7 +13,6 @@ packages/ndi-native/build
 .local
 packages/stream-host/native/zoom/build/
 packages/stream-host/native/zoom/stage/
-/apps/stream/.pack-config-*/
 logs
 
 bun.lock

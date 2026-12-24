@@ -11,7 +11,7 @@ import { SourceTransformSection } from './source-transform-section';
 /** Shared props of every colour row: inline label, opaque hex. */
 const COLOR_FIELD = { allowAlpha: false } as const;
 
-const STORAGE_KEY = 'lumastream.source-property-sections';
+const STORAGE_KEY = 'lumacast.stream.source-property-sections';
 const CLOSED_AT_FIRST = ['audio-tracks', 'audio-filters', 'color-correction'] as const;
 
 const CURSOR_OPTIONS: ReadonlyArray<{ value: CaptureCursorMode; label: string }> = [

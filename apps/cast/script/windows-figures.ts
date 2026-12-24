@@ -22,7 +22,7 @@ export function windowsFiguresPlugin(appDir: string): Plugin {
         const resolve = createRequire(path.join(appDir, 'package.json')).resolve;
         const gyp = resolve('node-gyp/bin/node-gyp.js');
         const env = { ...process.env };
-        delete env.LUMASTREAM_GOOGLE_CLIENT_SECRET;
+        delete env.LUMACAST_GOOGLE_CLIENT_SECRET;
         const options = { cwd, env, stdio: 'inherit' as const, windowsHide: true };
         execFileSync(process.execPath, [gyp, 'rebuild'], options);
         if (env.GITHUB_ACTIONS === 'true') execFileSync(process.execPath, ['check.cjs'], options);

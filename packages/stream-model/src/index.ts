@@ -1,7 +1,6 @@
 // Public entry of @lumacast/stream-model. Renderer-, preload- and main-safe: no React, Electron or Node.
 export * from './application-audio-relay';
 export * from './application-audio-transport';
-export * from './application-menu';
 export * from './capture-audio';
 export * from './capture-resource';
 export * from './capture-target';

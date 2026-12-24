@@ -60,4 +60,4 @@ class ZoomPcm16Processor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('lumastream-zoom-pcm16', ZoomPcm16Processor);
+registerProcessor('stream-zoom-pcm16', ZoomPcm16Processor);

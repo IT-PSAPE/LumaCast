@@ -23,7 +23,7 @@ export interface StreamHostResourceOptions {
 /**
  * Where the host's native helpers, media engine, fonts and bundles live, for an app that ships the layout the host's
  * `extraResources` define (`media-engine/`, `application-audio/`, `zoom-sdk/`, `presentation-fonts/`).
- * Both LumaStream and LumaCast resolve through this so the packaged and development layouts stay in one place.
+ * Apps resolve through this so the packaged and development layouts stay in one place.
  */
 export function resolveStreamHostResources(options: StreamHostResourceOptions): StreamHostResources {
   const { packaged, resourcesPath, hostRoot, platform } = options;
