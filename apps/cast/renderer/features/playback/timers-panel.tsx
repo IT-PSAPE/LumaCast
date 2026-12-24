@@ -82,16 +82,14 @@ export function TimersPanel() {
   return (
     <BinShell>
       <Panel.Subheader>
-        <div className="ml-auto w-full min-w-0 max-w-width-md">
-          <BinControlsSearchField placeholder="Search timers…" />
-        </div>
-        <div className="flex shrink-0 items-center gap-1" data-shortcuts-scope="ignore">
+        <BinControlsSearchField placeholder="Search timers…" />
+        <Panel.HeaderActions iconSize="md" data-shortcuts-scope="ignore">
           <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
             <Plus />
           </Button.Icon>
           <DropdownMenu
             align="end"
-            trigger={<Button.Icon label="More timer actions" variant="ghost" size="md"><DotsThree /></Button.Icon>}
+            trigger={<Button.Icon label="More timer actions"><DotsThree /></Button.Icon>}
           >
             <DropdownMenu.Submenu label="Edit timer" disabled={filtered.length === 0}>
               {filtered.map((timer, index) => (
@@ -107,7 +105,7 @@ export function TimersPanel() {
             <DropdownMenu.Item label="Reset all" icon={<ArrowCounterClockwise />} disabled={showLocked} onSelect={resetAll} />
             <DropdownMenu.Item label="Pause all" icon={<Pause />} disabled={showLocked} onSelect={pauseAll} />
           </DropdownMenu>
-        </div>
+        </Panel.HeaderActions>
       </Panel.Subheader>
       <BinShell.Content data-shortcuts-scope="ignore">
         {timers.length === 0 ? (
