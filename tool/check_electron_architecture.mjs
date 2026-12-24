@@ -93,6 +93,7 @@ const RENDERER_ALLOWED_PACKAGES = new Set([
   'commands',
   'composition',
   'kernel',
+  'media-model',
   'photo-model',
   'playback',
   'protocol',
@@ -149,6 +150,10 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   "photo-model": ["kernel"],
   "photo-imaging": ["kernel", "photo-model"],
   "photo-library": ["kernel", "photo-model", "photo-imaging"],
+  // Converting, compressing, cropping and trimming media. The model holds the
+  // rules and is renderer-safe; the tools run FFmpeg and sharp in Node. The
+  // tools take the engine from the app, so they never know where one is bundled.
+  'media-model': [],
   // The native NDI addon (@lumacast/ndi-native) is not a dependency-direction
   // entry here — it is resolved via classifyExternal's 'native' kind, not a
   // pkg:* zone, and is governed by the engine-session rule below instead.
