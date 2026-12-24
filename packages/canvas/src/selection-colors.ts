@@ -1,5 +1,5 @@
 // Canvas-drawing colours for editing overlays (Konva and the inline text editor
-// cannot read CSS tokens). Shared so every editor surface (Cast, Chord) draws
+// cannot read CSS tokens). Shared so every editor surface draws
 // the transformer, marquee, snap guides and inline-editor outline identically.
 export const SELECTION_ACCENT = '#4DA3FF';
 export const SELECTION_ACCENT_FILL = '#4DA3FF22';

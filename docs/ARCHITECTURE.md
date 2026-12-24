@@ -1,6 +1,6 @@
 # Architecture
 
-The npm workspace contains seven Electron apps and shared packages. Each app owns
+The npm workspace contains four Electron apps and shared packages. Each app owns
 its main process, preload and renderer. Packages cannot import app code, and apps
 cannot import one another.
 
@@ -8,12 +8,9 @@ cannot import one another.
 
 | App | Responsibility |
 | --- | --- |
-| `apps/cast` | Presentation editing, live playback, NDI outputs and automation |
+| `apps/cast` | Presentation editing, live playback, NDI outputs, automation, recording and streaming |
 | `apps/cloud` | Suite installation, updates, version selection and removal |
 | `apps/flux` | Non-destructive photo catalog and editing |
-| `apps/chord` | Timed lyrics and audio rendered to video |
-| `apps/soundboard` | Boards of independently played audio clips |
-| `apps/stream` | Live scenes, capture, mixing, recording and streaming |
 | `apps/recast` | Local file conversion, compression and editing |
 
 ## Shared packages
@@ -27,7 +24,7 @@ cannot import one another.
 | `engine`, `ndi-native` | NDI service and native bridge |
 | `photo-imaging` | Photo processing and RAW workers |
 | `stream-model`, `stream-host`, `stream-studio` | Stream contracts, main-process services and renderer |
-| `ui`, `selection`, `markers` | Shared controls, selection behavior and timed-cue formats |
+| `ui`, `selection` | Shared controls and selection behavior |
 | `photo-model`, `photo-library`, `suite` | Photo data and catalog, managed-app registry and release models |
 
 ## Process boundaries
@@ -50,9 +47,9 @@ so replacements follow that asset when multiple assets share a source. Legacy
 elements without an ID continue to follow source matching. Reclaiming unused
 files takes exclusive access during the reference scan and deletion.
 
-Cast and Stream keep separate local profiles. Recording tracks carry a
-profile and process identity until the writer releases them. See
-[recording recovery](../apps/stream/README.md#recording-recovery).
+Recording tracks carry a profile and process identity until the writer
+releases them. See
+[recording recovery](../packages/stream-host/README.md#recording-recovery).
 
 ## Sessions
 

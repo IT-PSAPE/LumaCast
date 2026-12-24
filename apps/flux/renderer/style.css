@@ -27,7 +27,7 @@
  * 0.25rem, so every --space-* token and every Tailwind size utility is
  * rem-based: setting 12px on `html` here silently rendered the whole app — and
  * every shared @lumacast/ui component in it — at 75% of the size it has in the
- * other five apps (--space-1 measured 3px, not 4px). Set the base type, not
+ * other apps (--space-1 measured 3px, not 4px). Set the base type, not
  * the rem unit. */
 html {
   font-family: var(--font-body);

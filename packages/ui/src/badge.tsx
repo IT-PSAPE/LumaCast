@@ -4,14 +4,11 @@ import { cv } from './cv';
 import type { StatusTone } from './status-dot';
 
 // OPEN DECISION (for a human): live/recording/idle colour semantics conflict
-// across the apps. These components bake in NO such meaning; tones are plain
+// across screens. These components bake in NO such meaning; tones are plain
 // colours and call sites choose. Conflicting usages found in the audit:
-//   1. apps/stream/renderer/chrome/title-bar.css (.title-bar-chip, used by
-//      App.tsx for LIVE and REC): live/recording = --color-error (red).
-//   2. apps/stream/renderer/style.css (.live-tag, used by
-//      docks/scenes-dock.tsx for LIVE): live = --color-success (green).
-//   3. apps/cast/renderer/shell/status-bar.tsx (and
-//      app-toolbar.tsx): live = bg-success, idle = bg-error (inverted again).
+//   1. Stream's LIVE and REC marks: live/recording = --color-error (red).
+//   2. apps/cast/renderer/shell/status-bar.tsx (and app-toolbar.tsx):
+//      live = bg-success, idle = bg-error (inverted).
 //
 // Standardised treatment: `soft` tints at 15%, hairline corners. Colours come
 // only from semantic tokens.

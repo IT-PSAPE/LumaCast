@@ -172,7 +172,7 @@ export type BundleExportSelection = Infer<typeof C.decodeBundleExportSelection>;
 /**
  * Argument for `exportTextFile` (issue markers-package): a save-dialog-and-write
  * in one round trip for a small renderer-generated text file — currently the
- * audio-sync editor's CSV/LRC/SRT lyric export that LumaChord imports.
+ * audio-sync editor's CSV/LRC/SRT lyric export.
  * `extension` has no leading dot (e.g. 'csv'); main appends `.${extension}` to
  * the sanitized `suggestedName` for the dialog's default path and the file it
  * writes. `filterName` labels the save dialog's file-type filter (e.g. 'CSV').

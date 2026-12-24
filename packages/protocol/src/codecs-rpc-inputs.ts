@@ -106,7 +106,7 @@ export function decodeInlineWindowMenuBounds(value: unknown, context: CodecConte
 
 // ---------------------------------------------------------------------------
 // Text-file export (`exportTextFile`): the audio-sync editor's marker export
-// to CSV/LRC/SRT that LumaChord imports. Generic on purpose — any small
+// to CSV/LRC/SRT. Generic on purpose — any small
 // renderer-generated text payload can reuse this operation, not just lyrics.
 // ---------------------------------------------------------------------------
 

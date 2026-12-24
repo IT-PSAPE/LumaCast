@@ -82,7 +82,7 @@ function End({ className, draggable = false, ...rest }: EdgeSlotProps) {
   return <div {...rest} data-slot="end" className={cn('ml-auto flex h-full shrink-0 items-center gap-2 pl-2', draggable ? DRAG : NO_DRAG, className)} />;
 }
 
-// The app name. One treatment for all six apps, on the token scale rather than
+// The app name. One treatment for every app, on the token scale rather than
 // an off-scale pixel size. It carries its own `drag` region so it works both in
 // a `draggable` Start and in a plain Start that also holds a button: the bar is
 // `drag`, Start carves out `no-drag`, and this carves `drag` back in.

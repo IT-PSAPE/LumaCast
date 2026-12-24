@@ -69,7 +69,7 @@
        Ten steps, and deliberately the same ten rungs Tailwind's own scale
        uses, so `p-3` in a Tailwind-authored app and `var(--space-3)` in a
        hand-written stylesheet are the same 12px and read as the same decision.
-       stream, flux and soundboard carry hand-written CSS that cannot reach the
+       The Stream studio and Flux carry hand-written CSS that cannot reach the
        utilities; without these they drifted onto a parallel 5px grid (47 uses
        of 5px, 23 of 10px) alongside 7, 9, 11, 13, 15, 17, 18 and 19px.
 
@@ -581,7 +581,7 @@ body,
      Base UI mounts the backdrop and popup as siblings in one portal, so each is
      positioned fixed. Reconciled from the app back-fills: Stream's chrome wins
      (860px shell, 8px radius, blurred 60% backdrop, bordered heading, no body
-     padding) over Cloud/Chord's 32rem, padded, 50% backdrop, borderless heading.
+     padding) over Cloud's 32rem, padded, 50% backdrop, borderless heading.
      Apps narrow or pad a dialog by layering their own rule on `.modal`. */
   .modal-backdrop {
     position: fixed;

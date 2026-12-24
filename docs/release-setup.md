@@ -2,8 +2,8 @@
 
 [CI](../.github/workflows/ci.yml) selects affected apps on pull requests and
 pushes to `main`. A manual run accepts `all`, `affected`, or a comma-separated
-list of apps. All seven use [shared validation](../.github/workflows/ci-validate.yml).
-Only Cast, Cloud, Flux, and Chord use the [publishing workflow](../.github/workflows/ci-release.yml).
+list of apps. All four use [shared validation](../.github/workflows/ci-validate.yml).
+Only Cast, Cloud, and Flux use the [publishing workflow](../.github/workflows/ci-release.yml).
 
 ## Validation
 
@@ -78,7 +78,7 @@ Feed releases are never installable from Cloud.
 
 ## Build matrix
 
-All seven apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
+All four apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
 The runtime requires 64-bit Windows 10 or newer, or a 64-bit Linux distribution
 supported by both Chromium and its vendor. Electron 44 removes Windows `ia32`
 and Linux `armv7l`; the existing x64 release matrix is unaffected. See the
@@ -134,11 +134,11 @@ Configure these repository variables before releasing Cast.
   contain HTTPS ZIP URLs.
 - `CAST_WINDOWS_BUNDLE_SHA256`, `CAST_MACOS_BUNDLE_SHA256`,
   `CAST_LINUX_BUNDLE_SHA256` contain the corresponding 64-character digests.
-- `LUMASTREAM_GOOGLE_CLIENT_ID` is the public Google Desktop app client ID.
+- `LUMACAST_GOOGLE_CLIENT_ID` is the public Google Desktop app client ID.
 - `LUMACAST_YOUTUBE_TOKEN_ORIGIN` is the trusted HTTPS origin of the YouTube
   token service, without a path, credentials, query or fragment. Cast CI
   checks this value on all three platforms before downloading build inputs.
-- `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
+- `LUMACAST_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
   Windows and macOS builds. Its Marketplace app needs the scopes
   `meeting:read:list_meetings`, `meeting:read:meeting`,
   `meeting:write:meeting`, `meeting:update:meeting`, `user:read:user` and
@@ -159,8 +159,8 @@ these ZIPs to a public release. Keep OAuth client secrets out of the build.
 The current Google client requires a credential for code exchange and refresh.
 Deploy [the token handler](../tool/youtube-sign-in/api/token.ts) separately on a
 Luma-controlled HTTPS origin with a Fetch-compatible runtime. Bind
-`LUMASTREAM_GOOGLE_CLIENT_ID` to the same public ID as the installer and
-`LUMASTREAM_GOOGLE_CLIENT_SECRET` to its matching server secret. Route
+`LUMACAST_GOOGLE_CLIENT_ID` to the same public ID as the installer and
+`LUMACAST_GOOGLE_CLIENT_SECRET` to its matching server secret. Route
 `POST /youtube/token` directly to the handler. Disable request and response
 body logging and caching, and rate-limit the route. It handles authorization
 codes, PKCE verifiers, access tokens and refresh tokens.
@@ -209,7 +209,7 @@ Windows preserves the approved FFmpeg executable's original bytes during
 signing so the packaged checksum remains verifiable. The app and installer
 retain their configured signing behavior.
 
-The default Windows FFmpeg download used by the standalone Stream preparation
+The default Windows FFmpeg download used by the media engine preparation
 script does not include the full corresponding source package. Do not
 distribute it until the applicable LGPL materials are provided. Cast releases
 use the approved bundle instead.
@@ -229,7 +229,7 @@ YAML with `js-yaml`, which is a root devDependency.
 The reusable workflow defaults to `contents: read` and grants `contents: write`
 only to the version-release and feed jobs. Each release-enabled app wrapper grants
 `contents: write` on its reusable-call job and passes `secrets: inherit` so
-optional signing secrets reach packaging. Stream and Soundboard call only the
+optional signing secrets reach packaging. Recast calls only the
 read-only validation workflow. The repository-level default may remain read-only.
 
 Check the current setting with:
@@ -272,7 +272,7 @@ LumaCloud's own signature is the trust anchor for everything it installs. While 
 ships unsigned, managed apps install with an "Unverified publisher" label.
 **Once Cloud ships signed, the policy flips with no code change:**
 
-- Every managed app (Cast, Flux, Chord, Soundboard, Stream) must be signed by
+- Every managed app (Cast, Flux) must be signed by
   the **same Apple Developer team** (macOS) and the **same Windows
   publisher** (certificate common name), and macOS builds must be
   **notarized**. A Developer ID build that is not notarized is refused by
@@ -282,7 +282,7 @@ ships unsigned, managed apps install with an "Unverified publisher" label.
   Cloud also refuses to install if it cannot read its own signature.
 - Signing secrets are per workflow and optional, so one app released without
   them (or with a different certificate) will not install from a signed Cloud.
-  Before enabling signing on Cloud, confirm all five apps' workflows have the
+  Before enabling signing on Cloud, confirm every app's workflow has the
   same `APPLE_*` and `WIN_CSC_*` secrets, then release every app once signed.
 
 Cloud's self-update feed pins the Windows publisher automatically:

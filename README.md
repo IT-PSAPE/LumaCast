@@ -1,6 +1,6 @@
 # LumaCast suite
 
-Seven Electron apps share TypeScript packages in one npm workspace. The
+Four Electron apps share TypeScript packages in one npm workspace. The
 [architecture map](docs/ARCHITECTURE.md) lists ownership and process boundaries.
 
 ## Setup
@@ -13,23 +13,18 @@ npx --yes npm@11.21.2 ci
 npm run dev:cast
 ```
 
-The install applies Chord's MediaBunny patch. If you skipped install scripts,
-run `npm run postinstall` before starting Chord. Development launchers prepare
-each app's pinned Electron runtime.
+Development launchers prepare each app's pinned Electron runtime.
 
 ## Choose an app
 
 Use `npm run dev:<app>` to start an app and `npm run build:<app>` to build it.
-`npm run dev` starts Cast. `npm run build` builds all seven.
+`npm run dev` starts Cast. `npm run build` builds all four.
 
 | App | Local guide |
 | --- | --- |
-| `cast` | [Presentations, NDI, and embedded Stream](apps/cast/README.md) · [Keyboard shortcuts](docs/keyboard-shortcuts.md) |
-| `stream` | [Live production, recording, and streaming](apps/stream/README.md) |
+| `cast` | [Presentations, NDI, and Stream](apps/cast/README.md) · [Keyboard shortcuts](docs/keyboard-shortcuts.md) |
 | `cloud` | [App installation and updates](docs/release-setup.md#cloud-trust-policy-and-signing-parity) |
-| `chord` | [Lyric videos](apps/chord/README.md) |
 | `flux` | [Photo editing](apps/flux/README.md) |
-| `soundboard` | [Audio clips](apps/soundboard/README.md) |
 | `recast` | [File conversion](apps/recast/README.md) |
 
 ### Cast preview and native output
@@ -87,7 +82,7 @@ A status describes a difference. It does not authorize a change.
 
 ## Releases
 
-CI selects affected apps. Cast, Cloud, Chord, and Flux can publish when their
+CI selects affected apps. Cast, Cloud, and Flux can publish when their
 workspace version increases on `main`. See [release setup](docs/release-setup.md)
 for signing, Stream resources, and updater feeds. Use the root lockfile for
 all workspaces.

@@ -6,8 +6,8 @@ import { Button, type ButtonRootProps, type ButtonSize } from './button';
 
 // One height scale for action rows. The apps used 36/40/48/64 with no reason:
 //   sm = 36px (h-9)  flux viewer toolbar (36) and flux header (40, rounded down)
-//   md = 48px (h-12) chord bar (48) and cast/soundboard action rows
-//   lg = 64px (h-16) stream's tall control strip (64)
+//   md = 48px (h-12) cast action rows
+//   lg = 64px (h-16) Stream's tall control strip (64)
 // The `floating` and `segmented` variants are content-sized and ignore `size`.
 // Heights come from the toolbar size tokens (--spacing-toolbar-*).
 //

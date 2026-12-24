@@ -1,6 +1,6 @@
 import type { AppCommand, RatingCommand } from "../shared/app-command";
 
-/** Human-readable primary-modifier chord, e.g. undo (same shape as stream's
+/** Human-readable primary-modifier chord, e.g. undo (same shape as Stream's
  *  `primaryShortcutLabel`). */
 export function primaryShortcutLabel(
   platform: string | undefined,
