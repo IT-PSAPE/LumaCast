@@ -13,7 +13,7 @@ export function createSessionPorts(type: string, label: string): SessionPorts {
   window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window || !event.data || typeof event.data !== 'object') return;
     const message = event.data as { source?: unknown; type?: unknown; sessionId?: unknown };
-    if (message.source !== 'lumastream-main' || message.type !== type
+    if (message.source !== 'stream-main' || message.type !== type
       || typeof message.sessionId !== 'string' || !event.ports[0]) return;
     const port = event.ports[0];
     if (cancelledSessions.has(message.sessionId)) {

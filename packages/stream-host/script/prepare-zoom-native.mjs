@@ -37,7 +37,7 @@ const build = spawnSync(process.execPath, [nodeGypCli, 'rebuild', '--directory',
 if (build.error) throw build.error;
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-const addon = path.join(nativeDir, 'build', 'Release', 'lumastream-zoom-sdk.node');
+const addon = path.join(nativeDir, 'build', 'Release', 'lumacast-zoom-sdk.node');
 await stat(addon);
 const stageDirectory = path.join(stageRoot, platform === 'win32' ? 'windows' : 'macos');
 const licenseDirectory = path.join(stageRoot, 'third-party');

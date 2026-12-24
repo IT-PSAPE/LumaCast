@@ -87,7 +87,7 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
     return `Secure credential storage is unavailable. Enable it on this device, then reconnect ${provider}.`;
   }
 
-  const clientEnvironmentKey = provider === 'Zoom' ? 'LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID' : 'LUMASTREAM_GOOGLE_CLIENT_ID';
+  const clientEnvironmentKey = provider === 'Zoom' ? 'LUMACAST_ZOOM_PUBLIC_CLIENT_ID' : 'LUMACAST_GOOGLE_CLIENT_ID';
   if (lower.includes(clientEnvironmentKey.toLowerCase()) || /account connection is not configured/i.test(message)) {
     return `${provider} sign-in is not available in this version of the app. Contact your administrator to enable it.`;
   }

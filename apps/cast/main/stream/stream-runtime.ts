@@ -40,11 +40,11 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
     youtubeTokenEndpoint: typeof __CAST_YOUTUBE_TOKEN_ENDPOINT__ === 'string' ? __CAST_YOUTUBE_TOKEN_ENDPOINT__ : undefined,
     // Literal `process.env.X` reads, so the build can replace the public client IDs.
     env: {
-      LUMASTREAM_GOOGLE_CLIENT_ID: process.env.LUMASTREAM_GOOGLE_CLIENT_ID,
-      LUMASTREAM_GOOGLE_CLIENT_SECRET: process.env.LUMASTREAM_GOOGLE_CLIENT_SECRET,
-      LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID,
-      LUMASTREAM_ZOOM_CLIENT_ID: process.env.LUMASTREAM_ZOOM_CLIENT_ID,
-      LUMASTREAM_ZOOM_CLIENT_SECRET: process.env.LUMASTREAM_ZOOM_CLIENT_SECRET,
+      LUMACAST_GOOGLE_CLIENT_ID: process.env.LUMACAST_GOOGLE_CLIENT_ID,
+      LUMACAST_GOOGLE_CLIENT_SECRET: process.env.LUMACAST_GOOGLE_CLIENT_SECRET,
+      LUMACAST_ZOOM_PUBLIC_CLIENT_ID: process.env.LUMACAST_ZOOM_PUBLIC_CLIENT_ID,
+      LUMACAST_ZOOM_CLIENT_ID: process.env.LUMACAST_ZOOM_CLIENT_ID,
+      LUMACAST_ZOOM_CLIENT_SECRET: process.env.LUMACAST_ZOOM_CLIENT_SECRET,
     },
     appName: 'LumaCast',
     windowIcon,

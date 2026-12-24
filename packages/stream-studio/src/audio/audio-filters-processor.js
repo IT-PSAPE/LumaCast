@@ -1,4 +1,4 @@
-class LumaStreamAudioFilters extends AudioWorkletProcessor {
+class StreamAudioFilters extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.settings = {
@@ -97,4 +97,4 @@ class LumaStreamAudioFilters extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('lumastream-audio-filters', LumaStreamAudioFilters);
+registerProcessor('stream-audio-filters', StreamAudioFilters);

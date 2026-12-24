@@ -2,8 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { ZipFile } from 'yazl';
+import { createDefaultProject } from '@lumacast/stream-model';
 import { CollectionBundleStore } from '../../../packages/stream-host/src/collection-bundles';
+import { decodeProfileDocument } from '../../../packages/stream-host/src/workspace-index';
 
 vi.mock('electron', () => ({ dialog: {} }));
 
@@ -63,4 +66,33 @@ it('rejects a source that vanishes after hashing and removes the partial archive
     spy.mockRestore();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+it('imports collections and profiles saved under an earlier Luma prefix, and refuses other formats', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-import-'));
+  try {
+    const importCollection = vi.fn(async (name: string) => ({ name }));
+    const projects = { validateImportedProject: () => ({ scenes: [] }), importCollection };
+    const store = new CollectionBundleStore(projects as never, {} as never, () => null, {} as never);
+    const bundle = async (format: string) => {
+      const file = path.join(directory, `${format}.lumacollection`);
+      const zip = new ZipFile();
+      zip.addBuffer(Buffer.from(JSON.stringify({ format, version: 1, name: 'Show', project: {}, assets: [] })), 'collection.json');
+      zip.end();
+      await writeFile(file, await buffer(zip.outputStream));
+      return file;
+    };
+    for (const format of ['lumacast-scene-collection', 'lumaearlier-scene-collection']) {
+      await expect(store.importFromPath(await bundle(format))).resolves.toEqual({ name: 'Show' });
+    }
+    await expect(store.importFromPath(await bundle('other-scene-collection'))).rejects.toThrow('not a supported scene collection');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+  const { output, hotkeys } = createDefaultProject('darwin');
+  const profile = { version: 1, name: 'Sunday', output, hotkeys };
+  for (const format of ['lumacast-profile', 'lumaearlier-profile']) {
+    expect(decodeProfileDocument({ ...profile, format }, 'darwin')).toMatchObject({ format: 'lumacast-profile', name: 'Sunday' });
+  }
+  expect(() => decodeProfileDocument({ ...profile, format: 'other-profile' }, 'darwin')).toThrow('not a supported profile');
 });

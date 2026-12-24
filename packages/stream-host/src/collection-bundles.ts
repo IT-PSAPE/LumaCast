@@ -13,7 +13,9 @@ import { flattenSourceLeaves } from '@lumacast/stream-model';
 import { MediaAssetStore } from './media-assets';
 import { ProjectStore } from './project-store';
 
-const BUNDLE_FORMAT = 'lumastream-scene-collection';
+const BUNDLE_FORMAT = 'lumacast-scene-collection';
+/** Collections exported by earlier versions carry another Luma prefix. */
+const READABLE_BUNDLE_FORMAT = /^luma[a-z]+-scene-collection$/;
 const BUNDLE_VERSION = 1;
 const MAX_BUNDLE_ARCHIVE_BYTES = 12 * 1024 * 1024 * 1024;
 const MAX_BUNDLE_TOTAL_BYTES = 12 * 1024 * 1024 * 1024;
@@ -181,7 +183,7 @@ export class CollectionBundleStore {
     const result = await this.dialogs.showSaveDialog(window, {
       title: 'Export Scene Collection',
       defaultPath: `${safeFileStem(collection.name)}.lumacollection`,
-      filters: [{ name: 'LumaStream Scene Collection', extensions: ['lumacollection'] }],
+      filters: [{ name: 'LumaCast Scene Collection', extensions: ['lumacollection'] }],
     });
     if (result.canceled || !result.filePath) return false;
     const outputPath = path.extname(result.filePath).toLowerCase() === '.lumacollection'
@@ -237,7 +239,7 @@ export class CollectionBundleStore {
     const result = await this.dialogs.showOpenDialog(window, {
       title: 'Import Scene Collection',
       properties: ['openFile'],
-      filters: [{ name: 'LumaStream Scene Collection', extensions: ['lumacollection', 'zip'] }],
+      filters: [{ name: 'LumaCast Scene Collection', extensions: ['lumacollection', 'zip'] }],
     });
     const filePath = result.filePaths[0];
     if (result.canceled || !filePath) return null;
@@ -249,7 +251,7 @@ export class CollectionBundleStore {
     if (archiveInfo.isSymbolicLink() || !archiveInfo.isFile() || archiveInfo.size < 22 || archiveInfo.size > MAX_BUNDLE_ARCHIVE_BYTES) {
       throw new Error('The collection archive is empty or exceeds the import size limit.');
     }
-    const stageDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-collection-'));
+    const stageDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumacast-collection-'));
     const importedAssets: Array<{ id: string; extension: string; kind: MediaKind }> = [];
     try {
       const { manifestBytes, entries } = await this.stageArchive(filePath, stageDirectory);
@@ -297,7 +299,7 @@ export class CollectionBundleStore {
   private decodeManifest(bytes: Buffer): SceneCollectionBundle {
     let value: unknown;
     try { value = JSON.parse(bytes.toString('utf8')); } catch { throw new Error('The collection manifest is not valid JSON.'); }
-    if (!isRecord(value) || value.format !== BUNDLE_FORMAT || value.version !== BUNDLE_VERSION
+    if (!isRecord(value) || typeof value.format !== 'string' || !READABLE_BUNDLE_FORMAT.test(value.format) || value.version !== BUNDLE_VERSION
       || typeof value.name !== 'string' || !Array.isArray(value.assets) || value.assets.length + 1 > MAX_BUNDLE_ENTRIES) {
       throw new Error('This file is not a supported scene collection.');
     }

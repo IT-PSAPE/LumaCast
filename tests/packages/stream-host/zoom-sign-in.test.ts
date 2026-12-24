@@ -38,7 +38,7 @@ async function readPage(response: Response) {
   expect(html).toContain('data:image/svg+xml;base64,');
   expect(html).toContain('LumaCast');
   expect(html).toContain('Channels<span>›</span>Zoom');
-  expect(html).not.toMatch(/YouTube|LumaStream|code-example|access-example|refresh-example|user-example|private/i);
+  expect(html).not.toMatch(/YouTube|code-example|access-example|refresh-example|user-example|private/i);
   return html;
 }
 

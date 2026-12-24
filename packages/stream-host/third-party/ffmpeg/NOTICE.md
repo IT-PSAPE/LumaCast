@@ -1,6 +1,6 @@
 # FFmpeg notices
 
-LumaStream bundles FFmpeg `9.0.2-28-g669f5ab083` as a shared Windows x64 build
+LumaCast bundles FFmpeg `9.0.2-28-g669f5ab083` as a shared Windows x64 build
 from the BtbN FFmpeg Builds release `autobuild-2026-10-16-13-04`. The archive
 SHA-256 is
 `337bccf4f9ed8594255572907d0c3c19e673894713d63d92664d846c4ad183c8`.

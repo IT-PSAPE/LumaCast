@@ -71,7 +71,7 @@ export class RecordingRemuxer {
     if (samePath(inputPath, outputPath)) throw new Error('Choose a different file for the remuxed recording.');
     const temporaryPath = path.join(
       path.dirname(outputPath),
-      `.${path.basename(outputPath, path.extname(outputPath))}.lumastream-${randomUUID()}.tmp.mp4`,
+      `.${path.basename(outputPath, path.extname(outputPath))}.lumacast-${randomUUID()}.tmp.mp4`,
     );
 
     try {

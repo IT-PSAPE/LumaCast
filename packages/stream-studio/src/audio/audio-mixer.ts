@@ -387,7 +387,7 @@ export class AudioMixerEngine {
   private async createAudioFiltersProcessor(filters: StreamSource['audioFilters']): Promise<AudioWorkletNode | null> {
     if (!await this.audioFiltersModuleReady) return null;
     try {
-      const node = new AudioWorkletNode(this.context, 'lumastream-audio-filters');
+      const node = new AudioWorkletNode(this.context, 'stream-audio-filters');
       node.port.postMessage(this.audioFilterSettings(filters));
       return node;
     } catch {

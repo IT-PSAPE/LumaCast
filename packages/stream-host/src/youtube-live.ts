@@ -529,7 +529,7 @@ export class YouTubeLiveService {
       const stream = await this.apiRequest<YouTubeStreamResource>('liveStreams?part=id,snippet,cdn,contentDetails', {
         method: 'POST',
         signal,
-        body: JSON.stringify({ snippet: { title: `${broadcast.snippet?.title ?? 'LumaStream'} ingest` }, cdn: { frameRate, ingestionType: 'rtmp', resolution }, contentDetails: { isReusable: false } }),
+        body: JSON.stringify({ snippet: { title: `${broadcast.snippet?.title ?? 'LumaCast'} ingest` }, cdn: { frameRate, ingestionType: 'rtmp', resolution }, contentDetails: { isReusable: false } }),
       });
       signal.throwIfAborted();
       if (!stream.id) throw new Error('YouTube did not create an ingest stream.');
@@ -607,7 +607,7 @@ export class YouTubeLiveService {
   }
 
   private async authorize(signal: AbortSignal, generation: number): Promise<YouTubeAccount> {
-    if (!this.clientId) throw new Error('YouTube account connection is not configured. Set LUMASTREAM_GOOGLE_CLIENT_ID and rebuild the app.');
+    if (!this.clientId) throw new Error('YouTube account connection is not configured. Set LUMACAST_GOOGLE_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so YouTube cannot be connected safely.');
     const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));

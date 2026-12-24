@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-namespace lumastream::zoom {
+namespace lumacast::zoom {
 
 struct Result {
   bool ok;
@@ -32,4 +32,4 @@ class SdkBridge {
 SdkBridge* createPlatformSdkBridge();
 void destroyPlatformSdkBridge(SdkBridge* bridge);
 
-}  // namespace lumastream::zoom
+}  // namespace lumacast::zoom

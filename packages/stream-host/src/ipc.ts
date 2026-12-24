@@ -157,7 +157,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       const result = await dialog.showOpenDialog(requireWindow(contents), {
         title: 'Import Profile',
         properties: ['openFile'],
-        filters: [{ name: 'LumaStream Profile', extensions: ['lumaprofile', 'json'] }],
+        filters: [{ name: 'LumaCast Profile', extensions: ['lumaprofile', 'json'] }],
       });
       const filePath = result.filePaths[0];
       if (result.canceled || !filePath) return null;
@@ -176,7 +176,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       const result = await dialog.showSaveDialog(window, {
         title: 'Export Profile',
         defaultPath: `${profileFileStem(document.name)}.lumaprofile`,
-        filters: [{ name: 'LumaStream Profile', extensions: ['lumaprofile'] }],
+        filters: [{ name: 'LumaCast Profile', extensions: ['lumaprofile'] }],
       });
       if (result.canceled || !result.filePath) return false;
       const filePath = path.extname(result.filePath).toLowerCase() === '.lumaprofile' ? result.filePath : `${result.filePath}.lumaprofile`;

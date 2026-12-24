@@ -94,8 +94,8 @@ mac:
       to: media-engine
       filter:
         - ffmpeg
-    - from: ../../packages/stream-host/native/audio-tap/build/lumastream-audio-tap
-      to: application-audio/lumastream-audio-tap
+    - from: ../../packages/stream-host/native/audio-tap/build/lumacast-audio-tap
+      to: application-audio/lumacast-audio-tap
     - from: ../../packages/stream-host/native/zoom/stage/macos
       to: zoom-sdk
     - from: ../../packages/stream-host/native/zoom/stage/third-party

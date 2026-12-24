@@ -35,8 +35,8 @@ export async function verifyCastPackage(resources, platform, arch) {
   await requireFile(path.join(resources, 'app.asar.unpacked', 'node_modules', '@lumacast', 'ndi-native', 'build', 'Release', 'ndi_native.node'));
 
   if (platform !== 'linux') {
-    await requireFile(path.join(resources, 'application-audio', platform === 'win32' ? 'AudioLoopback.exe' : 'lumastream-audio-tap'));
-    await requireFile(path.join(resources, 'zoom-sdk', 'lumastream-zoom-sdk.node'));
+    await requireFile(path.join(resources, 'application-audio', platform === 'win32' ? 'AudioLoopback.exe' : 'lumacast-audio-tap'));
+    await requireFile(path.join(resources, 'zoom-sdk', 'lumacast-zoom-sdk.node'));
     await requireFile(path.join(resources, 'third-party', 'zoom', 'OSS-LICENSE.pdf'));
     if (platform === 'win32') {
       await requireFile(path.join(resources, 'app.asar.unpacked', 'out', 'main', 'windows_figures.node'));

@@ -20,7 +20,7 @@ export function bundledMediaEnginePath(): string {
   if (app.isPackaged) return path.join(process.resourcesPath, 'media-engine', executable);
 
   if (!location) throw new Error('The media engine location is not configured.');
-  const vendorDirectory = process.env.LUMASTREAM_STREAM_DEVELOPMENT_ENGINE === '1' ? 'ffmpeg-development' : 'ffmpeg';
+  const vendorDirectory = process.env.LUMACAST_STREAM_DEVELOPMENT_ENGINE === '1' ? 'ffmpeg-development' : 'ffmpeg';
   const vendorParent = location.vendorDirectory;
   const engineDirectory = path.join(vendorParent, vendorDirectory);
   const previousDirectory = path.join(vendorParent, `.${vendorDirectory}-previous`);

@@ -133,7 +133,7 @@ export class RecordingFinalizer {
   get isEncoding(): boolean { return this.encoders > 0; }
 
   async finalize(inputs: RecordingMuxInputs, finalPath: string, settings: RecordingOutputSettings, signal?: AbortSignal, onCopyProgress?: () => void): Promise<string> {
-    const temporaryOutput = path.join(path.dirname(finalPath), `.lumastream-${randomUUID()}.${settings.container}`);
+    const temporaryOutput = path.join(path.dirname(finalPath), `.lumacast-${randomUUID()}.${settings.container}`);
     const args = buildRecordingMuxArguments(inputs, temporaryOutput, settings);
     try {
       this.encoders += 1;

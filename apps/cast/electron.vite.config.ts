@@ -135,7 +135,7 @@ function rendererManualChunks(id: string): string | undefined {
 }
 
 export default defineConfig(({ mode }) => {
-  // Public client IDs are baked into the main bundle at build time, like LumaStream's.
+  // Public client IDs are baked into the main bundle at build time.
   const appEnvironment = loadEnv(mode, path.resolve(__dirname, '../..'), '');
   const publicIdDefine = (name: string) => JSON.stringify(appEnvironment[name] ?? process.env[name] ?? '');
   return {
@@ -147,8 +147,8 @@ export default defineConfig(({ mode }) => {
     ],
     define: {
       __CAST_YOUTUBE_TOKEN_ENDPOINT__: JSON.stringify(youtubeTokenEndpoint(appEnvironment.LUMACAST_YOUTUBE_TOKEN_ORIGIN)),
-      'process.env.LUMASTREAM_GOOGLE_CLIENT_ID': publicIdDefine('LUMASTREAM_GOOGLE_CLIENT_ID'),
-      'process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID': publicIdDefine('LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID'),
+      'process.env.LUMACAST_GOOGLE_CLIENT_ID': publicIdDefine('LUMACAST_GOOGLE_CLIENT_ID'),
+      'process.env.LUMACAST_ZOOM_PUBLIC_CLIENT_ID': publicIdDefine('LUMACAST_ZOOM_PUBLIC_CLIENT_ID'),
     },
     build: {
       outDir: 'out/main',

@@ -40,8 +40,8 @@ async function prepare(platform: 'darwin' | 'win32' | 'linux') {
   await put('third-party/noise-suppression/NOTICE.md');
   await put('app.asar.unpacked/node_modules/@lumacast/ndi-native/build/Release/ndi_native.node');
   if (platform !== 'linux') {
-    await put('application-audio/' + (platform === 'win32' ? 'AudioLoopback.exe' : 'lumastream-audio-tap'));
-    await put('zoom-sdk/lumastream-zoom-sdk.node');
+    await put('application-audio/' + (platform === 'win32' ? 'AudioLoopback.exe' : 'lumacast-audio-tap'));
+    await put('zoom-sdk/lumacast-zoom-sdk.node');
     await put('third-party/zoom/OSS-LICENSE.pdf');
   }
   return () => verifyCastPackage(resources, platform, arch);
@@ -86,7 +86,7 @@ it.runIf(process.platform === 'darwin')('gives development Electron its own SDK 
   const executable = path.join(resources, 'Electron.app', 'Contents', 'MacOS', 'Electron');
   await put('Electron.app/Contents/MacOS/Electron');
   await put('Electron.app/Contents/Frameworks/Existing');
-  await put('stage/macos/lumastream-zoom-sdk.node');
+  await put('stage/macos/lumacast-zoom-sdk.node');
   await put('stage/Frameworks/ZoomSDK.framework/ZoomSDK');
   await put('stage/PlugIns/ZoomAudioDevice.driver/Contents/MacOS/ZoomAudioDevice');
   const copy = developmentElectron(executable, path.join(resources, 'stage'));

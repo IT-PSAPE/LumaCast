@@ -7,9 +7,9 @@
 #include <mutex>
 #include <string>
 
-using lumastream::zoom::EventHandler;
-using lumastream::zoom::Result;
-using lumastream::zoom::SpotlightStatus;
+using lumacast::zoom::EventHandler;
+using lumacast::zoom::Result;
+using lumacast::zoom::SpotlightStatus;
 
 Result failure(const std::string& message) { return {false, message}; }
 Result success(const std::string& message) { return {true, message}; }
@@ -37,7 +37,7 @@ class MacSdkBridge;
 @property(nonatomic, assign) MacSdkBridge* bridge;
 @end
 
-class MacSdkBridge final : public lumastream::zoom::SdkBridge {
+class MacSdkBridge final : public lumacast::zoom::SdkBridge {
  public:
   MacSdkBridge() : callbacks_([[ZoomSdkCallbacks alloc] init]) {
     callbacks_.bridge = this;
@@ -393,9 +393,9 @@ class MacSdkBridge final : public lumastream::zoom::SdkBridge {
 }
 @end
 
-namespace lumastream::zoom {
+namespace lumacast::zoom {
 
 SdkBridge* createPlatformSdkBridge() { return new MacSdkBridge(); }
 void destroyPlatformSdkBridge(SdkBridge* bridge) { delete bridge; }
 
-}  // namespace lumastream::zoom
+}  // namespace lumacast::zoom

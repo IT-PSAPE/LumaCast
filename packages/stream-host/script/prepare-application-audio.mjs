@@ -34,7 +34,7 @@ if (process.platform === 'win32') {
   const writerSource = path.join(helperDirectory, 'pcm-writer.c');
   const inputs = [source, writerSource, path.join(helperDirectory, 'pcm-writer.h')];
   const buildDirectory = path.join(helperDirectory, 'build');
-  const output = path.join(buildDirectory, 'lumastream-audio-tap');
+  const output = path.join(buildDirectory, 'lumacast-audio-tap');
   mkdirSync(buildDirectory, { recursive: true });
   if (existsSync(output) && inputs.every((input) => statSync(output).mtimeMs >= statSync(input).mtimeMs)) {
     console.log('Stream application-audio helper is up to date for macOS.');

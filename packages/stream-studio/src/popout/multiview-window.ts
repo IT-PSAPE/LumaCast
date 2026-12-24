@@ -28,7 +28,7 @@ export interface MultiviewWindowOptions {
   frameRate?: number;
   /** Scene-tile grid tier (see multiview-layout.ts); defaults to the smallest (8). */
   maxScenes?: 8 | 18 | 24;
-  /** Prefixes the window title. Default `LumaStream`. */
+  /** Prefixes the window title. Default `LumaCast`. */
   appName?: string;
 }
 

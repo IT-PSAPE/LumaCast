@@ -17,7 +17,7 @@ export const CHANNEL_LABELS: Readonly<Record<ChannelKind, string>> = {
 export const DEFAULT_CHANNEL_KINDS: readonly ChannelKind[] = ['youtube', 'zoom', 'recording', 'ndi', 'replay'];
 
 /** Remembered per computer, the same way the workbench layout is. */
-export const CHANNELS_STORAGE_KEY = 'lumastream.channels';
+export const CHANNELS_STORAGE_KEY = 'lumacast.stream.channels';
 
 function isChannelKind(value: unknown): value is ChannelKind {
   return typeof value === 'string' && (CHANNEL_KINDS as readonly string[]).includes(value);

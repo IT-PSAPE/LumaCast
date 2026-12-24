@@ -407,7 +407,7 @@ export interface StreamProfile extends StreamProfileSummary {
 }
 
 export interface StreamProfileDocument {
-  format: 'lumastream-profile';
+  format: 'lumacast-profile';
   version: 1;
   name: string;
   output: StreamOutputConfiguration;
@@ -530,7 +530,7 @@ export interface StreamAPI {
   useDefaultRecordingDirectory(): Promise<StreamRecordingPreferences>;
   /** Reveals the configured (or default) recordings folder in the OS file manager. */
   showRecordingsFolder(): Promise<void>;
-  /** Hidden `.lumastream-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
+  /** Hidden `.lumacast-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
   listRecoveryFiles(): Promise<RecoveryFile[]>;
   /** Makes one recovery file a normal, visible `.webm`; resolves to its new file name. */
   recoverRecordingFile(name: string): Promise<string>;
@@ -622,7 +622,7 @@ export interface StreamAPI {
 }
 
 export function mediaAssetUrl(id: string, extension: string): string {
-  return `lumastream://media/${encodeURIComponent(id)}.${encodeURIComponent(extension)}`;
+  return `stream-media://media/${encodeURIComponent(id)}.${encodeURIComponent(extension)}`;
 }
 
 export function createDefaultProject(platform: StreamPlatform = 'win32'): StreamProject {

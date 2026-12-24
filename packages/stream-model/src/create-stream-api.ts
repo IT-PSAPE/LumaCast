@@ -116,7 +116,7 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
   const forwardPort = (channel: string, type: string) => ipcRenderer.on(channel, (event, sessionId: string) => {
     const port = event.ports[0];
     if (!port || typeof sessionId !== 'string') return;
-    post({ source: 'lumastream-main', type, sessionId }, '*', [port]);
+    post({ source: 'stream-main', type, sessionId }, '*', [port]);
   });
   forwardPort(IPC_CHANNELS.zoomMediaPort, 'zoom-media-port');
   forwardPort(IPC_CHANNELS.ndiMediaPort, 'ndi-media-port');

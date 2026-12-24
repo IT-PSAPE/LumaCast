@@ -69,14 +69,17 @@ export function decodeProfileIndex(value: unknown, platform: StreamPlatform): Pr
   return { version: 1, activeProfileId: value.activeProfileId, profiles };
 }
 
+/** Profiles exported by earlier versions carry another Luma prefix. */
+const READABLE_PROFILE_FORMAT = /^luma[a-z]+-profile$/;
+
 export function decodeProfileDocument(value: unknown, platform: StreamPlatform): StreamProfileDocument {
-  if (!isRecord(value) || value.format !== 'lumastream-profile') {
+  if (!isRecord(value) || typeof value.format !== 'string' || !READABLE_PROFILE_FORMAT.test(value.format)) {
     throw new Error('This file is not a supported profile.');
   }
   const document = migrateDocument(value, PROFILE_DOCUMENT_MIGRATIONS).document;
   const name = validateProfileName(document.name);
   const decoded = decodeProject({ ...createDefaultProject(platform), output: document.output, hotkeys: document.hotkeys }, platform);
-  return { format: 'lumastream-profile', version: 1, name, output: decoded.output, hotkeys: decoded.hotkeys };
+  return { format: 'lumacast-profile', version: 1, name, output: decoded.output, hotkeys: decoded.hotkeys };
 }
 
 export function assertUniqueName(index: CollectionIndex, name: string, exceptId?: string): void {

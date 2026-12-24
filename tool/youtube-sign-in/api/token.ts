@@ -1,7 +1,7 @@
 // Standalone Fetch handler. Deploy separately from Electron, never in an app bundle.
 interface Bindings {
-  LUMASTREAM_GOOGLE_CLIENT_ID: string;
-  LUMASTREAM_GOOGLE_CLIENT_SECRET: string;
+  LUMACAST_GOOGLE_CLIENT_ID: string;
+  LUMACAST_GOOGLE_CLIENT_SECRET: string;
 }
 
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
@@ -30,8 +30,8 @@ export async function handleTokenRequest(request: Request, env: Bindings, send: 
   if (request.headers.has('origin') || request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') {
     return failure('invalid_request', 415);
   }
-  const id = env.LUMASTREAM_GOOGLE_CLIENT_ID?.trim();
-  const secret = env.LUMASTREAM_GOOGLE_CLIENT_SECRET?.trim();
+  const id = env.LUMACAST_GOOGLE_CLIENT_ID?.trim();
+  const secret = env.LUMACAST_GOOGLE_CLIENT_SECRET?.trim();
   if (!id || !secret) return failure('invalid_client', 503);
   try {
     const reader = request.body?.getReader();
@@ -76,8 +76,8 @@ export async function handleTokenRequest(request: Request, env: Bindings, send: 
 export default {
   fetch(request: Request) {
     return handleTokenRequest(request, {
-      LUMASTREAM_GOOGLE_CLIENT_ID: process.env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '',
-      LUMASTREAM_GOOGLE_CLIENT_SECRET: process.env.LUMASTREAM_GOOGLE_CLIENT_SECRET ?? '',
+      LUMACAST_GOOGLE_CLIENT_ID: process.env.LUMACAST_GOOGLE_CLIENT_ID ?? '',
+      LUMACAST_GOOGLE_CLIENT_SECRET: process.env.LUMACAST_GOOGLE_CLIENT_SECRET ?? '',
     });
   },
 };

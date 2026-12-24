@@ -11,7 +11,8 @@ const PROCESS_START_MS = Math.trunc(performance.timeOrigin);
 // Failed exports use the original recovery name. Live tracks add profile,
 // process start, system uptime and PID. Older raw files have no owner
 // and could still be in use by another app, so leave those untouched.
-export const RECOVERY_FILE_PATTERN = /^\.lumastream-recovery-(video|track-[1-6])-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:-([0-9a-f]{32})-([1-9]\d{0,14})-(\d{1,10})-([1-9]\d{0,9}))?\.webm$/i;
+// Any Luma prefix matches, so recordings left by earlier versions can still be recovered.
+export const RECOVERY_FILE_PATTERN = /^\.luma[a-z]+-recovery-(video|track-[1-6])-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:-([0-9a-f]{32})-([1-9]\d{0,14})-(\d{1,10})-([1-9]\d{0,9}))?\.webm$/i;
 
 /** Only this local profile can interpret PIDs for tracks on a shared volume. */
 export async function loadRecordingProfileId(dataDirectory?: string): Promise<string> {
@@ -48,7 +49,7 @@ export async function loadRecordingProfileId(dataDirectory?: string): Promise<st
 export function recordingTrackName(track: RecordingTrackId, session?: { id: string; profileId: string }): string {
   const label = track === 0 ? 'video' : `track-${track}`;
   const id = session ? `${session.id}-${session.profileId}-${PROCESS_START_MS}-${Math.floor(uptime())}-${process.pid}` : randomUUID();
-  return `.lumastream-recovery-${label}-${id}.webm`;
+  return `.lumacast-recovery-${label}-${id}.webm`;
 }
 
 function ownerExited(match: RegExpExecArray, profileId: string): boolean {

@@ -96,7 +96,7 @@ class NdiUtilityClient {
   private ensureHost(): UtilityProcess {
     if (this.host) return this.host;
     const host = this.fork(this.hostModulePath, [], {
-      serviceName: 'lumastream-ndi',
+      serviceName: 'stream-ndi',
       stdio: 'pipe',
     });
     this.host = host;

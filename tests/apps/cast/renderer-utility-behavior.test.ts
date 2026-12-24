@@ -9,7 +9,7 @@ import { hasItemDragData, readItemDragData, writeItemDragData } from '../../../a
 import { getLabelColors } from '../../../apps/cast/renderer/utils/label-colors';
 import { commonLinesPerSlide, countLines, groupLyricVerses, normalizeLineBreaks, parseLyricVerses, regroupLyricBlocks, splitLyricInTwo } from '../../../apps/cast/renderer/utils/lyric-lines';
 import { buildMediaAssetsBySource, buildMediaProxyBySource, collectMediaSourcesFromOverlay, collectMediaSourcesFromSlide, collectMediaSourcesFromStage, mediaKeysOf } from '../../../apps/cast/renderer/utils/media-residency';
-import { migrateLegacyRecastStorage, removeOrphanedLegacyStorage } from '../../../apps/cast/renderer/utils/migrate-legacy-storage';
+import { migrateLegacyRecastStorage, migrateLegacyStreamStorage, removeOrphanedLegacyStorage } from '../../../apps/cast/renderer/utils/migrate-legacy-storage';
 import { findCreatedId, findFirstPlaylistRowByItemRef, findPlaylistRowById, itemRefsEqual, nextItemRow, resolveCurrentItemRef, resolveCurrentPlaylistItemRef, resolveCurrentPlaylistRowId, resolvePinnedLyricItemRef } from '../../../apps/cast/renderer/utils/navigation-context-utils';
 import { castMediaSrc, compactText, detectMediaFileType, filterMediaFiles, getOverlayDefaults, getSlideVisualState, isMediaFileCandidate, parseNumber, slideTextDetails, sortElements, sortSlides } from '../../../apps/cast/renderer/utils/slides';
 import { collectionSignature, moveStagedItem, slideElementsSignature } from '../../../apps/cast/renderer/utils/staged-editor-utils';
@@ -164,6 +164,22 @@ describe('renderer document utilities', () => {
     migrateLegacyRecastStorage();
     removeOrphanedLegacyStorage();
     expect(localStorage.length).toBe(3);
+  });
+
+  it('carries Stream settings over from an earlier Luma prefix without touching other keys', () => {
+    localStorage.setItem('lumaearlier.mixer-layout', 'vertical');
+    localStorage.setItem('lumaearlier.channels', '["zoom"]');
+    localStorage.setItem('lumacast.stream.channels', '["youtube"]');
+    localStorage.setItem('lumacast.channels', 'keep');
+    localStorage.setItem('lumaearlier.unrelated', 'keep');
+    migrateLegacyStreamStorage();
+    migrateLegacyStreamStorage();
+    expect(localStorage.getItem('lumacast.stream.mixer-layout')).toBe('vertical');
+    expect(localStorage.getItem('lumacast.stream.channels')).toBe('["youtube"]');
+    expect(localStorage.getItem('lumaearlier.mixer-layout')).toBeNull();
+    expect(localStorage.getItem('lumaearlier.channels')).toBeNull();
+    expect(localStorage.getItem('lumacast.channels')).toBe('keep');
+    expect(localStorage.getItem('lumaearlier.unrelated')).toBe('keep');
   });
 
   it('normalizes, groups and splits lyrics without crossing verse or picture boundaries', () => {

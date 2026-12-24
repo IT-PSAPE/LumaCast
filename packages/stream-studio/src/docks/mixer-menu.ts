@@ -6,7 +6,7 @@ import type { MenuEntry } from '@lumacast/ui';
 
 export type MixerLayout = 'horizontal' | 'vertical';
 
-export const MIXER_LAYOUT_STORAGE_KEY = 'lumastream.mixer-layout';
+export const MIXER_LAYOUT_STORAGE_KEY = 'lumacast.stream.mixer-layout';
 
 /** Parses a persisted layout value, defaulting to `'vertical'` for anything else (including `null`/garbage). */
 export function parseMixerLayout(raw: string | null | undefined): MixerLayout {

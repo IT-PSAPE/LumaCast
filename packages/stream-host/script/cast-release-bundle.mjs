@@ -17,8 +17,8 @@ export function castReleaseConfiguration(env, platform, arch) {
     || (platform === 'darwin' && ['x64', 'arm64'].includes(arch))
     || (platform === 'linux' && arch === 'x64');
   if (!supported) throw new Error(`Cast release assets are not supported on ${platform}-${arch}.`);
-  const required = ['CAST_RELEASE_BUNDLE_SHA256', 'LUMASTREAM_GOOGLE_CLIENT_ID'];
-  if (platform !== 'linux') required.push('LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID');
+  const required = ['CAST_RELEASE_BUNDLE_SHA256', 'LUMACAST_GOOGLE_CLIENT_ID'];
+  if (platform !== 'linux') required.push('LUMACAST_ZOOM_PUBLIC_CLIENT_ID');
   for (const key of required) {
     if (!env[key]?.trim() || /\s/.test(env[key].trim())) throw new Error(`Set ${key} for the Cast release.`);
   }

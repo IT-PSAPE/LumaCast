@@ -55,7 +55,7 @@ export function supportsApplicationAudioCapture(platform: StreamPlatform): boole
 }
 
 export function applicationAudioHelperFilename(platform: StreamPlatform): string | null {
-  return platform === 'win32' ? 'AudioLoopback.exe' : platform === 'darwin' ? 'lumastream-audio-tap' : null;
+  return platform === 'win32' ? 'AudioLoopback.exe' : platform === 'darwin' ? 'lumacast-audio-tap' : null;
 }
 
 export function mediaEngineExecutableName(platform: StreamPlatform): string {

@@ -250,11 +250,20 @@ it('offers nonempty video and audio tracks only after the other recording host c
   expect(await restarted.listRecoveryFiles()).toEqual([]);
 });
 
+it('recovers tracks that an earlier version left under another Luma prefix', async () => {
+  const { store, directory } = await recoveryFixture();
+  const earlier = recordingTrackName(0).replace('.lumacast-', '.lumaearlier-');
+  await writeFile(path.join(directory, earlier), 'recording');
+  expect((await store.listRecoveryFiles()).map((file) => file.name)).toEqual([earlier]);
+  const restored = await store.recoverFile(earlier);
+  expect(await readFile(path.join(directory, restored), 'utf8')).toBe('recording');
+});
+
 it('leaves legacy captures and tracks with unverifiable owners alone', async () => {
   const { store, directory, videoName } = await recoveryFixture();
   const otherPid = process.pid + 1;
   const owned = videoName().replace(/-\d+\.webm$/, `-${otherPid}.webm`);
-  const legacy = `.lumastream-${randomUUID()}-video.webm`;
+  const legacy = `.lumacast-${randomUUID()}-video.webm`;
   const names = [owned, legacy];
   for (const name of names) await writeFile(path.join(directory, name), 'unknown');
   const probe = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error(), { code: 'EPERM' }); });

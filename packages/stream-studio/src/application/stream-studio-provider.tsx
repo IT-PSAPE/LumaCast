@@ -44,7 +44,7 @@ const NO_HOST_FEEDS: readonly HostFeed[] = [];
 
 export interface StreamStudioProviderProps {
   api: StreamAPI;
-  /** The name of the app hosting the studio. Shown in About and used for the default NDI sender name and popout window titles. Default `LumaStream`. */
+  /** The name of the app hosting the studio. Used for the default NDI sender name and popout window titles. Default `LumaCast`. */
   appName?: string;
   /** Called instead of the provider's own Settings state when an app shows settings itself. */
   onOpenSettings?: () => void;

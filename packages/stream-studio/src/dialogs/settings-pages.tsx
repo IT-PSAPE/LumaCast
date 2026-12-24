@@ -469,7 +469,7 @@ export function RecordingPage({ replay, ...props }: RecordingSectionProps & { re
   );
 }
 
-/** LumaStream's Output tab: the encoder and recording sections on one page. */
+/** The Output tab: the encoder and recording sections on one page. */
 export function OutputPage({
   output,
   errors,

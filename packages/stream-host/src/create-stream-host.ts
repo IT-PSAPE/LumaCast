@@ -47,7 +47,7 @@ export interface StreamHostResources {
   rendererEntry: string;
 }
 
-/** Public client IDs and runtime-only provider credentials, keyed by the names LumaStream documents. */
+/** Public client IDs and runtime-only provider credentials, keyed by the names in `.env.example`. */
 export type StreamHostEnvironment = Readonly<Record<string, string | undefined>>;
 
 export interface StreamHostOptions {
@@ -62,16 +62,11 @@ export interface StreamHostOptions {
   youtubeTokenEndpoint?: string;
   /** Opens a link in the OS browser. Defaults to `shell.openExternal`. */
   onOpenExternal?: (url: string) => void | Promise<void>;
-  /**
-   * `standalone` (default) is LumaStream: it owns quit and the native menu. `embedded` is an app that hosts the studio
-   * in its own window and keeps its own quit, menu, name, userData and instance lock: those channels are not registered.
-   */
-  mode?: 'standalone' | 'embedded';
   /** Icon for projector windows. */
   windowIcon?: string;
   /** App SVG for the local browser sign-in result. */
   signInIcon?: string;
-  /** The name of the app hosting the studio. Prefixes the default recording filename and projector window titles. Default `LumaStream`. */
+  /** The name of the app hosting the studio. Prefixes the default recording filename and projector window titles. Default `LumaCast`. */
   appName?: string;
   /** Test seams. */
   overrides?: StreamHostOverrides;
@@ -142,7 +137,7 @@ export interface StreamHost {
   setShortcutCapture(active: boolean): void;
   readonly started: boolean;
   /**
-   * Serves `lumastream:` media. Call it once the app is ready and before the first window loads: a page can only reach
+   * Serves `stream-media:` media. Call it once the app is ready and before the first window loads: a page can only reach
    * the schemes that were handled when it loaded. It does not start the host; until `start()` every request is a 404.
    */
   registerMediaProtocol(): void;
@@ -200,12 +195,12 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
   const signInBrand = { appName: options.appName, icon: options.signInIcon };
   const zoomLive = new ZoomLiveService(
     dataDirectory,
-    env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID ?? '',
+    env.LUMACAST_ZOOM_PUBLIC_CLIENT_ID ?? '',
     openExternal,
     undefined,
     undefined,
-    env.LUMASTREAM_ZOOM_CLIENT_ID ?? '',
-    env.LUMASTREAM_ZOOM_CLIENT_SECRET ?? '',
+    env.LUMACAST_ZOOM_CLIENT_ID ?? '',
+    env.LUMACAST_ZOOM_CLIENT_SECRET ?? '',
     signInBrand,
   );
   const youtubeThumbnails = new YouTubeThumbnailStore(dataDirectory, createImagePreview);
@@ -220,8 +215,8 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     recordings: new RecordingStore(getWindow, app.getPath('videos'), recordingPreferences, undefined, dataDirectory),
     recordingRemuxer: new RecordingRemuxer(getWindow),
     streamOutput,
-    youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal, fetch, undefined, {
-      clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET?.trim(),
+    youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMACAST_GOOGLE_CLIENT_ID ?? '', openExternal, fetch, undefined, {
+      clientSecret: env.LUMACAST_GOOGLE_CLIENT_SECRET?.trim(),
       tokenEndpoint: options.youtubeTokenEndpoint,
       ...signInBrand,
     }, youtubeThumbnails),
@@ -236,7 +231,7 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
 }
 
 /**
- * The LumaStream runtime as one object an app composes. Nothing is built until `start()`, so an embedding app pays
+ * The Stream runtime as one object an app composes. Nothing is built until `start()`, so an embedding app pays
  * nothing for it until the operator first opens Stream. Policy objects (permissions, display media, window opens) exist
  * from the start and deny everything until then.
  */

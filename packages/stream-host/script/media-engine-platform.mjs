@@ -54,7 +54,7 @@ export function mediaEngineExecutableName(platform) {
  * @returns {{ kind: 'download'; bundle: typeof WINDOWS_BUNDLE } | { kind: 'explicit'; executable: string } | { kind: 'path'; command: string } | { kind: 'unsupported'; reason: string }}
  */
 export function resolveMediaEngineSource(host) {
-  const explicit = host.env.LUMASTREAM_MEDIA_ENGINE?.trim();
+  const explicit = host.env.LUMACAST_MEDIA_ENGINE?.trim();
   if (host.platform === 'win32') {
     if (host.arch !== 'x64') return { kind: 'unsupported', reason: 'The bundled Windows media engine supports x64 only.' };
     if (explicit) return { kind: 'explicit', executable: explicit };
@@ -68,12 +68,12 @@ export function resolveMediaEngineSource(host) {
     if (host.development) return { kind: 'path', command: 'ffmpeg' };
     return {
       kind: 'unsupported',
-      reason: 'No redistributable macOS media engine is configured. Set LUMASTREAM_MEDIA_ENGINE to a static LGPL FFmpeg built with --enable-libsrt --enable-librist and VideoToolbox, or run `npm run dev` to use the ffmpeg on PATH for development.',
+      reason: 'No redistributable macOS media engine is configured. Set LUMACAST_MEDIA_ENGINE to a static LGPL FFmpeg built with --enable-libsrt --enable-librist and VideoToolbox, or run `npm run dev` to use the ffmpeg on PATH for development.',
     };
   }
   return {
     kind: 'unsupported',
-    reason: 'No redistributable Linux media engine is configured. Set LUMASTREAM_MEDIA_ENGINE to a self-contained LGPL FFmpeg with SRT, RIST, OpenH264 and AAC.',
+    reason: 'No redistributable Linux media engine is configured. Set LUMACAST_MEDIA_ENGINE to a self-contained LGPL FFmpeg with SRT, RIST, OpenH264 and AAC.',
   };
 }
 

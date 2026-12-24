@@ -19,7 +19,7 @@
 #include <string>
 #include <utility>
 
-namespace lumastream::zoom {
+namespace lumacast::zoom {
 namespace {
 
 std::wstring toWide(const std::string& value) {
@@ -443,4 +443,4 @@ class WindowsSdkBridge final : public SdkBridge,
 SdkBridge* createPlatformSdkBridge() { return new WindowsSdkBridge(); }
 void destroyPlatformSdkBridge(SdkBridge* bridge) { delete bridge; }
 
-}  // namespace lumastream::zoom
+}  // namespace lumacast::zoom

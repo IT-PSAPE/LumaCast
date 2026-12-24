@@ -7,7 +7,7 @@ const stagedRuntime = fileURLToPath(new URL('../packages/stream-host/native/zoom
 
 /** Zoom looks inside the running .app for its helpers even after the addon loads. */
 export function developmentElectron(executable, stage = stagedRuntime) {
-  if (process.platform !== 'darwin' || !existsSync(path.join(stage, 'macos', 'lumastream-zoom-sdk.node'))) return executable;
+  if (process.platform !== 'darwin' || !existsSync(path.join(stage, 'macos', 'lumacast-zoom-sdk.node'))) return executable;
 
   // Keep the installed Electron bundle untouched, including for concurrent dev sessions.
   const app = path.resolve(executable, '../../..');
