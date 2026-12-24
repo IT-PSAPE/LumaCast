@@ -330,8 +330,13 @@ function CompositionThumbnail({ scene, menu }: { scene: StreamScene; menu: AddSo
   );
 }
 
-/** The Sources header's "+" button opens the source creation and reuse dialog. */
-export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
+/** The Sources header's "+" button. It opens `AddSourceDialog`. */
+export function AddSourceButton({ onOpen, triggerRef }: { onOpen: () => void; triggerRef: TriggerRef }) {
+  return <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={onOpen}><Plus className="size-icon-md" /></Button.Icon>;
+}
+
+/** Creates a source or reuses one. */
+export function AddSourceDialog({ open, onOpenChange, triggerRef, menu }: {
   open: boolean;
   onOpenChange: Dispatch<SetStateAction<boolean>>;
   triggerRef: TriggerRef;
@@ -394,9 +399,6 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
 
   return (
     <>
-      <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={() => onOpenChange(true)}>
-        <Plus className="size-icon-md" />
-      </Button.Icon>
       <Modal open={open} onClose={closeByUser} size="lg" className="sources-add-modal" initialFocus={filterRef}>
         <Modal.Header><Modal.Title>Add Source</Modal.Title></Modal.Header>
         <Modal.Body className="sources-add-modal__body">

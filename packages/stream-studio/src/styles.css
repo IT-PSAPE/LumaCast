@@ -19,6 +19,7 @@
 
 .monitor-stage { flex: 1; min-height: 0; display: grid; place-items: start center; padding: var(--space-3) var(--space-4) var(--space-2); }
 .monitor-stage.studio { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-3); padding-inline: var(--space-3); }
+.monitor-stage.studio.stacked { grid-template-columns: minmax(0, 1fr); }
 .monitor-stage.centered { align-content: center; }
 .stage-panel { min-width: 0; width: 100%; display: flex; flex-direction: column; gap: var(--space-1-5); }
 .stage-label { align-self: center; max-width: 100%; height: var(--space-3-5); min-height: var(--space-3-5); display: flex; align-items: center; gap: var(--space-2); }

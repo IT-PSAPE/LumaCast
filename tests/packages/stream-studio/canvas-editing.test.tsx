@@ -5,6 +5,8 @@ import { createDefaultProject } from '@lumacast/stream-model';
 import { buildCanvasMenuEntries } from '../../../packages/stream-studio/src/application/canvas-menu';
 import { CanvasTextEditor } from '../../../packages/stream-studio/src/application/canvas-text-editor';
 import { useOperatorLock } from '../../../packages/stream-studio/src/application/operator-lock';
+import { fitMonitors } from '../../../packages/stream-studio/src/application/monitor-stage';
+import { useProgramHost } from '../../../packages/stream-studio/src/application/program-host';
 import { SelectionFrames, type SelectionHandles } from '../../../packages/stream-studio/src/application/selection-frames';
 import { hitTestSources } from '../../../packages/stream-studio/src/canvas/hit-test';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
@@ -113,4 +115,23 @@ it('lists every source under the pointer from front to back, and marks the selec
   expect(children.map(({ checked }) => checked)).toEqual([false, true, false]);
   children[2]!.onSelect();
   expect(selectSource).toHaveBeenCalledExactlyOnceWith('back');
+});
+
+it('puts the monitors where they show the picture larger', () => {
+  expect(fitMonitors({ clientWidth: 1000, clientHeight: 400 }, output, true).stacked).toBe(false);
+  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, true).stacked).toBe(true);
+  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, false).stacked).toBe(false);
+});
+
+it('gives the Program canvas back to the monitor that lent it', () => {
+  const { result } = renderHook(() => useProgramHost());
+  const [parking, monitor, picture] = [document.createElement('div'), document.createElement('div'), document.createElement('div')];
+  result.current.parkingRef(parking);
+  const leaveMonitor = result.current.attach(monitor);
+  const leavePicture = result.current.attach(picture);
+  expect(result.current.element.parentElement).toBe(picture);
+  leavePicture();
+  expect(result.current.element.parentElement).toBe(monitor);
+  leaveMonitor();
+  expect(result.current.element.parentElement).toBe(parking);
 });

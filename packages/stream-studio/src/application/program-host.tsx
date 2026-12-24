@@ -12,7 +12,7 @@ export interface ProgramHost {
   readonly element: HTMLDivElement;
   /** Ref callback for the off-screen container the element rests in. */
   readonly parkingRef: (container: HTMLElement | null) => void;
-  /** Moves the element into `slot`; the returned function parks it again if `slot` still holds it. */
+  /** Moves the element into `slot`. The returned function gives it back to the monitor that showed it before, or parks it. */
   attach: (slot: HTMLElement) => () => void;
 }
 
@@ -21,6 +21,7 @@ export function useProgramHost(): ProgramHost {
     const element = document.createElement('div');
     element.className = 'program-host';
     let parking: HTMLElement | null = null;
+    let slots: HTMLElement[] = [];
     return {
       element,
       parkingRef: (container: HTMLElement | null) => {
@@ -29,9 +30,11 @@ export function useProgramHost(): ProgramHost {
         if (container && !element.parentElement) container.appendChild(element);
       },
       attach: (slot: HTMLElement) => {
+        slots.push(slot);
         slot.appendChild(element);
         return () => {
-          if (element.parentElement === slot && parking) parking.appendChild(element);
+          slots = slots.filter((candidate) => candidate !== slot);
+          if (element.parentElement === slot) (slots.at(-1) ?? parking)?.appendChild(element);
         };
       },
     } satisfies ProgramHost;

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Square } from '@phosphor-icons/react';
-import { Field, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise, OverlayStackContext } from '@lumacast/ui';
+import { Button, Field, Popover, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise, DotsThree, OverlayStackContext } from '@lumacast/ui';
 import { MONITOR_TONES } from '../shared/monitor-tones';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
@@ -45,6 +45,8 @@ interface MediaControlsProps {
   onError: (message: string) => void;
   /** Somebody else controls what is on air: the Program transport and slides cannot be used. Preview still can. */
   programLocked?: boolean;
+  /** Keep the controls behind one button, where the bar has no room for them. */
+  collapsed?: boolean;
   slides: {
     sources: StreamSource[];
     selected: StreamSource | null;
@@ -109,7 +111,7 @@ export function MediaControls({
   sources, programSourceIds, previewSourceIds, previewSources, previewOriginSourceIds,
   elements, playbackStates, previewElements, previewPlaybackStates,
   onStartPreview, onTogglePreview, onRestartPreview, onStopPreview,
-  resourceStatuses, onError, programLocked = false, slides,
+  resourceStatuses, onError, programLocked = false, collapsed = false, slides,
 }: MediaControlsProps) {
   const overlays = useContext(OverlayStackContext);
   const choices = useMemo(() => {
@@ -236,7 +238,7 @@ export function MediaControls({
     else onStopPreview(selectedOriginId);
   };
 
-  return <Toolbar.Group label="Stage source controls" className="min-w-0 max-w-full" data-testid="stage-source-controls">
+  const controls = <Toolbar.Group label="Stage source controls" className="min-w-0 max-w-full" data-testid="stage-source-controls">
     <div data-testid="stage-source-selector" role="presentation" className="min-w-0" onKeyDown={stopToolbarRovingForIndependentControl}>
       <Field labelPlacement="hidden">
         <Field.Label>Stage source</Field.Label>
@@ -347,4 +349,9 @@ export function MediaControls({
       </div> : null}
     </div>
   </Toolbar.Group>;
+  if (!collapsed) return controls;
+  return <Popover>
+    <Popover.Trigger><Button.Icon variant="ghost" size="md" label="Media controls"><DotsThree /></Button.Icon></Popover.Trigger>
+    <Popover.Content placement="top-end" className="p-2">{controls}</Popover.Content>
+  </Popover>;
 }

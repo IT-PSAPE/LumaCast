@@ -6,7 +6,7 @@ import { createDefaultProject, type ImportedPresentation, type PresentationProgr
 import { actionNotificationTone } from '../../../packages/stream-studio/src/action-notifications';
 import { AddSourcePane } from '../../../packages/stream-studio/src/application/add-source-pane';
 import { WorkbenchProvider, type WorkbenchContextValue } from '../../../packages/stream-studio/src/application/workbench-context';
-import { AddSourceMenu } from '../../../packages/stream-studio/src/docks/sources-dock-menus';
+import { AddSourceDialog } from '../../../packages/stream-studio/src/docks/sources-dock-menus';
 import type { AddSourceMenuActions } from '../../../packages/stream-studio/src/docks/sources-dock-model';
 import { useSourceCreation } from '../../../packages/stream-studio/src/features/sources/use-source-creation';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
@@ -28,7 +28,7 @@ function Dialog({ workbench }: { workbench: object }) {
     reusableSources: [camera, logo].map((source) => ({ source, sceneName: 'Scene 1' })), onReuseSource: vi.fn(),
   } as unknown as AddSourceMenuActions;
   return <WorkbenchProvider value={workbench as WorkbenchContextValue}>
-    <AddSourceMenu open={open} onOpenChange={setOpen} triggerRef={createRef()} menu={menu} />
+    <AddSourceDialog open={open} onOpenChange={setOpen} triggerRef={createRef()} menu={menu} />
   </WorkbenchProvider>;
 }
 
