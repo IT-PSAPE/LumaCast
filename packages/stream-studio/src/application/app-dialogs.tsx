@@ -4,26 +4,20 @@ import { NdiDialog } from '../dialogs/ndi-dialog';
 import { NameDialog } from '../dialogs/name-dialog';
 import { StreamDialog } from '../dialogs/stream-dialog';
 import { ApplicationAudioPicker, CapturePicker } from '../dialogs/pickers';
-import { AboutDialog, ShortcutsDialog } from '../dialogs/info-dialogs';
 import { useWorkbenchContext } from './workbench-context';
 
 export interface AppDialogsProps {
   appName: string;
   ndiOutputDialogOpen: boolean;
   setNdiOutputDialogOpen: Dispatch<SetStateAction<boolean>>;
-  shortcutsDialogOpen: boolean;
-  setShortcutsDialogOpen: Dispatch<SetStateAction<boolean>>;
-  aboutDialogOpen: boolean;
-  setAboutDialogOpen: Dispatch<SetStateAction<boolean>>;
-  appVersion: string | undefined;
   videoEncoderOptions: ReadonlyArray<{ value: VideoEncoderFamily; label: string }>;
   systemVideoEncoder: VideoEncoderFamily | null;
 }
 
-/** Every modal the shell can open: NDI, scene/collection/profile names, stream, pickers for existing sources, shortcuts and About. */
+/** Every modal the shell can open: NDI, scene/collection/profile names, stream, and pickers for existing sources. */
 export function AppDialogs({
-  appName, ndiOutputDialogOpen, setNdiOutputDialogOpen, shortcutsDialogOpen, setShortcutsDialogOpen, aboutDialogOpen, setAboutDialogOpen,
-  appVersion, videoEncoderOptions, systemVideoEncoder,
+  appName, ndiOutputDialogOpen, setNdiOutputDialogOpen,
+  videoEncoderOptions, systemVideoEncoder,
 }: AppDialogsProps) {
   const { api, platform, working, features, runtime } = useWorkbenchContext();
   const { workspace, scenes, streaming, capture, ndi, program } = features;
@@ -107,8 +101,6 @@ export function AppDialogs({
       onClose={() => { capture.setApplicationAudioOptions(null); capture.setApplicationAudioTargetSourceId(null); }}
     />}
 
-    {shortcutsDialogOpen && <ShortcutsDialog platform={platform} onClose={() => setShortcutsDialogOpen(false)} />}
 
-    {aboutDialogOpen && <AboutDialog appName={appName} version={appVersion} onClose={() => setAboutDialogOpen(false)} />}
   </>;
 }

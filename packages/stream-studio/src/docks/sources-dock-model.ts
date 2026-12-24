@@ -8,7 +8,7 @@ export const RENAME_MIN_LENGTH = 1;
 export const RENAME_MAX_LENGTH = 120;
 
 // Pointer movement (px) a row must travel before a press becomes a drag
-// rather than a click (matches scenes-dock.tsx).
+// rather than a click.
 export const DRAG_THRESHOLD = 4;
 
 export interface SourceLocation {

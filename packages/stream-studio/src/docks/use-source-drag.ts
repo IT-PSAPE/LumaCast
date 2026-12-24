@@ -21,8 +21,7 @@ export function useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs,
   const didDragRef = useRef(false);
   // Read by the window `pointerup` listener below, which is attached once per
   // `sources`/`onReorderSources`/`onMoveSource` change (not per drag frame) and
-  // so can't close over a fresh `dropIndicator` from render (mirrors
-  // scenes-dock.tsx's `dropIndexRef`).
+  // so can't close over a fresh `dropIndicator` from render.
   const dropIndicatorRef = useRef(dropIndicator);
   dropIndicatorRef.current = dropIndicator;
 
@@ -35,7 +34,7 @@ export function useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs,
     return true;
   };
 
-  // Pointer-drag reordering, mirroring scenes-dock.tsx's drag implementation.
+  // Pointer-drag reordering.
   // A drop is only valid among the dragged row's own siblings (same parent
   // group, or both top-level) — dragging across parents shows no indicator
   // and drops nowhere, per the dock's tree-reordering scope.

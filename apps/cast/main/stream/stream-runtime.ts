@@ -46,7 +46,6 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
       LUMASTREAM_ZOOM_CLIENT_ID: process.env.LUMASTREAM_ZOOM_CLIENT_ID,
       LUMASTREAM_ZOOM_CLIENT_SECRET: process.env.LUMASTREAM_ZOOM_CLIENT_SECRET,
     },
-    mode: 'embedded',
     appName: 'LumaCast',
     windowIcon,
   });

@@ -1,7 +1,6 @@
 export const IPC_CHANNELS = {
   readClipboardText: 'stream:read-clipboard-text',
   writeClipboardText: 'stream:write-clipboard-text',
-  quit: 'stream:quit',
   loadProject: 'stream:load-project',
   saveProject: 'stream:save-project',
   flushProject: 'stream:flush-project',
@@ -90,8 +89,6 @@ export const IPC_CHANNELS = {
   saveStreamServiceSettings: 'stream:save-stream-service-settings',
   openExternal: 'stream:open-external',
   runtimeStats: 'stream:runtime-stats',
-  setApplicationMenu: 'stream:set-application-menu',
-  menuAction: 'stream:menu-action',
   ndiDiscover: 'stream:ndi-discover',
   ndiStartReceive: 'stream:ndi-start-receive',
   ndiStopReceive: 'stream:ndi-stop-receive',

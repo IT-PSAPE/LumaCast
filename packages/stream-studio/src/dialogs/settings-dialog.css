@@ -1,54 +1,3 @@
-/* OBS-style two-pane Settings dialog.
- *
- * Built on `@lumacast/ui`'s `Modal`, whose `.modal-backdrop`/`.modal`/
- * `.modal-heading`/`.btn` chrome is styled once in packages/ui/src/theme.css (see
- * packages/ui/src/modal.tsx). This dialog needs a different size than the
- * shared `.modal` default, so the override below is scoped with `:has()` to
- * this dialog's own root instead of touching the shared rule (not owned by
- * this file).
- */
-
-.modal:has(.settings-dialog-root) {
-  width: min(var(--spacing-overlay-md), 92vw);
-  /* Fixed (not max) height so the dialog does not jump when switching between short and long pages. */
-  height: min(var(--spacing-overlay-height-md), 88vh);
-}
-
-.settings-dialog-root {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: var(--spacing-sidebar-min) minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.settings-dialog-footer {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.settings-discard-note {
-  flex: 1 1 auto;
-  min-width: var(--spacing-sidebar-min);
-}
-
-.settings-nav {
-  min-width: 0;
-  /* Flush on the right: the active tab's line sits on the list's own rule. */
-  padding: var(--space-2) 0 var(--space-2) var(--space-2);
-  overflow-y: auto;
-  background: var(--background-color-primary);
-}
-
-.settings-content {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-4) var(--space-5) var(--space-5);
-}
-
 .settings-page {
   display: flex;
   flex-direction: column;
@@ -142,46 +91,7 @@
   margin-top: var(--space-2);
 }
 
-.modal:has(.settings-dialog-root) > .flex:has(.settings-dialog-footer) {
-  flex-wrap: wrap;
-}
-
-.settings-dialog-footer {
-  flex: 1 1 100%;
-}
-
 @media (max-width: 620px) {
-  .modal:has(.settings-dialog-root) {
-    width: min(var(--spacing-overlay-md), 96vw);
-    max-height: 92vh;
-  }
-
-  .settings-dialog-root {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .settings-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    /* The pages run across the top here, so the rule and the active line move to the bottom edge. */
-    box-shadow: inset 0 calc(var(--stroke-hairline) * -1) 0 var(--border-color-primary);
-    padding: 0 var(--space-2);
-  }
-
-  .settings-nav > [role="tab"] {
-    flex: 0 0 auto;
-    width: auto;
-    border-right-width: 0;
-    border-bottom-width: 2px;
-  }
-
-  .settings-content {
-    grid-row: 2;
-    padding: var(--space-3);
-  }
-
   .settings-field-grid {
     grid-template-columns: minmax(0, 1fr);
   }

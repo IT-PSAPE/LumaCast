@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell, type BrowserWindowConstructorOptions, type CustomScheme, type WebContents, type WindowOpenHandlerResponse } from 'electron';
-import { IPC_CHANNELS, PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, toStreamPlatform, type StreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
+import { PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, toStreamPlatform, type StreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { ApplicationAudioCapture } from './application-audio-capture';
 import { allowsSpeakerSelection } from './audio-output-permissions';
@@ -30,9 +30,6 @@ import { ZoomSdkStreaming, type ZoomSdkPaths } from './zoom-sdk-streaming';
 
 /** Custom schemes the host needs. An app calls `protocol.registerSchemesAsPrivileged` once with its own schemes plus these. */
 export const STREAM_HOST_SCHEMES: readonly CustomScheme[] = [{ scheme: MEDIA_SCHEME, privileges: { ...MEDIA_SCHEME_PRIVILEGES } }];
-
-/** Channels an embedding app answers itself: quitting and the native application menu. */
-export const EMBEDDED_EXCLUDED_CHANNELS: readonly string[] = [IPC_CHANNELS.quit, IPC_CHANNELS.setApplicationMenu];
 
 /** Every path the host reads, supplied by the app. The host never derives one from the app directory. */
 export interface StreamHostResources {
@@ -371,7 +368,6 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
           getContents,
           isTrustedUrl,
           recordingDirectory: () => host.recordingDirectory(),
-          excludeChannels: options.mode === 'embedded' ? EMBEDDED_EXCLUDED_CHANNELS : undefined,
         });
         ndi = registerNdi();
         workspaceShutdown = new WorkspaceShutdown(ipcMain, getContents, isTrustedUrl, () => built.projectStore.flush(), undefined, {

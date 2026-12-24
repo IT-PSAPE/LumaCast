@@ -1,19 +1,18 @@
 # @lumacast/stream-host
 
-Electron main-process services for Stream and Cast's embedded Stream mode.
+Electron main-process services for LumaCast's Stream mode.
 Owns IPC validation, capture, project storage, recording, streaming, native
 helpers and packaging scripts.
 
 ## Host lifecycle
 
 Create the host with explicit resource and data paths. Call `start()` before
-using its services. The standalone app owns its menu and quit behavior.
-An embedded app coordinates `confirmQuit()` and `flush()` with its own shutdown
-and uses separate NDI and presentation worker bundle names.
+using its services. The app owns its menu and quit behavior. It coordinates
+`confirmQuit()` and `flush()` with its own shutdown and uses separate NDI and presentation worker bundle names.
 
 ## Native resources
 
-Preparation scripts live in `script/`; the apps invoke them from their workspace.
+Preparation scripts live in `script/`; Cast invokes them from its workspace.
 FFmpeg release builds require LGPL compliance and corresponding source.
 See [FFmpeg notices](third-party/ffmpeg/NOTICE.md) and
 [release setup](../../docs/release-setup.md). Other notices are in

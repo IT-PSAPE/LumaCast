@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { developmentElectron } from '../../../tool/zoom-development.mjs';
-import { withoutZoomResources } from '../../../packages/stream-host/script/builder-config.mjs';
 import { verifyCastPackage } from '../../../packages/stream-host/script/verify-cast-package.mjs';
 
 let contents: string;
@@ -76,18 +75,6 @@ it('requires the actual Windows Zoom SDK DLL', async () => {
 it('accepts a Linux package without the unsupported native sender', async () => {
   const verify = await prepare('linux');
   await expect(verify()).resolves.toBeUndefined();
-});
-
-it('omits Zoom frameworks, plug-ins and resources from a local no-Zoom package', () => {
-  const stage = '../../packages/stream-host/native/zoom/stage/';
-  const config = { mac: {
-    extraFiles: [{ from: stage + 'Frameworks' }, { from: stage + 'PlugIns/ZoomAudioDevice.driver' }, { from: 'other' }],
-    extraResources: [{ from: stage + 'macos' }, { from: 'fonts' }],
-  } };
-  expect(withoutZoomResources(config).mac).toEqual({
-    extraFiles: [{ from: 'other' }], extraResources: [{ from: 'fonts' }],
-  });
-  expect(config.mac.extraFiles).toHaveLength(3);
 });
 
 it('leaves development Electron untouched until Zoom has been prepared', () => {
