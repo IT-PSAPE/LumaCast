@@ -133,7 +133,7 @@ describe('joining a session', () => {
     const { state } = ben;
     expect(state).toMatchObject({ phase: 'off', listings: [{ name: 'Later', compatible: false }] });
     const listingId = state.phase === 'off' ? state.listings[0]!.id : '';
-    await expect(ben.service.join({ listingId, operatorName: 'Ben' })).rejects.toThrow('different version');
+    await expect(ben.service.join({ listingId })).rejects.toThrow('different version');
   });
 
   it('gives up on a host that disappears before letting anyone in', async () => {
@@ -198,22 +198,21 @@ describe('roles and live actions', () => {
     expect(await ben.service.sendLive(TAKE)).toEqual({ ok: false, reason: 'The host did not answer.' });
   });
 
-  it('hands a role over when its owner accepts, and leaves it when they decline', async () => {
+  it('hands a role over when the host accepts, whoever has it, and leaves it when the host declines', async () => {
     const [ana, ben, cat] = await trio({ ben: ['show'] });
     cat.service.requestRole({ role: 'show' });
-    const [request] = await until('Ben is asked', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    expect(ana.active.roleRequests).toEqual([]);
-    ana.service.answerRole({ requestId: request!.id, accept: true });
-    expect(ana.active.roster.owners.show).toBe(ben.id);
+    const [request] = await until('Ana is asked', () => ana.active.roleRequests.length === 1 && ana.active.roleRequests);
+    await until('Cat waits', () => cat.active.roleRequests.length === 1);
+    expect(ben.active.roleRequests).toEqual([]);
+    expect(() => ben.service.answerRole({ requestId: request!.id, accept: true })).toThrow('Only the host');
 
-    ben.service.answerRole({ requestId: request!.id, accept: false });
-    await until('Cat is told', () => cat.payloads('state').some((state) => state.phase === 'active' && state.roleRequests.length === 1)
-      && cat.active.roleRequests.length === 0);
+    ana.service.answerRole({ requestId: request!.id, accept: false });
+    await until('Cat is told', () => cat.active.roleRequests.length === 0);
     expect(cat.active.roster.owners.show).toBe(ben.id);
 
     cat.service.requestRole({ role: 'show' });
-    const [again] = await until('Ben is asked again', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    ben.service.answerRole({ requestId: again!.id, accept: true });
+    const [again] = await until('Ana is asked again', () => ana.active.roleRequests.length === 1 && ana.active.roleRequests);
+    ana.service.answerRole({ requestId: again!.id, accept: true });
     await until('Cat owns Show everywhere', () => [ana, ben, cat].every((node) => node.active.roster.owners.show === cat.id));
 
     ana.service.assignRole({ role: 'show', memberId: ana.id });
@@ -736,7 +735,7 @@ describe('ending and quitting', () => {
       version: SESSION_PROTOCOL_VERSION, sessionId: 'a-silent-session-1', epoch: 1, name: 'Silent', hostName: 'Zoe', hostKey: identity.publicKey, memberCount: 1, port, ended: false,
     }, identity));
     const listingId = ben.state.phase === 'off' ? ben.state.listings[0]!.id : '';
-    const joining = expect(ben.service.join({ listingId, operatorName: 'Ben' })).rejects.toThrow();
+    const joining = expect(ben.service.join({ listingId })).rejects.toThrow();
     await pause(50);
     const startedAt = Date.now();
     await ben.service.dispose();
@@ -933,7 +932,7 @@ it('is not taken for held up because it was asked something while it was still t
 
 describe('the list of sessions', () => {
   const names = (node: TestNode): string[] => (node.state.phase === 'off' ? node.state.listings.map((listing) => listing.name) : []);
-  const isGoodbye = (data: Uint8Array): boolean => decodeBeaconDatagram(data)!.ended;
+  const isGoodbye = (data: Uint8Array): boolean => decodeBeaconDatagram(data)?.ended ?? false;
 
   it('drops a session when it ends, and shows only the next one of the same host', async () => {
     const [ana, ben, cat] = [await network.node('Ana'), await network.node('Ben'), await network.node('Cat')];
@@ -945,7 +944,7 @@ describe('the list of sessions', () => {
     await ana.service.leave();
     await until('Ben is out', () => ben.state.phase === 'off');
     expect([names(ben), names(cat)]).toEqual([[], []]);
-    await ana.service.start({ name: 'Second', operatorName: 'Ana' });
+    await ana.service.start({ name: 'Second' });
     // Somebody plays the first session's announcements again.
     for (const { data } of old) for (const node of [ben, cat]) network.inject(node, data);
     await until('both see the second', () => names(ben).length > 0 && names(cat).length > 0);
@@ -962,7 +961,7 @@ describe('the list of sessions', () => {
     await until('Ben is out', () => ben.state.phase === 'off');
     expect(names(ben)).toEqual([]);
     expect(names(cat)).toEqual(['Sunday']);
-    await ana.service.start({ name: 'Second', operatorName: 'Ana' });
+    await ana.service.start({ name: 'Second' });
     await until('Cat sees the second', () => names(cat).includes('Second'));
     expect(names(cat)).toEqual(['Second']);
   });
@@ -981,7 +980,7 @@ describe('the list of sessions', () => {
     await host(ana);
     ben.service.discover();
     await until('Ben sees it', () => names(ben).length === 1);
-    const genuine = decodeBeaconDatagram(network.beacons.find(({ from }) => from === ana)!.data)!;
+    const genuine = decodeBeaconDatagram(network.beacons.find(({ from, data }) => from === ana && decodeBeaconDatagram(data))!.data)!;
     let vanished = 0;
     let wasThere = true;
     const look = () => {
@@ -1009,10 +1008,10 @@ describe('the list of sessions', () => {
     await host(ana);
     ben.service.discover();
     await until('Ben sees it', () => names(ben).length === 1);
-    const genuine = network.beacons.find(({ from }) => from === ana)!.data;
+    const genuine = network.beacons.find(({ from, data }) => from === ana && decodeBeaconDatagram(data))!.data;
     await ana.service.leave();
     const listingId = ben.state.phase === 'off' ? ben.state.listings[0]!.id : '';
-    await expect(ben.service.join({ listingId, operatorName: 'Ben' })).rejects.toThrow('has ended');
+    await expect(ben.service.join({ listingId })).rejects.toThrow('has ended');
     expect(ben.state).toMatchObject({ phase: 'off', lastEnd: { reason: 'not-joined', message: expect.stringContaining('has ended') } });
 
     // Announced from several addresses, none of which answers.
@@ -1029,9 +1028,94 @@ describe('the list of sessions', () => {
     }
     const silentId = ben.state.phase === 'off' ? ben.state.listings.find((listing) => listing.name === 'Silent')!.id : '';
     const startedAt = Date.now();
-    await expect(ben.service.join({ listingId: silentId, operatorName: 'Ben' })).rejects.toThrow('has ended');
+    await expect(ben.service.join({ listingId: silentId })).rejects.toThrow('has ended');
     // One after the other would take 4.5 seconds.
     expect(Date.now() - startedAt).toBeLessThan(3_500);
     for (const server of silent) server.close();
+  });
+});
+
+describe('inviting', () => {
+  const personOf = (host: TestNode, name: string) => until(`${host.name} sees ${name}`, () => (
+    host.active.people.find((person) => person.name === name && person.status === 'available')
+  ));
+  const invited = (node: TestNode) => until(`${node.name} is invited`, () => node.state.phase === 'off' && node.state.invites[0]);
+
+  async function pair(): Promise<[TestNode, TestNode]> {
+    const [ana, ben] = [await network.node('Ana'), await network.node('Ben')];
+    ben.service.discover();
+    await host(ana);
+    return [ana, ben];
+  }
+
+  it('lets somebody invited straight in, with what the host chose', async () => {
+    const [ana, ben] = await pair();
+    const { id } = await personOf(ana, 'Ben');
+    ana.service.invite({ personIds: [id], roles: ['show', 'automation'] });
+    expect(ana.active.invitations).toEqual([{ personId: id, name: 'Ben', status: 'waiting' }]);
+
+    const invite = await invited(ben);
+    expect(invite).toMatchObject({ sessionName: 'Sunday', hostName: 'Ana' });
+    await ben.service.join({ listingId: invite.listingId });
+    await until('Ben is in', () => ben.state.phase === 'active' && ben.active.roster.owners.show === ben.id);
+    expect(ben.active.roster.owners).toMatchObject({ stream: ana.id, automation: ben.id });
+    expect(ana.active.invitations).toEqual([]);
+    expect(ana.payloads('state').some((state) => state.phase === 'active' && state.joinRequests.length > 0)).toBe(false);
+    await until('Ben is no longer somebody to invite', () => ana.active.people.length === 0);
+  });
+
+  it('tells the host when somebody declines, and does not ask again until invited again', async () => {
+    const [ana, ben] = await pair();
+    const { id } = await personOf(ana, 'Ben');
+    ana.service.invite({ personIds: [id], roles: [] });
+    // The first answer is lost.
+    const { isLost } = network;
+    network.isLost = (data) => Buffer.from(data).toString('latin1', 0, 4) === 'LCD1';
+    ben.service.declineInvite({ inviteId: (await invited(ben)).id });
+    network.isLost = isLost;
+    await until('Ana knows', () => ana.active.invitations[0]?.status === 'declined');
+    await pause(100);
+    expect(ben.state).toMatchObject({ phase: 'off', invites: [] });
+
+    ana.service.invite({ personIds: [id], roles: [] });
+    expect(ana.active.invitations).toEqual([{ personId: id, name: 'Ben', status: 'waiting' }]);
+    await invited(ben);
+  });
+
+  it('takes an invitation back, after which joining has to be approved', async () => {
+    const [ana, ben] = await pair();
+    const { id } = await personOf(ana, 'Ben');
+    ana.service.invite({ personIds: [id], roles: ['show'] });
+    await invited(ben);
+    ana.service.cancelInvite({ personId: id });
+    await until('the invitation is gone', () => ben.state.phase === 'off' && ben.state.invites.length === 0);
+    await askToJoin(ben, ana);
+    expect(ana.active.roster.members).toHaveLength(1);
+  });
+
+  it('lets in somebody who was already asking', async () => {
+    const [ana, ben] = await pair();
+    const { id } = await personOf(ana, 'Ben');
+    await askToJoin(ben, ana);
+    ana.service.invite({ personIds: [id], roles: [] });
+    await until('Ben is in', () => ben.state.phase === 'active');
+  });
+
+  it('is not possible for somebody in a session, who is not shown any invitation either', async () => {
+    const [ana, ben] = await pair();
+    const { id } = await personOf(ana, 'Ben');
+    await ben.service.start({ name: 'Other' });
+    const busy = await until('Ana sees that Ben is busy', () => ana.active.people.find((person) => person.status === 'in-session'));
+    expect(busy).toMatchObject({ id, name: 'Ben' });
+    expect(() => ana.service.invite({ personIds: [id], roles: [] })).toThrow('Ben is in a session already.');
+    expect(() => ana.service.invite({ personIds: ['nobody'], roles: [] })).toThrow('no longer on this network');
+    expect(() => network.nodes[1]!.service.cancelInvite({ personId: id })).not.toThrow();
+  });
+
+  it('is only for the host', async () => {
+    const [ana, ben] = await pair();
+    await join(ben, ana);
+    expect(ben.active).toMatchObject({ people: [], invitations: [] });
+    expect(() => ben.service.invite({ personIds: ['x'], roles: [] })).toThrow('Only the host');
   });
 });

@@ -119,7 +119,7 @@ describe('Cast application provider', () => {
     const name = () => result.current.snapshot?.mediaAssets[0]?.name;
     const shared = { ...snapshot, mediaAssets: [{ ...asset, name: 'Shared' }] };
     act(() => {
-      api.session.emit({ phase: 'joining', sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' });
+      api.session.emit({ phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' });
       api.project.emit({ epoch: 1, seq: 4, kind: 'reset', snapshot: shared });
     });
     expect(name()).toBe('Shared');

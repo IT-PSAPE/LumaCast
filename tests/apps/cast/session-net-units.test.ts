@@ -7,19 +7,20 @@ import { Duplex } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_OFF } from '@lumacast/protocol';
 import { createSessionHandlers } from '../../../apps/cast/main/ipc/session';
-import { createDatagramDiscovery } from '../../../apps/cast/main/session/discovery';
+import { NOTES, createDatagramDiscovery, decodeNote } from '../../../apps/cast/main/session/discovery';
 import { RateLimiter, ReplayGuard } from '../../../apps/cast/main/session/guards';
 import { createIdentity } from '../../../apps/cast/main/session/identity';
 import {
   addMember, assignRole, createRoster, decideFailover, outranks, promoteMember, removeMember, updateMember,
 } from '../../../apps/cast/main/session/roster';
 import { LANE, SecureChannel, type Lane } from '../../../apps/cast/main/session/secure-channel';
+import { createSessionService } from '../../../apps/cast/main/session/service';
 import type { SessionRpcTarget } from '../../../apps/cast/main/session/service-contract';
 import { SessionSettingsStore } from '../../../apps/cast/main/session/session-settings';
 import {
   decodeHostControl, decodeMemberControl, readMessage, type ProbeReply, type WireMember, type WireRoster,
 } from '../../../apps/cast/main/session/wire';
-import { TestNetwork, liveState } from './session-net-harness';
+import { FakeProject, liveState } from './session-net-harness';
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, app: { getPath: () => os.tmpdir() }, net: {}, protocol: {}, session: {} }));
 afterEach(() => { vi.restoreAllMocks(); });
@@ -246,40 +247,50 @@ it('accepts a signed request once, within its window, and refuses more than it c
   expect(guard.accept('b', '2', 9_000, 9_000)).toBe(true);
 });
 
-it('remembers that sessions have been used, and survives a damaged file', () => {
+it('remembers the operator and that sessions have been used, and survives a damaged file', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'session-settings-'));
   try {
     const store = new SessionSettingsStore(directory);
     expect(store.hasBeenUsed()).toBe(false);
     store.markUsed();
-    expect(new SessionSettingsStore(directory).hasBeenUsed()).toBe(true);
+    store.setName('Ana');
+    const { id } = store.person();
+    const again = new SessionSettingsStore(directory);
+    expect(again.hasBeenUsed()).toBe(true);
+    expect(again.name).toBe('Ana');
+    expect(again.person().id).toBe(id);
     fs.writeFileSync(path.join(directory, 'session-settings.json'), '{');
-    expect(store.hasBeenUsed()).toBe(false);
+    const damaged = new SessionSettingsStore(directory);
+    expect(damaged.hasBeenUsed()).toBe(false);
+    expect(damaged.person().id).not.toBe(id);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
-it('suggests the account’s name, then the machine’s, and never announces it', async () => {
-  const network = new TestNetwork();
+it('goes by the machine’s name until the operator gives one, and says nothing before sessions are used', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'session-account-'));
+  vi.spyOn(os, 'hostname').mockReturnValue('booth-mac.local');
+  const sent: Uint8Array[] = [];
+  const service = createSessionService({
+    userDataPath: directory, project: new FakeProject(directory), onEvent: () => undefined, isBroadcasting: () => false,
+    discovery: { listen: () => undefined, send: (data) => { sent.push(data); }, close: () => undefined },
+  });
   try {
-    const node = await network.node('Ana');
-    const account = vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'mia-account' } as ReturnType<typeof os.userInfo>);
-    const machine = vi.spyOn(os, 'hostname').mockReturnValue('booth-mac.local');
-    expect(node.service.discover()).toEqual({ suggestedName: 'mia-account' });
-    account.mockImplementation(() => { throw new Error('no such user'); });
-    expect(node.service.discover()).toEqual({ suggestedName: 'booth-mac' });
-    machine.mockReturnValue('');
-    expect(node.service.discover()).toEqual({ suggestedName: null });
+    expect(sent).toEqual([]);
+    const account = service.discover();
+    expect(account).toEqual({ name: 'booth-mac', id: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{4} [0-9A-HJKMNP-TV-Z]{4}$/) });
+    expect(decodeNote(NOTES.presence, sent[0]!)).toMatchObject({ name: 'booth-mac', sessionId: null });
 
-    account.mockReturnValue({ username: 'mia-account' } as ReturnType<typeof os.userInfo>);
-    machine.mockReturnValue('booth-mac.local');
-    await node.service.start({ name: 'Sunday', operatorName: 'Ana' });
-    expect(network.beacons.length).toBeGreaterThan(0);
-    for (const { data } of network.beacons) expect(Buffer.from(data).toString('latin1')).not.toMatch(/mia-account|booth-mac/);
+    service.setName({ name: ' Mia ' });
+    expect(service.discover()).toEqual({ ...account, name: 'Mia' });
+    expect(decodeNote(NOTES.presence, sent.at(-1)!)).toMatchObject({ name: 'Mia' });
+    // One kind of note is never read as another.
+    expect(decodeNote(NOTES.beacon, sent[0]!)).toBeNull();
   } finally {
-    await network.close();
+    await service.dispose();
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
@@ -334,7 +345,7 @@ describe('the session operations', () => {
   it('say so when there is no session service', () => {
     const handlers = createSessionHandlers(null);
     expect(handlers.sessionGetState(event)).toEqual(SESSION_OFF);
-    expect(() => handlers.sessionStart(event, { name: 'a', operatorName: 'b' })).toThrow('Sessions are not available.');
+    expect(() => handlers.sessionStart(event, { name: 'a' })).toThrow('Sessions are not available.');
   });
 
   it('pass on only decoded input', () => {
@@ -343,19 +354,21 @@ describe('the session operations', () => {
       get: (_target, name: string) => (...args: unknown[]) => { calls.push([name, args]); },
     }) as SessionRpcTarget;
     const handlers = createSessionHandlers(target);
-    void handlers.sessionStart(event, { name: 'Sunday', operatorName: 'Ana' });
+    void handlers.sessionStart(event, { name: 'Sunday' });
     void handlers.sessionPublishLive(event, liveState());
     void handlers.sessionPublishStream(event, null);
     void handlers.sessionSendStream(event, { type: 'saveReplay' });
     void handlers.sessionWatchStream(event, true);
     void handlers.sessionGetState(event);
     const good = [
-      ['start', [{ name: 'Sunday', operatorName: 'Ana' }]], ['publishLive', [liveState()]], ['publishStream', [null]],
+      ['start', [{ name: 'Sunday' }]], ['publishLive', [liveState()]], ['publishStream', [null]],
       ['sendStream', [{ type: 'saveReplay' }]], ['watchStream', [true]], ['replay', []], ['getState', []],
     ];
     expect(calls).toEqual(good);
     const bad = 'nonsense' as never;
     for (const run of [
+      () => handlers.sessionSetName(event, bad), () => handlers.sessionInvite(event, bad), () => handlers.sessionCancelInvite(event, bad),
+      () => handlers.sessionDeclineInvite(event, bad),
       () => handlers.sessionStart(event, bad), () => handlers.sessionJoin(event, bad), () => handlers.sessionAnswerJoin(event, bad),
       () => handlers.sessionAssignRole(event, bad), () => handlers.sessionRequestRole(event, bad), () => handlers.sessionAnswerRole(event, bad),
       () => handlers.sessionSendLive(event, bad), () => handlers.sessionSendStream(event, bad), () => handlers.sessionPerformed(event, bad),

@@ -34,11 +34,7 @@ vi.mock('../../../apps/cast/main/session/node-server', async (importOriginal) =>
 ));
 
 let directory: string;
-beforeAll(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), 'session-net-'));
-  // Every run then starts alike, listening from the beginning.
-  new SessionSettingsStore(directory).markUsed();
-});
+beforeAll(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'session-net-')); });
 afterAll(() => { fs.rmSync(directory, { recursive: true, force: true }); });
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
 
@@ -62,12 +58,12 @@ class Party {
     const party = new Party(random);
     for (const name of ['Ana', 'Ben', 'Cat', 'Dan'].slice(0, size)) party.add(name);
     const [first, ...others] = party.players as [Player, ...Player[]];
-    await first.service.start({ name: 'Sunday', operatorName: first.name });
+    await first.service.start({ name: 'Sunday' });
     for (const player of others) {
       player.service.discover();
       const listing = () => { const state = player.service.getState(); return state.phase === 'off' ? state.listings[0] : undefined; };
       await party.network.until('the session is listed', () => listing() !== undefined);
-      void player.service.join({ listingId: listing()!.id, operatorName: player.name });
+      void player.service.join({ listingId: listing()!.id });
       await party.network.until('the host is asked', () => first.active!.joinRequests.length > 0);
       void first.service.answerJoin({ requestId: first.active!.joinRequests[0]!.id, accept: true, roles: [] });
       await party.network.until(`${player.name} is in`, () => isIn(player));
@@ -78,9 +74,14 @@ class Party {
 
   private add(name: string): void {
     const machine = this.network.machine(name, Math.round((this.random() - 0.5) * 4_000));
-    const project = new FakeProject(directory);
+    // Everybody has their own name and key. Each run then starts alike, listening from the beginning.
+    const userDataPath = fs.mkdtempSync(path.join(directory, 'machine-'));
+    const settings = new SessionSettingsStore(userDataPath);
+    settings.markUsed();
+    settings.setName(name);
+    const project = new FakeProject(userDataPath);
     const service = createSessionService({
-      userDataPath: directory, project, discovery: this.network.discovery(machine), clock: machine.clock,
+      userDataPath, project, discovery: this.network.discovery(machine), clock: machine.clock,
       bindAddress: machine.address, localAddresses: () => [machine.address],
       onEvent: () => undefined, isBroadcasting: () => false,
     });

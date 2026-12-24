@@ -1,15 +1,20 @@
 import type net from 'node:net';
 import type {
+  SessionAccount,
   SessionActionResult,
   SessionAnswerJoinInput,
   SessionAnswerRoleInput,
   SessionAssignRoleInput,
+  SessionCancelInviteInput,
+  SessionDeclineInviteInput,
   SessionEventPayloads,
+  SessionInviteInput,
   SessionJoinInput,
   SessionLiveIntent,
   SessionLiveState,
   SessionPerformedInput,
   SessionRequestRoleInput,
+  SessionSetNameInput,
   SessionStartInput,
   SessionState,
   SessionStreamFrame,
@@ -21,12 +26,15 @@ export interface SessionRpcTarget {
   getState(): SessionState;
   /** Sends again what is otherwise only sent when it changes, for a window that has just started listening. */
   replay(): void;
-  /** The suggested name is only for this machine's own name field. */
-  discover(): { suggestedName: string | null };
+  discover(): SessionAccount;
+  setName(input: SessionSetNameInput): void;
   start(input: SessionStartInput): Promise<void>;
-  /** Resolves once the host has the request and both screens show the code. */
+  /** Resolves once the host has the request. */
   join(input: SessionJoinInput): Promise<void>;
   leave(): Promise<void>;
+  invite(input: SessionInviteInput): void;
+  cancelInvite(input: SessionCancelInviteInput): void;
+  declineInvite(input: SessionDeclineInviteInput): void;
   answerJoin(input: SessionAnswerJoinInput): Promise<void>;
   assignRole(input: SessionAssignRoleInput): void;
   requestRole(input: SessionRequestRoleInput): void;

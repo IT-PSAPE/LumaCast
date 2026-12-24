@@ -1,8 +1,11 @@
 import os from 'node:os';
 import {
   SESSION_REFUSALS,
+  type SessionAccount,
   type SessionEventPayloads,
+  type SessionPerson,
   type SessionJoinInput,
+  type SessionListing,
   type SessionLiveState,
   type SessionStartInput,
   type SessionState,
@@ -11,10 +14,10 @@ import {
 } from '@lumacast/protocol';
 import { plainText } from '../mcp/plain-text';
 import { ClientRole } from './client-role';
-import { createDatagramDiscovery, decodeBeaconDatagram, encodeBeacon, localAddresses } from './discovery';
+import { NOTES, createDatagramDiscovery, decodeNote, encodeBeacon, encodeNote, localAddresses } from './discovery';
 import { RateLimiter } from './guards';
 import { HostRole } from './host-role';
-import { createIdentity, digest, joinCode, joinCommitment, memberIdOf, randomToken } from './identity';
+import { accountIdOf, createIdentity, digest, joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, sign } from './identity';
 import { startTicking } from './link';
 import { MediaMirror } from './media-mirror';
 import { errorMessage, peersOf, sessionNow, type SessionEnding, type SessionNode } from './node';
@@ -23,12 +26,15 @@ import { NodeServer, PATHS } from './node-server';
 import { createRoster, memberOf, onlineCount, promoteMember } from './roster';
 import type { SessionClock, SessionService, SessionServiceOptions, SessionTiming } from './service-contract';
 import { SessionSettingsStore } from './session-settings';
-import { MAX_ADDRESSES, MEDIA_FILE_NAME, decodeJoinOffer, type Beacon, type WireMember, type WireRoster } from './wire';
+import { MAX_ADDRESSES, MEDIA_FILE_NAME, decodeJoinOffer, type Beacon, type InviteNote, type Presence, type WireMember, type WireRoster } from './wire';
 
 export const SESSION_PORT = 47_820;
 const MAX_LISTINGS = 64;
 const MAX_LISTING_ENDPOINTS = 4;
 const MAX_ENDED = 64;
+const MAX_PEOPLE = 256;
+const MAX_INVITES = 16;
+const MAX_DECLINED = 64;
 /** Datagrams get lost, so the last one is sent twice. */
 const GOODBYE_AGAIN_MS = 250;
 const DEFAULT_MAX_UPLOAD_BYTES = 16 * 1024 ** 3;
@@ -70,6 +76,18 @@ function listingId(sessionId: string, hostKey: string): string {
   return digest('listing', sessionId, hostKey).toString('base64url').slice(0, 24);
 }
 
+interface Person {
+  presence: Presence;
+  seenAt: number;
+}
+
+/** Received, and gone again once the host stops sending it. */
+interface Invite {
+  listingId: string;
+  token: string;
+  seenAt: number;
+}
+
 /** Which project this machine has open, and so what closing the session has to put back. */
 type OpenProject =
   | 'library'
@@ -93,18 +111,12 @@ interface ActiveSession {
 type Phase =
   | { kind: 'off' }
   | { kind: 'opening' }
-  | { kind: 'joining'; sessionName: string; hostName: string; code: string | null; session: ActiveSession | null }
+  | { kind: 'joining'; listingId: string; sessionName: string; hostName: string; code: string | null; session: ActiveSession | null }
   | { kind: 'in-session'; session: ActiveSession };
 
-/** Node knows the account's user name but not its full name. */
-function suggestedOperatorName(): string | null {
-  let userName = '';
-  try {
-    userName = os.userInfo().username;
-  } catch {
-    // The account has no entry in the system's user list.
-  }
-  return plainText(userName, 80) || plainText(os.hostname().split('.')[0], 80) || null;
+/** Until its operator gives one, a machine goes by its own name. */
+function machineName(): string {
+  return plainText(os.hostname().split('.')[0], 80) || 'LumaCast';
 }
 
 export function createSessionService(options: SessionServiceOptions): SessionService {
@@ -120,6 +132,11 @@ class LocalSessionService implements SessionService {
   private readonly listings = new Map<string, Listing>();
   /** Listings whose host said it was over, and up to which epoch. A late or replayed beacon must not bring them back. */
   private readonly ended = new Map<string, number>();
+  /** Everybody on the network who has used sessions, by person. */
+  private readonly people = new Map<string, Person>();
+  private readonly invites = new Map<string, Invite>();
+  /** Tokens of the invitations this operator declined, so that they do not come back. */
+  private readonly declined = new Set<string>();
   private phase: Phase = { kind: 'off' };
   private lastEnd: Extract<SessionState, { phase: 'off' }>['lastEnd'] = null;
   private keptCopy: Extract<SessionState, { phase: 'off' }>['keptCopy'] = null;
@@ -151,7 +168,7 @@ class LocalSessionService implements SessionService {
     if (!session || (session.role.kind === 'client' && session.role.stage !== 'active')) {
       if (phase.kind !== 'joining') return this.offState();
       const stage = session?.role.kind === 'client' && session.role.stage === 'copying' ? 'copying' : 'waiting';
-      return { phase: 'joining', sessionName: phase.sessionName, hostName: phase.hostName, code: phase.code, stage };
+      return { phase: 'joining', listingId: phase.listingId, listings: this.shownListings(), sessionName: phase.sessionName, hostName: phase.hostName, code: phase.code, stage };
     }
     const { node, role, pendingMedia } = session;
     const { members, hostId, owners } = node.roster!;
@@ -164,6 +181,8 @@ class LocalSessionService implements SessionService {
       roster: { hostId, owners, members: members.map(({ id, name, joinOrder, canHost, online }) => ({ id, name, joinOrder, canHost, online })) },
       connection: role.kind === 'client' ? role.connection : 'connected',
       joinRequests: role.kind === 'host' ? role.joinRequests : [],
+      people: role.kind === 'host' ? this.shownPeople(node.sessionId) : [],
+      invitations: role.kind === 'host' ? role.invitations : [],
       roleRequests: role.roleRequests,
       clockOffsetMs: node.clockOffsetMs,
       pendingMedia,
@@ -174,11 +193,28 @@ class LocalSessionService implements SessionService {
     if (this.phase.kind === 'in-session') this.phase.session.role.replay();
   }
 
-  private offState(): SessionState {
-    const listings = [...this.listings.values()].filter((listing) => !listing.superseded).map(({ id, beacon }) => ({
+  private shownListings(): SessionListing[] {
+    return [...this.listings.values()].filter((listing) => !listing.superseded).map(({ id, beacon }) => ({
       id, name: beacon.name, hostName: beacon.hostName, memberCount: beacon.memberCount, compatible: beacon.version === SESSION_PROTOCOL_VERSION,
     }));
-    return { phase: 'off', listings, lastEnd: this.lastEnd, keptCopy: this.keptCopy };
+  }
+
+  /** Everybody but those in this machine's own session. */
+  private shownPeople(ownSession: string | null): SessionPerson[] {
+    return [...this.people].filter(([, { presence }]) => !presence.sessionId || presence.sessionId !== ownSession).map(([id, { presence }]) => {
+      const { version, personKey, name, sessionId } = presence;
+      const status = version !== SESSION_PROTOCOL_VERSION ? 'incompatible' : sessionId ? 'in-session' : 'available';
+      return { id, name, accountId: accountIdOf(personKey), status };
+    });
+  }
+
+  private offState(): SessionState {
+    const listings = this.shownListings();
+    const invites = [...this.invites].flatMap(([id, invite]) => {
+      const listing = listings.find((entry) => entry.id === invite.listingId && entry.compatible);
+      return listing ? [{ id, listingId: listing.id, sessionName: listing.name, hostName: listing.hostName }] : [];
+    });
+    return { phase: 'off', listings, people: this.shownPeople(null), invites, lastEnd: this.lastEnd, keptCopy: this.keptCopy };
   }
 
   private readonly stateChanged = (): void => {
@@ -205,10 +241,30 @@ class LocalSessionService implements SessionService {
 
   // ─── Finding sessions ───────────────────────────────────────────────
 
-  discover(): { suggestedName: string | null } {
+  discover(): SessionAccount {
     this.settings.markUsed();
     this.listen();
-    return { suggestedName: suggestedOperatorName() };
+    return { name: this.operatorName, id: accountIdOf(this.settings.person().publicKey) };
+  }
+
+  private get operatorName(): string {
+    return this.settings.name ?? machineName();
+  }
+
+  setName({ name }: Parameters<SessionService['setName']>[0]): void {
+    const plain = plainText(name, 80);
+    if (!plain) throw new Error('Enter your name.');
+    this.settings.setName(plain);
+    if (this.listening) this.announcePresence();
+  }
+
+  private announcePresence(): void {
+    const person = this.settings.person();
+    const { phase } = this;
+    this.discovery.send(encodeNote(NOTES.presence, {
+      version: SESSION_PROTOCOL_VERSION, personKey: person.publicKey, name: this.operatorName,
+      sessionId: phase.kind === 'in-session' ? phase.session.node.sessionId : null,
+    }, person));
   }
 
   private listen(): void {
@@ -217,17 +273,61 @@ class LocalSessionService implements SessionService {
     this.discovery.listen((data, address) => this.heard(data, address));
     this.stopSweep = startTicking(this.clock, this.timing.beaconMs, (now) => {
       for (const [id, listing] of this.listings) if (now - listing.seenAt > this.timing.listingExpiryMs) this.listings.delete(id);
+      for (const seen of [this.people, this.invites]) {
+        for (const [id, { seenAt }] of seen) if (now - seenAt > this.timing.listingExpiryMs) seen.delete(id);
+      }
       this.stateChanged();
+      this.announcePresence();
     });
+    this.announcePresence();
   }
 
-  /** Datagrams can come from anybody, so all they do is list a session, or make a host ask a member a question. */
+  private heardPresence(presence: Presence, now: number): void {
+    const id = memberIdOf(presence.personKey);
+    const name = plainText(presence.name, 80);
+    if (!name || id === this.settings.person().id || (!this.people.has(id) && this.people.size >= MAX_PEOPLE)) return;
+    this.people.set(id, { presence: { ...presence, name }, seenAt: now });
+    this.stateChanged();
+  }
+
+  private heardInvite(note: InviteNote, now: number): void {
+    const person = this.settings.person();
+    if (note.to !== person.id || this.phase.kind === 'in-session') return;
+    if (this.declined.has(note.token)) {
+      // Said again for as long as the host goes on asking, because the answer may have been lost.
+      this.sendDecline(note.sessionId, note.token);
+      return;
+    }
+    const id = listingId(note.sessionId, note.hostKey);
+    if (!this.invites.has(id) && this.invites.size >= MAX_INVITES) return;
+    this.invites.set(id, { listingId: id, token: note.token, seenAt: now });
+    this.stateChanged();
+  }
+
+  private sendDecline(sessionId: string, token: string): void {
+    const person = this.settings.person();
+    this.discovery.send(encodeNote(NOTES.decline, { sessionId, personKey: person.publicKey, token }, person));
+  }
+
+  /**
+   * Datagrams can come from anybody, so all they do is list a session or a person, show or answer an invitation,
+   * or make a host ask a member a question.
+   */
   private heard(data: Uint8Array, address: string): void {
     const now = this.clock.now();
     if (this.disposed || !this.datagramLimit.take(address, now)) return;
-    const beacon = decodeBeaconDatagram(data);
-    if (!beacon) return;
     const { session } = this;
+    const presence = decodeNote(NOTES.presence, data);
+    if (presence) return this.heardPresence(presence, now);
+    const invite = decodeNote(NOTES.invite, data);
+    if (invite) return this.heardInvite(invite, now);
+    const decline = decodeNote(NOTES.decline, data);
+    if (decline) {
+      if (session?.node.sessionId === decline.sessionId) this.host?.inviteDeclined(memberIdOf(decline.personKey), decline.token);
+      return;
+    }
+    const beacon = decodeNote(NOTES.beacon, data);
+    if (!beacon) return;
     const hostId = memberIdOf(beacon.hostKey);
     const endpoint = { address, port: beacon.port };
     const id = listingId(beacon.sessionId, beacon.hostKey);
@@ -277,7 +377,10 @@ class LocalSessionService implements SessionService {
         hostKey: node.identity.publicKey, memberCount: onlineCount(node.roster!), port: node.server.port, ended,
       }, node.identity);
     };
-    const announce = () => this.discovery.send(beacon(false));
+    const announce = () => {
+      this.discovery.send(beacon(false));
+      this.announceInvites(session);
+    };
     announce();
     const stop = startTicking(this.clock, this.timing.beaconMs, announce);
     session.stopBeacon = () => {
@@ -287,6 +390,13 @@ class LocalSessionService implements SessionService {
       this.discovery.send(goodbye);
       this.clock.setTimeout(() => { if (!this.disposed) this.discovery.send(goodbye); }, GOODBYE_AGAIN_MS);
     };
+  }
+
+  private announceInvites({ node, role }: ActiveSession): void {
+    if (role.kind !== 'host') return;
+    for (const { personId, token } of role.openInvitations) {
+      this.discovery.send(encodeNote(NOTES.invite, { sessionId: node.sessionId, hostKey: node.identity.publicKey, to: personId, token }, node.identity));
+    }
   }
 
   // ─── Starting and joining ───────────────────────────────────────────
@@ -317,7 +427,7 @@ class LocalSessionService implements SessionService {
     try {
       await this.closing;
       this.discover();
-      const node = this.createNode(randomToken(), input.name, input.operatorName);
+      const node = this.createNode(randomToken(), input.name);
       await node.server.listen();
       node.epoch = 1;
       node.highestEpoch = 1;
@@ -333,7 +443,9 @@ class LocalSessionService implements SessionService {
       if (this.disposed) throw new Error('LumaCast is closing.');
       this.phase = { kind: 'in-session', session };
       this.lastEnd = null;
+      this.invites.clear();
       this.startBeacon(session);
+      this.announcePresence();
       this.stateChanged();
     } catch (error) {
       if (session) await this.dismantle(session, false);
@@ -350,7 +462,7 @@ class LocalSessionService implements SessionService {
     const { beacon } = listing;
     if (beacon.version !== SESSION_PROTOCOL_VERSION) throw new Error('The host runs a different version of LumaCast.');
     const joining: Extract<Phase, { kind: 'joining' }> = {
-      kind: 'joining', sessionName: beacon.name, hostName: beacon.hostName, code: null, session: null,
+      kind: 'joining', listingId: listing.id, sessionName: beacon.name, hostName: beacon.hostName, code: null, session: null,
     };
     this.phase = joining;
     this.stateChanged();
@@ -360,7 +472,7 @@ class LocalSessionService implements SessionService {
       await this.closing;
       if (await this.options.isBroadcasting()) throw new Error(BROADCASTING);
       assertStillJoining();
-      node = this.createNode(beacon.sessionId, beacon.name, input.operatorName);
+      node = this.createNode(beacon.sessionId, beacon.name);
       this.asking = node.client;
       const hostId = memberIdOf(beacon.hostKey);
       this.joiningHost = { id: hostId, key: beacon.hostKey };
@@ -400,6 +512,7 @@ class LocalSessionService implements SessionService {
     const { identity, sessionId, selfName, client, server } = node;
     const hostId = memberIdOf(beacon.hostKey);
     const nonce = randomToken();
+    const person = this.settings.person();
     const commitment = joinCommitment(identity.publicKey, nonce, selfName, server.port);
     // Everywhere at once, so that a session that is gone says so after one timeout at most.
     const known = [...endpoints.values()].reverse();
@@ -415,7 +528,12 @@ class LocalSessionService implements SessionService {
         });
         const offer = client.verifySigned(beacon.hostKey, 'join-offer', signed, decodeJoinOffer);
         if (offer.publicKey !== beacon.hostKey || offer.commitment !== commitment) throw new Error('The host sent an answer to another request.');
-        await client.postSigned(endpoint, PATHS.reveal, 'join-reveal', { requestId: offer.requestId, publicKey: identity.publicKey, nonce });
+        await client.postSigned(endpoint, PATHS.reveal, 'join-reveal', {
+          requestId: offer.requestId, publicKey: identity.publicKey, nonce, personKey: person.publicKey,
+          personProof: sign(person, 'person', ...personProofParts({
+            sessionId, hostKey: beacon.hostKey, requestId: offer.requestId, joinerKey: identity.publicKey,
+          })),
+        });
         return {
           peer: { id: hostId, publicKey: beacon.hostKey, ...endpoint },
           code: joinCode({ sessionId, hostKey: beacon.hostKey, joinerKey: identity.publicKey, hostNonce: offer.nonce, joinerNonce: nonce }),
@@ -429,9 +547,8 @@ class LocalSessionService implements SessionService {
 
   // ─── Building a node ────────────────────────────────────────────────
 
-  private createNode(sessionId: string, sessionName: string, operatorName: string): SessionNode {
-    const selfName = plainText(operatorName, 80);
-    if (!selfName) throw new Error('Enter your name.');
+  private createNode(sessionId: string, sessionName: string): SessionNode {
+    const selfName = this.operatorName;
     const { clock, timing, options } = this;
     const identity = createIdentity();
     const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
@@ -521,6 +638,8 @@ class LocalSessionService implements SessionService {
     if (phase.session.role.kind !== 'client' || phase.session.role.stage !== 'active') return;
     this.phase = { kind: 'in-session', session: phase.session };
     this.joiningHost = null;
+    this.invites.clear();
+    this.announcePresence();
     this.startMirror(phase.session);
   }
 
@@ -632,6 +751,7 @@ class LocalSessionService implements SessionService {
     this.closingState = this.getState();
     this.phase = { kind: 'off' };
     this.lastEnd = { reason: ending.reason, message: ending.message };
+    this.announcePresence();
     this.closing = this.dismantle(session, ending.keepCopy);
     return this.closing;
   }
@@ -706,6 +826,35 @@ class LocalSessionService implements SessionService {
     return this.host;
   }
 
+  invite({ personIds, roles }: Parameters<SessionService['invite']>[0]): void {
+    const host = this.requireHost();
+    const people = personIds.map((id) => {
+      const person = this.people.get(id);
+      if (!person) throw new Error('That person is no longer on this network.');
+      const { name, sessionId, version } = person.presence;
+      if (version !== SESSION_PROTOCOL_VERSION) throw new Error(`${name} runs a different version of LumaCast.`);
+      if (sessionId) throw new Error(`${name} is in a session already.`);
+      return { id, name };
+    });
+    host.invite(people, roles);
+    this.announceInvites(this.session!);
+  }
+
+  cancelInvite({ personId }: Parameters<SessionService['cancelInvite']>[0]): void {
+    this.requireHost().cancelInvite(personId);
+  }
+
+  declineInvite({ inviteId }: Parameters<SessionService['declineInvite']>[0]): void {
+    const invite = this.invites.get(inviteId);
+    if (!invite) return;
+    this.invites.delete(inviteId);
+    if (this.declined.size >= MAX_DECLINED) this.declined.delete(this.declined.values().next().value!);
+    this.declined.add(invite.token);
+    const listing = this.listings.get(invite.listingId);
+    if (listing) this.sendDecline(listing.beacon.sessionId, invite.token);
+    this.stateChanged();
+  }
+
   answerJoin(input: Parameters<SessionService['answerJoin']>[0]): Promise<void> {
     return this.requireHost().answerJoin(input);
   }
@@ -719,7 +868,7 @@ class LocalSessionService implements SessionService {
   }
 
   answerRole(input: Parameters<SessionService['answerRole']>[0]): void {
-    this.session?.role.answerRole(input);
+    this.requireHost().answerRole(input);
   }
 
   sendLive(intent: Parameters<SessionService['sendLive']>[0]): ReturnType<SessionService['sendLive']> {

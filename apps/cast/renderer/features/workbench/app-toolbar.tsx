@@ -23,9 +23,11 @@ interface AppToolbarProps {
   message?: ReactNode;
   /** The output channels' toggles and panel, first in the end group. */
   outputs?: ReactNode;
+  /** The session button and its pop-over, right after the outputs. */
+  session?: ReactNode;
 }
 
-export function AppToolbar({ message, outputs }: AppToolbarProps) {
+export function AppToolbar({ message, outputs, session }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
   const platform = castApi.platform;
   const isMac = platform === 'darwin';
@@ -73,6 +75,7 @@ export function AppToolbar({ message, outputs }: AppToolbarProps) {
 
       <WindowChrome.End className={hasNativeCaption ? 'max-w-full flex-wrap justify-end pr-2' : undefined}>
         {outputs}
+        {session}
 
         <PanelVisibilityControls mode={workbenchMode} />
 

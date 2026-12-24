@@ -2,9 +2,9 @@ import http from 'node:http';
 import type net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_PROTOCOL_VERSION } from '@lumacast/protocol';
-import { decodeBeaconDatagram, encodeBeacon } from '../../../apps/cast/main/session/discovery';
+import { NOTES, decodeBeaconDatagram, decodeNote, encodeBeacon } from '../../../apps/cast/main/session/discovery';
 import {
-  createIdentity, joinCode, joinCommitment, randomToken, sign, signAllegiance, type SessionIdentity,
+  createIdentity, joinCode, joinCommitment, personProofParts, randomToken, sign, signAllegiance, type SessionIdentity,
 } from '../../../apps/cast/main/session/identity';
 import { HOST_LIMITS, Link } from '../../../apps/cast/main/session/link';
 import { NodeClient, type Peer } from '../../../apps/cast/main/session/node-client';
@@ -34,7 +34,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const hostKey = (): string => decodeBeaconDatagram(network.beacons.find(({ from }) => from === ana)!.data)!.hostKey;
+const hostKey = (): string => network.beacons.filter(({ from }) => from === ana).map(({ data }) => decodeBeaconDatagram(data)).find((beacon) => beacon !== null)!.hostKey;
 const hostPeer = (): Peer => ({ id: ana.id, publicKey: hostKey(), address: '127.0.0.1', port: ana.port });
 
 function clientFor(identity: SessionIdentity): NodeClient {
@@ -56,6 +56,12 @@ async function dial(identity: SessionIdentity) {
   return { link, received };
 }
 
+/** Who is asking, signed as the host expects it. */
+function proofFor(joinerKey: string, requestId: string, person = createIdentity()) {
+  const request = { sessionId: ana.active.sessionId, hostKey: hostKey(), requestId, joinerKey };
+  return { personKey: person.publicKey, personProof: sign(person, 'person', ...personProofParts(request)) };
+}
+
 /** Somebody the operator let in, whose machine then does whatever it likes. */
 async function insider() {
   const name = 'Mal';
@@ -66,7 +72,9 @@ async function insider() {
     version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name, port: 1, commitment: joinCommitment(identity.publicKey, nonce, name, 1),
   });
   const offer = client.verifySigned(hostKey(), 'join-offer', signed, decodeJoinOffer);
-  await client.postSigned(hostPeer(), '/session/reveal', 'join-reveal', { requestId: offer.requestId, publicKey: identity.publicKey, nonce });
+  await client.postSigned(hostPeer(), '/session/reveal', 'join-reveal', {
+    requestId: offer.requestId, publicKey: identity.publicKey, nonce, ...proofFor(identity.publicKey, offer.requestId),
+  });
   const { link, received } = await dial(identity);
   const beat = setInterval(() => link.control({ t: 'ping', at: Date.now() }), 40);
   cleanups.push(() => clearInterval(beat));
@@ -113,12 +121,11 @@ describe('a member pretending to be another', () => {
     expect(follows(ben, ana)).toBe(true);
   });
 
-  it('cannot use the other member’s role, answer for it, or act as the host', async () => {
+  it('cannot use the other member’s role or act as the host', async () => {
     const mal = await insider();
     const cat = await join(await network.node('Cat'), ana);
     cat.service.requestRole({ role: 'show' });
-    const [request] = await until('Ben is asked', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    mal.link.control({ t: 'answerRole', id: request!.id, accept: true });
+    await until('Ana is asked', () => ana.active.roleRequests.length === 1);
     mal.link.control({ t: 'live', id: 'x', intent: { type: 'layer.clearAll' } });
     const answer = await until('Mal is answered', () => mal.received.find((message) => message.t === 'performResult'));
     expect(answer).toEqual({ t: 'performResult', id: 'x', result: { ok: false, reason: 'Ben controls Show' } });
@@ -321,10 +328,38 @@ describe('strangers', () => {
       version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name: 'Mal', port: 1, commitment: joinCommitment(first.publicKey, nonce, 'Mal', 1),
     });
     const { requestId } = client.verifySigned(hostKey(), 'join-offer', signed, decodeJoinOffer);
-    const reveal = { requestId, publicKey: second.publicKey, nonce };
+    const reveal = { requestId, publicKey: second.publicKey, nonce, ...proofFor(second.publicKey, requestId) };
     await expect(client.postSigned(hostPeer(), '/session/reveal', 'join-reveal', reveal)).rejects.toThrow('Forbidden');
     await expect(client.openChannel(hostPeer())).rejects.toThrow('Forbidden');
     expect(ana.active.joinRequests).toEqual([]);
+  });
+
+  it('cannot take the place of somebody who was invited', async () => {
+    const guest = await network.node('Guest');
+    guest.service.discover();
+    const person = await until('Ana sees Guest', () => ana.active.people.find((entry) => entry.name === 'Guest'));
+    ana.service.invite({ personIds: [person.id], roles: ['show'] });
+    const personKey = await until('the key is on the network', () => network.beacons
+      .map(({ data }) => decodeNote(NOTES.presence, data)).find((note) => note?.name === 'Guest')?.personKey);
+
+    const mal = createIdentity();
+    const ask = async (proof: (requestId: string) => object) => {
+      const nonce = randomToken();
+      const client = clientFor(mal);
+      const signed = await client.postForSigned(hostPeer(), '/session/join', {
+        version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name: 'Guest', port: 1,
+        commitment: joinCommitment(mal.publicKey, nonce, 'Guest', 1),
+      });
+      const { requestId } = client.verifySigned(hostKey(), 'join-offer', signed, decodeJoinOffer);
+      await client.postSigned(hostPeer(), '/session/reveal', 'join-reveal', { requestId, publicKey: mal.publicKey, nonce, ...proof(requestId) });
+    };
+    await expect(ask((requestId) => ({ ...proofFor(mal.publicKey, requestId), personKey }))).rejects.toThrow('Forbidden');
+    // Under a key of their own they are only somebody else with the same name.
+    await ask((requestId) => proofFor(mal.publicKey, requestId));
+    await dial(mal);
+    await until('Ana is asked', () => ana.active.joinRequests.some((entry) => entry.name === 'Guest'));
+    expect(ana.active.invitations).toHaveLength(1);
+    expect(ana.active.roster.members.map((member) => member.name)).not.toContain('Guest');
   });
 
   it('standing between two machines produce different codes on them', () => {
@@ -412,7 +447,7 @@ describe('beacons', () => {
 
   it('must be signed by the key they name, and a replayed one does no harm', async () => {
     const cat = await network.node('Cat');
-    const genuine = network.beacons.find(({ from }) => from === ana)!.data;
+    const genuine = network.beacons.find(({ from, data }) => from === ana && decodeBeaconDatagram(data))!.data;
     const mal = createIdentity();
     const body = decodeBeaconDatagram(genuine)!;
     expect(body).toMatchObject({ name: 'Sunday', hostName: 'Ana' });

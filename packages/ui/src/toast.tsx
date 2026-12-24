@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { cn } from './cn';
 import { cv } from './cv';
 import { useOverlayContainer, useToastZIndex } from './overlay';
-import { Button } from './button';
+import { Button, type ButtonVariant } from './button';
 import { Message, MessagePart } from './message';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
+
+export interface ToastAction { label: string; onClick: () => void }
 
 export interface ToastOptions {
   title?: string;
@@ -14,7 +16,9 @@ export interface ToastOptions {
   tone?: ToastTone;
   /** Milliseconds; `null` never auto-dismisses. Default 5000, except errors, which default to `null`. */
   duration?: number | null;
-  action?: { label: string; onClick: () => void };
+  action?: ToastAction;
+  /** The other answer to a question, before `action`, which then stands out. */
+  secondaryAction?: ToastAction;
   /** An existing id replaces that toast in place instead of stacking a duplicate. */
   id?: string;
 }
@@ -31,7 +35,8 @@ interface ToastEntry {
   description?: string;
   tone: ToastTone;
   duration: number | null;
-  action?: { label: string; onClick: () => void };
+  action?: ToastAction;
+  secondaryAction?: ToastAction;
   /** Bumped on every replace so the dismiss timer restarts. */
   revision: number;
   closing: boolean;
@@ -92,6 +97,7 @@ function pushToast(options: ToastOptions): string {
     tone,
     duration: options.duration !== undefined ? options.duration : tone === 'error' ? null : DEFAULT_DURATION,
     action: options.action,
+    secondaryAction: options.secondaryAction,
     revision: (existing?.revision ?? 0) + 1,
     closing: false,
   };
@@ -145,6 +151,15 @@ const toastClass = cv({
   },
   defaultVariants: { tone: 'info', shown: 'false' },
 });
+
+function ToastButton({ id, action, variant }: { id: string; action: ToastAction; variant?: ButtonVariant }): ReactElement {
+  return (
+    <Button variant={variant} size="md" className="h-auto min-h-control-sm max-w-full whitespace-normal wrap-anywhere" onClick={() => {
+      action.onClick();
+      dismissToast(id);
+    }}>{action.label}</Button>
+  );
+}
 
 function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
   const [shown, setShown] = useState(false);
@@ -213,10 +228,8 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
         </MessagePart.Content>
         <MessagePart.Dismiss onClick={() => dismissToast(id)} />
         {entry.action ? <MessagePart.Actions>
-          <Button size="md" className="max-w-full whitespace-normal wrap-anywhere" onClick={() => {
-            entry.action?.onClick();
-            dismissToast(id);
-          }}>{entry.action.label}</Button>
+          {entry.secondaryAction ? <ToastButton id={id} action={entry.secondaryAction} /> : null}
+          <ToastButton id={id} action={entry.action} variant={entry.secondaryAction ? 'primary' : 'default'} />
         </MessagePart.Actions> : null}
       </Message>
     </div>

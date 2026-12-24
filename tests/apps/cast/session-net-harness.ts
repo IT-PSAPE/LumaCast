@@ -287,6 +287,7 @@ export class TestNetwork {
       get id() { return this.active.selfId; },
       payloads: (event) => events.filter((entry) => entry.event === event).map((entry) => entry.payload) as never,
     };
+    service.setName({ name });
     this.nodes.push(node);
     return node;
   }
@@ -494,7 +495,7 @@ export class SleepyNetwork extends TestNetwork {
 }
 
 export async function host(node: TestNode): Promise<TestNode> {
-  await node.service.start({ name: 'Sunday', operatorName: node.name });
+  await node.service.start({ name: 'Sunday' });
   return node;
 }
 
@@ -505,7 +506,7 @@ export async function askToJoin(node: TestNode, from: TestNode): Promise<{ reque
     const { state } = node;
     return state.phase === 'off' && state.listings.find((entry) => entry.hostName === hostName);
   });
-  await node.service.join({ listingId: listing.id, operatorName: node.name });
+  await node.service.join({ listingId: listing.id });
   const { code } = node.state as Extract<SessionState, { phase: 'joining' }>;
   const request = await until(`${from.name} is asked`, () => from.active.joinRequests.find((entry) => entry.name === node.name));
   return { requestId: request.id, code: code! };

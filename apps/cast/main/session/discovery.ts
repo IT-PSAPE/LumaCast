@@ -1,40 +1,62 @@
 import dgram from 'node:dgram';
 import os from 'node:os';
+import type { Decoder } from '@lumacast/protocol';
 import type { SessionDiscoveryTransport } from './service-contract';
 import { sign, verify, type SessionIdentity } from './identity';
-import { context, decodeBeacon, type Beacon } from './wire';
+import {
+  context, decodeBeacon, decodeDeclineNote, decodeInviteNote, decodePresence,
+  type Beacon, type DeclineNote, type InviteNote, type Presence,
+} from './wire';
 
 export const DISCOVERY_PORT = 47_821;
 const MULTICAST_ADDRESS = '239.255.76.67';
-const MAGIC = Buffer.from('LCS1');
+const MAGIC_BYTES = 4;
 const SIGNATURE_BYTES = 64;
 /** Fits one unfragmented datagram. */
-const MAX_BEACON_BYTES = 1_200;
+const MAX_NOTE_BYTES = 1_200;
 const REFRESH_MS = 15_000;
 const RETRY_MS = 5_000;
 
-export function encodeBeacon(beacon: Beacon, identity: SessionIdentity): Buffer {
-  const body = Buffer.from(JSON.stringify(beacon));
-  return Buffer.concat([MAGIC, Buffer.from(sign(identity, 'beacon', body), 'base64url'), body]);
+interface NoteKind<T> {
+  magic: string;
+  label: string;
+  decode: Decoder<T>;
+  /** Whose signature it needs. */
+  signer(note: T): string;
+}
+
+export const NOTES = {
+  beacon: { magic: 'LCS1', label: 'beacon', decode: decodeBeacon, signer: (note) => note.hostKey } satisfies NoteKind<Beacon>,
+  presence: { magic: 'LCP1', label: 'presence', decode: decodePresence, signer: (note) => note.personKey } satisfies NoteKind<Presence>,
+  invite: { magic: 'LCI1', label: 'invite', decode: decodeInviteNote, signer: (note) => note.hostKey } satisfies NoteKind<InviteNote>,
+  decline: { magic: 'LCD1', label: 'decline', decode: decodeDeclineNote, signer: (note) => note.personKey } satisfies NoteKind<DeclineNote>,
+};
+
+export function encodeNote<T extends object>(kind: NoteKind<T>, note: T, identity: SessionIdentity): Buffer {
+  const body = Buffer.from(JSON.stringify(note));
+  return Buffer.concat([Buffer.from(kind.magic), Buffer.from(sign(identity, kind.label, body), 'base64url'), body]);
 }
 
 /**
- * Null for anything malformed or not signed by the key it names. A valid beacon still only says that
- * somebody holding that key once sent it: it may be replayed from anywhere, so it is never more than a hint.
+ * Null for anything malformed, of another kind, or not signed by the key it names. A valid note still only says
+ * that somebody holding that key once sent it: it may be replayed from anywhere, so it is never more than a hint.
  */
-export function decodeBeaconDatagram(data: Uint8Array): Beacon | null {
-  if (data.byteLength > MAX_BEACON_BYTES || data.byteLength <= MAGIC.length + SIGNATURE_BYTES) return null;
+export function decodeNote<T extends object>(kind: NoteKind<T>, data: Uint8Array): T | null {
+  if (data.byteLength > MAX_NOTE_BYTES || data.byteLength <= MAGIC_BYTES + SIGNATURE_BYTES) return null;
   const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-  if (!bytes.subarray(0, MAGIC.length).equals(MAGIC)) return null;
-  const signature = bytes.subarray(MAGIC.length, MAGIC.length + SIGNATURE_BYTES).toString('base64url');
-  const body = bytes.subarray(MAGIC.length + SIGNATURE_BYTES);
+  if (bytes.toString('latin1', 0, MAGIC_BYTES) !== kind.magic) return null;
+  const signature = bytes.subarray(MAGIC_BYTES, MAGIC_BYTES + SIGNATURE_BYTES).toString('base64url');
+  const body = bytes.subarray(MAGIC_BYTES + SIGNATURE_BYTES);
   try {
-    const beacon = decodeBeacon(JSON.parse(body.toString('utf8')), context('beacon'));
-    return verify(beacon.hostKey, signature, 'beacon', body) ? beacon : null;
+    const note = kind.decode(JSON.parse(body.toString('utf8')), context(kind.label));
+    return verify(kind.signer(note), signature, kind.label, body) ? note : null;
   } catch {
     return null;
   }
 }
+
+export const encodeBeacon = (beacon: Beacon, identity: SessionIdentity): Buffer => encodeNote(NOTES.beacon, beacon, identity);
+export const decodeBeaconDatagram = (data: Uint8Array): Beacon | null => decodeNote(NOTES.beacon, data);
 
 function localInterfaces(): os.NetworkInterfaceInfoIPv4[] {
   return Object.values(os.networkInterfaces()).flatMap((entries) => entries ?? [])

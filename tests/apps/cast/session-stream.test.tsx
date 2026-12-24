@@ -32,7 +32,7 @@ import { useSessionStore } from '../../../apps/cast/renderer/contexts/session/se
 function session(selfId: 'host' | 'me', owners: Partial<Record<SessionRole, string>> = {}, epoch = 1): SessionState {
   const member = (id: string, name: string) => ({ id, name });
   return {
-    phase: 'active', sessionId: 's', sessionName: 'Sunday', epoch, selfId, connection: 'connected', joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+    phase: 'active', sessionId: 's', sessionName: 'Sunday', epoch, selfId, connection: 'connected', joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
     roster: { revision: 1, hostId: 'host', members: [member('host', 'Sam'), member('me', 'Alex')], owners: { show: 'host', stream: 'host', automation: 'host', ...owners } },
   } as unknown as SessionState;
 }
@@ -94,9 +94,9 @@ it('takes the local studio down on join and brings it back only when it is wante
   fixture.mode = 'stream';
   const view = render(tree());
   expect(await screen.findByText('Local studio: screen')).toBeTruthy();
-  setSession({ phase: 'joining', sessionName: 'Sunday', hostName: 'Sam', code: null, stage: 'waiting' });
+  setSession({ phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Sam', code: null, stage: 'waiting' });
   expect(fixture.runtimeUnmounted).not.toHaveBeenCalled();
-  setSession({ phase: 'joining', sessionName: 'Sunday', hostName: 'Sam', code: null, stage: 'copying' });
+  setSession({ phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Sam', code: null, stage: 'copying' });
   expect(fixture.runtimeUnmounted).toHaveBeenCalledOnce();
   setSession(session('me'));
   fixture.mode = 'show';

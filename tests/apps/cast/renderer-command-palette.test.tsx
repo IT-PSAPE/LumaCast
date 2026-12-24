@@ -35,6 +35,7 @@ vi.mock('@renderer/features/automation', () => ({ useAutomation: () => ({
   state: { automations: fixture.automations }, actions: { setCurrentAutomationId: fixture.setCurrentAutomationId, runAutomation: fixture.runAutomation },
 }) }));
 vi.mock('@renderer/features/agent', () => ({ AgentChatPopupGate: () => null }));
+vi.mock('@renderer/features/session', () => ({ SessionNotices: () => null }));
 vi.mock('@renderer/components/display/entity-icon', () => ({
   ItemIcon: () => <span />, MediaAssetIcon: () => <span />,
 }));

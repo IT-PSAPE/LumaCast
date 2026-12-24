@@ -5,6 +5,7 @@ import { useAgentChat } from '../features/agent';
 import { AskAssistantProvider } from '../contexts/ask-assistant-context';
 import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
+import { SessionPopover } from '../features/session';
 import { AppToolbar } from '../features/workbench';
 import { useOpenProject } from '../contexts/use-project-switch';
 import { StageMessageBar } from '../features/playback';
@@ -34,7 +35,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar message={<StageMessageBar />} outputs={<OutputToggles />} />
+      <AppToolbar message={<StageMessageBar />} outputs={<OutputToggles />} session={<SessionPopover />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <AskAssistantProvider value={askAssistant}>

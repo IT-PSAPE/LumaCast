@@ -5,7 +5,7 @@ import { cv } from './cv';
 export type TagSize = 'sm' | 'md' | 'lg';
 
 // Each height leaves 4px around the tag inside a TagInput of the same size.
-const tagVariants = cv({
+export const tagVariants = cv({
   base: 'inline-flex min-w-0 max-w-full items-center gap-1 rounded-hairline bg-surface-selected pl-2 text-label-sm text-primary',
   variants: {
     size: { sm: 'h-4', md: 'h-5', lg: 'h-6' },

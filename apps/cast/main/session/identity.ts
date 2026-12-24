@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 // A member's identity for one session is an Ed25519 key pair, and its id is the
 // fingerprint of the public key, so nobody can be listed under somebody else's key.
+// A person has one more pair that stays on their machine, by which they can be invited.
 
 export interface SessionIdentity {
   id: string;
@@ -41,10 +42,33 @@ export function memberIdOf(publicKey: string): string {
   return digest('member', publicKey).toString('base64url').slice(0, 24);
 }
 
+/** No I, L, O or U, so an id survives being read out. */
+const ACCOUNT_ID_LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** How people name a person's key to each other, such as `AN7K 42QF`. */
+export function accountIdOf(personKey: string): string {
+  const letters = [...digest('account', personKey).subarray(0, 8)].map((byte) => ACCOUNT_ID_LETTERS[byte % 32]).join('');
+  return `${letters.slice(0, 4)} ${letters.slice(4)}`;
+}
+
+function identityOf(privateKey: crypto.KeyObject): SessionIdentity {
+  const publicKey = rawPublicKey(crypto.createPublicKey(privateKey));
+  return { id: memberIdOf(publicKey), publicKey, privateKey };
+}
+
 export function createIdentity(): SessionIdentity {
-  const pair = crypto.generateKeyPairSync('ed25519');
-  const publicKey = rawPublicKey(pair.publicKey);
-  return { id: memberIdOf(publicKey), publicKey, privateKey: pair.privateKey };
+  return identityOf(crypto.generateKeyPairSync('ed25519').privateKey);
+}
+
+export function exportIdentity({ privateKey }: SessionIdentity): string {
+  return privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
+}
+
+/** Throws unless the text is an Ed25519 key from `exportIdentity`. */
+export function importIdentity(text: string): SessionIdentity {
+  const key = crypto.createPrivateKey({ key: Buffer.from(text, 'base64url'), format: 'der', type: 'pkcs8' });
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('Not an Ed25519 key');
+  return identityOf(key);
 }
 
 function rawPublicKey(key: crypto.KeyObject): string {
@@ -79,6 +103,11 @@ export function joinCommitment(publicKey: string, nonce: string, name: string, p
 export function joinCode(input: { sessionId: string; hostKey: string; joinerKey: string; hostNonce: string; joinerNonce: string }): string {
   const hash = digest('join-code', input.sessionId, input.hostKey, input.joinerKey, input.hostNonce, input.joinerNonce);
   return String(hash.readUIntBE(0, 6) % 1_000_000).padStart(6, '0');
+}
+
+/** Ties a person to one request to join, so that the proof is worth nothing to anybody who sees it. */
+export function personProofParts(request: { sessionId: string; hostKey: string; requestId: string; joinerKey: string }): string[] {
+  return [request.sessionId, request.hostKey, request.requestId, request.joinerKey];
 }
 
 export interface EphemeralKey {

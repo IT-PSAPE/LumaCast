@@ -13,7 +13,7 @@ import type { AppSnapshot } from './rpc-results';
 import type { SnapshotPatch } from './snapshot-patch';
 
 /** Bumped whenever two versions could misread each other. Machines on different versions cannot join. */
-export const SESSION_PROTOCOL_VERSION = 2;
+export const SESSION_PROTOCOL_VERSION = 3;
 
 // ─── People and roles ───────────────────────────────────────────────
 
@@ -50,10 +50,42 @@ export interface SessionListing {
   compatible: boolean;
 }
 
+/** This machine's operator, as others on the network know them. */
+export interface SessionAccount {
+  name: string;
+  /** Eight characters in two groups. Stays the same on this machine, so somebody can be invited by it. */
+  id: string;
+}
+
+/** Somebody running LumaCast on this network. */
+export interface SessionPerson {
+  id: Id;
+  name: string;
+  /** Their account id, as they read it out. */
+  accountId: string;
+  /** Only somebody available can be invited. */
+  status: 'available' | 'in-session' | 'incompatible';
+}
+
+/** An invitation this machine has received. Accept it by joining its listing. */
+export interface SessionInvite {
+  id: Id;
+  listingId: Id;
+  sessionName: string;
+  hostName: string;
+}
+
+/** Somebody the host has invited who is not in the session yet. */
+export interface SessionInvitation {
+  personId: Id;
+  name: string;
+  status: 'waiting' | 'declined';
+}
+
 export interface SessionJoinRequest {
   id: Id;
   name: string;
-  /** Six digits shown on both screens. */
+  /** Six digits that are the same on both machines when nobody stands between them. Not shown at the moment. */
   code: string;
 }
 
@@ -69,12 +101,23 @@ export type SessionState =
   | {
     phase: 'off';
     listings: SessionListing[];
+    people: SessionPerson[];
+    invites: SessionInvite[];
     /** Why the last session ended, until the next one starts. */
     lastEnd: { reason: SessionEndReason; message: string | null } | null;
     /** A project copy this machine kept after a takeover; `sessionSaveCopy` turns it into a backup file. */
     keptCopy: { id: Id; name: string } | null;
   }
-  | { phase: 'joining'; sessionName: string; hostName: string; code: string | null; stage: 'waiting' | 'copying' }
+  | {
+    phase: 'joining';
+    /** The one being joined. */
+    listingId: Id;
+    listings: SessionListing[];
+    sessionName: string;
+    hostName: string;
+    code: string | null;
+    stage: 'waiting' | 'copying';
+  }
   | {
     phase: 'active';
     sessionId: Id;
@@ -85,7 +128,11 @@ export type SessionState =
     connection: 'connected' | 'reconnecting' | 'taking-over';
     /** Host only: people waiting to be let in. */
     joinRequests: SessionJoinRequest[];
-    /** Requests this member can answer, plus the ones it made itself. */
+    /** Host only: people on the network who are not in this session. */
+    people: SessionPerson[];
+    /** Host only. */
+    invitations: SessionInvitation[];
+    /** On the host everybody's, elsewhere this member's own. */
     roleRequests: SessionRoleRequest[];
     /** Host clock minus this machine's clock. Zero on the host. */
     clockOffsetMs: number;
@@ -93,7 +140,7 @@ export type SessionState =
     pendingMedia: number;
   };
 
-export const SESSION_OFF: SessionState = { phase: 'off', listings: [], lastEnd: null, keptCopy: null };
+export const SESSION_OFF: SessionState = { phase: 'off', listings: [], people: [], invites: [], lastEnd: null, keptCopy: null };
 
 export function isSessionHost(state: SessionState): boolean {
   return state.phase === 'active' && state.roster.hostId === state.selfId;
@@ -243,8 +290,13 @@ export interface SessionStreamFrame {
 
 // ─── RPC inputs ─────────────────────────────────────────────────────
 
-export interface SessionStartInput { name: string; operatorName: string }
-export interface SessionJoinInput { listingId: Id; operatorName: string }
+export interface SessionSetNameInput { name: string }
+export interface SessionStartInput { name: string }
+export interface SessionJoinInput { listingId: Id }
+/** Everybody gets the same roles, as far as the host still has them once they are in. */
+export interface SessionInviteInput { personIds: Id[]; roles: SessionRole[] }
+export interface SessionCancelInviteInput { personId: Id }
+export interface SessionDeclineInviteInput { inviteId: Id }
 export interface SessionAnswerJoinInput { requestId: Id; accept: boolean; roles: SessionRole[] }
 export interface SessionAssignRoleInput { role: SessionRole; memberId: Id }
 export interface SessionRequestRoleInput { role: SessionRole }
@@ -433,8 +485,12 @@ export const decodeSessionActionResult: Decoder<SessionActionResult> = (value, c
     : { ok: false, reason: d.object({ required: { ok: d.boolean, reason: d.string } })(value, context).reason }
 );
 
-export const decodeSessionStartInput: Decoder<SessionStartInput> = d.object({ required: { name, operatorName: name } });
-export const decodeSessionJoinInput: Decoder<SessionJoinInput> = d.object({ required: { listingId: id, operatorName: name } });
+export const decodeSessionStartInput: Decoder<SessionStartInput> = d.object({ required: { name } });
+export const decodeSessionSetNameInput: Decoder<SessionSetNameInput> = d.object({ required: { name } });
+export const decodeSessionJoinInput: Decoder<SessionJoinInput> = d.object({ required: { listingId: id } });
+export const decodeSessionInviteInput: Decoder<SessionInviteInput> = d.object({ required: { personIds: d.arrayOf(id), roles: d.arrayOf(role) } });
+export const decodeSessionCancelInviteInput: Decoder<SessionCancelInviteInput> = d.object({ required: { personId: id } });
+export const decodeSessionDeclineInviteInput: Decoder<SessionDeclineInviteInput> = d.object({ required: { inviteId: id } });
 export const decodeSessionAnswerJoinInput: Decoder<SessionAnswerJoinInput> = d.object({
   required: { requestId: id, accept: d.boolean, roles: d.arrayOf(role) },
 });

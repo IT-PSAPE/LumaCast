@@ -26,11 +26,11 @@ vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ state: { workbenchMode: mode, overlayDefaults: {} } }),
 }));
 
-const joining: SessionState = { phase: 'joining', sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' };
+const joining: SessionState = { phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' };
 const active = (epoch: number, hostId: string): SessionState => ({
   phase: 'active', sessionId: 'session', sessionName: 'Sunday', epoch, selfId: 'a',
   roster: { hostId, members: [], owners: { show: hostId, stream: hostId, automation: hostId } },
-  connection: 'connected', joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+  connection: 'connected', joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
 });
 const store = () => useAppStore.getState();
 /** The host has a project with the same rows in it, as after opening the same backup on both machines. */

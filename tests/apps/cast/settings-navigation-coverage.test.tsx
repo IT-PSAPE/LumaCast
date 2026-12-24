@@ -36,6 +36,7 @@ vi.mock('@renderer/components/layout/panel-split/split-panel', () => ({
   },
 }));
 vi.mock('@renderer/screens/settings/agent-settings-panel', () => ({ AgentSettingsPanel: () => <p>Assistant panel</p> }));
+vi.mock('@renderer/screens/settings/account-settings-panel', () => ({ AccountSettingsPanel: () => <p>Account panel</p> }));
 vi.mock('@renderer/features/observability', () => ({ ObservabilityPanel: () => <p>Observability panel</p> }));
 vi.mock('@renderer/features/outputs', () => ({ OutputSettingsPanel: () => <p>Outputs panel</p> }));
 vi.mock('@renderer/features/assets', () => ({ OverlaySettingsPanel: () => <p>Overlays panel</p> }));
@@ -60,7 +61,7 @@ describe('settings navigation', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
     expect((screen.getByRole('radio', { name: 'Dark' }) as HTMLInputElement).checked).toBe(true);
     for (const [tab, content] of [
-      ['Shortcuts', 'Keyboard shortcuts'], ['Outputs', 'Outputs panel'], ['Overlays', 'Overlays panel'], ['Media', 'Reclaim unused media'],
+      ['Account', 'Account panel'], ['Shortcuts', 'Keyboard shortcuts'], ['Outputs', 'Outputs panel'], ['Overlays', 'Overlays panel'], ['Media', 'Reclaim unused media'],
       ['Assistant', 'Assistant panel'], ['Import & Export', 'Transfer panel'], ['Observability', 'Observability panel'],
       ['Channels', 'Stream settings panel'], ['Encoding', 'Stream settings panel'],
       ['Recording', 'Stream settings panel'], ['Video', 'Stream settings panel'], ['Audio', 'Stream settings panel'],

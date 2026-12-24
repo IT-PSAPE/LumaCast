@@ -54,6 +54,7 @@ export { Field, useFieldContext, type FieldProps, type FieldLabelPlacement, type
 export { TextField, type TextFieldProps } from './text-field';
 export { Tag, type TagProps, type TagSize } from './tag';
 export { TagInput, type TagInputProps } from './tag-input';
+export { TagPicker, type TagPickerProps } from './tag-picker';
 export { Textarea, type TextareaProps } from './textarea';
 export { NumberField, type NumberFieldProps, type NumberFieldRawProps } from './number-field';
 export { Slider, type SliderProps } from './slider';
@@ -83,7 +84,7 @@ export { Separator, type SeparatorProps } from './separator';
 export { Badge, type BadgeProps } from './badge';
 export { StatusDot, type StatusDotProps, type StatusTone } from './status-dot';
 export { Tooltip, TooltipProvider, type TooltipProps, type TooltipProviderProps } from './tooltip';
-export { Toaster, useToast, type ToastOptions, type ToastTone, type ToasterProps } from './toast';
+export { Toaster, useToast, type ToastAction, type ToastOptions, type ToastTone, type ToasterProps } from './toast';
 export { Banner, type BannerProps, type BannerTone } from './banner';
 export { Progress, type ProgressProps } from './progress';
 export { AudioMeter, type AudioMeterProps, type MeterZone, type MeterTick } from './meter';

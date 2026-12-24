@@ -497,7 +497,7 @@ describe('joining, leaving and starting', () => {
       expect(view.show.schedules.schedules).toHaveLength(1);
 
       // The network list may change meanwhile. That is not the end of leaving.
-      main.emit('state', { phase: 'off', listings: [], lastEnd: null, keptCopy: null });
+      main.emit('state', { phase: 'off', listings: [], people: [], invites: [], lastEnd: null, keptCopy: null });
       await act(async () => {
         view.show.playback.audio.armAudio('a');
         view.show.slides.activateSlide(0);
