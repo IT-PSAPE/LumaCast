@@ -213,7 +213,7 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
         </MessagePart.Content>
         <MessagePart.Dismiss onClick={() => dismissToast(id)} />
         {entry.action ? <MessagePart.Actions>
-          <Button variant="ghost" size="md" className="max-w-full whitespace-normal wrap-anywhere" onClick={() => {
+          <Button size="md" className="max-w-full whitespace-normal wrap-anywhere" onClick={() => {
             entry.action?.onClick();
             dismissToast(id);
           }}>{entry.action.label}</Button>
