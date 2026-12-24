@@ -198,22 +198,21 @@ describe('roles and live actions', () => {
     expect(await ben.service.sendLive(TAKE)).toEqual({ ok: false, reason: 'The host did not answer.' });
   });
 
-  it('hands a role over when its owner accepts, and leaves it when they decline', async () => {
+  it('hands a role over when the host accepts, whoever has it, and leaves it when the host declines', async () => {
     const [ana, ben, cat] = await trio({ ben: ['show'] });
     cat.service.requestRole({ role: 'show' });
-    const [request] = await until('Ben is asked', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    expect(ana.active.roleRequests).toEqual([]);
-    ana.service.answerRole({ requestId: request!.id, accept: true });
-    expect(ana.active.roster.owners.show).toBe(ben.id);
+    const [request] = await until('Ana is asked', () => ana.active.roleRequests.length === 1 && ana.active.roleRequests);
+    await until('Cat waits', () => cat.active.roleRequests.length === 1);
+    expect(ben.active.roleRequests).toEqual([]);
+    expect(() => ben.service.answerRole({ requestId: request!.id, accept: true })).toThrow('Only the host');
 
-    ben.service.answerRole({ requestId: request!.id, accept: false });
-    await until('Cat is told', () => cat.payloads('state').some((state) => state.phase === 'active' && state.roleRequests.length === 1)
-      && cat.active.roleRequests.length === 0);
+    ana.service.answerRole({ requestId: request!.id, accept: false });
+    await until('Cat is told', () => cat.active.roleRequests.length === 0);
     expect(cat.active.roster.owners.show).toBe(ben.id);
 
     cat.service.requestRole({ role: 'show' });
-    const [again] = await until('Ben is asked again', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    ben.service.answerRole({ requestId: again!.id, accept: true });
+    const [again] = await until('Ana is asked again', () => ana.active.roleRequests.length === 1 && ana.active.roleRequests);
+    ana.service.answerRole({ requestId: again!.id, accept: true });
     await until('Cat owns Show everywhere', () => [ana, ben, cat].every((node) => node.active.roster.owners.show === cat.id));
 
     ana.service.assignRole({ role: 'show', memberId: ana.id });

@@ -300,15 +300,10 @@ export class HostRole {
     this.node.stateChanged();
   }
 
-  /** The owner answers; the host does when the owner is not connected. */
-  private canAnswer(request: SessionRoleRequest, memberId: string): boolean {
-    const owner = this.roster.owners[request.role];
-    return owner === memberId || (memberId === this.selfId && !memberOf(this.roster, owner)?.online);
-  }
-
-  answerRole({ requestId, accept }: SessionAnswerRoleInput, memberId = this.selfId): void {
+  /** Only the host decides who controls what, whoever has the role now. */
+  answerRole({ requestId, accept }: SessionAnswerRoleInput): void {
     const request = this.requests.find((entry) => entry.id === requestId);
-    if (!request || !this.canAnswer(request, memberId)) return;
+    if (!request) return;
     this.requests = this.requests.filter((entry) => entry !== request);
     if (accept) {
       this.setRoster(assignRole(this.roster, request.role, request.memberId));
@@ -318,17 +313,15 @@ export class HostRole {
     this.node.stateChanged();
   }
 
-  private requestsFor(memberId: string): SessionRoleRequest[] {
-    return this.requests.filter((request) => request.memberId === memberId || this.canAnswer(request, memberId));
-  }
-
   get roleRequests(): SessionRoleRequest[] {
-    return this.requestsFor(this.selfId);
+    return this.requests;
   }
 
   private sendRequests(): void {
     for (const member of this.members.values()) {
-      if (member.admitted) sendControl(member.link, { t: 'roleRequests', requests: this.requestsFor(member.id) }, 'roleRequests');
+      if (!member.admitted) continue;
+      const requests = this.requests.filter((request) => request.memberId === member.id);
+      sendControl(member.link, { t: 'roleRequests', requests }, 'roleRequests');
     }
   }
 
@@ -591,9 +584,6 @@ export class HostRole {
       }
       case 'requestRole':
         this.requestRole(message.role, member.id);
-        break;
-      case 'answerRole':
-        this.answerRole({ requestId: message.id, accept: message.accept }, member.id);
         break;
       case 'watch':
         member.watching = message.watching;

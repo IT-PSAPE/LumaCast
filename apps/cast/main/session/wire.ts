@@ -159,7 +159,6 @@ export const decodeMemberControl = tagged({
   live: d.object({ required: { id, intent: decodeSessionLiveIntent } }),
   stream: d.object({ required: { id, command: opaque } }),
   requestRole: d.object({ required: { role: decodeSessionRole } }),
-  answerRole: d.object({ required: { id, accept: d.boolean } }),
   watch: d.object({ required: { watching: d.boolean } }),
   resync: empty,
   leave: empty,

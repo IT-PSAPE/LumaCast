@@ -113,12 +113,11 @@ describe('a member pretending to be another', () => {
     expect(follows(ben, ana)).toBe(true);
   });
 
-  it('cannot use the other member’s role, answer for it, or act as the host', async () => {
+  it('cannot use the other member’s role or act as the host', async () => {
     const mal = await insider();
     const cat = await join(await network.node('Cat'), ana);
     cat.service.requestRole({ role: 'show' });
-    const [request] = await until('Ben is asked', () => ben.active.roleRequests.length === 1 && ben.active.roleRequests);
-    mal.link.control({ t: 'answerRole', id: request!.id, accept: true });
+    await until('Ana is asked', () => ana.active.roleRequests.length === 1);
     mal.link.control({ t: 'live', id: 'x', intent: { type: 'layer.clearAll' } });
     const answer = await until('Mal is answered', () => mal.received.find((message) => message.t === 'performResult'));
     expect(answer).toEqual({ t: 'performResult', id: 'x', result: { ok: false, reason: 'Ben controls Show' } });

@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import {
   SESSION_REFUSALS,
   type SessionActionResult,
-  type SessionAnswerRoleInput,
   type SessionLiveIntent,
   type SessionProjectChange,
   type SessionRole,
@@ -432,10 +431,6 @@ export class ClientRole {
 
   requestRole(role: SessionRole): void {
     this.send({ t: 'requestRole', role });
-  }
-
-  answerRole({ requestId, accept }: SessionAnswerRoleInput): void {
-    this.send({ t: 'answerRole', id: requestId, accept });
   }
 
   replay(): void {

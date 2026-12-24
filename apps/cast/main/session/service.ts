@@ -719,7 +719,7 @@ class LocalSessionService implements SessionService {
   }
 
   answerRole(input: Parameters<SessionService['answerRole']>[0]): void {
-    this.session?.role.answerRole(input);
+    this.requireHost().answerRole(input);
   }
 
   sendLive(intent: Parameters<SessionService['sendLive']>[0]): ReturnType<SessionService['sendLive']> {

@@ -85,7 +85,7 @@ export type SessionState =
     connection: 'connected' | 'reconnecting' | 'taking-over';
     /** Host only: people waiting to be let in. */
     joinRequests: SessionJoinRequest[];
-    /** Requests this member can answer, plus the ones it made itself. */
+    /** On the host everybody's, elsewhere this member's own. */
     roleRequests: SessionRoleRequest[];
     /** Host clock minus this machine's clock. Zero on the host. */
     clockOffsetMs: number;
