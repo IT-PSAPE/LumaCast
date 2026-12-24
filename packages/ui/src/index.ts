@@ -82,7 +82,7 @@ export { Separator, type SeparatorProps } from './separator';
 export { Badge, type BadgeProps } from './badge';
 export { StatusDot, type StatusDotProps, type StatusTone } from './status-dot';
 export { Tooltip, TooltipProvider, type TooltipProps, type TooltipProviderProps } from './tooltip';
-export { Toaster, useToast, type ToastOptions, type ToastTone, type ToasterProps } from './toast';
+export { Toaster, useToast, type ToastAction, type ToastOptions, type ToastTone, type ToasterProps } from './toast';
 export { Banner, type BannerProps, type BannerTone } from './banner';
 export { Progress, type ProgressProps } from './progress';
 export { AudioMeter, type AudioMeterProps, type MeterZone, type MeterTick } from './meter';
