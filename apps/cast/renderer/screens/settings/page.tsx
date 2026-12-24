@@ -1,6 +1,7 @@
 import { useId } from 'react';
-import { Broadcast, CircleHalf, Cpu, Gauge, Image, Keyboard, MonitorArrowUp, Record, Robot, SlidersHorizontal, SpeakerHigh, StackSimple, VideoCamera, type Icon } from '@phosphor-icons/react';
+import { Broadcast, CircleHalf, Cpu, Gauge, Image, Keyboard, MonitorArrowUp, Record, Robot, SlidersHorizontal, SpeakerHigh, StackSimple, User, VideoCamera, type Icon } from '@phosphor-icons/react';
 import { ArrowsDownUp, Label, ListRow, Panel } from '@lumacast/ui';
+import { AccountSettingsPanel } from './account-settings-panel';
 import { AppearanceSettingsPanel } from './appearance-settings-panel';
 import { SystemShortcuts } from './system-shortcuts';
 import { KeyboardShortcutsPanel } from './keyboard-shortcuts-panel';
@@ -23,6 +24,7 @@ interface SettingsNavEntry {
 
 const NAV_GROUPS: ReadonlyArray<{ label: string; entries: readonly SettingsNavEntry[] }> = [
   { label: 'Preferences', entries: [
+    { tab: 'account', label: 'Account', Icon: User },
     { tab: 'appearance', label: 'Appearance', Icon: CircleHalf },
     { tab: 'shortcuts', label: 'Shortcuts', Icon: Keyboard },
   ] },
@@ -86,6 +88,7 @@ export function SettingsScreen() {
               <header className="border-b border-primary pb-4">
                 <h1 className="text-label-md font-semibold text-primary">Settings</h1>
               </header>
+              {settingsTab === 'account' && <AccountSettingsPanel />}
               {settingsTab === 'appearance' && <AppearanceSettingsPanel />}
               {settingsTab === 'shortcuts' && <KeyboardShortcutsPanel><SystemShortcuts /></KeyboardShortcutsPanel>}
               {settingsTab === 'output' && <OutputSettingsPanel />}
