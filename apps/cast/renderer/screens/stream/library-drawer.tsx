@@ -5,9 +5,9 @@ import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions } f
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useGridSize } from '../../hooks/use-grid-size';
 import type { ResourceDrawerViewMode } from '../../types/ui';
-import type { StreamView } from './center-panel';
 import { SceneBin } from './scene-bin';
 import { SourceBin } from './source-bin';
+import { useSceneEditing } from './use-scene-editing';
 import { useStreamSources } from './stream-sources-context';
 import { useStoredChoice } from './use-stored-choice';
 
@@ -16,9 +16,10 @@ type LibraryTab = 'scene' | 'source';
 const LIBRARY_TABS = ['scene', 'source'] as const satisfies readonly LibraryTab[];
 
 /** Scene | Source library with search and view options. The `+` creates what the open tab lists. */
-export function LibraryDrawer({ view }: { view: StreamView }) {
-  const { features } = useWorkbenchContext();
+export function LibraryDrawer() {
+  const { studioMode } = useWorkbenchContext().runtime.project;
   const { addMenu } = useStreamSources();
+  const { createScene } = useSceneEditing();
   const [tab, setTab] = useStoredChoice<LibraryTab>('lumacast.stream.library-tab', LIBRARY_TABS);
   const [searchValue, setSearchValue] = useState('');
   const [viewModes, setViewModes] = useState<Record<LibraryTab, ResourceDrawerViewMode>>({ scene: 'grid', source: 'grid' });
@@ -59,9 +60,9 @@ export function LibraryDrawer({ view }: { view: StreamView }) {
                 <BinControlsViewOptions />
               </DropdownMenu>
               {tab === 'scene'
-                ? <Button.Icon label="New scene" variant="ghost" size="md" onClick={() => features.scenes.addScene()}><Plus /></Button.Icon>
-                // In Edit the Sources panel on the right already carries the add menu; one menu, one place.
-                : view === 'live' && addMenu}
+                ? <Button.Icon label="New scene" variant="ghost" size="md" onClick={createScene}><Plus /></Button.Icon>
+                // Without Studio Mode a source would go straight to Program; the scene editor adds it there.
+                : studioMode ? addMenu : <Button.Icon label="Add source" variant="ghost" size="lg" disabled><Plus /></Button.Icon>}
             </div>
           </div>
           <BinShell>
