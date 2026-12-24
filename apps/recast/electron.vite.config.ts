@@ -3,13 +3,19 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 
+const source = (name: string) => path.resolve(__dirname, `../../packages/${name}/src/index.ts`);
+
 export default defineConfig(({ command }) => ({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['@lumacast/desktop', '@lumacast/kernel'] })],
+    // Workspace packages are TypeScript, so they are bundled. sharp and pdfium stay outside:
+    // sharp is a native module and pdfium loads its WebAssembly from its own folder.
+    plugins: [externalizeDepsPlugin({ exclude: ['@lumacast/desktop', '@lumacast/kernel', '@lumacast/media-model', '@lumacast/media-tools'] })],
     resolve: {
       alias: {
-        '@lumacast/desktop': path.resolve(__dirname, '../../packages/desktop/src/index.ts'),
-        '@lumacast/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
+        '@lumacast/desktop': source('desktop'),
+        '@lumacast/kernel': source('kernel'),
+        '@lumacast/media-model': source('media-model'),
+        '@lumacast/media-tools': source('media-tools'),
       },
     },
     build: { lib: { entry: path.resolve(__dirname, 'main/index.ts') } },
@@ -34,8 +40,9 @@ export default defineConfig(({ command }) => ({
       dedupe: ['react', 'react-dom', '@base-ui/react'],
       alias: [
         { find: '@lumacast/ui/theme.css', replacement: path.resolve(__dirname, '../../packages/ui/src/theme.css') },
-        { find: '@lumacast/ui', replacement: path.resolve(__dirname, '../../packages/ui/src/index.ts') },
-        { find: '@lumacast/kernel', replacement: path.resolve(__dirname, '../../packages/kernel/src/index.ts') },
+        { find: '@lumacast/ui', replacement: source('ui') },
+        { find: '@lumacast/kernel', replacement: source('kernel') },
+        { find: '@lumacast/media-model', replacement: source('media-model') },
       ],
     },
     build: {
