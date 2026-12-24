@@ -1,8 +1,10 @@
 /** Public API for the channels feature. */
-export { useYouTubeChannel, defaultScheduledStartTime } from './use-youtube-channel';
+export { useYouTubeChannel } from './use-youtube-channel';
 export type { UseYouTubeChannelParams, YouTubeChannel, YouTubeDetailsResult } from './use-youtube-channel';
 export { useZoomChannel } from './use-zoom-channel';
 export type { UseZoomChannelParams, ZoomChannel, ZoomMeetingMetadata } from './use-zoom-channel';
+export { YouTubeStreamDialog } from './youtube-stream-dialog';
+export { ZoomMeetingDialog } from './zoom-meeting-dialog';
 export { ChannelCard } from './channel-card';
 export type { ChannelState, ChannelCardRootProps, ChannelCardHeaderProps, ChannelCardTargetProps, ChannelCardDetailProps } from './channel-card';
 export { ChannelAddMenu, ChannelList } from './channel-list';
