@@ -52,7 +52,6 @@
     "@lumacast/desktop": "file:../../packages/desktop",
     "@lumacast/engine": "file:../../packages/engine",
     "@lumacast/kernel": "file:../../packages/kernel",
-    "@lumacast/markers": "file:../../packages/markers",
     "@lumacast/ndi-native": "file:../../packages/ndi-native",
     "@lumacast/persistence-sqlite": "file:../../packages/persistence-sqlite",
     "@lumacast/playback": "file:../../packages/playback",

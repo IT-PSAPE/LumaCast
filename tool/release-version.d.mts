@@ -1,4 +1,4 @@
-export type ReleaseApp = 'cast' | 'cloud' | 'flux' | 'chord';
+export type ReleaseApp = 'cast' | 'cloud' | 'flux';
 
 export type PreviousVersionSource = 'app-manifest' | 'root-manifest';
 

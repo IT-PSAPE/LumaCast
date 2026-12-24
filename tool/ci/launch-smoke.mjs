@@ -45,11 +45,8 @@ export function profileLaunchConfig(profileDir, { platform = process.platform, n
   const env = {
     HOME: profileDir,
     LUMACAST_DOCUMENTS_DIR: path.join(profileDir, 'Documents'),
-    // These overrides take precedence over Chromium's user-data flag.
-    LUMACHORD_DATA_DIR: profileDir,
+    // This override takes precedence over Chromium's user-data flag.
     LUMAFLUX_DATA_DIR: profileDir,
-    LUMASOUNDBOARD_DATA_DIR: profileDir,
-    LUMASTREAM_DATA_DIR: profileDir,
     XDG_CONFIG_HOME: path.join(profileDir, 'config'),
     XDG_CACHE_HOME: path.join(profileDir, 'cache'),
     ...(platform === 'win32' ? { APPDATA: path.join(profileDir, 'appdata'), LOCALAPPDATA: path.join(profileDir, 'localappdata') } : {}),
@@ -87,7 +84,7 @@ export async function launchSmoke(appName, { timeoutMs = DEFAULT_TIMEOUT_MS, set
     page.on('crash', () => problems.push('renderer crashed'));
     page.on('pageerror', (error) => problems.push(error.message));
 
-    // All seven renderers mount into #root. An empty shell or a script tag
+    // All renderers mount into #root. An empty shell or a script tag
     // in the document body is insufficient evidence of a successful boot.
     const content = page.locator('#root :visible').first();
     await content.waitFor({ state: 'visible', timeout: timeoutMs });

@@ -67,7 +67,7 @@ const NDI_HOST_COMMAND_EXPORTS = new Set(['NdiHostCommand', 'NdiHostEvent']);
 const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'selection', 'stream-studio', 'ui']);
 const KONVA_ALLOWED_PACKAGES = new Set(['canvas']);
 // @lumacast/desktop is the main-process window helper package and
-// @lumacast/stream-host holds LumaStream's main-process services; these are the
+// @lumacast/stream-host holds Stream's main-process services; these are the
 // packages that may import Electron.
 const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop', 'stream-host']);
 
@@ -93,7 +93,6 @@ const RENDERER_ALLOWED_PACKAGES = new Set([
   'commands',
   'composition',
   'kernel',
-  'markers',
   'photo-model',
   'playback',
   'protocol',
@@ -136,9 +135,6 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // app-state derivation. Kernel only, and renderer-safe (no Node builtins), so
   // the Cloud renderer and main can share one reading of the catalog.
   suite: ['kernel'],
-  // Timed lyric-cue interchange (CSV/LRC/SRT) shared by LumaCast (records
-  // audio-sync markers) and LumaChord (imports/exports a lyric video).
-  markers: ['kernel'],
   // Main-process window helpers (chrome options, createAppWindow). Shares window-chrome constants with renderers via kernel.
   desktop: ['kernel'],
   // The approved Flux photo packages. They form a strict one-way stack above
@@ -158,7 +154,7 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // pkg:* zone, and is governed by the engine-session rule below instead.
   // Listed for documentation parity with issue #219's target map.
   engine: ['kernel', 'composition', 'protocol', 'ndi-native'],
-  // LumaStream, split so other apps can reuse it. The model is the IPC contract
+  // LumaCast's Stream mode, split by process. The model is the IPC contract
   // and shared types (no Node, no Electron). The studio is the Chromium
   // renderer; the host is the main-process services and the only one of the
   // three that may import Electron (ELECTRON_ALLOWED_PACKAGES). The studio and

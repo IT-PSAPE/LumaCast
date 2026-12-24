@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,chord,recast,soundboard,stream).
+        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,recast).
         required: false
         default: all
         type: string
@@ -43,7 +43,7 @@ on:
           - build-engines
           - package
       release:
-        description: Publish eligible selected apps on main (Cast, Cloud, Flux, Chord).
+        description: Publish eligible selected apps on main (Cast, Cloud, Flux).
         required: false
         default: false
         type: boolean
@@ -66,9 +66,6 @@ jobs:
       cast: ${{ steps.affected.outputs.cast }}
       cloud: ${{ steps.affected.outputs.cloud }}
       flux: ${{ steps.affected.outputs.flux }}
-      chord: ${{ steps.affected.outputs.chord }}
-      soundboard: ${{ steps.affected.outputs.soundboard }}
-      stream: ${{ steps.affected.outputs.stream }}
       recast: ${{ steps.affected.outputs.recast }}
       apps: ${{ steps.affected.outputs.apps }}
       any: ${{ steps.affected.outputs.any }}
@@ -256,49 +253,8 @@ jobs:
       group: app-flux-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-  chord:
-    name: Chord
-    needs: detect
-    if: needs.detect.outputs.chord == 'true'
-    uses: ./.github/workflows/ci-release.yml
-    with:
-      app: chord
-      release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
-    permissions:
-      contents: write
-    secrets: inherit
-    concurrency:
-      group: app-chord-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-  # These apps share validation, while their native packaging and release
-  # policies remain outside the automatic publishing pipeline.
-  soundboard:
-    name: Soundboard
-    needs: detect
-    if: needs.detect.outputs.soundboard == 'true'
-    uses: ./.github/workflows/ci-validate.yml
-    with:
-      app: soundboard
-    permissions:
-      contents: read
-    concurrency:
-      group: app-soundboard-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-  stream:
-    name: Stream
-    needs: detect
-    if: needs.detect.outputs.stream == 'true'
-    uses: ./.github/workflows/ci-validate.yml
-    with:
-      app: stream
-    permissions:
-      contents: read
-    concurrency:
-      group: app-stream-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+  # Recast shares validation, while its packaging and release stay outside
+  # the automatic publishing pipeline.
   recast:
     name: Recast
     needs: detect
@@ -361,9 +317,6 @@ jobs:
       - cast-engines
       - cloud
       - flux
-      - chord
-      - soundboard
-      - stream
       - recast
       - coverage
     if: always()

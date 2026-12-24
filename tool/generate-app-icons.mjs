@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const apps = ['cast', 'stream', 'flux', 'cloud'];
+const apps = ['cast', 'flux', 'cloud'];
 const sizes = [16, 32, 48, 64, 128, 256, 512, 1024];
 const macTypes = [
   ['icp4', 16], ['icp5', 32], ['icp6', 64], ['ic07', 128],
