@@ -211,7 +211,7 @@ export const MeterScale = memo(function MeterScale({
           <span
             key={tick.value}
             className={cn(
-              'absolute flex text-body-sm leading-none text-tertiary whitespace-nowrap',
+              'absolute flex text-caption leading-none text-tertiary whitespace-nowrap',
               vertical ? 'left-0 translate-y-1/2 flex-row items-center gap-1' : cn('top-0 flex-col gap-0.5', align),
             )}
             style={vertical ? { bottom: pos } : { left: pos }}

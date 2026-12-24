@@ -79,7 +79,7 @@ export function ColorField({
 
   const swatchSize = size === 'sm' ? 'size-4' : size === 'md' ? 'size-5' : 'size-6';
   const targetSize = size === 'sm' ? 'size-control-sm' : size === 'md' ? 'size-control-md' : 'size-control-lg';
-  const swatchBase = cn('relative block shrink-0 overflow-hidden rounded-control border border-primary', swatchSize);
+  const swatchBase = cn('relative block shrink-0 overflow-hidden rounded-hairline border border-primary', swatchSize);
   const fill = (
     <span aria-hidden="true" className="absolute inset-0" style={{ backgroundColor: rgb + (alphaSuffix || '') }} />
   );

@@ -185,7 +185,7 @@ function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, c
           className={cn(triggerVariants({ size, invalid: Boolean(field?.invalid) }), 'w-full', className)}
         >
           {content}
-          <BaseSelect.Value className="flex-1 truncate text-left">{display}</BaseSelect.Value>
+          <BaseSelect.Value className={cn('flex-1 truncate text-left', !selected && 'text-tertiary')}>{display}</BaseSelect.Value>
           <BaseSelect.Icon className="shrink-0 text-tertiary">
             <CaretDown className="size-icon-sm" aria-hidden="true" />
           </BaseSelect.Icon>

@@ -25,7 +25,7 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="lg" label="More source actions"><DotsThree className="size-icon-md" /></Button.Icon>}>
+      trigger={<Button.Icon ref={triggerRef} label="More source actions"><DotsThree /></Button.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
@@ -394,8 +394,8 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
 
   return (
     <>
-      <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={() => onOpenChange(true)}>
-        <Plus className="size-icon-md" />
+      <Button.Icon ref={triggerRef} label="Add source" onClick={() => onOpenChange(true)}>
+        <Plus />
       </Button.Icon>
       <Modal open={open} onClose={closeByUser} size="lg" className="sources-add-modal" initialFocus={filterRef}>
         <Modal.Header><Modal.Title>Add Source</Modal.Title></Modal.Header>

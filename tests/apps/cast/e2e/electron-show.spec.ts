@@ -29,6 +29,71 @@ async function withCast(directory: string, run: (page: Page, instance: ElectronA
   }
 }
 
+test('Show aligns panel headers and keeps bin actions level with their search fields', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-panel-layout-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      const rect = (locator: Locator) => locator.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      });
+      const header = (name: string) => rect(page.locator('header').filter({ has: button(name) }));
+      const toolbar = await header('View options');
+      expect(toolbar.height).toBe(36);
+      expect(await header('New playlist')).toMatchObject({ y: toolbar.y, height: toolbar.height });
+      expect((await header('New separator')).height).toBe(toolbar.height);
+      for (const name of ['New playlist', 'New separator', 'View options']) {
+        expect(await rect(button(name))).toMatchObject({ width: 20, height: 20 });
+      }
+
+      const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+      const left = await tab('Overlays').evaluate((el) =>
+        el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+      const tile = page.getByRole('region', { name: 'Overlays' }).locator('[data-shortcut-id]').first();
+      expect((await rect(tile)).x).toBeCloseTo(left);
+      const fill = await button('New playlist').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(fill).not.toBe('rgba(0, 0, 0, 0)');
+      const checkActions = async (search: Locator, ...buttons: Locator[]) => {
+        const field = await rect(search.locator('..'));
+        for (const control of buttons) {
+          expect(await rect(control)).toMatchObject({ y: field.y, width: field.height, height: field.height });
+          await expect(control).toHaveCSS('background-color', fill);
+        }
+        return field;
+      };
+      const drawer = page.locator('[data-ui-region="resource-drawer"]');
+      await checkActions(drawer.getByRole('textbox'), drawer.getByRole('button', { name: 'More actions' }));
+      for (const [name, asset] of [['Overlays', 'overlay'], ['Stage', 'stage'], ['Automations', 'automation'], ['Timers', 'timer']]) {
+        await tab(name).click();
+        const search = page.getByPlaceholder(`Search ${asset}s…`, { exact: true });
+        const add = button(`Add ${asset}`);
+        const more = add.locator('..').getByRole('button', { name: /^More/ });
+        const field = await checkActions(search, add, more);
+        expect(field.x).toBeCloseTo(left);
+      }
+
+      // At minimum width the tab strip scrolls while search and More stay put.
+      await instance.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win.isMaximized()) win.unmaximize();
+        win.setSize(win.getMinimumSize()[0], win.getSize()[1]);
+      });
+      await page.reload();
+      await expect(tab('Deck')).toBeInViewport({ ratio: 0.99 });
+      await tab('Deck').focus();
+      await page.keyboard.press('End');
+      await expect(tab('Audio')).toHaveAttribute('aria-selected', 'true');
+      await expect(tab('Audio')).toBeInViewport({ ratio: 0.99 });
+      await expect(drawer.getByRole('button', { name: 'More actions' })).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press('Home');
+      await expect(tab('Deck')).toBeInViewport({ ratio: 0.99 });
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('Audience paints the active slide and clears it without waiting for a media stream', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-display-'));
   try {

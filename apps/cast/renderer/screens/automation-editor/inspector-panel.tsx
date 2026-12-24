@@ -17,7 +17,7 @@ import { useConfirmRemoveStep } from './use-confirm-remove-step';
 import { WaitInspector } from './wait-inspector';
 
 function Bin({ label, onClick }: { label: string; onClick: () => void }) {
-  return <Button.Icon variant="ghost" size="md" label={label} onClick={onClick}><Trash /></Button.Icon>;
+  return <Button.Icon variant="ghost" label={label} onClick={onClick}><Trash /></Button.Icon>;
 }
 
 export function AutomationEditorInspectorPanel() {

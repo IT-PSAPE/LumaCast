@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Popover, Slider, Field } from '@lumacast/ui';
+import { cn, Popover, Slider, Field } from '@lumacast/ui';
 import { MarkerRow, type MediaSyncController } from './media-sync-editor';
 import { useVideoFilmstrip } from './use-video-filmstrip';
 import { useAudioWaveform } from './use-audio-waveform';
@@ -25,7 +25,7 @@ export function MediaTrack({ kind, src, duration, currentTime, disabled, locked 
   const progress = duration > 0 ? Math.max(0, Math.min(100, currentTime / duration * 100)) : 0;
   return (
     <div className="relative">
-      <div className="relative h-16 overflow-hidden rounded-control border border-brand-solid/30 bg-brand-subtle" data-ui-region={kind === 'Audio' ? 'audio-waveform' : 'video-filmstrip'}>
+      <div className={cn('relative h-16 overflow-hidden border border-secondary', kind === 'Audio' && 'bg-brand-soft')} data-ui-region={kind === 'Audio' ? 'audio-waveform' : 'video-filmstrip'}>
         {kind === 'Audio' ? <Waveform src={src} progress={progress} /> : <Filmstrip src={src} progress={progress} />}
         {/* Invisible overlay Slider: slider semantics (role, name, arrows/Home/End/Page keys)
             with click-anywhere-to-seek over the content; a faint wash marks keyboard focus. */}

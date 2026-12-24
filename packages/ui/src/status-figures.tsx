@@ -1,5 +1,4 @@
 import { Fragment, type ReactNode } from 'react';
-import { cn } from './cn';
 import { StatusBar } from './status-bar';
 
 // Live figures for the end of a status bar: network, dropped frames, CPU,
@@ -30,15 +29,16 @@ export interface StatusFiguresProps {
   fps?: number | null;
 }
 
-const BAR_HEIGHTS = ['h-1', 'h-1.5', 'h-2', 'h-2.5'] as const;
+/** Rising bars on the 16-unit icon grid. */
+const BAR_TOPS = [10.67, 7.33, 4, 0.67] as const;
 
 function Signal({ lit }: { lit: number }) {
   return (
-    <span aria-hidden="true" className="inline-flex h-2.5 items-end gap-px">
-      {BAR_HEIGHTS.map((height, index) => (
-        <span key={height} className={cn('w-0.5 rounded-hairline bg-current', height, index < lit ? '' : 'opacity-30')} />
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="size-icon-md shrink-0">
+      {BAR_TOPS.map((top, index) => (
+        <rect key={top} x={0.67 + index * 4} y={top} width={2.67} height={15.33 - top} opacity={index < lit ? undefined : 0.3} />
       ))}
-    </span>
+    </svg>
   );
 }
 

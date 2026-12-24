@@ -30,7 +30,7 @@ export function ItemEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-lyric', label: 'New lyric', onSelect: () => actions.openCreateItem('lyric') },

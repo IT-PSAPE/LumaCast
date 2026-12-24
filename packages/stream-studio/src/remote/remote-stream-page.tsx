@@ -97,7 +97,7 @@ function Monitors({ state, locked, lockNotice, subscribeToFrames, onCommand }: {
       <Panel.Header>
         <Panel.HeaderContent>{nameOf(studioMode ? previewSceneId : programSceneId) || 'Stream'}</Panel.HeaderContent>
         <Panel.HeaderActions className="gap-2">
-          <Button size="md" className="shrink-0" pressed={studioMode} disabled={locked || transition.active} onClick={() => onCommand({ type: 'setStudioMode', enabled: !studioMode })}>
+          <Button size="sm" className="shrink-0" pressed={studioMode} disabled={locked || transition.active} onClick={() => onCommand({ type: 'setStudioMode', enabled: !studioMode })}>
             <SquareSplitHorizontal className="size-icon-md" aria-hidden="true" />
             Studio mode
           </Button>

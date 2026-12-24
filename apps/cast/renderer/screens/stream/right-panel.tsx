@@ -26,13 +26,13 @@ function LivePanel({ onOpenSettings, onEdit }: { onOpenSettings: (page: StreamSe
   return (
     <ConnectedMixerDock onOpenSourceProperties={openSourceProperties} chrome={({ menuButton, body, overlays }) => (
       <Tabs value={tab} onValueChange={(next) => setTab(next as LiveTab)} className="contents">
-        <div className="flex h-toolbar-sm shrink-0 items-center gap-1.5 border-b border-primary px-1">
+        <Panel.Subheader leadingTabs className="gap-1.5 border-primary">
           <Tabs.List aria-label="Mixer and channels" divided={false} className="w-auto shrink min-w-0 [&>*]:shrink-0">
             <Tabs.Tab value="mixer">Mixer</Tabs.Tab>
             <Tabs.Tab value="channel">Channel</Tabs.Tab>
           </Tabs.List>
-          <div className="ml-auto flex shrink-0 items-center">{tab === 'mixer' ? menuButton : <ChannelAddMenu />}</div>
-        </div>
+          <Panel.HeaderActions>{tab === 'mixer' ? menuButton : <ChannelAddMenu />}</Panel.HeaderActions>
+        </Panel.Subheader>
         <div className="flex min-h-0 flex-1 flex-col">
           {tab === 'mixer'
             ? <div className="flex min-h-0 flex-1 flex-col">{body}</div>
