@@ -10,7 +10,7 @@ const label = cv({
     look: {
       idle: '',
       selected: 'border-brand',
-      running: 'border-brand bg-brand-soft text-brand',
+      running: 'border-brand bg-surface-selected text-brand',
       skipped: 'opacity-40',
     },
   },
