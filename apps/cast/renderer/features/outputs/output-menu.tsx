@@ -58,7 +58,7 @@ export function OutputMenu({ channel, status, onRename }: OutputChannelEntry & {
 
   return (
     <>
-      <DropdownMenu align="end" entries={entries} trigger={<Button.Icon variant="ghost" size="md" label={`More for ${name}`}><DotsThree /></Button.Icon>} />
+      <DropdownMenu align="end" entries={entries} trigger={<Button.Icon size="sm" label={`More for ${name}`}><DotsThree /></Button.Icon>} />
       {sender && isNamingNdi ? <NdiNameDialog sender={sender} onClose={() => setIsNamingNdi(false)} /> : null}
     </>
   );

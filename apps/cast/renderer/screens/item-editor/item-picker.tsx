@@ -66,7 +66,7 @@ export function ItemPicker() {
       <Button
         ref={triggerRef}
         variant="ghost"
-        size="md"
+        size="sm"
         onClick={open ? handleClose : handleOpen}
         aria-label="Select item"
         aria-haspopup="listbox"

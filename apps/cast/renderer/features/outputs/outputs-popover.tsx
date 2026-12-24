@@ -1,6 +1,6 @@
 import { Gear, MonitorArrowUp } from '@phosphor-icons/react';
 import { useState, type KeyboardEvent } from 'react';
-import { Button, Label, Plus, Popover, StatusDot } from '@lumacast/ui';
+import { Button, Label, Panel, Plus, Popover, StatusDot } from '@lumacast/ui';
 import { useOutputChannels, type OutputChannelEntry } from '../../contexts/output-channels';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { ndiOutputStatusLabel } from '../../utils/ndi-output-status';
@@ -45,11 +45,13 @@ function OutputsPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <section aria-labelledby="outputs-popover-title">
-      <header className="flex items-center gap-1 py-2 pr-2 pl-3">
+      <Panel.Header divided={false}>
         <h2 id="outputs-popover-title" className="flex min-w-0 flex-1"><Label.md tone="primary" weight="strong">Outputs</Label.md></h2>
-        <Button.Icon variant="ghost" size="md" label="Add output" disabled={isFull} onClick={addOutput}><Plus /></Button.Icon>
-        <Button.Icon variant="ghost" size="md" label="Open Settings" onClick={handleOpenSettings}><Gear /></Button.Icon>
-      </header>
+        <Panel.HeaderActions>
+          <Button.Icon label="Add output" disabled={isFull} onClick={addOutput}><Plus /></Button.Icon>
+          <Button.Icon variant="ghost" label="Open Settings" onClick={handleOpenSettings}><Gear /></Button.Icon>
+        </Panel.HeaderActions>
+      </Panel.Header>
       <div className="divide-y divide-secondary border-t border-secondary">
         {entries.map((entry) => <OutputRow key={entry.channel.id} {...entry} isNew={entry.channel.id === addedId} />)}
       </div>
