@@ -5,6 +5,7 @@ import type { StreamScene } from '@lumacast/stream-model';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { hasSceneDragData, readSceneDragData } from './scene-drag';
 import { playlistSceneMenu } from './scene-menu';
+import { useSceneEditing } from './use-scene-editing';
 import { useSceneStatuses } from './scene-status';
 import { StreamSceneThumbnail } from './stream-thumbnails';
 import { moveStreamRowFocus, useStreamRowShortcuts } from './stream-shortcuts';
@@ -18,6 +19,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
   const [renaming, setRenaming] = useState(false);
   const { containerRef, containerStyle, handleProps } = useSortableItem(scene.id);
   const statusesOf = useSceneStatuses();
+  const { editScene } = useSceneEditing();
 
   async function requestDelete() {
     const confirmed = await confirm({
@@ -35,6 +37,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
     otherPlaylists: playlists.playlists.filter((playlist) => playlist.id !== playlists.activePlaylistId && !playlist.sceneIds.includes(scene.id)),
     canTransition: program.canTransition(scene.id),
     canDelete: runtime.project.scenes.length > 1,
+    onEdit: runtime.project.studioMode ? undefined : () => editScene(scene.id),
     onTransition: () => scenes.transitionScene(scene.id),
     onRename: rename,
     onDuplicate: duplicate,
@@ -99,7 +102,8 @@ function ScenesElsewhere() {
 /** The active playlist's scenes in air order. Click a preview to select, double-click it to transition or double-click a title to rename. */
 export function ScenesPanel() {
   const { features, runtime } = useWorkbenchContext();
-  const { scenes, playlists } = features;
+  const { playlists } = features;
+  const { createScene } = useSceneEditing();
   const { items, dnd } = useSortableOrder({
     items: playlists.activeScenes,
     getId: sceneId,
@@ -129,7 +133,7 @@ export function ScenesPanel() {
       <Panel.Header>
         <Panel.HeaderContent>Scenes</Panel.HeaderContent>
         <Panel.HeaderActions>
-          <Button.Icon label="New scene" onClick={() => scenes.addScene()}><Plus /></Button.Icon>
+          <Button.Icon label="New scene" onClick={createScene}><Plus /></Button.Icon>
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body

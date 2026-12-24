@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { resolveSelection, type ResolvedSelection } from '@lumacast/selection';
-import { hitTestSource } from '../../canvas/hit-test';
+import { hitTestSource, hitTestSources } from '../../canvas/hit-test';
 import { canvasPointFromOutputPoint, fitCanvasToOutput } from '../../canvas/output-scaling';
 import { canTransformSource, resizeSourceFromPointer, rotationFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPan, sourceCropFromPointer, sourceResizeHandlePosition, transformWithoutCrop, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapTolerance } from '../../source/source-transform';
 import { flattenSourceNodes, mapSourceTreeById, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
@@ -390,12 +390,17 @@ export function useStagePointer(
     }), { historyLabel: 'reset crop' });
   };
 
-  /** A right click acts on the selection, and first selects what it lands on. The menu key has no place on the canvas. */
-  const handleStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => {
+  /**
+   * A right click acts on the selection, and first selects what it lands on. Returns every source under the pointer,
+   * front to back. The menu key has no place on the canvas.
+   */
+  const handleStageContextMenu = (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene): StreamSource[] => {
     endDrag();
-    if (event.button < 0) return;
-    const source = sourceAtPoint(scene, stagePoint(event).point);
+    if (event.button < 0) return [];
+    const { point } = stagePoint(event);
+    const source = sourceAtPoint(scene, point);
     if (source && !selectedSourceIds.includes(source.id)) selectSource(source.id);
+    return hitTestSources(scene, point.x, point.y);
   };
 
   return { copyOffset, marquee, rotating, handleStageContextMenu, handleStagePointerDown, handleStagePointerMove, handleStagePointerUp, handleStageDoubleClick };

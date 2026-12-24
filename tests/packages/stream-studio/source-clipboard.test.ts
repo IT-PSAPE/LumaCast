@@ -10,7 +10,7 @@ import { createSource } from '../../../packages/stream-studio/src/shared/source-
 
 afterEach(cleanup);
 
-function setup(options: { second?: Partial<StreamSource>; bound?: boolean; studio?: boolean } = {}) {
+function setup(options: { second?: Partial<StreamSource>; bound?: boolean; studio?: boolean; editing?: boolean } = {}) {
   const base = createDefaultProject();
   const sources = [
     createSource('text', base.output, 'Title', { id: 'a' }),
@@ -32,7 +32,7 @@ function setup(options: { second?: Partial<StreamSource>; bound?: boolean; studi
     const activeScene = projectRef.current.scenes[0]!;
     const selection = useSourceSelection(activeScene);
     const arrangement = useSourceArrangement({
-      project: projectRef.current, projectRef, activeScene, workspaceKey: 'test', programProject: null,
+      project: projectRef.current, projectRef, activeScene, workspaceKey: 'test', programProject: null, sceneEditing: options.editing,
       setProjectValue, setActionError, runtimes, attachRuntime, stopRuntime,
     } as unknown as UseSourcesParams, selection, vi.fn());
     return { ...arrangement, ...selection };
@@ -129,4 +129,11 @@ it('prevents accidental library merges and stale delete confirmations', () => {
   result.current.deleteLibrarySource(entry);
   expect(setProjectValue).not.toHaveBeenCalled();
   expect(stopRuntime).not.toHaveBeenCalled();
+});
+
+it('cuts from a scene that is edited away from Program with Studio Mode off', () => {
+  const { result, rows } = setup({ studio: false, editing: true });
+  expect(result.current.canCutSelectedSource).toBe(true);
+  act(() => result.current.cutSelectedSource());
+  expect(rows()).toHaveLength(0);
 });

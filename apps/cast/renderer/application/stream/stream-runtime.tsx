@@ -96,7 +96,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         <StreamOutputs />
         <StudioControl onRunner={setRunner} onLive={setLive} />
         {hosting && <SessionStreamBridge />}
-        <StreamShortcutGate active={placement === 'screen' && overlayStack.stack.length === 0} />
+        <StreamShortcutGate active={placement === 'screen'} overlays={overlayStack.stack.length} />
         <StreamPlace placement={placement}>
           <StreamBoundary fallback={(message, reset) => <StreamStartPanel failure={message} onRetry={reset} />}>
             {placement === 'screen' ? <StreamScreen onOpenSettings={openSettings} /> : settingsPage ? <SettingsSurface page={settingsPage} /> : null}

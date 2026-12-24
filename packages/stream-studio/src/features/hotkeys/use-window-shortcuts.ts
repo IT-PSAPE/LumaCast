@@ -21,11 +21,19 @@ const DIRECTIONS: Readonly<Record<string, readonly [number, number]>> = {
 
 const CANVAS_STEPS = { PageUp: 'previous', PageDown: 'next', Home: 'first', End: 'last' } as Readonly<Record<string, 'previous' | 'next' | 'first' | 'last' | undefined>>;
 
+/** The scene editor is a dialog with a canvas and a source list of its own, so the source keys work inside it. */
+export function dialogBlocks(target: Element | null): boolean {
+  const dialogs = [...document.querySelectorAll('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])')];
+  const editor = dialogs.length === 1 ? dialogs[0]!.querySelector('[data-scene-editor]') : null;
+  return editor ? !editor.contains(target) : dialogs.length > 0 || !!target?.closest('[role="dialog"]');
+}
+
 function blocked(target: Element | null, context: WindowShortcuts) {
   return context.windowShortcutsEnabled?.current === false || context.working || !context.project
     || (target instanceof HTMLElement && target.isContentEditable)
-    || !!target?.closest('input, textarea, select, [contenteditable="true"], [data-shortcuts-scope="ignore"], .browser-interaction-region, [role="menu"], [role="menubar"], [role="dialog"]')
-    || document.querySelector('[data-popup-open], [role="menu"]:not([hidden]), [role="dialog"]:not([hidden]), [data-sortable-dragging], [data-source-dragging]') !== null;
+    || !!target?.closest('input, textarea, select, [contenteditable="true"], [data-shortcuts-scope="ignore"], .browser-interaction-region, [role="menu"], [role="menubar"]')
+    || dialogBlocks(target)
+    || document.querySelector('[data-popup-open], [role="menu"]:not([hidden]), [data-sortable-dragging], [data-source-dragging]') !== null;
 }
 
 /** Only the canvas itself and the source tree own source-editing commands.

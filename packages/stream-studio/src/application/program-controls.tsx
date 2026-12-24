@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FilmSlate } from '@phosphor-icons/react';
 import { ColorField, Field, NumberField, Select, Separator, Toolbar } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
@@ -19,6 +19,8 @@ export const transitionOptions: { value: SceneTransitionType; label: string }[] 
 
 export interface ProgramControlsProps {
   studioMode: boolean;
+  /** Show the transition and its duration. Default true. */
+  showTransition?: boolean;
   transition: {
     type: SceneTransitionType;
     setType: (type: SceneTransitionType) => void;
@@ -45,10 +47,25 @@ export interface ProgramControlsProps {
   };
 }
 
+/** Below these widths the media controls no longer fit beside the rest of the bar and move into its menu. */
+const NARROW = 400;
+const NARROW_WITH_TRANSITION = 640;
+
 /** Transition controls on the left and the selected source transport on the right. */
-export function ProgramControls({ studioMode, transition, media, slides }: ProgramControlsProps) {
+export function ProgramControls({ studioMode, showTransition = true, transition, media, slides }: ProgramControlsProps) {
   const { runtime, actions, lockedReason, lockNotice } = useWorkbenchContext();
   const locked = Boolean(lockedReason);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const measure = () => setNarrow(bar.clientWidth > 0 && bar.clientWidth < (showTransition ? NARROW_WITH_TRANSITION : NARROW));
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    return () => observer.disconnect();
+  }, [showTransition]);
   const previewSources = useMemo(() => runtime.visibleEditorSources.filter((source) => {
     const runtimeId = getSourceRuntimeId(source);
     return media.previewSourceIds.has(runtimeId) && runtime.previewOriginSourceIds.has(getOriginSourceId(source));
@@ -58,8 +75,9 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
     <>
     <Separator />
     {locked && lockNotice}
+    <div ref={barRef} className="min-w-0">
     <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar" className="min-w-0">
-      <Toolbar.Group label="Transition" className="shrink-0">
+      {showTransition && <Toolbar.Group label="Transition" className="shrink-0">
         <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
           <Field labelPlacement="hidden">
             <Field.Label>Scene transition</Field.Label>
@@ -106,9 +124,10 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
           </NumberField>
         </Field>
         {studioMode && <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene" title="Transition scene" disabled={locked || !transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-md" /></Toolbar.Button>}
-      </Toolbar.Group>
+      </Toolbar.Group>}
       <Toolbar.Spacer />
       <MediaControls
+        collapsed={narrow}
         sources={media.sources}
         programSourceIds={media.programSourceIds}
         previewSourceIds={media.previewSourceIds}
@@ -128,6 +147,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
         slides={slides}
       />
     </Toolbar>
+    </div>
     <Separator />
     </>
   );

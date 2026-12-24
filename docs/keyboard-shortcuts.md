@@ -60,22 +60,23 @@ Fields and drafts have their own history. Committed Cast edits share project his
 
 ## Stream
 
-**Live / Edit** changes the layout. With **Studio mode** on, scene choices go to Preview. With it off, choices and edits can change Program immediately.
+With **Studio mode** on, scene choices go to Preview, and its sources are edited there or in the **Sources** tab. With it off, scene choices go to Program, and a scene is edited in its own window: choose **Edit** from the scene's menu. Program itself is never edited, and an edit of the scene on air goes out with **Update Program**.
 
 | Focus | Keys and actions |
 | --- | --- |
-| Workspace | Alt+1 Live · Alt+2 Edit · Mod+N new scene · Mod+Shift+P new Stream playlist |
+| Workspace | Mod+N new scene · Mod+Shift+P new Stream playlist |
 | Library | Mod+F search |
 | Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 or double-click the title to rename |
 | Preview | Mod+Enter transition to Program when Studio mode and the scene allow it |
 | Sources | A add · ↑ / ↓ select · Shift extends · Mod+↑ / ↓ reorder siblings · F2 rename |
-| Source library | F2 or double-click title to rename · Delete asks before removing from all scenes · double-click thumbnail to add |
+| Source library | F2 or double-click title to rename · Delete asks before removing from all scenes · double-click thumbnail to add it to Preview |
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
-| Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
+| Preview and scene editor canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
 | Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |
 | Editable canvas | Page Up / Page Down previous / next source · Home / End first / last · Enter edit text or crop a picture |
 | Editable canvas | Drag with the [canvas drag keys](#canvas-drag-keys) |
 | Media transport | Space play/pause the focused source |
+| Scene editor | Esc deselects, then closes; it asks before discarding changes |
 | Interactive browser | Esc returns control to LumaCast |
 
 Source copy and paste stay within Stream. Cut is limited to reversible Preview selections, such as unlocked text or color sources without assigned shortcuts.

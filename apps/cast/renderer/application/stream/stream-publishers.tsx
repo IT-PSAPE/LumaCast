@@ -45,8 +45,13 @@ function ReadySummaryPublisher() {
   return null;
 }
 
-/** Window shortcuts of the studio: on only while `active`. The caller decides what active means (Stream mode, no overlay). */
-export function StreamShortcutGate({ active }: { active: boolean }) {
-  useStreamShortcuts({ enabled: active });
+/** Window shortcuts of the studio: on in Stream mode while no overlay is open. The scene editor is one, but has a canvas of its own. */
+export function StreamShortcutGate(props: { active: boolean; overlays: number }) {
+  return useStreamStudio().ready ? <ReadyShortcutGate {...props} /> : null;
+}
+
+function ReadyShortcutGate({ active, overlays }: { active: boolean; overlays: number }) {
+  const editing = useWorkbenchContext().features.workspace.sceneEdit !== null;
+  useStreamShortcuts({ enabled: active && overlays <= (editing ? 1 : 0) });
   return null;
 }
