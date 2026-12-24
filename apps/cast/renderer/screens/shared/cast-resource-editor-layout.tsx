@@ -43,7 +43,7 @@ export function CastResourceEditorLayout({
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon label="Add"><Plus /></Button.Icon>
                       )}
                       entries={createEntries}
                     />

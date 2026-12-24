@@ -28,6 +28,8 @@ export interface ModalProps {
   initialFocus?: RefObject<HTMLElement | null>;
   role?: 'dialog' | 'alertdialog';
   placement?: ModalPlacement;
+  /** Runs before the dialog keeps arrow keys, Home and End to itself; `event.preventBaseUIHandler()` lets them through. */
+  onKeyDown?: Dialog.Popup.Props['onKeyDown'];
 }
 
 interface ModalConfig { dismissible: boolean; closeDisabled: boolean }
@@ -59,7 +61,7 @@ function Footer({ children, className }: { children?: ReactNode; className?: str
 
 function ModalRoot({
   open, onClose, children, closeDisabled = false, size = 'md', className,
-  dismissible = true, initialFocus, role = 'dialog', placement = 'center',
+  dismissible = true, initialFocus, role = 'dialog', placement = 'center', onKeyDown,
 }: ModalProps) {
   const { zIndex, backdropZIndex, isTopmost } = useOverlayStackEntry(open, 'modal');
   const container = useOverlayContainer();
@@ -72,7 +74,7 @@ function ModalRoot({
     <Dialog.Portal container={container}>
       <Dialog.Backdrop className="modal-backdrop pointer-events-auto" style={{ zIndex: backdropZIndex }} />
       <Dialog.Popup className={cn('modal pointer-events-auto', SIZE_CLASS[size], PLACEMENT_CLASS[placement], className)}
-        style={{ zIndex }} initialFocus={initialFocus} role={role}>
+        style={{ zIndex }} initialFocus={initialFocus} role={role} onKeyDown={onKeyDown}>
         <ModalContext.Provider value={{ dismissible, closeDisabled }}>
           {children}
         </ModalContext.Provider>

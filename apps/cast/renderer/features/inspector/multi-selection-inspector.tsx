@@ -91,7 +91,7 @@ export function MultiSelectionInspector() {
   return (
     <>
       <InspectorHeading icon={<Selection />} name={`${selectedElementIds.length} selected`} type={lockedCount > 0 ? `${lockedCount} locked` : undefined}>
-        <Button.Icon variant="ghost" size="md" label="Delete" title="Delete" disabled={noneSelected} onClick={() => { void deleteSelected().catch(() => undefined); }}>
+        <Button.Icon variant="ghost" label="Delete" title="Delete" disabled={noneSelected} onClick={() => { void deleteSelected().catch(() => undefined); }}>
           <Trash />
         </Button.Icon>
       </InspectorHeading>

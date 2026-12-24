@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   },
   studio: { ready: true, loadingError: null as string | null, retryLoad: vi.fn() },
   context: { features: {
+    workspace: { sceneEdit: null as object | null },
     ndi: { sending: false, missedFrames: 0 },
     streaming: { outputStatuses: {} as Record<string, { state: string; repeatedFrames?: number }>, streamStatus: { state: 'stopped' }, streamHealth: {} as Record<string, { stalled: boolean; backpressure: boolean }> },
     recording: { recordingStartedAt: null as number | null, recordingPausedAt: null as number | null, recordingFinalizing: false },
@@ -148,11 +149,25 @@ describe('embedded Stream runtime', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Unable to load settings');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(fixture.studio.retryLoad).toHaveBeenCalledOnce();
-    expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: false });
+    expect(fixture.shortcuts).not.toHaveBeenCalled();
     fixture.studio.ready = true;
     fixture.studio.loadingError = null;
     view.rerender(host());
     expect(screen.getByText('Settings page: recording')).toBeTruthy();
+    expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: false });
+  });
+
+  it('keeps the source shortcuts on in the scene editor, but not under a dialog over it', async () => {
+    Reflect.set(window, 'castApi', { startStreamRuntime: async () => undefined });
+    fixture.workbench.state.workbenchMode = 'stream';
+    fixture.context.features.workspace.sceneEdit = {};
+    fixture.workbench.overlayStack.stack = ['editor'];
+    const view = render(host());
+    await waitFor(() => expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: true }));
+    fixture.workbench.overlayStack.stack = ['editor', 'confirm'];
+    view.rerender(host());
+    expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: false });
+    fixture.context.features.workspace.sceneEdit = null;
   });
 
   it('publishes live health and recording changes and respects overlay shortcuts', async () => {

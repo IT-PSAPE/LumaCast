@@ -172,8 +172,8 @@ export function YouTubeDock({
           <Label.md tone="primary">YouTube Live</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          {account && <Button.Icon variant="ghost" size="md" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
+          {account && <Button.Icon variant="ghost" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
+          <DropdownMenu trigger={<Button.Icon label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 

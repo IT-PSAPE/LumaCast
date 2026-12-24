@@ -169,8 +169,8 @@ export function ZoomDock({
         <Label.md tone="primary">Zoom</Label.md>
       </Panel.HeaderContent>
       <Panel.HeaderActions>
-        {account && <Button.Icon variant="ghost" size="md" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
-        <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
+        {account && <Button.Icon variant="ghost" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
+        <DropdownMenu trigger={<Button.Icon label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
       </Panel.HeaderActions>
     </Panel.Header>
 

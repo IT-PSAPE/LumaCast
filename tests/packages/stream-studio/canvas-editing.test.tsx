@@ -5,7 +5,10 @@ import { createDefaultProject } from '@lumacast/stream-model';
 import { buildCanvasMenuEntries } from '../../../packages/stream-studio/src/application/canvas-menu';
 import { CanvasTextEditor } from '../../../packages/stream-studio/src/application/canvas-text-editor';
 import { useOperatorLock } from '../../../packages/stream-studio/src/application/operator-lock';
+import { fitMonitors } from '../../../packages/stream-studio/src/application/monitor-stage';
+import { useProgramHost } from '../../../packages/stream-studio/src/application/program-host';
 import { SelectionFrames, type SelectionHandles } from '../../../packages/stream-studio/src/application/selection-frames';
+import { hitTestSources } from '../../../packages/stream-studio/src/canvas/hit-test';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
 const output = { width: 1920, height: 1080 };
@@ -93,9 +96,42 @@ it('offers only what the selection allows in the right-click menu', () => {
   }) as unknown as Parameters<typeof buildCanvasMenuEntries>[0];
   const disabled = (ids: string[], movable = ids.length) => buildCanvasMenuEntries(sources(ids), movable, false)
     .flatMap((entry) => 'id' in entry && entry.disabled ? [entry.label] : []);
-  expect(disabled([])).toEqual(['Bring to front', 'Bring forward', 'Send backward', 'Send to back', 'Copy', 'Cut', 'Paste', 'Duplicate', 'Group', 'Ungroup', 'Align', 'Distribute', 'Delete']);
-  expect(disabled(['a'])).toEqual(['Paste', 'Group', 'Ungroup', 'Distribute']);
-  expect(disabled(['a', 'b', 'c'])).toEqual(['Paste', 'Ungroup']);
+  expect(disabled([])).toEqual(['Select', 'Bring to front', 'Bring forward', 'Send backward', 'Send to back', 'Copy', 'Cut', 'Paste', 'Duplicate', 'Group', 'Ungroup', 'Align', 'Distribute', 'Delete']);
+  expect(disabled(['a'])).toEqual(['Select', 'Paste', 'Group', 'Ungroup', 'Distribute']);
+  expect(disabled(['a', 'b', 'c'])).toEqual(['Select', 'Paste', 'Ungroup']);
   // A locked source does not move, so it does not count.
   expect(disabled(['a', 'b', 'c'], 2)).toContain('Distribute');
+});
+
+it('lists every source under the pointer from front to back, and marks the selected one', () => {
+  const at = (id: string, x = 0) => ({ ...source('color', id), transform: { x, y: 0, width: 100, height: 100 } });
+  const group = { ...at('group'), kind: 'group' as const, children: [at('child')] };
+  const scene = { id: 'scene', name: 'Scene', sources: [at('back'), at('aside', 500), group, { ...at('hidden'), visible: false }] };
+  const hits = hitTestSources(scene, 50, 50);
+  expect(hits.map(({ id }) => id)).toEqual(['child', 'group', 'back']);
+  const selectSource = vi.fn();
+  const entries = buildCanvasMenuEntries({ selectedSourceIds: ['group'], selectedSource: null, selectSource } as unknown as Parameters<typeof buildCanvasMenuEntries>[0], 0, false, hits);
+  const { children } = entries[0] as unknown as { children: { checked: boolean; onSelect: () => void }[] };
+  expect(children.map(({ checked }) => checked)).toEqual([false, true, false]);
+  children[2]!.onSelect();
+  expect(selectSource).toHaveBeenCalledExactlyOnceWith('back');
+});
+
+it('puts the monitors where they show the picture larger', () => {
+  expect(fitMonitors({ clientWidth: 1000, clientHeight: 400 }, output, true).stacked).toBe(false);
+  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, true).stacked).toBe(true);
+  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, false).stacked).toBe(false);
+});
+
+it('gives the Program canvas back to the monitor that lent it', () => {
+  const { result } = renderHook(() => useProgramHost());
+  const [parking, monitor, picture] = [document.createElement('div'), document.createElement('div'), document.createElement('div')];
+  result.current.parkingRef(parking);
+  const leaveMonitor = result.current.attach(monitor);
+  const leavePicture = result.current.attach(picture);
+  expect(result.current.element.parentElement).toBe(picture);
+  leavePicture();
+  expect(result.current.element.parentElement).toBe(monitor);
+  leaveMonitor();
+  expect(result.current.element.parentElement).toBe(parking);
 });

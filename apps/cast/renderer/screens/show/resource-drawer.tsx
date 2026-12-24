@@ -23,7 +23,7 @@ import {
 import { useGridSize } from '../../hooks/use-grid-size';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, type BinGridConfig } from '@renderer/components/controls/bin-controls';
 import { mediaFileAccept } from '../../../shared/media-file-kinds';
-import { Button, cn, ContextMenu, DropdownMenu, Tabs, ArrowDown, ArrowUp, DotsThree } from '@lumacast/ui';
+import { Button, cn, ContextMenu, DropdownMenu, Panel, Tabs, ArrowDown, ArrowUp, DotsThree } from '@lumacast/ui';
 
 const STANDARD_SORT_OPTIONS = [
   { key: 'name', label: 'Name' },
@@ -188,25 +188,25 @@ function Root({ children }: { children: ReactNode }) {
 // Ellipsis options menu (which now holds view + size controls).
 
 function Header() {
-  const { state } = useDrawer();
+  const { state, actions } = useDrawer();
 
   return (
-    <div className="flex h-toolbar-sm items-center gap-1.5 border-b border-primary px-1">
-      {/* w-auto overrides Tabs.List's own `w-full`, which would otherwise act as a
-          flex basis of 100% and starve the search field. The list shrinks and
-          scrolls when the pane is narrow, so the search and More menu stay visible. */}
-      <Tabs.List aria-label="Resource tabs" divided={false} className="w-auto shrink min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
+    <Panel.Subheader leadingTabs className="gap-1.5 border-primary">
+      {/* Give search the remaining width before scrolling the tabs in narrow panes. */}
+      <Tabs.List aria-label="Resource tabs" divided={false} className="min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
         <Tabs.Tab value="deck">Deck</Tabs.Tab>
         <Tabs.Tab value="themes">Themes</Tabs.Tab>
         <Tabs.Tab value="image">Images</Tabs.Tab>
         <Tabs.Tab value="video">Videos</Tabs.Tab>
         <Tabs.Tab value="audio">Audio</Tabs.Tab>
       </Tabs.List>
-      <div className="ml-auto min-w-28 w-full max-w-xs">
+      <div className="ml-auto min-w-28 max-w-xs flex-1">
         <DrawerSearchField tab={state.drawerTab} />
       </div>
-      <Toolbar />
-    </div>
+      <Panel.HeaderActions iconSize="md" className="ml-0">
+        <MoreActionsMenu onImportClick={actions.openImport} />
+      </Panel.HeaderActions>
+    </Panel.Subheader>
   );
 }
 
@@ -222,19 +222,6 @@ function DrawerSearchField({ tab }: { tab: DrawerTab }) {
   return assertNever(tab);
 }
 
-// ─── Toolbar ──────────────────────────────────────────────
-// Right-side controls: import file picker, more actions.
-
-function Toolbar() {
-  const { actions } = useDrawer();
-
-  return (
-    <div className="flex shrink-0 items-center gap-0.5 py-0.5">
-      <MoreActionsMenu onImportClick={actions.openImport} />
-    </div>
-  );
-}
-
 // ─── More-actions dropdown ────────────────────────────────
 // Per-tab content lives in named sub-components so each tab's
 // actions stay co-located. Appended at the end: view-mode choices
@@ -245,7 +232,7 @@ function MoreActionsMenu({ onImportClick }: { onImportClick: () => void }) {
     <DropdownMenu
       align="end"
       className="min-w-64"
-      trigger={<Button.Icon label="More actions" variant="ghost" size="md" className="*:size-4"><DotsThree /></Button.Icon>}
+      trigger={<Button.Icon label="More actions"><DotsThree /></Button.Icon>}
     >
       <MoreActionsMenuContent onImportClick={onImportClick} />
       <DropdownMenu.Separator />

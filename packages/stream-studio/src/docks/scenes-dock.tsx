@@ -405,12 +405,12 @@ export function ScenesDock({
           <Label.md tone="primary">Scenes</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          <Button.Icon variant="ghost" size="lg" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
-          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon variant="ghost" size="lg" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
+          <Button.Icon label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
+          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon variant="ghost" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
             const firstSelected = scenes.find((scene) => selection.selectedIds.has(scene.id));
             if (firstSelected) requestRemove(firstSelected);
           }}><Trash /></Button.Icon></Tooltip>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Scenes actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
+          <DropdownMenu trigger={<Button.Icon label="Scenes actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body>

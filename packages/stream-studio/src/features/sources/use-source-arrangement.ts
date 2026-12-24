@@ -44,6 +44,9 @@ export function useSourceArrangement(
   const workspaceKeyRef = useRef(params.workspaceKey);
   workspaceKeyRef.current = params.workspaceKey;
 
+  /** The active scene is not the one on air, or a draft of it. */
+  const offAir = project?.studioMode === true || params.sceneEditing === true;
+
   const removeSources = (cut: boolean) => {
     if (selectedSourceIds.length === 0 || !activeScene) return;
     const roots = selectedSourceRoots(activeScene.sources, selectedSourceIds);
@@ -63,7 +66,7 @@ export function useSourceArrangement(
       if (cut) {
         // Check the reverse operation before dropping anything. Captures and
         // hotkey assignments cannot be reconstructed by scene undo.
-        const reason = sceneHistoryBlockReason(next, current, params.programProject);
+        const reason = sceneHistoryBlockReason({ ...next, studioMode: offAir }, current, params.programProject);
         if (reason) {
           setActionError(reason);
           return current;
@@ -167,7 +170,7 @@ export function useSourceArrangement(
   // Undo cannot reattach captures, change Program or restore resource credentials.
   // Cut the full selection or nothing. The history check on dispatch also guards
   // changes to the committed Program mixer after the menu was opened.
-  const cutNodes = selectedSource && activeScene && project?.studioMode
+  const cutNodes = selectedSource && activeScene && offAir
     ? flattenSourceNodes(selectedSourceRoots(activeScene.sources, selectedSourceIds)) : [];
   const canCutSelectedSource = !!project && cutNodes.length > 0
     && selectedSourceIds.every((id) => cutNodes.some((source) => source.id === id))

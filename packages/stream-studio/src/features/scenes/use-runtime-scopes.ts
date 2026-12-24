@@ -10,13 +10,14 @@ import type { UseProgramResult } from './use-program';
  * committed Program and the outgoing transition snapshot, plus the source id
  * sets that scope which runtimes stay alive. Pure memoised derivation, no state.
  */
-export function useRuntimeScopes(project: StreamProject | null, program: UseProgramResult) {
+export function useRuntimeScopes(project: StreamProject | null, program: UseProgramResult, sceneEditing = false) {
   const liveScene = program.programScene;
   const activeScene = project?.scenes.find((scene) => scene.id === project.activeSceneId) ?? null;
   const activeSceneId = activeScene?.id;
   const liveSceneId = liveScene?.id;
   const outgoingSceneId = program.outgoingScene?.id;
-  const studioMode = project?.studioMode;
+  // A scene edited in its own window is as separate from Program as Preview is.
+  const hasPreview = sceneEditing || project?.studioMode === true;
   const projectScenes = project?.scenes;
   const runtimeDraftProject = useMemo(() => project ? toRuntimeProject(project) : null, [project]);
   const programScenes = program.programProject?.scenes;
@@ -58,9 +59,9 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
 
   const programSourceIds = useMemo(() => runtimeProgramProject && liveSceneId !== undefined
     ? getVisibleSourceIdsForScenes(runtimeProgramProject.scenes, [liveSceneId]) : new Set<string>(), [runtimeProgramProject, liveSceneId]);
-  const previewMediaSourceIds = useMemo(() => new Set(studioMode
+  const previewMediaSourceIds = useMemo(() => new Set(hasPreview
     ? editorRuntimeSources.filter((source) => draftOriginIds.has(getOriginSourceId(source))).map((source) => source.id)
-    : []), [studioMode, editorRuntimeSources, draftOriginIds]);
+    : []), [hasPreview, editorRuntimeSources, draftOriginIds]);
   const retainedSourceIds = useMemo(() => {
     const ids = new Set(programSourceIds);
     if (runtimeOutgoingProject && outgoingSceneId !== undefined) {

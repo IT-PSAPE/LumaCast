@@ -63,7 +63,7 @@ function Header({ icon, name, status, statusTone, menu }: ChannelCardHeaderProps
       <Label.sm tone="primary" weight="strong" className="flex-1">{name}</Label.sm>
       {badgeText ? <Badge tone={tone}>{badgeText}</Badge> : null}
       {menu && menu.length > 0
-        ? <DropdownMenu trigger={<Button.Icon variant="ghost" size="sm" label={`${name} actions`}><DotsThree weight="bold" /></Button.Icon>} entries={menu} align="end" />
+        ? <DropdownMenu trigger={<Button.Icon size="sm" label={`${name} actions`}><DotsThree weight="bold" /></Button.Icon>} entries={menu} align="end" />
         : null}
     </div>
   );

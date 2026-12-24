@@ -10,6 +10,8 @@ import { cloneSceneSource } from '../../shared/source-factory';
 export interface UseScenesParams {
   project: StreamProject | null;
   setProjectValue: (update: (current: StreamProject) => StreamProject) => void;
+  /** A scene is being edited away from Program: it stays the active scene when another one goes on air. */
+  sceneEditing?: boolean;
   setActionError: (message: string) => void;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
@@ -64,7 +66,7 @@ export interface UseScenesResult {
 export function useScenes(params: UseScenesParams): UseScenesResult {
   const {
     project, setProjectValue, setActionError, working, setWorking, selectSource,
-    sceneRuntimePort,
+    sceneRuntimePort, sceneEditing = false,
   } = params;
 
   const [sceneDialog, setSceneDialog] = useState<'rename' | 'delete' | null>(null);
@@ -243,8 +245,8 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
     }
     if (sceneId === project.liveSceneId) return;
     if (!beginProgramTransition(sceneId)) return;
-    setProjectValue((current) => ({ ...current, activeSceneId: sceneId, liveSceneId: sceneId }));
-    selectSource(null);
+    setProjectValue((current) => ({ ...current, activeSceneId: sceneEditing ? current.activeSceneId : sceneId, liveSceneId: sceneId }));
+    if (!sceneEditing) selectSource(null);
   };
 
   const transitionScene = (sceneId?: string) => {
@@ -254,7 +256,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
     if (!beginProgramTransition(targetSceneId)) return;
     // Program can keep a committed snapshot after its draft scene is deleted.
     // In that case leave the existing, valid Preview draft selected.
-    const previewSceneId = project.studioMode
+    const previewSceneId = sceneEditing ? project.activeSceneId : project.studioMode
       ? project.scenes.some((scene) => scene.id === outgoingSceneId) ? outgoingSceneId : project.activeSceneId
       : targetSceneId;
     setProjectValue((current) => ({ ...current, activeSceneId: previewSceneId, liveSceneId: targetSceneId }));
@@ -263,6 +265,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
 
   const toggleStudioMode = () => {
     if (!project || transition) return;
+    if (sceneEditing) { setActionError('Save or cancel the scene edit before turning on Studio mode.'); return; }
     setProjectValue((current) => ({ ...current, studioMode: !current.studioMode, activeSceneId: current.studioMode ? current.liveSceneId : current.activeSceneId }));
   };
 

@@ -183,8 +183,8 @@ export function MixerDock({
   }) : [];
 
   const menuButton = (
-    <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="lg" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
-      <DotsThree className="size-icon-md" />
+    <Button.Icon ref={titleMenuButtonRef} label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
+      <DotsThree />
     </Button.Icon>
   );
   const body = meteredSources.length === 0

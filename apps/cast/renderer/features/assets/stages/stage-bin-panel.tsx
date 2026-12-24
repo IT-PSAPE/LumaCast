@@ -1,7 +1,6 @@
-import { XCircle } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 import type { Stage } from '@lumacast/composition';
-import { Toolbar, useConfirm } from '@lumacast/ui';
+import { useConfirm } from '@lumacast/ui';
 import { useStagePlayback } from '../../../contexts/playback/playback-context';
 import { useStageEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useWorkbench } from '../../../contexts/workbench-context';
@@ -78,18 +77,6 @@ export function StageBinPanel() {
 
   return (
     <BinShell>
-      <Toolbar label="Stage" size="sm" variant="surface" inset="flush" className="justify-center">
-        <Toolbar.Button
-          icon
-          variant="ghost"
-          disabled={showLocked || !currentStageId}
-          label="Clear stage"
-          title="Clear stage"
-          onClick={() => setCurrentStageId(null)}
-        >
-          <XCircle />
-        </Toolbar.Button>
-      </Toolbar>
       <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentStageId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Stage layouts" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {stages.map((stage) => (

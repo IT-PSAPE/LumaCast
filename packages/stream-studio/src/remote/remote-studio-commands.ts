@@ -85,7 +85,7 @@ function stopChannel(id: RemoteChannelId, { features: { recording, replayBuffer,
 }
 
 async function run(command: RemoteStudioCommand, studio: RemoteStudioSourceValue, port: RemoteCommandPort): Promise<RemoteCommandResult> {
-  const { features: { scenes, sources, program, replayBuffer }, runtime: { project, allSources }, runInternal } = studio;
+  const { features: { workspace, scenes, sources, program, replayBuffer }, runtime: { project, allSources }, runInternal } = studio;
   const sceneExists = (id: string) => project.scenes.some((scene) => scene.id === id);
   const onAir = () => { const next = port.current(); return next?.features.program.programSceneId ?? next?.runtime.project.liveSceneId; };
   const switched = async (reached: () => boolean) => { await port.settle(); return reached() ? OK : refuse('The host could not change the scene'); };
@@ -123,6 +123,7 @@ async function run(command: RemoteStudioCommand, studio: RemoteStudioSourceValue
     case 'setStudioMode':
       if (project.studioMode === command.enabled) return OK;
       if (scenes.transition) return refuse(TRANSITION_RUNNING);
+      if (workspace.sceneEdit) return refuse('The host is editing a scene');
       runInternal(scenes.toggleStudioMode);
       return OK;
     case 'setSourceVisible': {

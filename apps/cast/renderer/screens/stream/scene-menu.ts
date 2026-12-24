@@ -4,6 +4,8 @@ export interface SceneMenuActions {
   /** Playlists a scene can be added to, other than the one it is shown in. */
   otherPlaylists: ReadonlyArray<{ id: string; name: string }>;
   canTransition: boolean;
+  /** Opens the scene editor. Left out with Studio Mode on, where a scene is edited in Preview. */
+  onEdit?: () => void;
   canDelete: boolean;
   onTransition: () => void;
   onRename: () => void;
@@ -16,6 +18,7 @@ export interface SceneMenuActions {
 /** The menu of a scene in the playlist's scene list. */
 export function playlistSceneMenu(actions: SceneMenuActions): MenuEntry[] {
   return [
+    ...(actions.onEdit ? [{ id: 'scene.edit', label: 'Edit', onSelect: actions.onEdit }] : []),
     { id: 'scene.transition', label: 'Transition', disabled: !actions.canTransition, onSelect: actions.onTransition },
     { id: 'scene.rename', label: 'Rename', onSelect: actions.onRename },
     { id: 'scene.duplicate', label: 'Duplicate', onSelect: actions.onDuplicate },

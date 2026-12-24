@@ -76,7 +76,8 @@ function useTabsStyle() {
 // The rule is an inset shadow, not a border: the active line paints over it, so
 // the list stays exactly one tab tall and a scrolling list cannot clip the line.
 const listStyles = cv({
-  base: 'flex',
+  // Base UI measures tab offsets relative to the list when scrolling to the active tab.
+  base: 'relative flex',
   variants: {
     orientation: {
       horizontal: 'flex-row items-center',

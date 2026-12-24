@@ -3,7 +3,7 @@ import { cn } from './cn';
 import { Label, Body } from './text';
 
 export type FieldLabelPlacement = 'top' | 'inline' | 'hidden';
-export type FieldSize = 'sm' | 'md';
+export type FieldSize = 'xs' | 'sm' | 'md';
 
 export interface FieldContextValue {
   id: string;
@@ -28,7 +28,7 @@ export interface FieldProps {
   /** Optional stable id for the control. Generated when omitted. */
   id?: string;
   labelPlacement?: FieldLabelPlacement;
-  /** Label text size. `sm` matches the 12px text of controls in inspector panels. */
+  /** Label text size. `sm` matches the 12px text of small controls; `xs` is the caption over a property panel's controls. */
   size?: FieldSize;
   /** Marks the composed control invalid and links its error message to it. */
   invalid?: boolean;
@@ -66,10 +66,10 @@ export interface FieldLabelProps { children: ReactNode; className?: string }
 function FieldLabel({ children, className }: FieldLabelProps): ReactElement {
   const field = useContext(FieldContext);
   if (!field) throw new Error('Field.Label must be rendered inside Field.');
-  const Text = field.size === 'sm' ? Label.sm : Label.md;
+  const Text = field.size === 'md' ? Label.md : Label.sm;
   return (
     <label id={`${field.id}-label`} htmlFor={field.id} className={cn('shrink-0', field.labelPlacement === 'inline' && 'flex items-center', field.labelPlacement === 'hidden' && 'sr-only', field.disabled && 'opacity-50', className)}>
-      <Text tone="secondary">{children}</Text>{field.required ? <FieldRequired /> : null}
+      <Text tone="secondary" className={field.size === 'xs' ? 'text-caption' : undefined}>{children}</Text>{field.required ? <FieldRequired /> : null}
     </label>
   );
 }

@@ -9,7 +9,7 @@ const card = cv({
     look: {
       idle: 'border-secondary hover:border-primary',
       selected: 'border-brand',
-      running: 'border-brand bg-brand-soft',
+      running: 'border-brand bg-surface-selected',
       failed: 'border-error',
       skipped: 'border-secondary opacity-40',
     },

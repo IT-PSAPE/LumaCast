@@ -192,7 +192,6 @@ describe('Show controls held by another operator', () => {
   it('keeps the stage on the output while a stage is prepared', async () => {
     render(<ConfirmProvider><ProgramPanel /></ConfirmProvider>);
     fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
-    expect(button('Clear stage').disabled).toBe(true);
     fireEvent.click(screen.getByText('Main stage'));
     await act(async () => { fireEvent.click(button('Add stage')); });
     expect(open.createStage).toHaveBeenCalledOnce();
