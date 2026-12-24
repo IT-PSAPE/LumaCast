@@ -12,8 +12,6 @@ export const WaitIcon = (props: IconProps) => <HourglassMedium {...props} />;
 /** Turned to branch downwards, the way the flow runs. */
 export const ParallelIcon = ({ className, ...props }: IconProps) => <TreeStructure {...props} className={cn('rotate-90', className)} />;
 export const BranchIcon = (props: IconProps) => <FlowArrow {...props} />;
-/** Any cue. One that exists has the icon of what it does. */
-export const AnyCueIcon = BranchIcon;
 export const DecisionIcon = (props: IconProps) => <Signpost {...props} />;
 
 /** The icon the canvas, the outline and the property panel all use for a step. */

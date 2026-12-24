@@ -166,7 +166,7 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
       .prepare(
         SQL.selectSlidesByPresentationIdAndLyricId
       )
-      .all() as Array<{
+      .scan() as Array<{
         id: string;
         presentation_id: string | null;
         lyric_id: string | null;
@@ -231,7 +231,7 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
       .prepare(
         SQL.selectSlideElementsByPresentationIdAndLyricId
       )
-      .all() as SlideElementRow[];
+      .scan() as SlideElementRow[];
 
     return rows.map((row) => mapSlideElementRow(row, 'getSlideElements'));
   },

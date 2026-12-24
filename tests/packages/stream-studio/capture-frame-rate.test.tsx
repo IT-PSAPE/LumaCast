@@ -143,6 +143,10 @@ it('keeps Program and outgoing capture at their committed rate while editing Pre
   expect(programTrack.applyConstraints).toHaveBeenLastCalledWith({ frameRate: { ideal: 60, max: 60, min: 60 }, cursor: 'motion' });
   expect(outgoingTrack.applyConstraints).toHaveBeenCalledTimes(1);
   expect(desktopFrameRateForSource('missing', { programSourceIds: new Set(), })).toBe(30);
+  const rates = { programSourceIds: new Set(['program']), programFrameRate: 30, draftFrameRate: 30, displayFrameRate: 60 };
+  // Only what a projector shows is captured at the projector's rate.
+  expect(['program', 'preview'].map((id) => desktopFrameRateForSource(id, rates))).toEqual([60, 30]);
+  expect(desktopFrameRateForSource('program', { ...rates, programFrameRate: 120 })).toBe(120);
 });
 
 it('retains the outgoing rate for restored and shared desktop sources until the transition ends', async () => {

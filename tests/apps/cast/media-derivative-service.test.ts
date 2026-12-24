@@ -38,6 +38,7 @@ function image(empty = false, output = png(360, 270)) {
   };
 }
 
+const opened: MediaDerivativeService[] = [];
 let directory: string;
 let source: string;
 let asset: { id: string; type: 'image'; src: string };
@@ -68,11 +69,14 @@ afterEach(() => {
   Object.defineProperty(process, 'platform', platform);
   vi.resetAllMocks();
   managedMediaRegistry.revokeAll();
+  for (const derivatives of opened.splice(0)) derivatives.flush();
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
 function service() {
-  return new MediaDerivativeService(repo as never, directory);
+  const derivatives = new MediaDerivativeService(repo as never, directory);
+  opened.push(derivatives);
+  return derivatives;
 }
 
 describe('media derivative service', () => {
@@ -195,6 +199,27 @@ describe('media derivative service', () => {
     expect(derivatives.attachToResult({ ...snapshot, mediaAssets: [{ ...asset, src: 'changed' }] }))
       .toMatchObject({ mediaAssets: [{ src: 'changed' }] });
     derivatives.invalidateMany(['']);
+  });
+
+  it('names only the assets whose thumbnail, details or file need another look', async () => {
+    const known = { ...asset, width: 640, height: 480 } as never;
+    const derivatives = service();
+    await expect(derivatives.unfinished([known])).resolves.toEqual(['asset']);
+    await derivatives.ensure('asset');
+    repo.getMediaAsset.mockClear();
+    await expect(derivatives.unfinished([known])).resolves.toEqual([]);
+    expect(repo.getMediaAsset).not.toHaveBeenCalled();
+    await expect(derivatives.unfinished([asset as never])).resolves.toEqual(['asset']);
+    const { mediaAssets: [{ thumbnailSrc }] } = derivatives.attachToResult({ mediaAssets: [asset], slides: [], slideElements: [] }) as {
+      mediaAssets: [{ thumbnailSrc: string }];
+    };
+    const bytes = fs.readFileSync(thumbnailSrc);
+    fs.rmSync(thumbnailSrc);
+    await expect(derivatives.unfinished([known])).resolves.toEqual(['asset']);
+    fs.writeFileSync(thumbnailSrc, bytes);
+    await expect(derivatives.unfinished([known])).resolves.toEqual([]);
+    fs.appendFileSync(source, 'changed');
+    await expect(derivatives.unfinished([known])).resolves.toEqual(['asset']);
   });
 
   it('retries when the source changes during metadata probing or cache validation', async () => {

@@ -49,11 +49,10 @@ afterEach(cleanup);
 
 describe('workbench toolbar', () => {
   it('changes views, opens settings and routes panel toggles to the matching split', async () => {
-    const openPalette = vi.fn();
-    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={openPalette} outputs={<span>Outputs</span>} /><ModeControls /></WorkbenchProvider>);
+    render(<WorkbenchProvider><AppToolbar message={<span>Message</span>} outputs={<span>Outputs</span>} /><ModeControls /></WorkbenchProvider>);
     expect(screen.getByText('Outputs')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open command palette' }));
-    expect(openPalette).toHaveBeenCalledOnce();
+    expect(screen.getByText('Message').closest('[data-slot="center"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /command/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide Left panel' }));
     expect(fixture.toggle).toHaveBeenLastCalledWith('show-main', 'show-left');
     fireEvent.click(screen.getByRole('button', { name: 'Stream' }));
@@ -84,7 +83,7 @@ describe('workbench toolbar', () => {
 
   it.each(['win32', 'linux'])('uses one caption-safe application menu on %s', (platform) => {
     fixture.platform = platform;
-    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={vi.fn()} /></WorkbenchProvider>);
+    render(<WorkbenchProvider><AppToolbar /></WorkbenchProvider>);
     expect(screen.getByRole('banner').dataset.platform).toBe(platform);
     const menu = screen.getByRole('button', { name: 'Application menu' });
     expect(menu.getAttribute('aria-haspopup')).toBe('menu');
@@ -95,11 +94,10 @@ describe('workbench toolbar', () => {
 
   it('keeps the native macOS menu and traffic-light inset', () => {
     fixture.platform = 'darwin';
-    render(<WorkbenchProvider><AppToolbar onOpenCommandPalette={vi.fn()} /></WorkbenchProvider>);
+    render(<WorkbenchProvider><AppToolbar /></WorkbenchProvider>);
     expect(screen.getByRole('banner').dataset.platform).toBe('darwin');
     expect(screen.getByRole('banner').style.paddingLeft).toBe('78px');
     expect(screen.queryByRole('button', { name: 'Application menu' })).toBeNull();
-    expect(screen.getByText('⌘K')).toBeTruthy();
   });
 
   it('opens the entire native menu once at the button and preserves the editing target', async () => {

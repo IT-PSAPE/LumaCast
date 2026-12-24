@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Cue } from '@lumacast/automation';
 import type { ItemRef, MediaAsset, Overlay, PlaylistRow, Slide, SlideElement, Stage } from '@lumacast/composition';
-import { MediaResidencyBoundary, resolvePlannedWarmImages } from '../../../apps/cast/renderer/features/playback/media-residency-boundary';
+import { expectOverlays, useOverlayStandbyStore } from '../../../apps/cast/renderer/contexts/overlay-standby-store';
+import {
+  MediaResidencyBoundary, orderStandbyOverlays, planStandbyImages, resolvePlannedWarmImages,
+} from '../../../apps/cast/renderer/features/playback/media-residency-boundary';
 import { renderingAsset, renderingElement, renderingSlide } from './fixtures/rendering-scenes';
 
 type Status = 'loading' | 'loaded' | 'broken' | 'evicted';
@@ -26,6 +30,9 @@ const fixture = vi.hoisted(() => ({
   stageId: null as string | null,
   stages: new Map<string, Stage>(),
   assets: [] as MediaAsset[],
+  overlays: [] as Overlay[],
+  cues: [] as Cue[],
+  standby: [] as readonly string[],
   elements: new Map<string, SlideElement[]>(),
   items: new Map<string, Slide[]>(),
   slidesForItemRef: (ref: ItemRef | null | undefined): Slide[] => ref ? fixture.items.get(ref.id) ?? [] : [],
@@ -43,10 +50,14 @@ vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   useProjectContent: () => ({
     slidesForItemRef: fixture.slidesForItemRef,
     slideElementsBySlideId: fixture.elements, stagesById: fixture.stages, mediaAssets: fixture.assets,
+    overlays: fixture.overlays, cues: fixture.cues,
+    mediaAssetsById: new Map(fixture.assets.map((asset) => [asset.id, asset])), triggerBindings: [], automationsById: new Map(), cuesById: new Map(),
   }),
 }));
 vi.mock('@lumacast/canvas', async () => ({
   ...await import('../../../packages/canvas/src/video-claim-keys'),
+  IMAGE_CACHE_MAX_BYTES: 96 * 1024 * 1024,
+  useImageStandby: (sources: readonly string[]) => { fixture.standby = sources; },
   warmImage: (src: string) => {
     const listeners = new Set<() => void>();
     const warm: ImageWarm = {
@@ -76,6 +87,10 @@ const other: ItemRef = { type: 'lyric', id: 'other' };
 const image = (id: string) => renderingElement(id, 'image', { src: id });
 const video = (id: string) => renderingElement(id, 'video', { src: id, autoplay: true, loop: true });
 const slide = (id: string) => renderingSlide(id);
+const overlayOf = (id: string, ...elements: SlideElement[]): Overlay => ({
+  id, slideId: `${id}-slide`, name: id, enabled: true, order: 0, elements, animation: { kind: 'none', durationMs: 0 }, createdAt: '', updatedAt: '',
+});
+const showsOverlay = (overlayId: string): Cue => ({ id: `cue-${overlayId}`, kind: 'overlay.activate', payload: { overlayId } } as unknown as Cue);
 const row = (id: string, reference: { type: 'presentation' | 'lyric'; itemId: string }): PlaylistRow => ({
   id, reference, kind: 'item', playlistId: 'playlist', presentationId: null, lyricId: null, order: 0, createdAt: '', updatedAt: '',
 });
@@ -86,6 +101,10 @@ function resetFixture() {
   fixture.stageId = null;
   fixture.stages = new Map();
   fixture.assets = [];
+  fixture.overlays = [];
+  fixture.cues = [];
+  fixture.standby = [];
+  useOverlayStandbyStore.setState({ expectedIds: [], images: [] });
   fixture.elements = new Map();
   fixture.items = new Map();
   fixture.imageWarms = [];
@@ -137,9 +156,9 @@ describe('media residency planning', () => {
     expect(view.getByText('Ready')).toBeTruthy();
     expect(fixture.imageWarms.map((warm) => warm.src)).toEqual(['a', 'b', 'c']);
     expect(fixture.videoClaims.map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:v1', 'v1'], ['ndi-show:node:v1', 'v1'],
+      ['show:node:v1', 'v1'], ['monitor:node:v1', 'v1'],
     ]);
-    expect(fixture.videoSources.map((warm) => warm.src)).toEqual(['playing', 'v1']);
+    expect(fixture.videoSources.map((warm) => warm.src)).toEqual(['playing']);
     act(() => fixture.imageWarms[0]!.notify('loaded'));
     expect(fixture.imageWarms.map((warm) => warm.src)).toEqual(['a', 'b', 'c', 'd']);
     act(() => fixture.imageWarms[1]!.notify('broken'));
@@ -148,7 +167,7 @@ describe('media residency planning', () => {
     view.rerender(<MediaResidencyBoundary><span>Ready</span></MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(0, 2).every((handle) => handle.release.mock.calls.length === 1)).toBe(true);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:v3', 'v3'], ['ndi-show:node:v3', 'v3'],
+      ['show:node:v3', 'v3'], ['monitor:node:v3', 'v3'],
     ]);
     view.unmount();
     expect(fixture.imageWarms.every((warm) => warm.release.mock.calls.length === 1)).toBe(true);
@@ -213,20 +232,37 @@ describe('media residency planning', () => {
     });
     const view = render(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.map(({ key, src }) => [key, src])).toEqual([
-      ['show:node:selected-video', 'selected-video'], ['ndi-show:node:selected-video', 'selected-video'],
+      ['show:node:selected-video', 'selected-video'], ['stage:background:stage', 'stage-background'],
     ]);
     fixture.navigation.currentItemRef = item;
     view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['stage:background:stage', 'stage-background'], ['ndi-stage:background:stage', 'stage-background'],
+      ['stage:background:stage', 'stage-background'], ['stage:node:stage-video', 'stage-video'],
     ]);
     fixture.stages = new Map([['stage', { ...fixture.stages.get('stage')!, background: null }]]);
     view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     expect(fixture.videoClaims.slice(-2).map(({ key, src }) => [key, src])).toEqual([
-      ['stage:node:stage-video', 'stage-video'], ['ndi-stage:node:stage-video', 'stage-video'],
+      ['stage:background:stage', 'stage-background'], ['stage:node:stage-video', 'stage-video'],
     ]);
+    expect(fixture.videoClaims.filter((warm) => warm.release.mock.calls.length === 0).map(({ key }) => key)).toEqual(['stage:node:stage-video']);
     view.unmount();
     expect(fixture.videoClaims.every((warm) => warm.release.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('loads nothing for a background that is already playing, or for a slide Preview already shows', () => {
+    const motion = (id: string, src: string) => ({ ...slide(id), background: { type: 'video' as const, src, mediaAssetId: null, fit: 'cover' as const } });
+    const claims = () => fixture.videoClaims.filter((warm) => warm.release.mock.calls.length === 0).map(({ key, src }) => [key, src]);
+    fixture.items = new Map([['item', [motion('live', 'loop'), motion('next', 'loop'), motion('third', 'other'), slide('last')]]]);
+    fixture.elements = new Map([['next', [video('clip')]]]);
+    const view = render(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:node:clip', 'clip'], ['monitor:node:clip', 'clip']]);
+    fixture.slides = { ...fixture.slides, currentSlideIndex: 1 };
+    view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:node:clip', 'clip'], ['show:background:third', 'other']]);
+    fixture.slides = { ...fixture.slides, liveSlideIndex: 1 };
+    view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(claims()).toEqual([['show:background:third', 'other'], ['monitor:background:third', 'other']]);
+    expect(fixture.videoSources).toEqual([]);
   });
 
   it('filters selected cross-item video and mismatched assets while cancelling obsolete retry timers', () => {
@@ -245,5 +281,54 @@ describe('media residency planning', () => {
     view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
     act(() => vi.advanceTimersByTime(1000));
     expect(fixture.imageWarms.map((warm) => warm.src)).toEqual(['next', 'replacement']);
+  });
+});
+
+describe('overlay standby', () => {
+  const sized = (id: string, width: number, height: number): MediaAsset => ({ ...renderingAsset(id), width, height });
+
+  it('expects overlays shown or pointed at first, then those automations show, then the panel order', () => {
+    const overlays = ['a', 'b', 'c', 'd'].map((id) => overlayOf(id));
+    const order = orderStandbyOverlays({ overlays, cues: [showsOverlay('c'), showsOverlay('gone')], expectedIds: ['d', 'deleted'] });
+    expect(order.map(({ id }) => id)).toEqual(['d', 'c', 'a', 'b']);
+  });
+
+  it('keeps pictures ready in what slides leave of the cache, whole overlays only', () => {
+    const mediaAssets = [
+      ...['a', 'b', 'c', 'next'].map((id) => sized(id, 3840, 2160)), sized('poster', 8000, 4500), sized('logo', 100, 100),
+    ];
+    const plan = (overlays: Overlay[], slides: string[] = []) => planStandbyImages({
+      overlays, mediaAssets, plannedWarmImages: slides.map((mediaKey) => ({ mediaKey, tier: 'T1' })),
+    });
+    const overlays = [
+      overlayOf('a', image('a')), overlayOf('poster', image('poster'), image('logo')), overlayOf('b', image('b')),
+      overlayOf('c', image('c')), overlayOf('logo', image('logo'), video('clip')),
+    ];
+    // Two 4K pictures take 63 of the 64 MB. Even a logo counts as one.
+    expect(plan(overlays)).toEqual(['a', 'b']);
+    expect(plan(overlays.slice(4))).toEqual(['logo']);
+    // Two for slides leave room for one more. The one an overlay shares with them costs nothing.
+    expect(plan(overlays, ['b', 'next'])).toEqual(['a', 'b', 'logo']);
+    // The picture expected on the media layer goes before all overlays.
+    expect(planStandbyImages({ expectedImage: 'c', overlays, mediaAssets, plannedWarmImages: [] })).toEqual(['c', 'a']);
+    expect(plan([overlayOf('unknown', ...Array.from({ length: 9 }, (_, index) => image(`${index}`)))])).toEqual([]);
+  });
+
+  it('follows what is shown and pointed at, shares the pictures with output windows and warms videos slides leave room for', () => {
+    fixture.overlays = [overlayOf('a', image('a')), overlayOf('b', image('b'), video('b-clip')), overlayOf('c', video('c-clip'), video('d-clip'))];
+    const view = render(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    const claims = () => fixture.videoClaims.filter((warm) => warm.release.mock.calls.length === 0).map(({ key }) => key);
+    expect(fixture.standby).toEqual(['a', 'b']);
+    expect(claims()).toEqual(['show:node:b-clip', 'show:node:c-clip']);
+    act(() => expectOverlays(['b']));
+    expect(fixture.standby).toEqual(['b', 'a']);
+    expect(useOverlayStandbyStore.getState().images).toEqual(['b', 'a']);
+
+    fixture.layers = { ...fixture.layers, activeOverlays: [{ overlay: fixture.overlays[1]! }] };
+    fixture.items = new Map([['item', [slide('live'), slide('next')]]]);
+    fixture.elements = new Map([['next', [video('next-clip')]]]);
+    view.rerender(<MediaResidencyBoundary>Ready</MediaResidencyBoundary>);
+    expect(fixture.standby).toEqual(['b', 'a']);
+    expect(claims()).toEqual(['show:node:next-clip', 'monitor:node:next-clip']);
   });
 });

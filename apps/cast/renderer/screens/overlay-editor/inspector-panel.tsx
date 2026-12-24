@@ -7,7 +7,7 @@ export function OverlayEditorInspectorPanel() {
 
   return (
     <EditorInspectorPanel hasPendingChanges={state.hasPendingChanges} isPushingChanges={state.isPushingChanges} onSave={actions.saveChanges}>
-      <ElementInspector textLink>
+      <ElementInspector textLink="overlay">
         <SlideInspector />
       </ElementInspector>
     </EditorInspectorPanel>

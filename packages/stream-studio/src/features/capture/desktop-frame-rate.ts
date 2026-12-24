@@ -8,12 +8,14 @@ export function desktopFrameRateForSource(sourceId: string, rates: {
   programFrameRate?: number;
   outgoingFrameRate?: number;
   draftFrameRate?: number;
+  /** The rate of a local display showing Program. It can be faster than the one chosen for streams and recordings. */
+  displayFrameRate?: number;
 }): number {
   const onAirRates = [
     ...(rates.programSourceIds.has(sourceId) && rates.programFrameRate !== undefined ? [rates.programFrameRate] : []),
     ...(rates.outgoingSourceIds?.has(sourceId) && rates.outgoingFrameRate !== undefined ? [rates.outgoingFrameRate] : []),
   ];
-  if (onAirRates.length) return Math.max(...onAirRates);
+  if (onAirRates.length) return Math.max(...onAirRates, rates.displayFrameRate ?? 0);
   const onAir = rates.programSourceIds.has(sourceId) || rates.retainedSourceIds?.has(sourceId);
   return (onAir ? rates.programFrameRate ?? rates.draftFrameRate : rates.draftFrameRate ?? rates.programFrameRate) ?? 30;
 }

@@ -6,6 +6,7 @@ import { addNdiAudioElement, removeNdiAudioElement } from '../../runtime/ndi-aud
 import { resolveAdjacentAssetRequiringCurrent } from '@lumacast/playback';
 import type { AudioValue, HostTransportControls } from './playback-types';
 import { useHostTransport } from './follow-host-transport';
+import { watchMediaTriggers } from './media-triggers';
 import { followsHost } from '../session/session-store';
 import { notifyLiveChange } from '../session/live-ports';
 
@@ -95,9 +96,11 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     audioEl.addEventListener('error', handleError);
     audioEl.addEventListener('loadedmetadata', handleLoadedMetadata);
     for (const type of ['playing', 'pause', 'seeked']) audioEl.addEventListener(type, notifyLiveChange);
+    const stopTriggers = watchMediaTriggers(audioEl, () => (followsHost() || readOwed() ? null : audioEl.dataset.assetId ?? null));
     addNdiAudioElement(audioEl);
 
     return () => {
+      stopTriggers();
       audioEl.removeEventListener('timeupdate', handleTimeUpdate);
       audioEl.removeEventListener('durationchange', handleDurationChange);
       audioEl.removeEventListener('ended', handleEnded);
@@ -110,7 +113,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
       audioEl.load();
       audioElementRef.current = null;
     };
-  }, [catchUp, forgetHostPosition]);
+  }, [catchUp, forgetHostPosition, readOwed]);
 
   // Preserve playback across snapshot refreshes, while reloading a replaced
   // source even when the asset keeps its id.

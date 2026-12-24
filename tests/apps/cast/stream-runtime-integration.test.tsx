@@ -41,6 +41,7 @@ vi.mock('@lumacast/stream-studio', async () => {
       fixture.provider(props);
       return createElement('div', { 'data-testid': 'studio-provider' }, children);
     },
+    StudioControl: () => null,
     StreamSettingsPage: ({ page }: { page: string }) => createElement('div', null, 'Settings page: ' + page),
   };
 });

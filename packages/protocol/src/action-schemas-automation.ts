@@ -2,8 +2,8 @@
 
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { TimerThreshold } from '@lumacast/composition';
-import type { CueKind, CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerType, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, MediaSlideMarker, TimeCondition } from '@lumacast/automation';
-import { MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES } from '@lumacast/automation';
+import type { CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, MediaSlideMarker, TimeCondition } from '@lumacast/automation';
+import { CUE_KINDS, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, STREAM_OUTPUTS, TRIGGER_TYPES } from '@lumacast/automation';
 import { s } from './schema';
 import type { Schema } from './schema';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SlideTagCreateInput, SlideTagUpdateInput, SlideTagAssignInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
@@ -20,22 +20,7 @@ import { TIMER_FORMAT_VALUES, TIMER_KIND_VALUES } from './action-schemas-element
 // is not a looser guard than the backend's, just an equally-loose one.
 // ---------------------------------------------------------------------------
 
-const CUE_KIND_VALUES = [
-  'overlay.activate',
-  'overlay.clear',
-  'overlay.clearAll',
-  'mediaLayer.set',
-  'video.arm',
-  'video.clear',
-  'audio.arm',
-  'audio.clear',
-  'stage.set',
-  'stage.clear',
-  'layer.clear',
-  'layer.clearAll',
-  'flow.lifecycle',
-] as const satisfies readonly CueKind[];
-export const cueKindSchema = s.enum(CUE_KIND_VALUES);
+export const cueKindSchema = s.enum(CUE_KINDS);
 
 const CUE_CLEAR_LAYER_VALUES = ['media', 'video', 'content', 'overlay'] as const satisfies readonly CueClearLayer[];
 const cueClearLayerSchema = s.enum(CUE_CLEAR_LAYER_VALUES);
@@ -57,6 +42,14 @@ const cuePayloadSchema = s.union([
   s.object({ stageId: idSchema }),
   s.object({ layer: cueClearLayerSchema }),
   s.object({ action: lifecycleActionSchema, target: lifecycleTargetSchema }),
+  s.object({ slideId: idSchema }),
+  s.object({ timerId: idSchema }),
+  s.object({ output: s.enum(STREAM_OUTPUTS) }),
+  s.object({ sceneId: idSchema, name: s.string().describe('The Stream scene\'s name') }),
+  s.object({
+    sourceId: idSchema, name: s.string().describe('The Stream source\'s name'),
+    sceneId: idSchema, sceneName: s.string().describe('Name of the scene the source is in'),
+  }),
   s.object({}),
 ]) satisfies Schema<CuePayload>;
 
@@ -181,18 +174,24 @@ export const automationUpdateSchema = s.object({
   steps: s.optional(automationStepsSchema.describe('Replaces all the steps of the automation. Leave out to keep them')),
 }) satisfies Schema<AutomationUpdateInput>;
 
-const TRIGGER_TYPE_VALUES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const satisfies readonly TriggerType[];
-export const triggerTypeSchema = s.enum(TRIGGER_TYPE_VALUES);
+export const triggerTypeSchema = s.enum(TRIGGER_TYPES);
 
 const TRIGGER_BINDING_TARGET_TYPE_VALUES = ['cue', 'automation'] as const satisfies readonly TriggerBindingTargetType[];
 export const triggerBindingTargetTypeSchema = s.enum(TRIGGER_BINDING_TARGET_TYPE_VALUES);
 
 export const triggerBindingCreateSchema = s.object({
   triggerType: triggerTypeSchema,
-  sourceId: s.nullable(idSchema.describe('Id the trigger fires from (e.g. a specific slide); null for a global trigger like app.startup')),
+  sourceId: s.nullable(idSchema.describe(
+    'What the trigger watches. slide.*: a slide id. item.*: a presentation or lyric id. media.*: a video or audio asset id. overlay.*: an overlay id. '
+    + 'timer.*: a timer id. scene.live: a Stream scene id. output.*: youtube, zoom, custom, recording, replay, ndi, or stream for any of the first three. '
+    + 'page.opened: show or stream. Null for clock.time and app.startup',
+  )),
   targetType: triggerBindingTargetTypeSchema,
   targetId: idSchema,
-  config: s.optional(s.record(s.unknown())),
+  config: s.optional(s.record(s.unknown()).describe(
+    'clock.time needs { time: "HH:mm", days: [0-6, 0 is Sunday] }. timer.reached needs { seconds }: left on a countdown, gone by on a stopwatch. '
+    + 'scene.live takes { name }, the scene\'s name. The rest take nothing',
+  )),
   enabled: s.optional(s.boolean()),
 }) satisfies Schema<TriggerBindingCreateInput>;
 

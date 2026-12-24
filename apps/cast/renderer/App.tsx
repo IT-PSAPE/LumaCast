@@ -12,11 +12,12 @@ import { AgentActionDispatcher } from './application/agent/agent-action-dispatch
 import { AgentChatProvider } from './features/agent';
 import { DeferredAppOverlays } from './application/deferred-app-overlays';
 import { CrashRecoveryBridge } from './application/crash-recovery';
+import { LoadingScreenBridge } from './application/loading-screen-bridge';
 import { SessionBridge } from './application/session/session-bridge';
 import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
 import { LyricEditorProvider } from './features/items';
-import { AutomationProvider } from './features/automation';
+import { AutomationProvider, AutomationTriggers } from './features/automation';
 import { MediaResidencyBoundary, NdiOutputsGate, OutputChannelsGate, ProgramVideoBoundary } from './features/playback';
 import { SlideRenderHost } from './rendering/slide-render-host';
 import { useObservabilityRuntime } from './features/observability';
@@ -82,6 +83,8 @@ export function App() {
                                     <CanvasProvider>
                                       <CommandPaletteProvider>
                                         <NdiOutputsGate />
+                                        <AutomationTriggers />
+                                        <LoadingScreenBridge />
                                         <SessionBridge />
                                         <CrashRecoveryBridge />
                                         <SplitPanel>

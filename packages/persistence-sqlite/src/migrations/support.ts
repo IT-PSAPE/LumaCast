@@ -131,6 +131,8 @@ export function defaultCueName(kind: CueKind): string {
     case 'layer.clear': return 'Clear layer';
     case 'layer.clearAll': return 'Clear all layers';
     case 'flow.lifecycle': return 'Lifecycle control';
+    // Kinds added since then never pass through this old migration.
+    default: return kind;
   }
 }
 

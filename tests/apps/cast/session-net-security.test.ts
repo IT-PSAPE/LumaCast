@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_PROTOCOL_VERSION } from '@lumacast/protocol';
 import { decodeBeaconDatagram, encodeBeacon } from '../../../apps/cast/main/session/discovery';
 import {
   createIdentity, joinCode, joinCommitment, randomToken, sign, signAllegiance, type SessionIdentity,
@@ -62,7 +63,7 @@ async function insider() {
   const client = clientFor(identity);
   const nonce = randomToken();
   const signed = await client.postForSigned(hostPeer(), '/session/join', {
-    version: 1, sessionId: ana.active.sessionId, hostId: ana.id, name, port: 1, commitment: joinCommitment(identity.publicKey, nonce, name, 1),
+    version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name, port: 1, commitment: joinCommitment(identity.publicKey, nonce, name, 1),
   });
   const offer = client.verifySigned(hostKey(), 'join-offer', signed, decodeJoinOffer);
   await client.postSigned(hostPeer(), '/session/reveal', 'join-reveal', { requestId: offer.requestId, publicKey: identity.publicKey, nonce });
@@ -161,7 +162,7 @@ describe('a member that claims to host', () => {
     cleanups.push(() => server.close());
     network.outsiders.add(server.port);
     const beacon = encodeBeacon({
-      version: 1, sessionId, epoch: 2, name: 'x', hostName: 'x', hostKey: identity.publicKey, memberCount: 9, port: server.port, ended: false,
+      version: SESSION_PROTOCOL_VERSION, sessionId, epoch: 2, name: 'x', hostName: 'x', hostKey: identity.publicKey, memberCount: 9, port: server.port, ended: false,
     }, identity);
     const timer = setInterval(() => { for (const node of [ana, ...others]) network.inject(node, beacon); }, 40);
     cleanups.push(() => clearInterval(timer));
@@ -304,7 +305,7 @@ describe('strangers', () => {
     const statuses: number[] = [];
     for (let index = 0; index < 12; index += 1) {
       statuses.push((await send({ path: '/session/join', method: 'POST' }, JSON.stringify({
-        version: 1, sessionId: ana.active.sessionId, hostId: ana.id, name: `n${index}`, port: 1, commitment: 'c',
+        version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name: `n${index}`, port: 1, commitment: 'c',
       }))).status);
     }
     expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(6);
@@ -317,7 +318,7 @@ describe('strangers', () => {
     const nonce = randomToken();
     const client = clientFor(second);
     const signed = await client.postForSigned(hostPeer(), '/session/join', {
-      version: 1, sessionId: ana.active.sessionId, hostId: ana.id, name: 'Mal', port: 1, commitment: joinCommitment(first.publicKey, nonce, 'Mal', 1),
+      version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, hostId: ana.id, name: 'Mal', port: 1, commitment: joinCommitment(first.publicKey, nonce, 'Mal', 1),
     });
     const { requestId } = client.verifySigned(hostKey(), 'join-offer', signed, decodeJoinOffer);
     const reveal = { requestId, publicKey: second.publicKey, nonce };
@@ -395,7 +396,7 @@ describe('beacons', () => {
   it('never move a session, whatever they claim', async () => {
     const mal = await insider();
     const claim = (identity: SessionIdentity) => encodeBeacon({
-      version: 1, sessionId: ana.active.sessionId, epoch: 99, name: 'Sunday', hostName: 'Ana', hostKey: identity.publicKey, memberCount: 30, port: 1, ended: false,
+      version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, epoch: 99, name: 'Sunday', hostName: 'Ana', hostKey: identity.publicKey, memberCount: 30, port: 1, ended: false,
     }, identity);
     for (const node of [ana, ben]) {
       for (const identity of [createIdentity(), mal.identity]) network.inject(node, claim(identity), '10.0.0.9');

@@ -20,7 +20,6 @@ export interface UseInputCaptureParams {
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
   setActionError: (message: string) => void;
-  closeSourceMenu: () => void;
   addToActiveScene: (source: StreamSource) => StreamSource;
   updateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;
   captureSessionGeneration: RefObject<number>;
@@ -38,7 +37,7 @@ export interface UseInputCaptureParams {
  */
 export function useInputCapture(params: UseInputCaptureParams) {
   const {
-    project, working, setWorking, setActionError, closeSourceMenu, addToActiveScene, updateSource, captureSessionGeneration,
+    project, working, setWorking, setActionError, addToActiveScene, updateSource, captureSessionGeneration,
     runtimes, attachRuntime, isVisibleInDraft, reportCameraAudioFailure, inputDeviceOptions, setInputDeviceOptions,
   } = params;
   const [inputDevicePicker, setInputDevicePicker] = useState<InputCaptureKind | null>(null);
@@ -48,7 +47,6 @@ export function useInputCapture(params: UseInputCaptureParams) {
   const openInputDevicePicker = async (kind: InputCaptureKind) => {
     if (working) return;
     setWorking(true);
-    closeSourceMenu();
     setActionError('');
     let permissionStream: MediaStream | null = null;
     try {

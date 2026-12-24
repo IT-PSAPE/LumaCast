@@ -1,6 +1,7 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type { AgentModelInfo } from '@lumacast/protocol';
 import { classifySdkError, toolCallPart } from './sdk-shared';
+import { loadAnthropic } from './sdks';
 import { ProviderError } from './types';
 import type {
   AssistantPart,
@@ -97,7 +98,7 @@ function buildAssistantParts(content: Anthropic.ContentBlock[], finishedToolCall
   return parts;
 }
 
-const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, Anthropic);
+const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, loadAnthropic());
 
 // ---------------------------------------------------------------------------
 // Adapter
@@ -109,7 +110,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   private readonly client: Anthropic;
 
   constructor(options: ProviderAdapterOptions) {
-    this.client = new Anthropic({
+    this.client = new (loadAnthropic())({
       apiKey: options.apiKey,
       baseURL: options.baseUrl ?? undefined,
       maxRetries: MAX_RETRIES,
@@ -143,7 +144,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       await this.client.models.retrieve(modelId, undefined, { signal });
       return 'valid';
     } catch (error) {
-      if (error instanceof Anthropic.NotFoundError) return 'not-found';
+      if (error instanceof loadAnthropic().NotFoundError) return 'not-found';
       return 'unknown';
     }
   }

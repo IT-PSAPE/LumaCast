@@ -79,6 +79,11 @@ export class FollowedProject implements ActiveProject {
     for (const reject of [...this.#inFlight]) reject(new Error(HOST_GONE));
   }
 
+  /** Library files the copy has named so far. One it no longer uses can still be among them. */
+  namedFiles(): string[] {
+    return [...this.#hostFiles].flatMap((source) => mediaLibraryFileName(source) ?? []);
+  }
+
   /** Resolves once every change handed over so far is in the copy. */
   async settled(): Promise<void> {
     await this.#changes;

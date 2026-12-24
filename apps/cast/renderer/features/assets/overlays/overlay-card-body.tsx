@@ -10,7 +10,9 @@ import { Thumbnail } from '../../../components/display/thumbnail';
 import { SceneFrame } from '../../../components/display/scene-frame';
 import { buildRenderScene } from '../../../rendering/build-render-scene';
 import { useOverlayEditor } from '../../../contexts/asset-editor/asset-editor-context';
+import { expectOverlays } from '../../../contexts/overlay-standby-store';
 import { useMediaProxyMap } from '../../../hooks/use-media-proxy-map';
+import { usePointerIntent } from '../../../hooks/use-pointer-intent';
 import type { SelectionModifiers } from '@lumacast/selection';
 import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
@@ -40,6 +42,7 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
   );
   const renameRef = useRef<RenameFieldHandle>(null);
   const confirm = useConfirm();
+  const pointerIntent = usePointerIntent(() => expectOverlays([overlay.id]));
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
 
   function handleActivate(event: React.MouseEvent<HTMLDivElement>) {
@@ -97,6 +100,7 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
     <>
       <div
         {...triggerHandlers}
+        {...pointerIntent}
         ref={triggerRef}
         tabIndex={-1}
         onContextMenuCapture={() => onContextMenuTarget?.(overlay.id)}

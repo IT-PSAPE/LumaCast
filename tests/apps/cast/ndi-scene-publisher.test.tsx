@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYER_VIDEO_NODE_ID, type BindingValue, type RenderScene } from '@lumacast/composition';
+import { decodeNdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { useNdiGpuScenePublisher } from '../../../apps/cast/renderer/features/playback/ndi-gpu-scene-publisher';
 import {
   claimNdiTakeCorrelation, hasPendingNdiTakeCorrelation, noteNdiTakeCorrelation, resetNdiTakeCorrelationsForTest,
@@ -63,6 +64,20 @@ describe('NDI scene publication', () => {
     expect(bridge.publish).toHaveBeenCalledTimes(3);
     unmount();
     expect(bridge.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('tells the output window which pictures to keep ready', () => {
+    const current = { ...scene(), width: 1920, height: 1080 };
+    const timed = { currentSlideText: null, nextSlideText: null, slideNotes: null, stageMessage: '', timerReadings: {} } as unknown as BindingValue;
+    const { rerender } = renderHook(({ images }: { images: string[] }) =>
+      useNdiGpuScenePublisher('audience', 'program', true, current, timed, 'entry:a', images), { initialProps: { images: ['lower.png'] } });
+    const published = () => decodeNdiGpuSceneSnapshot(bridge.publish.mock.lastCall?.[0])?.standbyImages;
+    expect(published()).toEqual(['lower.png']);
+    rerender({ images: ['title.png', 'lower.png'] });
+    expect(published()).toEqual(['title.png', 'lower.png']);
+    rerender({ images: [] });
+    expect(bridge.publish.mock.lastCall?.[0]).not.toHaveProperty('standbyImages');
+    expect(decodeNdiGpuSceneSnapshot({ ...bridge.publish.mock.lastCall?.[0], standbyImages: [1] })).toBeNull();
   });
 
   it('consumes take correlation only for an accepted frame of the current output scope', () => {

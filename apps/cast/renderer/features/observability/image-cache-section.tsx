@@ -16,6 +16,7 @@ export function ImageCacheSection() {
         <Stat label="Retained" value={formatNumber(stats.retainedCount)} />
         <Stat label="Warm T1" value={formatNumber(stats.warmTier1Count)} />
         <Stat label="Warm T2" value={formatNumber(stats.warmTier2Count)} />
+        <Stat label="Warm T3" value={formatNumber(stats.warmTier3Count)} />
         <Stat label="Warm inflight" value={formatNumber(stats.warmInFlightCount)} />
         <Stat label="Warm hits" value={formatNumber(stats.warmRetainHitCount)} />
         <Stat label="Warm wasted" value={formatNumber(stats.warmWastedCount)} />

@@ -21,7 +21,7 @@ let said: string[];
 const remote = vi.hoisted(() => ({
   getSnapshot: vi.fn(), deleteElementsBatch: vi.fn(), updateOverlay: vi.fn(), updateElement: vi.fn(), updateElementsBatch: vi.fn(),
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: remote, guarded: vi.fn() }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: remote, readProject: () => remote.getSnapshot(), guarded: vi.fn() }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ state: { workbenchMode: mode, overlayDefaults: {} } }),
 }));

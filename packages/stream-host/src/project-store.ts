@@ -1,7 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { backupBeforeRewrite, migrateDocument } from './schema-migration';
 import path from 'node:path';
-import { type StreamPlatform, createDefaultProject, flattenSourceNodes, MAX_STREAM_PROFILES, type SceneCollectionSummary, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamShortcutProfile, type StreamWorkspace } from '@lumacast/stream-model';
+import { type StreamPlatform, createDefaultProject, MAX_STREAM_PROFILES, type SceneCollectionSummary, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamShortcutProfile, type StreamWorkspace, summarizeScenes } from '@lumacast/stream-model';
 import { COLLECTION_ID_PATTERN, COLLECTION_INDEX_MIGRATIONS, MAX_COLLECTIONS, MAX_COLLECTION_INDEX_BYTES, MAX_PROFILE_INDEX_BYTES, MAX_RECOVERY_PROJECT_BYTES, PROFILE_INDEX_MIGRATIONS, PROJECT_MIGRATIONS, isRecord } from './project-validation';
 import { decodeProject } from './project-decoder';
 import { type CollectionIndex, type ProfileIndex, decodeCollectionIndex, decodeProfileDocument, assertUniqueName, assertUniqueProfileName, decodeProfileIndex, uniqueImportedCollectionName, uniqueImportedProfileName, validateCollectionName, validateProfileName } from './workspace-index';
@@ -52,10 +52,7 @@ export class ProjectStore {
         hotkeys: { ...project.hotkeys },
         sceneSwitchHotkeys: { ...project.sceneSwitchHotkeys },
         sourceVisibilityHotkeys: { ...project.sourceVisibilityHotkeys },
-        scenes: project.scenes.map((scene) => ({
-          id: scene.id, name: scene.name,
-          sources: flattenSourceNodes(scene.sources).map((source) => ({ id: source.id, name: source.name })),
-        })),
+        scenes: summarizeScenes(project.scenes, this.platform),
       });
       const previous = profileFor(current);
       if (next === undefined) {

@@ -85,7 +85,7 @@ describe('content-addressed media library', () => {
       { id: 'remote', src: 'https://example.test/a', type: 'image' },
     ];
     const repo = {
-      getSnapshot: async () => snapshot({ mediaAssets: assets }),
+      getMediaAssets: async () => assets,
       updateMediaAssetSrc: vi.fn(async (id: string, src: string) => {
         if (id === 'failed') throw new Error('database failure');
         return { upserts: { mediaAssets: id === 'changed' ? [] : [{ id, src }] } };
@@ -109,7 +109,7 @@ describe('content-addressed media library', () => {
       .resolves.toEqual({ adopted: 0, unreadable: 0, failed: 0, cancelled: true });
     expect(repo.updateMediaAssetSrc).toHaveBeenCalledTimes(3);
     const emptyProgress = vi.fn();
-    await expect(library.adoptExistingAssets({ getSnapshot: async () => snapshot({}) } as MediaLibraryAdoptionRepository, { onProgress: emptyProgress }))
+    await expect(library.adoptExistingAssets({ getMediaAssets: async () => [], updateMediaAssetSrc: vi.fn() }, { onProgress: emptyProgress }))
       .resolves.toEqual({ adopted: 0, unreadable: 0, failed: 0, cancelled: false });
     expect(emptyProgress).not.toHaveBeenCalled();
   });

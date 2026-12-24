@@ -29,7 +29,7 @@ export interface SessionProjectOptions {
   router: ProjectRouter;
   userDataPath: string;
   mediaLibrary: MediaLibraryService;
-  mediaDerivatives: Pick<MediaDerivativeService, 'pause' | 'resume' | 'scheduleBatch' | 'invalidateMany'>;
+  mediaDerivatives: Pick<MediaDerivativeService, 'pause' | 'resume' | 'scheduleBatch' | 'unfinished' | 'invalidateMany'>;
   adoption: Pick<MediaAdoption, 'start' | 'finish' | 'stop'>;
   network: SessionNetworkPort;
   /** Opens a session copy. `onFatal` means its database stopped answering. */
@@ -154,7 +154,7 @@ export class SessionProject implements SessionProjectPort {
       const checked = checkSnapshot(snapshot);
       if (this.#followed && this.#copy?.sessionId === sessionId) await this.#followed.replace(position, checked);
       else await this.#openNewCopy(sessionId, position, checked);
-      this.#options.mediaDerivatives.scheduleBatch(checked.mediaAssets.map((asset) => asset.id));
+      this.#options.mediaDerivatives.scheduleBatch(await this.#options.mediaDerivatives.unfinished(checked.mediaAssets));
     });
   }
 
@@ -238,11 +238,21 @@ export class SessionProject implements SessionProjectPort {
 
   // ─── Media ──────────────────────────────────────────────────────────
 
+  /**
+   * Asked after every edit and take in the session, so it first looks at the files the copy is known to
+   * have named. Reading a large project takes long enough to hold up the next edit, and is only needed
+   * when one of those is not here: the project may have stopped using it, and what is live goes first.
+   */
   async missingMedia(live: SessionLiveState | null): Promise<string[]> {
+    const named = this.#followed?.namedFiles() ?? (this.#copy?.isRecord ? this.#copy.files : null);
+    if (named && (await this.#notHere(named)).length === 0) return [];
     const snapshot = await this.#options.router.base.getSnapshot();
-    const ordered = new Set([...(live ? liveFiles(snapshot, live) : []), ...libraryFilesIn('restoreFromSnapshot', snapshot)]);
+    return this.#notHere(new Set([...(live ? liveFiles(snapshot, live) : []), ...libraryFilesIn('restoreFromSnapshot', snapshot)]));
+  }
+
+  async #notHere(fileNames: Iterable<string>): Promise<string[]> {
     const missing: string[] = [];
-    for (const fileName of ordered) {
+    for (const fileName of fileNames) {
       if (!(await this.libraryFile(fileName))) missing.push(fileName);
     }
     return missing;
@@ -357,7 +367,7 @@ export class SessionProject implements SessionProjectPort {
     try {
       const snapshot = await copy.database.getSnapshot();
       copy.files = new Set(libraryFilesIn('restoreFromSnapshot', snapshot));
-      const ownIds = new Set((await router.library.getSnapshot()).mediaAssets.map((asset) => asset.id));
+      const ownIds = new Set((await router.library.getMediaAssets()).map((asset) => asset.id));
       mediaDerivatives.invalidateMany(snapshot.mediaAssets.map((asset) => asset.id).filter((id) => !ownIds.has(id)));
     } catch (error) {
       console.error('[Session] The session copy could not be read while closing:', error);
@@ -391,7 +401,7 @@ export class SessionProject implements SessionProjectPort {
     this.#options.mediaDerivatives.scheduleBatch(scheduleIds);
   }
 
-  /** One look at the project covers every file that arrived while the last one was running. */
+  /** One look at the media list covers every file that arrived while the last one was running. */
   async #scheduleArrivals(): Promise<void> {
     if (this.#scheduling) return;
     this.#scheduling = true;
@@ -399,8 +409,8 @@ export class SessionProject implements SessionProjectPort {
       while (this.#arrived.size > 0) {
         const sources = new Set([...this.#arrived].map(buildMediaLibraryReference));
         this.#arrived.clear();
-        const { mediaAssets } = await this.#options.router.base.getSnapshot();
-        const ids: Id[] = mediaAssets.filter((asset) => sources.has(asset.src)).map((asset) => asset.id);
+        const assets = await this.#options.router.base.getMediaAssets();
+        const ids: Id[] = assets.filter((asset) => sources.has(asset.src)).map((asset) => asset.id);
         this.#options.mediaDerivatives.scheduleBatch(ids);
       }
     } catch (error) {

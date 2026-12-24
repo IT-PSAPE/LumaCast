@@ -3,7 +3,7 @@ import { Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Imag
 import { Button, ContextMenu, DropdownMenu, EmptyState, Field, Label, ListRow, Modal, ScrollArea, Select, TextField, Tile, Heading, ArrowsOutCardinal, DotsThree, Plus, TextT, X } from '@lumacast/ui';
 import { mediaAssetUrl, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
-import { filterReusableSources, type AddSourceMenuActions, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
+import { filterReusableSources, isSourceOfType, type AddSourceMenuActions, type AddSourceType, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
 import { getSourceRuntimeId } from '../source/source-runtime';
 import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
 import { SceneThumbnail } from './scene-thumbnail';
@@ -76,9 +76,15 @@ function sourceTypeName(source: StreamSource): string {
   return source.kind;
 }
 
-function SourceCreateButton({ icon, label, onSelect, thumbnail }: { icon: ReactNode; label: string; onSelect: () => void; thumbnail?: ReactNode }) {
+const ADD_SOURCE_TYPE_NAMES: Record<AddSourceType, string> = {
+  screen: 'Display Capture', window: 'Window Capture', audio: 'Audio Output Capture', 'application-audio': 'Application Audio Capture',
+  camera: 'Video Capture Device', microphone: 'Audio Input Capture', ndi: 'NDI Source', image: 'Image', slideshow: 'Image Slideshow',
+  presentation: 'Presentation', video: 'Media Source', 'audio-file': 'Audio File', browser: 'Browser Source',
+};
+
+function SourceCreateButton({ icon, label, onSelect, thumbnail, selected }: { icon: ReactNode; label: string; onSelect: () => void; thumbnail?: ReactNode; selected?: boolean }) {
   return (
-    <ListRow as="button" aria-label={label} title={label} onClick={onSelect}>
+    <ListRow as="button" selected={selected} aria-label={label} title={label} onClick={onSelect}>
       <ListRow.Leading>{thumbnail ?? <span aria-hidden="true">{icon}</span>}</ListRow.Leading>
       <ListRow.Content><Label.sm tone="primary">{label}</Label.sm></ListRow.Content>
     </ListRow>
@@ -333,6 +339,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<ReusableSourceCategory | 'all'>('all');
+  const [type, setType] = useState<AddSourceType | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(open);
   const skipRestoreFocusRef = useRef(false);
@@ -348,6 +355,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
     if (open) {
       setQuery('');
       setCategory('all');
+      setType(null);
     }
   }, [open]);
 
@@ -379,6 +387,11 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
     </Tile>
   );
 
+  const typeButton = (value: AddSourceType, icon: ReactNode) => (
+    <SourceCreateButton icon={icon} label={ADD_SOURCE_TYPE_NAMES[value]} selected={type === value} onSelect={() => setType(value)} />
+  );
+  const sameType = type ? (menu.reusableSources ?? []).filter(({ source }) => isSourceOfType(source, type)) : [];
+
   return (
     <>
       <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={() => onOpenChange(true)}>
@@ -387,18 +400,22 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
       <Modal open={open} onClose={closeByUser} size="lg" className="sources-add-modal" initialFocus={filterRef}>
         <Modal.Header><Modal.Title>Add Source</Modal.Title></Modal.Header>
         <Modal.Body className="sources-add-modal__body">
-          <aside className="sources-add-modal__create" aria-label="Create new source">
-            <div className="sources-add-modal__section-heading"><Heading.sm tone="primary">Create new</Heading.sm></div>
-            <ScrollArea className="sources-add-modal__create-scroll" aria-label="Create source types" viewportProps={{ tabIndex: 0 }}>
+          <aside className="sources-add-modal__create" aria-label="Source types">
+            <ScrollArea className="sources-add-modal__create-scroll" aria-label="Source types" viewportProps={{ tabIndex: 0 }}>
+              <div className="sources-add-modal__create-group">
+                <SourceCreateButton icon={<StackSimple className="size-icon-md" />} label="Existing sources" selected={type === null} onSelect={() => setType(null)} />
+              </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-capture-title">
                 <Label.sm id="sources-add-modal-capture-title" tone="muted" weight="strong" className="mb-1 ml-2">Capture</Label.sm>
-                <SourceCreateButton icon={<Monitor className="size-icon-md" />} label="Display Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('screen'))} />
-                <SourceCreateButton icon={<AppWindow className="size-icon-md" />} label="Window Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('window'))} />
-                {menu.desktopAudioMode !== 'unavailable' && <SourceCreateButton icon={<Headphones className="size-icon-md" />} label="Audio Output Capture" onSelect={() => runCreate(() => menu.desktopAudioMode === 'system-tap' ? menu.onAddSystemAudioCapture() : menu.onOpenCapturePicker('audio'))} />}
-                {menu.applicationAudioSupported && <SourceCreateButton icon={<Headphones className="size-icon-md" />} label="Application Audio Capture" onSelect={() => runCreate(menu.onOpenApplicationAudioPicker)} />}
-                <SourceCreateButton icon={<Webcam className="size-icon-md" />} label="Video Capture Device" onSelect={() => runCreate(menu.onAddCamera)} />
-                <SourceCreateButton icon={<Microphone className="size-icon-md" />} label="Audio Input Capture" onSelect={() => runCreate(menu.onAddMicrophone)} />
-                {menu.onAddNdi && <SourceCreateButton icon={<Globe className="size-icon-md" />} label="NDI Source" onSelect={() => runCreate(menu.onAddNdi!)} />}
+                {typeButton('screen', <Monitor className="size-icon-md" />)}
+                {typeButton('window', <AppWindow className="size-icon-md" />)}
+                {menu.desktopAudioMode === 'system-tap'
+                  ? <SourceCreateButton icon={<Headphones className="size-icon-md" />} label={ADD_SOURCE_TYPE_NAMES.audio} onSelect={() => runCreate(menu.onAddSystemAudioCapture)} />
+                  : menu.desktopAudioMode !== 'unavailable' && typeButton('audio', <Headphones className="size-icon-md" />)}
+                {menu.applicationAudioSupported && typeButton('application-audio', <Headphones className="size-icon-md" />)}
+                {typeButton('camera', <Webcam className="size-icon-md" />)}
+                {typeButton('microphone', <Microphone className="size-icon-md" />)}
+                {typeButton('ndi', <Globe className="size-icon-md" />)}
               </div>
               {menu.hostFeeds && menu.hostFeeds.feeds.length > 0 && <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-host-title">
                 <Label.sm id="sources-add-modal-host-title" tone="muted" weight="strong" className="mb-1 ml-2">{menu.hostFeeds.label}</Label.sm>
@@ -406,12 +423,12 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
               </div>}
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-media-title">
                 <Label.sm id="sources-add-modal-media-title" tone="muted" weight="strong" className="mb-1 ml-2">Media</Label.sm>
-                <SourceCreateButton icon={<ImageIcon className="size-icon-md" />} label="Image" onSelect={() => runCreate(() => menu.onAddMedia('image'))} />
-                <SourceCreateButton icon={<Images className="size-icon-md" />} label="Image Slideshow" onSelect={() => runCreate(menu.onAddSlideshow)} />
-                <SourceCreateButton icon={<PresentationChart className="size-icon-md" />} label="Presentation" onSelect={() => runCreate(menu.onAddPresentation)} />
-                <SourceCreateButton icon={<FileVideo className="size-icon-md" />} label="Media Source" onSelect={() => runCreate(() => menu.onAddMedia('video'))} />
-                <SourceCreateButton icon={<FileAudio className="size-icon-md" />} label="Audio File" onSelect={() => runCreate(() => menu.onAddMedia('audio'))} />
-                <SourceCreateButton icon={<Globe className="size-icon-md" />} label="Browser Source" onSelect={() => runCreate(menu.onOpenBrowserDialog)} />
+                {typeButton('image', <ImageIcon className="size-icon-md" />)}
+                {typeButton('slideshow', <Images className="size-icon-md" />)}
+                {typeButton('presentation', <PresentationChart className="size-icon-md" />)}
+                {typeButton('video', <FileVideo className="size-icon-md" />)}
+                {typeButton('audio-file', <FileAudio className="size-icon-md" />)}
+                {typeButton('browser', <Globe className="size-icon-md" />)}
               </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-graphics-title">
                 <Label.sm id="sources-add-modal-graphics-title" tone="muted" weight="strong" className="mb-1 ml-2">Graphics</Label.sm>
@@ -427,8 +444,12 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
           </aside>
           <section className="sources-add-modal__existing" aria-labelledby="sources-add-modal-existing-title">
             <div className="sources-add-modal__section-heading">
-              <Heading.sm id="sources-add-modal-existing-title" tone="primary">Existing sources</Heading.sm>
+              <Heading.sm id="sources-add-modal-existing-title" tone="primary">{type ? ADD_SOURCE_TYPE_NAMES[type] : 'Existing sources'}</Heading.sm>
             </div>
+            {type ? menu.renderPane(type, sameType.length > 0 && <section className="sources-add-modal__pane-section" aria-labelledby="sources-add-modal-same-type-title">
+              <div className="flex min-h-row-md items-center"><Label.sm id="sources-add-modal-same-type-title" tone="muted" weight="strong">Existing</Label.sm></div>
+              <div className="sources-add-modal__source-tiles">{sameType.map(sourceChoice)}</div>
+            </section>) : <>
             <div className="sources-add-modal__filters">
               <TextField
                 ref={filterRef}
@@ -458,6 +479,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
                   <EmptyState.Title>{query ? 'No matches' : 'No reusable sources'}</EmptyState.Title>
                 </EmptyState.Root>}
             </ScrollArea>
+            </>}
           </section>
         </Modal.Body>
       </Modal>

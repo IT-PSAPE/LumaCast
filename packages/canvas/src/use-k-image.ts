@@ -20,7 +20,8 @@ function isSameMedia(left: ResolvedMediaState, right: ResolvedMediaState): boole
   return true;
 }
 
-export function useKImage(src: string | null): ResolvedMediaState {
+/** With `keepsPrevious`, the picture on screen stays until the one that replaces it has loaded or failed. */
+export function useKImage(src: string | null, { keepsPrevious = false }: { keepsPrevious?: boolean } = {}): ResolvedMediaState {
   const renderEntry = src ? peekImageEntry(src) : null;
   const renderMedia = src ? resolveFromEntry(renderEntry) : { status: 'empty' } satisfies ResolvedMediaState;
   const [tracked, setTracked] = useState<TrackedImageState>(() => ({ src, media: renderMedia }));
@@ -48,9 +49,11 @@ export function useKImage(src: string | null): ResolvedMediaState {
     const { entry } = handle;
 
     function commit(media: ResolvedMediaState) {
-      setTracked((current) => (
-        current.src === src && isSameMedia(current.media, media) ? current : { src, media }
-      ));
+      setTracked((current) => {
+        if (current.src === src && isSameMedia(current.media, media)) return current;
+        if (keepsPrevious && media.status === 'loading' && current.media.status === 'loaded') return current;
+        return { src, media };
+      });
     }
 
     function handleStatusChange(status: 'loaded' | 'error') {
@@ -70,8 +73,18 @@ export function useKImage(src: string | null): ResolvedMediaState {
       entry.listeners.delete(handleStatusChange);
       handle.release();
     };
-  }, [src]);
+  }, [keepsPrevious, src]);
 
+  const shownSrc = keepsPrevious && tracked.media.status === 'loaded' ? tracked.src : null;
+  useEffect(() => {
+    if (!shownSrc) return;
+    const handle = retainImage(shownSrc);
+    return () => {
+      handle.release();
+    };
+  }, [shownSrc]);
+
+  if (keepsPrevious && src && renderMedia.status === 'loading' && tracked.media.status === 'loaded') return tracked.media;
   // Never report state belonging to a previous `src`. The effect that updates
   // `tracked` runs a render behind, and SceneNodeMedia would otherwise tag the
   // outgoing element with the incoming request key — painting one slide's

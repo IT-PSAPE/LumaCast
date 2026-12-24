@@ -405,20 +405,15 @@ function disableAudioTransport(name: NdiOutputName): void {
   activeContext?.worklet.port.postMessage({ type: 'reset-transport', name });
 }
 
-function closeUnexpectedPorts(ports: readonly MessagePort[]): void {
-  for (const port of ports) port.close();
-}
-
 function handleAudioTransportPort(event: MessageEvent<unknown>): void {
+  // Other parts of the app receive their own ports on this window, such as
+  // Stream's NDI and Zoom feeds. Closing one of those would end its picture.
+  if (!isNdiAudioTransportPortAnnouncement(event.data)) return;
   // Chromium serializes a file document's opaque message origin as "null";
   // Electron's location.origin still reports "file://" for that document.
   const serializedOrigin = window.location.protocol === 'file:' ? 'null' : window.location.origin;
-  if (event.source !== window || event.origin !== serializedOrigin) {
-    closeUnexpectedPorts(event.ports);
-    return;
-  }
-  if (!isNdiAudioTransportPortAnnouncement(event.data) || event.ports.length !== 1) {
-    closeUnexpectedPorts(event.ports);
+  if (event.source !== window || event.origin !== serializedOrigin || event.ports.length !== 1) {
+    for (const port of event.ports) port.close();
     return;
   }
   requestedTransportOutputs.delete(event.data.name);

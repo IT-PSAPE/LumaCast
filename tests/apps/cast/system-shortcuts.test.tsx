@@ -10,7 +10,7 @@ import { createStreamShortcutRelay } from '@renderer/application/stream/stream-s
 const profile: StreamShortcutProfile = {
   activeCollectionId: 'collection', activeProfileId: 'profile', hotkeys: DEFAULT_STREAM_GLOBAL_HOTKEYS,
   sceneSwitchHotkeys: { scene: 'Control+Shift+F8' }, sourceVisibilityHotkeys: {},
-  scenes: [{ id: 'scene', name: 'Intro', sources: [{ id: 'source', name: 'Title' }] }],
+  scenes: [{ id: 'scene', name: 'Intro', sources: [{ id: 'source', name: 'Title', audio: false }] }],
 };
 const register = vi.fn(async (_keys: Record<string, string>) => {});
 const capture = vi.fn(async (_active: boolean) => {});
@@ -157,7 +157,7 @@ it('releases the new output before rolling a swap back after a storage failure',
 
 it('reads only explicit bindings for imported scene and source IDs', () => {
   setStreamBindings({
-    ...profile, scenes: [{ id: 'constructor', name: 'Intro', sources: [{ id: '__proto__', name: 'Title' }] }],
+    ...profile, scenes: [{ id: 'constructor', name: 'Intro', sources: [{ id: '__proto__', name: 'Title', audio: false }] }],
   }, save);
   render(<SystemShortcuts />);
   expect((screen.getByLabelText('Switch to Intro shortcut') as HTMLInputElement).value).toBe('');

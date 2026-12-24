@@ -1,12 +1,13 @@
 // Deck-bundle manifest codecs (current and legacy versions).
 
+import { CUE_KINDS, SLIDE_TRIGGER_TYPES } from '@lumacast/automation';
 import type { ItemType, ThemeOwnerType } from '@lumacast/composition';
 import type { BundleItem, BundleItemV2, BundleManifest, BundleManifestV1, BundleManifestV2, BundleManifestV3, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistV1, BundlePlaylistV2, BundleSlide, BundleSlideV2, BundleStage, BundleTheme, BundleThemeV1, BundleThemeV2 } from './deck-bundle-manifest';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
 import { expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString } from './codecs-primitives';
 import { LYRIC_BLANK_SLIDE_MODES, THEME_OWNER_TYPES, decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } from './codecs-slides';
-import { RPC_CUE_FAILURE_POLICIES, RPC_CUE_KINDS, RPC_ON_SCOPE_EXITS, RPC_SCOPE_LEVELS, RPC_TRIGGER_BINDING_TARGET_TYPES, decodeAutomationSteps, decodeCuePayload } from './codecs-automation';
+import { RPC_CUE_FAILURE_POLICIES, RPC_ON_SCOPE_EXITS, RPC_SCOPE_LEVELS, RPC_TRIGGER_BINDING_TARGET_TYPES, decodeAutomationSteps, decodeCuePayload } from './codecs-automation';
 
 
 // ---------------------------------------------------------------------------
@@ -27,7 +28,6 @@ const OVERLAY_TYPES = ['image', 'shape', 'text', 'video'] as const;
 const BACKGROUND_SOURCES = ['theme', 'local'] as const;
 const MEDIA_ELEMENT_TYPES = ['image', 'video'] as const;
 const PLAYLIST_ROW_KINDS = ['item', 'separator'] as const;
-const SLIDE_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit'] as const;
 const MEDIA_ASSET_TYPES = ['image', 'video', 'audio'] as const;
 const EXTERNAL_TARGET_KINDS = ['overlay', 'stage', 'automation'] as const;
 
@@ -479,7 +479,7 @@ function decodeBundleCue(value: unknown, context: CodecContext): void {
   if (!isRecord(value)) fail(context, 'cue must be an object');
   rejectUnknownKeys(value, context, ['id', 'kind', 'payload', 'failurePolicy']);
   expectString(value.id, context, 'id');
-  expectEnum(value.kind, context, 'kind', RPC_CUE_KINDS);
+  expectEnum(value.kind, context, 'kind', CUE_KINDS);
   decodeCuePayload(value.payload, child(context, 'payload'));
   expectEnum(value.failurePolicy, context, 'failurePolicy', RPC_CUE_FAILURE_POLICIES);
 }

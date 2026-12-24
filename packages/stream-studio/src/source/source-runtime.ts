@@ -1,4 +1,4 @@
-import type { StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, type StreamProject, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 
 /**
  * A source bound to one runtime resource configuration. `id` is an ephemeral,
@@ -213,12 +213,23 @@ export function toRuntimeSources(sources: readonly StreamSource[], browserViewpo
   return sources.map((source) => toRuntimeSource(source, browserViewport));
 }
 
+const runtimeScenes = new WeakMap<StreamScene, { viewport: RuntimeViewport; scene: RuntimeScene }>();
+
+/** An unchanged scene keeps its runtime scene, so editing one restarts nothing that draws the others. */
+export function toRuntimeScene(scene: StreamScene, viewport: RuntimeViewport): RuntimeScene {
+  const known = runtimeScenes.get(scene);
+  if (known && known.viewport.width === viewport.width && known.viewport.height === viewport.height) return known.scene;
+  const runtimeScene = { ...scene, sources: toRuntimeSources(scene.sources, viewport) };
+  runtimeScenes.set(scene, { viewport, scene: runtimeScene });
+  return runtimeScene;
+}
+
 /** Maps every source node to its runtime ID while preserving scene references. */
 export function toRuntimeProject(project: StreamProject): RuntimeProject {
   const browserViewport = { width: project.output.baseWidth, height: project.output.baseHeight };
   return {
     ...project,
-    scenes: project.scenes.map((scene) => ({ ...scene, sources: toRuntimeSources(scene.sources, browserViewport) })),
+    scenes: project.scenes.map((scene) => toRuntimeScene(scene, browserViewport)),
   };
 }
 
@@ -236,9 +247,32 @@ function flattenVisibleSourceNodes(sources: readonly StreamSource[]): StreamSour
   return visible;
 }
 
+/** How many hidden sources are kept ready. A picture is cheap to hold; each video holds a decoder and its frames. */
+const STANDBY_LIMITS = { image: 12, video: 2 };
+
+/**
+ * Hidden images and video files of `scenes`, first scene first, that `mounted` does not hold already. Loaded, paused
+ * and silent like the sources of an inactive scene, they are on screen as soon as they are shown. Nothing else is kept
+ * ready: a camera, capture, NDI or browser source would run or stay connected unseen.
+ */
+export function hiddenStandbySources(scenes: ReadonlyArray<StreamScene | null | undefined>, mounted: readonly RuntimeSource[]): RuntimeSource[] {
+  const mountedIds = new Set(mounted.map((source) => source.id));
+  const standby = new Map<string, RuntimeSource>();
+  const room = { ...STANDBY_LIMITS };
+  for (const source of scenes.flatMap((scene) => flattenSourceNodes(scene?.sources ?? []))) {
+    const kind = source.kind === 'image' ? 'image' : source.kind === 'media' && source.mediaKind === 'video' ? 'video' : null;
+    if (!kind || !source.assetId) continue;
+    const runtimeSource = toRuntimeSource(source);
+    if (mountedIds.has(runtimeSource.id) || standby.has(runtimeSource.id) || room[kind] === 0) continue;
+    room[kind] -= 1;
+    standby.set(runtimeSource.id, runtimeSource);
+  }
+  return [...standby.values()];
+}
+
 /**
  * Flattens source graphs into one resource owner per runtime ID. Hidden source
- * nodes never retain resources; visible sources in inactive scenes stay warm.
+ * nodes retain nothing here (see `hiddenStandbySources`); visible sources in inactive scenes stay warm.
  * When visibility sets are supplied, visible configs layer in draft -> outgoing
  * -> Program order while every visible graph resource stays staged.
  */

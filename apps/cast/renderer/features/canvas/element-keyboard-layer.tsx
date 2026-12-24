@@ -173,7 +173,7 @@ export function ElementKeyboardLayer({
       && hasPrimaryModifier(event, platform)) {
       handled();
       if (!selectedIds.includes(element.id)) { selectElements([element.id]); return; }
-      if (element.type === 'text' && !element.payload.locked && element.payload.visible !== false
+      if (!element.payload.locked && element.payload.visible !== false
         && !(element.payload as { binding?: unknown }).binding) beginTextEdit(element.id);
       return;
     }

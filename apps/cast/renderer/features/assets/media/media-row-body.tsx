@@ -4,7 +4,9 @@ import { useMediaContextActions } from './use-media-context-actions';
 import { Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
+import { expectMedia, stopExpectingMedia } from '../../../contexts/expected-media-store';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { usePointerIntent } from '../../../hooks/use-pointer-intent';
 import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function MediaRowBody(props: MediaItemProps) {
@@ -15,6 +17,10 @@ export function MediaRowBody(props: MediaItemProps) {
     state: { programMode, programSingleSurface },
     actions: { setProgramSingleSurface },
   } = useWorkbench();
+
+  // Audio starts at once, so there is nothing to load ahead for it.
+  const isLoadedAhead = asset.type !== 'audio' && !props.liveLocked;
+  const pointerIntent = usePointerIntent(() => { if (isLoadedAhead) expectMedia(asset.id); }, () => stopExpectingMedia(asset.id));
 
   async function handleDelete() {
     if (props.onDeleteResource) {
@@ -51,6 +57,7 @@ export function MediaRowBody(props: MediaItemProps) {
         surfaceRef={triggerRef}
         surfaceProps={{
           ...triggerHandlers,
+          ...pointerIntent,
           'data-shortcut-id': asset.id,
           onKeyDown: (event) => {
             if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {

@@ -48,6 +48,11 @@ export function collectMediaSourcesFromOverlay(overlay: Pick<Overlay, 'backgroun
   return collectMediaSourcesFromSlide({ background: overlay.background ?? null }, overlay.elements);
 }
 
+/** The pictures an overlay draws on Program, which leaves out its background. */
+export function overlayImageSources(overlay: Pick<Overlay, 'elements'> | null | undefined): string[] {
+  return collectMediaSourcesFromSlide(null, overlay?.elements ?? []).filter(({ kind }) => kind === 'image').map(({ mediaKey }) => mediaKey);
+}
+
 export function mediaKeysOf(sources: readonly CollectedMediaSource[]): string[] {
   return sources.map((source) => source.mediaKey);
 }

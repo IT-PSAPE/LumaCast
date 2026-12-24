@@ -48,7 +48,10 @@ function setup() {
     inspectImportBundle: vi.fn(async (_bundle: unknown) => ({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [{ key: 'media:old', kind: 'media', name: 'old.png', usedIn: ['Song'], mediaType: 'image' }] }) as unknown),
     finalizeImportBundle: vi.fn(async (_bundle: unknown, _input: unknown) => ({ snapshot, pending: [] }) as unknown),
   };
-  const mediaDerivatives = { invalidateMany: vi.fn(), scheduleBatch: vi.fn() };
+  const mediaDerivatives = {
+    invalidateMany: vi.fn(), scheduleBatch: vi.fn(),
+    unfinished: vi.fn(async (assets: ReadonlyArray<{ id: string }>) => assets.map((asset) => asset.id)),
+  };
   const mediaLibrary = {
     withRepository: vi.fn(async (_repo: unknown, run: (original: typeof repo) => unknown) => run(repo)),
     adopt: vi.fn(async (src: string) => `managed:${src}`),

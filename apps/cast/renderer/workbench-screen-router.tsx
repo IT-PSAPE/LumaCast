@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useWorkbench } from './contexts/workbench-context';
 import { useKeyboardShortcuts } from './application/use-keyboard-shortcuts';
 import type { WorkbenchMode } from './types/ui';
+import { lazyAhead } from './utils/lazy-ahead';
 
 // Show screen is the most common landing surface — keep it eagerly loaded so
 // cold open lands on a visible UI without a Suspense flash.
@@ -10,24 +11,12 @@ import { ShowScreen } from './screens/show/page';
 // Editors and settings are heavyweight (Konva, big inspectors, asset editors)
 // and only ever entered from a menu/command. Code-splitting them keeps the
 // initial renderer bundle small.
-const ItemEditorScreen = lazy(() =>
-  import('./screens/item-editor/page').then((m) => ({ default: m.ItemEditorScreen })),
-);
-const OverlayEditorScreen = lazy(() =>
-  import('./screens/overlay-editor/page').then((m) => ({ default: m.OverlayEditorScreen })),
-);
-const ThemeEditorScreen = lazy(() =>
-  import('./screens/theme-editor/page').then((m) => ({ default: m.ThemeEditorScreen })),
-);
-const StageEditorScreen = lazy(() =>
-  import('./screens/stage-editor/page').then((m) => ({ default: m.StageEditorScreen })),
-);
-const AutomationEditorScreen = lazy(() =>
-  import('./screens/automation-editor/page').then((m) => ({ default: m.AutomationEditorScreen })),
-);
-const SettingsScreen = lazy(() =>
-  import('./screens/settings/page').then((m) => ({ default: m.SettingsScreen })),
-);
+const ItemEditorScreen = lazyAhead(() => import('./screens/item-editor/page').then((m) => m.ItemEditorScreen));
+const OverlayEditorScreen = lazyAhead(() => import('./screens/overlay-editor/page').then((m) => m.OverlayEditorScreen));
+const ThemeEditorScreen = lazyAhead(() => import('./screens/theme-editor/page').then((m) => m.ThemeEditorScreen));
+const StageEditorScreen = lazyAhead(() => import('./screens/stage-editor/page').then((m) => m.StageEditorScreen));
+const AutomationEditorScreen = lazyAhead(() => import('./screens/automation-editor/page').then((m) => m.AutomationEditorScreen));
+const SettingsScreen = lazyAhead(() => import('./screens/settings/page').then((m) => m.SettingsScreen));
 
 type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show' | 'stream'>;
 

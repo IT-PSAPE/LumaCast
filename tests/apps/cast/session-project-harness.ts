@@ -19,7 +19,7 @@ const IDLE_TRANSPORT: SessionTransportState = {
 
 export function liveState(fields: Partial<SessionLiveState> = {}): SessionLiveState {
   return {
-    contentSeq: 0, slide: null, contentVisible: false, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null,
+    contentSeq: 0, slide: null, contentVisible: false, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null, stageMessage: null,
     audio: { ...IDLE_TRANSPORT }, video: { ...IDLE_TRANSPORT }, timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [], ...fields,
   };
 }
@@ -92,6 +92,7 @@ export async function machine(name: string) {
   const repo = mediaLibrary.coordinateRepository(router.repository);
   const derivatives = {
     pause: vi.fn(async () => {}), resume: vi.fn(), scheduleBatch: vi.fn(), invalidateMany: vi.fn(),
+    unfinished: vi.fn(async (assets: ReadonlyArray<{ id: string }>) => assets.map((asset) => asset.id)),
   };
   const adoption = new MediaAdoption({
     mediaLibrary, mediaDerivatives: derivatives, repo, onProgress: () => {}, isWindowGone: () => false,

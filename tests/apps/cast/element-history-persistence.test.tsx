@@ -73,6 +73,10 @@ describe('persisted element history', () => {
     await act(async () => { await result.current.history.duplicateSelection(); });
     expect(result.current.elements).toHaveLength(4);
     expect(result.current.elements[3].x).toBe(58);
+    await act(async () => { await result.current.history.duplicateSelection(['a', 'b'], { x: 100, y: -5 }); });
+    expect(result.current.elements).toHaveLength(6);
+    const [a, b] = result.current.elements;
+    expect(result.current.elements.slice(4)).toMatchObject([a, b].map(({ x, y, payload }) => ({ x: x + 100, y: y - 5, payload })));
   });
 
   it('clears only synchronized draft fields, including deleted elements', () => {

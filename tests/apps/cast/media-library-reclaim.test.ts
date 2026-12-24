@@ -46,6 +46,7 @@ describe('media library reclamation', () => {
     const finishCommit = deferred();
     let currentSource = source;
     const original = {
+      getMediaAssets: vi.fn(async () => snapshotWithSource(currentSource).mediaAssets),
       getSnapshot: vi.fn(async () => snapshotWithSource(currentSource)),
       updateMediaAssetSrc: vi.fn(async (_id: string, src: string) => {
         committing.resolve();
@@ -62,7 +63,7 @@ describe('media library reclamation', () => {
     const snapshotsBeforeCommit = original.getSnapshot.mock.calls.length;
     finishCommit.resolve();
     const [adopted, reclaimed] = await Promise.all([adoption, reclaim]);
-    expect(snapshotsBeforeCommit).toBe(1);
+    expect(snapshotsBeforeCommit).toBe(0);
     expect(adopted.adopted).toBe(1);
     expect(reclaimed).toMatchObject({ removedFiles: 0, keptFiles: 1 });
     const fileName = `${createHash('sha256').update('media bytes').digest('hex')}.png`;

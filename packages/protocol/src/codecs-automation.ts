@@ -1,6 +1,6 @@
 // Cue payload, automation, trigger binding and playback schedule codecs.
 
-import { MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, isClockTime, mediaSyncScheduleId } from '@lumacast/automation';
+import { CUE_KINDS, MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, STREAM_OUTPUTS, TRIGGER_TYPES, isClockTime, mediaSyncScheduleId, triggerProblem } from '@lumacast/automation';
 import type { AutomationStep, CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule, TimeCondition } from '@lumacast/automation';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
@@ -16,47 +16,35 @@ import { decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNu
 
 const CUE_CLEAR_LAYERS: readonly CueClearLayer[] = ['media', 'video', 'content', 'overlay'];
 const LIFECYCLE_ACTIONS: readonly LifecycleAction[] = ['cancel', 'revert'];
-const CUE_PAYLOAD_HEAD_KEYS = ['overlayId', 'assetId', 'stageId', 'layer', 'action'] as const;
+const CUE_PAYLOAD_HEAD_KEYS = ['overlayId', 'assetId', 'stageId', 'layer', 'action', 'slideId', 'timerId', 'output', 'sourceId', 'sceneId'] as const;
+/** What may, and must, come with a head key. */
+const CUE_PAYLOAD_COMPANIONS: Partial<Record<(typeof CUE_PAYLOAD_HEAD_KEYS)[number], readonly string[]>> = {
+  action: ['target'],
+  sceneId: ['name'],
+  sourceId: ['sceneId', 'name', 'sceneName'],
+};
 
 export function decodeCuePayload(value: unknown, context: CodecContext): CuePayload {
   if (!isRecord(value)) fail(context, 'cue payload must be an object');
 
   const keys = Object.keys(value);
-  for (const key of keys) {
-    if (key !== 'target' && !(CUE_PAYLOAD_HEAD_KEYS as readonly string[]).includes(key)) {
-      fail(child(context, key), 'unknown cue payload key');
-    }
-  }
-
-  const heads = CUE_PAYLOAD_HEAD_KEYS.filter((key) => key in value);
+  // A source sits in a scene, and names both.
+  const heads = CUE_PAYLOAD_HEAD_KEYS.filter((key) => key in value && !(key === 'sceneId' && 'sourceId' in value));
   if (heads.length > 1) {
     fail(context, `must have exactly one payload discriminator, got [${heads.join(', ')}]`);
   }
-
-  if (heads.length === 0) {
-    if (keys.length === 0) return promoteValidated<CuePayload>(value);
-    fail(context, `unexpected cue payload keys [${keys.join(', ')}]`);
-  }
-
   const head = heads[0];
-  switch (head) {
-    case 'overlayId':
-      expectString(value.overlayId, context, 'overlayId');
-      break;
-    case 'assetId':
-      expectString(value.assetId, context, 'assetId');
-      break;
-    case 'stageId':
-      expectString(value.stageId, context, 'stageId');
-      break;
-    case 'layer':
-      expectEnum(value.layer, context, 'layer', CUE_CLEAR_LAYERS);
-      break;
-    case 'action':
-      expectEnum(value.action, context, 'action', LIFECYCLE_ACTIONS);
-      expectString(value.target, context, 'target');
-      break;
+  const companions = (head && CUE_PAYLOAD_COMPANIONS[head]) ?? [];
+  for (const key of keys) {
+    if (key !== head && !companions.includes(key)) fail(child(context, key), 'unknown cue payload key');
   }
+  if (!head) return promoteValidated<CuePayload>(value);
+
+  if (head === 'layer') expectEnum(value.layer, context, 'layer', CUE_CLEAR_LAYERS);
+  else if (head === 'action') expectEnum(value.action, context, 'action', LIFECYCLE_ACTIONS);
+  else if (head === 'output') expectEnum(value.output, context, 'output', STREAM_OUTPUTS);
+  else expectString(value[head], context, head);
+  for (const key of companions) expectString(value[key], context, key);
   return promoteValidated<CuePayload>(value);
 }
 
@@ -69,35 +57,19 @@ export function decodeCuePayloadJson(json: string, context: CodecContext): CuePa
 // decodeCuePayload above rather than re-validating the discriminated union.
 // ---------------------------------------------------------------------------
 
-export const RPC_CUE_KINDS = [
-  'overlay.activate',
-  'overlay.clear',
-  'overlay.clearAll',
-  'mediaLayer.set',
-  'video.arm',
-  'video.clear',
-  'audio.arm',
-  'audio.clear',
-  'stage.set',
-  'stage.clear',
-  'layer.clear',
-  'layer.clearAll',
-  'flow.lifecycle',
-] as const;
 export const RPC_CUE_FAILURE_POLICIES = ['continue', 'abort'] as const;
 export const RPC_SCOPE_LEVELS = ['global', 'item', 'slide'] as const;
 export const RPC_ON_SCOPE_EXITS = ['cancel', 'revert', 'none'] as const;
-const RPC_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const;
 export const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'automation'] as const;
 
 export const decodeCueCreateInput: Decoder<CueCreateInput> = d.object({
-  required: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload },
+  required: { kind: d.enumOf(CUE_KINDS), payload: decodeCuePayload },
   optional: { failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
 });
 
 export const decodeCueUpdateInput: Decoder<CueUpdateInput> = d.object({
   required: { id: d.string },
-  optional: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload, failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
+  optional: { kind: d.enumOf(CUE_KINDS), payload: decodeCuePayload, failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
 });
 
 // ---------------------------------------------------------------------------
@@ -278,13 +250,9 @@ export const decodeAutomationUpdateInput: Decoder<AutomationUpdateInput> = d.obj
   },
 });
 
-/**
- * `config` is intentionally free-form (`Record<string, unknown>` in the
- * domain type) — only its own type (an object) is checked, not its keys.
- */
-export const decodeTriggerBindingCreateInput: Decoder<TriggerBindingCreateInput> = d.object({
+const decodeTriggerBindingShape: Decoder<TriggerBindingCreateInput> = d.object({
   required: {
-    triggerType: d.enumOf(RPC_TRIGGER_TYPES),
+    triggerType: d.enumOf(TRIGGER_TYPES),
     // The wire format has always allowed omitting `sourceId` (it means "any source").
     sourceId: d.defaulted(d.nullable(d.string), null),
     targetType: d.enumOf(RPC_TRIGGER_BINDING_TARGET_TYPES),
@@ -292,6 +260,14 @@ export const decodeTriggerBindingCreateInput: Decoder<TriggerBindingCreateInput>
   },
   optional: { config: d.record, enabled: d.boolean },
 });
+
+/** A new trigger has to say enough to fire. Stored ones are only checked for shape, so an older file always opens. */
+export const decodeTriggerBindingCreateInput: Decoder<TriggerBindingCreateInput> = (value, context) => {
+  const input = decodeTriggerBindingShape(value, context);
+  const problem = triggerProblem(input.triggerType, input.sourceId, input.config ?? {});
+  if (problem) fail(context, problem);
+  return input;
+};
 
 // ---------------------------------------------------------------------------
 // Playback schedules (slide-timing / media sync automation records).

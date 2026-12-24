@@ -2,8 +2,8 @@ import { NDI_MAX_SEND_IN_FLIGHT } from '@lumacast/stream-model';
 import type { VideoSize } from '../canvas/output-scaling';
 import { createNdiFrameWriter, type NdiFrameResult } from './ndi-frame-writer';
 import type { NdiVideoWorkerRequest } from './ndi-video-worker';
+import { startNdiWorker } from './ndi-worker-start';
 
-const WORKER_START_TIMEOUT_MS = 3_000;
 const STALL_TIMEOUT_MS = 3_000;
 
 export interface NdiVideoSender {
@@ -14,7 +14,8 @@ export interface NdiVideoSender {
 
 /** Reading 1080p pixels back takes half a 60 fps frame, so keep it off the thread that composes Program. */
 export async function createNdiVideoSender(port: MessagePort, size: VideoSize, onError: (error: Error) => void): Promise<NdiVideoSender> {
-  const worker = await startWorker();
+  const worker = typeof VideoFrame === 'function' && typeof OffscreenCanvas === 'function'
+    ? await startNdiWorker(() => new Worker(new URL('./ndi-video-worker.ts', import.meta.url), { type: 'module' })) : null;
   let closed = false;
   let inFlight = 0;
   let lastResultAt = 0;
@@ -51,24 +52,4 @@ export async function createNdiVideoSender(port: MessagePort, size: VideoSize, o
       return true;
     },
   };
-}
-
-/** Some Chromium environments cannot start a file-based worker. */
-async function startWorker(): Promise<Worker | null> {
-  if (typeof Worker !== 'function' || typeof VideoFrame !== 'function' || typeof OffscreenCanvas !== 'function') return null;
-  let worker: Worker | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const started = new Worker(new URL('./ndi-video-worker.ts', import.meta.url), { type: 'module' });
-    worker = started;
-    await new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('The NDI worker did not start.')), WORKER_START_TIMEOUT_MS);
-      started.onmessage = () => resolve();
-      started.onerror = (event) => { event.preventDefault(); reject(new Error(event.message)); };
-    });
-    return started;
-  } catch {
-    worker?.terminate();
-    return null;
-  } finally { clearTimeout(timer); }
 }

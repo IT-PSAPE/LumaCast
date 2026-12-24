@@ -1,4 +1,7 @@
-import { captureAudioModeForSource, type StreamPlatform, type StreamSource } from '@lumacast/stream-model';
+import { captureAudioModeForSource } from './capture-audio';
+import type { StreamScene, StreamSceneSummary, StreamSource } from './desktop-api';
+import type { StreamPlatform } from './platform-capabilities';
+import { flattenSourceNodes } from './source-tree';
 
 /** Whether a source can carry audio into the mix: the sources Advanced Audio Properties lists. */
 export function captureAudioEnabledForMixer(source: StreamSource, platform: StreamPlatform): boolean {
@@ -11,4 +14,10 @@ export function captureAudioEnabledForMixer(source: StreamSource, platform: Stre
     || (source.kind === 'ndi' && source.captureAudioEnabled !== false)
     || (source.kind === 'host-feed' && source.captureAudioEnabled === true)
     || (source.kind === 'browser' && source.browserAudioEnabled === true);
+}
+
+export function summarizeScenes(scenes: readonly StreamScene[], platform: StreamPlatform): StreamSceneSummary[] {
+  return scenes.map(({ id, name, sources }) => ({
+    id, name, sources: flattenSourceNodes(sources).map((source) => ({ id: source.id, name: source.name, audio: captureAudioEnabledForMixer(source, platform) })),
+  }));
 }

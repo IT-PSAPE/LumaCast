@@ -224,7 +224,7 @@ export function useElementHistory({
     return true;
   }, [baseElements, selectedElementIds, setStatusText]);
 
-  const insertClonedElements = useCallback(async (sources: SlideElement[], offset: number) => {
+  const insertClonedElements = useCallback(async (sources: SlideElement[], offset: { x: number; y: number }) => {
     if (!hasActiveEditorSource || !activeEditorEntityId || sources.length === 0) return [] as Id[];
     pushHistorySnapshot();
     const timestamp = new Date().toISOString();
@@ -233,8 +233,8 @@ export function useElementHistory({
       id: element.id,
       slideId: activeEditorEntityId,
       type: element.type,
-      x: element.x + offset,
-      y: element.y + offset,
+      x: element.x + offset.x,
+      y: element.y + offset.y,
       width: element.width,
       height: element.height,
       rotation: element.rotation,
@@ -269,16 +269,17 @@ export function useElementHistory({
   const pasteSelection = useCallback(async () => {
     if (!hasActiveEditorSource || !activeEditorEntityId || clipboardRef.current.length === 0) return;
     pasteCountRef.current += 1;
-    const newIds = await insertClonedElements(clipboardRef.current, 24 * pasteCountRef.current);
+    const offset = 24 * pasteCountRef.current;
+    const newIds = await insertClonedElements(clipboardRef.current, { x: offset, y: offset });
     if (newIds.length === 0) return;
     selectElements([...newIds].reverse());
     setStatusText(`Pasted ${newIds.length} object(s)`);
   }, [activeEditorEntityId, hasActiveEditorSource, insertClonedElements, selectElements, setStatusText]);
 
-  const duplicateSelection = useCallback(async () => {
-    const targets = baseElements.filter((element) => selectedElementIds.includes(element.id));
+  const duplicateSelection = useCallback(async (elementIds: readonly Id[] = selectedElementIds, offset = { x: 24, y: 24 }) => {
+    const targets = baseElements.filter((element) => elementIds.includes(element.id));
     if (targets.length === 0) return;
-    const newIds = await insertClonedElements(targets, 24);
+    const newIds = await insertClonedElements(targets, offset);
     if (newIds.length === 0) return;
     selectElements([...newIds].reverse());
     setStatusText(`Duplicated ${newIds.length} object(s)`);

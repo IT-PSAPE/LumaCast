@@ -9,6 +9,7 @@ import { useLayerPlayback } from './use-layer-playback';
 import { useVideoPlayback } from './use-video-playback';
 import { useGatedAudio, useGatedLayerCommands, useGatedStage, useGatedVideo } from './gated-playback';
 import { usePlaybackLivePort } from './use-playback-live-port';
+import { useStageMessage } from './use-stage-message';
 import type {
   AudioValue, LayersValue, PlaybackCommandPort, PlaybackContextValue, PresentationLayerActionsValue,
   PresentationMediaLayerValue, PresentationOverlayLayerValue, PresentationRenderLayerValue,
@@ -61,10 +62,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 
   const [currentStageId, setCurrentStageId] = useState<Id | null>(null);
 
-  const rawStage = useMemo<StageValue>(() => ({
-    currentStageId,
-    setCurrentStageId,
-  }), [currentStageId]);
+  const stageMessage = useStageMessage();
+  const rawStage = useMemo(() => ({ currentStageId, setCurrentStageId, ...stageMessage }), [currentStageId, stageMessage]);
 
   // ── What operators use ──
 

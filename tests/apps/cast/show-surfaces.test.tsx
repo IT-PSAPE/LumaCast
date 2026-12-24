@@ -9,10 +9,11 @@ import { ProgramVideoBoundary } from '../../../apps/cast/renderer/features/playb
 import { ShowFeedOutput } from '../../../apps/cast/renderer/features/playback/show-feed';
 import { useStageScene, useLiveBindingValue, useProgramBindingValue } from '../../../apps/cast/renderer/features/playback/use-stage-scene';
 import { useOutputChannelsStore } from '../../../apps/cast/renderer/contexts/output-channels/output-channels-store';
+import type { RenderScene } from '@lumacast/composition';
 import type { OutputChannel } from '../../../apps/cast/renderer/contexts/output-channels/output-channels';
 
 const fixture = vi.hoisted(() => ({
-  program: { slide: { background: { type: 'color', color: 'black' } }, nodes: [{ id: 'slide' }, { id: 'overlay::0::text' }], width: 1920, height: 1080 },
+  program: { slide: { background: { type: 'color', color: 'black' } }, nodes: [{ id: 'slide', element: { payload: {} } }, { id: 'overlay::0::text', element: { payload: {} } }], width: 1920, height: 1080 },
   preview: { slide: {}, nodes: [], width: 1920, height: 1080 },
   stageId: null as string | null,
   stages: new Map<string, object>(),
@@ -37,8 +38,8 @@ vi.mock('@lumacast/canvas', async () => {
 });
 vi.mock('../../../apps/cast/renderer/rendering/scene-render-stage', async () => {
   const { createElement } = await import('react');
-  return { SceneRenderStage: ({ surface, fixedViewport, ndiCaptureSource }: { surface: string; fixedViewport?: object; ndiCaptureSource?: string }) =>
-    createElement('div', { 'data-testid': `scene-${surface}`, 'data-fixed': JSON.stringify(fixedViewport ?? null), 'data-source': ndiCaptureSource }) };
+  return { SceneRenderStage: ({ surface, fixedViewport }: { surface: string; fixedViewport?: object }) =>
+    createElement('div', { 'data-testid': `scene-${surface}`, 'data-fixed': JSON.stringify(fixedViewport ?? null) }) };
 });
 vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useProgramScene: () => fixture.program,
@@ -124,7 +125,8 @@ describe('show surfaces', () => {
   it('switches feed layouts and picks surfaces while controlling program audio visibility', async () => {
     render(<WorkbenchProvider><ProgramModeHeader /><SurfacesArea /><ProgramVideoBoundary><span>Playback</span></ProgramVideoBoundary><ModeControls /></WorkbenchProvider>);
     expect(await screen.findByTestId('scene-show')).toBeTruthy();
-    expect(screen.getByTestId('scene-show').getAttribute('data-source')).toBe('audience');
+    // Nothing reads the panels any more, so they paint at the size they are shown.
+    expect(screen.getByTestId('scene-show').getAttribute('data-fixed')).toBe('null');
     expect(screen.getByTestId('video-boundary').getAttribute('data-audible')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Retain video' }));
     expect(fixture.retain).toHaveBeenCalledWith(expect.any(HTMLVideoElement), { onCaptureConnected: expect.any(Function) });
@@ -134,7 +136,7 @@ describe('show surfaces', () => {
     expect(screen.getByTestId('video-boundary').getAttribute('data-audible')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Stage' }));
-    expect((await screen.findByTestId('scene-stage')).getAttribute('data-source')).toBe('stage');
+    expect((await screen.findByTestId('scene-stage')).getAttribute('data-fixed')).toBe('null');
     fixture.alpha = true;
     fireEvent.click(screen.getByRole('button', { name: 'Stage' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Preview' }));
@@ -160,7 +162,11 @@ describe('show surfaces', () => {
 
   it('projects selected stage geometry and live slide bindings, including missing stages', () => {
     const stage = { id: 'stage', width: 900, height: 500, background: { type: 'color', color: '#fff' }, elements: [] };
-    const hooks = renderHook(() => ({ scene: useStageScene(), live: useLiveBindingValue(), program: useProgramBindingValue() }));
+    const timed = { nodes: [{ element: { payload: { binding: { kind: 'timer', timerId: 'timer' } } } }] } as unknown as RenderScene;
+    const hooks = renderHook(() => {
+      const scene = useStageScene();
+      return { scene, live: useLiveBindingValue(timed), program: useProgramBindingValue(timed) };
+    });
     expect(hooks.result.current.live).toMatchObject({ currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: fixture.readings });
     expect(hooks.result.current.program).toMatchObject({ ...fixture.programBinding, timerReadings: fixture.readings });
     fixture.stageId = 'stage';

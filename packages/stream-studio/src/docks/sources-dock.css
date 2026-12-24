@@ -10,7 +10,7 @@
 
 .sources-add-modal__body {
   display: grid;
-  grid-template-columns: var(--spacing-width-xs) minmax(0, 1fr);
+  grid-template-columns: fit-content(var(--spacing-width-sm)) minmax(0, 1fr);
   grid-template-areas: "create existing";
   min-height: 0;
   flex: 1;
@@ -53,6 +53,9 @@
 .sources-add-modal__create-scroll {
   min-height: 0;
   flex: 1;
+}
+
+.sources-add-modal__source-scroll {
   border-top: var(--stroke-hairline) solid var(--border-color-primary);
 }
 
@@ -71,6 +74,23 @@
   align-content: start;
   gap: var(--space-1);
   padding: var(--space-3);
+}
+
+.sources-add-modal__pane-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.sources-add-modal__pane-section + .sources-add-modal__pane-section {
+  border-top: var(--stroke-hairline) solid var(--border-color-primary);
+}
+
+.sources-add-modal__source-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--spacing-width-xs), 1fr));
+  gap: var(--space-1);
 }
 
 .sources-add-modal__preview {

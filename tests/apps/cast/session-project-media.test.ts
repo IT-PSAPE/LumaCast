@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { EPOCH, elementInput, liveState, machine, pngBytes, sha256 } from './session-project-harness';
+import { EPOCH, elementInput, join, liveState, machine, pngBytes, sha256 } from './session-project-harness';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => '/virtual/cast-test' },
@@ -134,4 +134,34 @@ it('asks for what is on screen first, then what is armed, then the rest', async 
   expect(new Set(missing.slice(0, 2))).toEqual(new Set([file('element'), file('shown')]));
   expect(missing.slice(2)).toEqual([file('playing'), file('armed'), file('unused')]);
   expect(await host.project.missingMedia(null)).toHaveLength(5);
+});
+
+it('looks for missing files without reading the project again until one it names is not here', async () => {
+  const [host, client] = [await machine('host'), await machine('client')];
+  const { CastRepository } = await import('@lumacast/persistence-sqlite');
+  const here = host.libraryFile(pngBytes('here'));
+  client.libraryFile(pngBytes('here'));
+  await host.library.createMediaAsset({ name: 'here', type: 'image', src: here.src });
+  const session = await join(host, client);
+  const reads = vi.spyOn(CastRepository.prototype, 'getSnapshot');
+  await expect(client.project.missingMedia(liveState())).resolves.toEqual([]);
+  await host.repo.createPlaylist('Sunday');
+  await session.settle();
+  await expect(client.project.missingMedia(liveState())).resolves.toEqual([]);
+  expect(reads).not.toHaveBeenCalled();
+
+  const added = host.libraryFile(pngBytes('added'));
+  const asset = (await host.repo.createMediaAsset({ name: 'added', type: 'image', src: added.src })).upserts.mediaAssets![0]!;
+  await session.settle();
+  await expect(client.project.missingMedia(null)).resolves.toEqual([added.fileName]);
+  // Nobody has it, and then nobody needs it.
+  await host.repo.deleteMediaAsset(asset.id);
+  await session.settle();
+  await expect(client.project.missingMedia(null)).resolves.toEqual([]);
+
+  await client.project.promote(EPOCH + 1);
+  client.libraryFile(pngBytes('added'));
+  reads.mockClear();
+  await expect(client.project.missingMedia(null)).resolves.toEqual([]);
+  expect(reads).not.toHaveBeenCalled();
 });

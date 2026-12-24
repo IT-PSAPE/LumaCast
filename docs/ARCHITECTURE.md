@@ -109,6 +109,18 @@ main refuses calls from a window that has not yet confirmed the switch, and the
 renderer drops edits it was still holding. When two operators edit the same
 element, each save writes only the fields that operator changed.
 
+## Automations
+
+`AutomationTriggers` watches the clock, timers, overlays, Stream and the page on
+screen, and slides and media announce themselves. All of them send one window
+event, which `AutomationProvider` turns into runs. Triggers are watched on every
+copy of a session, but only the host acts on them.
+
+Cues reach Stream through `apps/cast/renderer/contexts/stream-control.ts`. It
+loads the studio when needed and sends the same commands another operator in a
+session would (`packages/stream-studio/src/remote`). `StudioControl` runs them
+and reports what is live.
+
 ## YouTube sign-in
 
 Cast uses a system browser, loopback callback and PKCE. The current Google
@@ -127,9 +139,12 @@ encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
 Show display windows copy completed Konva paints. A Show feed routed
 into Stream captures new paints and refreshes still images once a second
 for late subscribers. Stream Program and Preview share completed frames
-with their displays. A single unmodified full-frame live source can go
-directly to a muted display player at or below the configured rate.
-Transitions, overlays and transforms always use the composition.
+with their displays. A single unmodified full-frame live source, NDI
+included, goes directly to a muted display player at up to 60 fps.
+Transitions, overlays and transforms always use the composition. While a
+display shows Program, Program and its screen captures run at 60 fps or
+the configured rate, whichever is higher. Recordings and streams still
+take the configured rate from it.
 
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep only the newest live frame. Generated
@@ -141,9 +156,29 @@ Show NDI uses its own sender clocks and GPU frame leases.
 Stream NDI frames travel on a port between the renderer and the NDI utility
 process. Main only opens and closes sessions. The utility process drains each
 receiver continuously, forwards audio in order and holds only the newest
-picture while two are unacknowledged. A worker reads Program back for NDI
-output, with inline readback as a fallback and at most three pictures in
-flight.
+picture while two are unacknowledged. Pictures stay in the 4:2:2 form NDI
+decodes to, except those with alpha, which arrive as BGRA. A worker
+receives them and writes them to the source's track, so the interface
+thread handles only audio and signal state. For NDI output, another worker
+reads Program back each time it finishes a picture the output needs, with
+at most three in flight. Both fall back to running inline.
+
+## Loading ahead
+
+`MediaResidencyBoundary` loads what the next slide needs, then what an operator
+may show next: the media the pointer rests on in the bin, or else what the next
+slide's automation puts on, and the overlays shown or pointed at lately. Those
+standby pictures share one budget inside the image cache and always give way
+to a slide's own. NDI output windows have their own cache, so each scene they
+receive lists the same pictures. Stream keeps a few hidden images and videos
+of its current scenes loaded; live sources still open when shown.
+
+An overlay whose picture is not ready waits for it, up to `MAX_OVERLAY_WAIT_MS`.
+Until then its `startedAt` lies in the future and nothing of it shows. Only the
+host of a session decides when it starts; guests follow the shared time.
+
+Most pages and dialogs outside the first screen load through `lazyAhead`, which
+fetches them once the project is open.
 
 ## Keyboard shortcuts
 

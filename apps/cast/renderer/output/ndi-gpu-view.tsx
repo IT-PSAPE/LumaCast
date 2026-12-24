@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool } from '@lumacast/canvas';
+import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool, useImageStandby } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
 import { SceneVideoPlayback } from '../rendering/scene-video-playback';
 
 declare global { interface Window { ndiGpuApi?: NdiGpuOutputApi } }
+
+const NO_IMAGES: readonly string[] = [];
 
 type LayerVideo = NonNullable<NdiGpuSceneSnapshot['layerVideo']>;
 
@@ -34,6 +36,7 @@ export function NdiGpuView() {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+  useImageStandby(snapshot?.standbyImages ?? NO_IMAGES);
   const video = snapshot?.layerVideo;
   const videoRef = useRef(video);
   useEffect(() => {

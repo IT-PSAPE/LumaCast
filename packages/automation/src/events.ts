@@ -18,4 +18,6 @@ export interface AutomationLiveSlideEventDetail {
 export interface AutomationTriggerEventDetail {
   triggerType: TriggerType;
   sourceId: Id | null;
+  /** Set when a trigger has settings of its own: whoever checked them says which binding they belong to. */
+  bindingId?: Id;
 }

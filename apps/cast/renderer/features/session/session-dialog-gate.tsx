@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useSessionDialog } from '../../contexts/session-dialog-context';
+import { lazyAhead } from '../../utils/lazy-ahead';
 
-const LazySessionDialog = lazy(() => import('./session-dialog').then((module) => ({ default: module.SessionDialog })));
+const LazySessionDialog = lazyAhead(() => import('./session-dialog').then((module) => module.SessionDialog));
 
-/** Loads the dialog the first time it opens. */
+/** Mounts the dialog only while it is open. */
 export function SessionDialogGate() {
   const { isOpen } = useSessionDialog();
   return isOpen ? <Suspense fallback={null}><LazySessionDialog /></Suspense> : null;

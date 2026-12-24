@@ -232,7 +232,7 @@ describe('Cast media content validation', () => {
     const handlers = createProjectHandlers({
       repo,
       mediaLibrary: { adopt, withRepository: async <T, R>(original: T, operation: (value: T) => Promise<R>) => operation(original) },
-      mediaDerivatives: { scheduleBatch: vi.fn() },
+      mediaDerivatives: { scheduleBatch: vi.fn(), unfinished: vi.fn(async () => []) },
       pathGrants: { assertGranted: vi.fn() },
     } as unknown as IpcContext);
     const finalize = (connections: Array<{ key: string; replacementPath: string }>) =>

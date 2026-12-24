@@ -169,8 +169,11 @@ constexpr int32_t kNdiFrameTypeMetadata = 3;
 constexpr int32_t kNdiFrameTypeError = 4;
 constexpr int32_t kNdiFrameTypeStatusChange = 100;
 constexpr int32_t kNdiRecvColorFormatBgrxBgra = 0;
+// What NDI decodes to: 4:2:2 without alpha, BGRA with it.
+constexpr int32_t kNdiRecvColorFormatUyvyBgra = 1;
 constexpr int32_t kNdiRecvBandwidthHighest = 100;
 constexpr uint32_t kFourCCFltp = MakeFourCC('F', 'L', 'T', 'p');
+constexpr uint32_t kFourCCUyvy = MakeFourCC('U', 'Y', 'V', 'Y');
 
 struct NdiSymbols {
   FnNdiInitialize initialize = nullptr;
@@ -405,6 +408,9 @@ struct ReceiverInstance {
   FnNdiRecvFreeAudio recvFreeAudio = nullptr;
   std::atomic<bool> closing{false};
   std::mutex captureMutex;
+  // The last picture's memory, for the next one: a fresh 1080p allocation costs a thousand page faults.
+  std::mutex spareMutex;
+  std::vector<uint8_t> spareVideo;
 };
 
 struct SenderState {
@@ -1134,11 +1140,11 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
  public:
   CreateReceiverWorker(Napi::Env env, std::string id, std::string sourceName,
                        std::string urlAddress, std::string receiverName,
-                       bool includeAudio, uint64_t shutdownGeneration)
+                       bool includeAudio, bool planar, uint64_t shutdownGeneration)
       : Napi::AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)),
         id_(std::move(id)), sourceName_(std::move(sourceName)),
         urlAddress_(std::move(urlAddress)), receiverName_(std::move(receiverName)),
-        includeAudio_(includeAudio), shutdownGeneration_(shutdownGeneration) {}
+        includeAudio_(includeAudio), planar_(planar), shutdownGeneration_(shutdownGeneration) {}
 
   Napi::Promise Promise() { return deferred_.Promise(); }
 
@@ -1162,7 +1168,7 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
       NDIlib_recv_create_v3_t settings{};
       settings.source_to_connect_to.p_ndi_name = sourceName_.c_str();
       settings.source_to_connect_to.p_url_address = urlAddress_.empty() ? nullptr : urlAddress_.c_str();
-      settings.color_format = kNdiRecvColorFormatBgrxBgra;
+      settings.color_format = planar_ ? kNdiRecvColorFormatUyvyBgra : kNdiRecvColorFormatBgrxBgra;
       settings.bandwidth = kNdiRecvBandwidthHighest;
       settings.allow_video_fields = false;
       settings.p_ndi_name = receiverName_.c_str();
@@ -1220,13 +1226,36 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
   std::string urlAddress_;
   std::string receiverName_;
   bool includeAudio_;
+  bool planar_;
   uint64_t shutdownGeneration_;
   std::shared_ptr<ReceiverInstance> receiver_;
   bool finished_ = false;
 };
 
+/** Packed 4:2:2 to a full-width Y plane, then half-width U and V planes, each tightly packed. `width` is even. */
+void UyvyToI422(const uint8_t* source, int32_t sourceStride, int32_t width, int32_t height, uint8_t* target) {
+  const size_t chromaWidth = static_cast<size_t>(width) / 2;
+  const size_t rows = static_cast<size_t>(height);
+  uint8_t* const lumaPlane = target;
+  uint8_t* const uPlane = target + static_cast<size_t>(width) * rows;
+  uint8_t* const vPlane = uPlane + chromaWidth * rows;
+  for (size_t row = 0; row < rows; ++row) {
+    const uint8_t* from = source + row * static_cast<size_t>(sourceStride);
+    uint8_t* luma = lumaPlane + row * static_cast<size_t>(width);
+    uint8_t* u = uPlane + row * chromaWidth;
+    uint8_t* v = vPlane + row * chromaWidth;
+    for (size_t x = 0; x < chromaWidth; ++x) {
+      u[x] = from[x * 4];
+      luma[x * 2] = from[x * 4 + 1];
+      v[x] = from[x * 4 + 2];
+      luma[x * 2 + 1] = from[x * 4 + 3];
+    }
+  }
+}
+
 struct CapturedFrame {
   enum class Kind { None, Video, Audio } kind = Kind::None;
+  bool planar = false;
   int32_t width = 0;
   int32_t height = 0;
   int32_t stride = 0;
@@ -1270,6 +1299,10 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
         if (pixels <= 0 || static_cast<uint64_t>(pixels) > kMaxReceivePixels) {
           throw std::runtime_error("NDI video frame exceeds the 8.3 megapixel receive limit.");
         }
+        if (video.FourCC == kFourCCUyvy) {
+          CaptureUyvy(video);
+          return;
+        }
         const int64_t rowBytes = static_cast<int64_t>(video.xres) * 4;
         if (rowBytes > INT32_MAX || video.line_stride_in_bytes < rowBytes) {
           throw std::runtime_error("NDI video frame has an invalid row stride.");
@@ -1279,7 +1312,7 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
           throw std::runtime_error("NDI video frame exceeds the 8.3 megapixel receive limit.");
         }
         if (video.FourCC != kFourCCBgra && video.FourCC != kFourCCBgrx) {
-          throw std::runtime_error("NDI source returned a video pixel format other than BGRA/BGRX.");
+          throw std::runtime_error("NDI source returned a video pixel format other than UYVY/BGRA/BGRX.");
         }
         frame_.kind = CapturedFrame::Kind::Video;
         frame_.width = video.xres;
@@ -1287,7 +1320,7 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
         frame_.stride = static_cast<int32_t>(rowBytes);
         frame_.frameRateN = video.frame_rate_N;
         frame_.frameRateD = video.frame_rate_D;
-        frame_.video.resize(static_cast<size_t>(frameBytes));
+        AllocateVideo(static_cast<size_t>(frameBytes));
         for (int32_t y = 0; y < video.yres; ++y) {
           uint8_t* destination = frame_.video.data() + static_cast<size_t>(y) * static_cast<size_t>(rowBytes);
           std::memcpy(destination,
@@ -1351,6 +1384,7 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
     Napi::Object result = Napi::Object::New(Env());
     if (frame_.kind == CapturedFrame::Kind::Video) {
       result.Set("kind", "video");
+      result.Set("format", frame_.planar ? "I422" : "BGRA");
       result.Set("width", frame_.width);
       result.Set("height", frame_.height);
       result.Set("stride", frame_.stride);
@@ -1359,6 +1393,8 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
       Napi::Uint8Array data = Napi::Uint8Array::New(Env(), frame_.video.size());
       std::memcpy(data.Data(), frame_.video.data(), frame_.video.size());
       result.Set("data", data);
+      std::lock_guard<std::mutex> guard(receiver_->spareMutex);
+      receiver_->spareVideo.swap(frame_.video);
     } else {
       result.Set("kind", "audio");
       result.Set("sampleRate", frame_.sampleRate);
@@ -1378,6 +1414,31 @@ class ReceiveFrameWorker final : public Napi::AsyncWorker {
   }
 
  private:
+  void AllocateVideo(size_t bytes) {
+    {
+      std::lock_guard<std::mutex> guard(receiver_->spareMutex);
+      frame_.video.swap(receiver_->spareVideo);
+    }
+    frame_.video.resize(bytes);
+  }
+
+  void CaptureUyvy(const NDIlib_video_frame_v2_t& video) {
+    // Every two pixels share one colour sample, so an odd last column has none.
+    const int32_t width = video.xres & ~1;
+    if (width == 0 || static_cast<int64_t>(video.line_stride_in_bytes) < static_cast<int64_t>(width) * 2) {
+      throw std::runtime_error("NDI video frame has an invalid row stride.");
+    }
+    frame_.kind = CapturedFrame::Kind::Video;
+    frame_.planar = true;
+    frame_.width = width;
+    frame_.height = video.yres;
+    frame_.stride = width;
+    frame_.frameRateN = video.frame_rate_N;
+    frame_.frameRateD = video.frame_rate_D;
+    AllocateVideo(static_cast<size_t>(width) * static_cast<size_t>(video.yres) * 2U);
+    UyvyToI422(video.p_data, video.line_stride_in_bytes, width, video.yres, frame_.video.data());
+  }
+
   void FinishOperation() {
     if (finished_) return;
     finished_ = true;
@@ -1497,6 +1558,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
   }
 
   bool includeAudio = true;
+  bool planar = false;
   std::string receiverName = "Lumacast NDI Receiver";
   if (info.Length() == 2) {
     const Napi::Object options = info[1].As<Napi::Object>();
@@ -1506,6 +1568,15 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
         return env.Undefined();
       }
       includeAudio = options.Get("includeAudio").As<Napi::Boolean>().Value();
+    }
+    if (options.Has("videoFormat")) {
+      const Napi::Value format = options.Get("videoFormat");
+      const std::string name = format.IsString() ? format.As<Napi::String>().Utf8Value() : "";
+      if (name != "BGRA" && name != "I422") {
+        Napi::TypeError::New(env, "videoFormat must be BGRA or I422").ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      planar = name == "I422";
     }
     if (options.Has("receiverName")) {
       if (!options.Get("receiverName").IsString()) {
@@ -1529,7 +1600,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
     shutdownGeneration = state.receiverShutdownGeneration;
     ++state.activeAsyncWorkers;
   }
-  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, shutdownGeneration);
+  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, planar, shutdownGeneration);
   const Napi::Promise promise = worker->Promise();
   try {
     worker->Queue();

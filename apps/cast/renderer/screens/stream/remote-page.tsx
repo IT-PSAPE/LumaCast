@@ -2,7 +2,7 @@ import { TooltipProvider } from '@lumacast/ui';
 import { RemoteStreamPage, type RemoteStreamPageProps } from '@lumacast/stream-studio';
 import '@lumacast/stream-studio/styles.css';
 import { useSessionLock, useSessionStore } from '../../contexts/session/session-store';
-import { useSessionStream } from '../../application/stream/session-stream-events';
+import { useSessionStream } from '../../contexts/session/session-stream';
 import { STREAM_LOCK_NOTICE } from '../../application/stream/stream-lock-notice';
 import { castApi } from '../../runtime/cast-gateway';
 

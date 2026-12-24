@@ -1,33 +1,25 @@
-import { CUE_KIND_LABELS, type CueKind } from '@lumacast/automation';
+import { CUE_KIND_LABELS } from '@lumacast/automation';
 import { Button, cn, DropdownMenu, Plus, type MenuEntry } from '@lumacast/ui';
 import { CueIcon } from '../../features/automation';
 import type { NewStep } from './screen-context';
-import { AnyCueIcon, DecisionIcon, ParallelIcon, WaitIcon } from './step-icon';
-import { STEP_WORDS } from './step-text';
-
-const CUE_GROUPS: CueKind[][] = [
-  ['overlay.activate', 'mediaLayer.set', 'video.arm', 'audio.arm', 'stage.set'],
-  ['overlay.clear', 'overlay.clearAll', 'video.clear', 'audio.clear', 'stage.clear', 'layer.clear', 'layer.clearAll'],
-  ['flow.lifecycle'],
-];
+import { DecisionIcon, ParallelIcon, WaitIcon } from './step-icon';
+import { CUE_GROUPS, STEP_WORDS } from './step-text';
 
 /** What can be added to a flow. Every + and every "Add step after" offers the same list. */
 export function addStepEntries(onAdd: (step: NewStep) => void): MenuEntry[] {
   return [
-    {
-      id: 'cue',
-      label: STEP_WORDS.cue,
-      icon: <AnyCueIcon />,
-      children: CUE_GROUPS.flatMap((kinds, index): MenuEntry[] => [
-        ...(index > 0 ? [{ separator: true as const }] : []),
-        ...kinds.map((cueKind) => ({
-          id: cueKind,
-          label: CUE_KIND_LABELS[cueKind],
-          icon: <CueIcon cue={{ kind: cueKind, payload: {} }} mediaAssets={[]} />,
-          onSelect: () => onAdd({ kind: 'cue', cueKind }),
-        })),
-      ]),
-    },
+    { heading: STEP_WORDS.cue },
+    ...CUE_GROUPS.map(({ label, kinds }) => ({
+      id: label,
+      label,
+      children: kinds.map((cueKind) => ({
+        id: cueKind,
+        label: CUE_KIND_LABELS[cueKind],
+        icon: <CueIcon cue={{ kind: cueKind, payload: {} }} mediaAssets={[]} />,
+        onSelect: () => onAdd({ kind: 'cue', cueKind }),
+      })),
+    })),
+    { separator: true },
     { id: 'wait', label: STEP_WORDS.wait, icon: <WaitIcon />, onSelect: () => onAdd({ kind: 'wait' }) },
     { id: 'parallel', label: STEP_WORDS.parallel, icon: <ParallelIcon />, onSelect: () => onAdd({ kind: 'parallel' }) },
     { id: 'decision', label: STEP_WORDS.decision, icon: <DecisionIcon />, onSelect: () => onAdd({ kind: 'decision' }) },

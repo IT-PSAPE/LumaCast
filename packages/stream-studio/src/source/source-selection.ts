@@ -1,4 +1,4 @@
-import { computeGroupBoundingTransform, flattenSourceNodes } from '@lumacast/stream-model';
+import { computeGroupBoundingTransform, flattenSourceNodes, transformGroupChildren } from '@lumacast/stream-model';
 import type { SourceTransform, StreamSource } from '@lumacast/stream-model';
 
 /** Source ids in the same front-to-back order shown by the Sources dock. */
@@ -115,6 +115,44 @@ export function translateSourceSelection(
   });
 
   return translateNodes(sources, true, false);
+}
+
+/** The box that carries the resize and rotate handles, and the sources that follow it. */
+export interface SourceSelectionBox {
+  sourceIds: string[];
+  /** One source keeps its own rotation. A group and several sources start upright, around everything they hold. */
+  transform: SourceTransform;
+}
+
+/** Locked, hidden and audio-only sources stay out of the box, so the rest of the selection can still be resized. */
+export function sourceSelectionBox(sources: readonly StreamSource[], selectedIds: readonly string[]): SourceSelectionBox | null {
+  const members = selectedSourceRoots(sources, selectedIds)
+    .filter((source) => isSourceTransformableInTree(sources, source.id) && canResizeSourceTree(source));
+  const [only] = members;
+  const transform = members.length === 1
+    ? { ...only!.transform, rotation: only!.kind === 'group' ? 0 : only!.transform.rotation ?? 0 }
+    : computeGroupBoundingTransform(members);
+  return transform ? { sourceIds: members.map((source) => source.id), transform } : null;
+}
+
+/** Moves, scales and turns sources along with their selection box. */
+export function transformSourceSelection(
+  sources: readonly StreamSource[],
+  sourceIds: readonly string[],
+  from: SourceTransform,
+  to: SourceTransform,
+): StreamSource[] {
+  return sources.map((source) => {
+    if (sourceIds.includes(source.id)) return transformGroupChildren([source], from, to)[0]!;
+    if (source.kind !== 'group') return source;
+    const children = transformSourceSelection(source.children ?? [], sourceIds, from, to);
+    if (children.every((child, index) => child === source.children?.[index])) return source;
+    const bounds = computeGroupBoundingTransform(children);
+    return {
+      ...source, children,
+      transform: bounds ? { ...bounds, ...(source.transform.rotation === undefined ? {} : { rotation: source.transform.rotation }) } : source.transform,
+    };
+  });
 }
 
 /** Smallest width/height, in canvas pixels, that keyboard resizing can reach. */

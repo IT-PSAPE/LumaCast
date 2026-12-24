@@ -10,6 +10,8 @@ export interface SceneHistoryOptions {
   historyLabel?: string;
   /** A unique key for one drag or held key. Adjacent edits with the same key form one action. */
   historyGroup?: string;
+  /** The edit puts back what was there before its group, so the group leaves nothing to undo. */
+  historyReverted?: boolean;
 }
 
 export function sceneEditorState(project: Pick<StreamProject, 'scenes' | 'playlists'>): SceneEditorState {
@@ -110,16 +112,16 @@ export function sceneHistoryBlockReason(current: StreamProject, next: StreamProj
 /** Ignore live fields when deciding whether an edit belongs in history. */
 export function sceneHistoryChange(previous: SceneEditorState, next: SceneEditorState): boolean {
   if (previous.scenes === next.scenes && previous.playlists === next.playlists) return false;
-  const editableScenes = (scenes: StreamScene[]) => {
-    const strip = (source: StreamSource): StreamSource => {
-      const next = { ...source };
-      for (const field of LIVE_SOURCE_FIELDS) Reflect.deleteProperty(next, field);
-      if (source.children) next.children = source.children.map(strip);
-      return next;
-    };
-    return scenes.map((scene) => ({ ...scene, sources: scene.sources.map(strip) }));
+  const strip = (source: StreamSource): StreamSource => {
+    const next = { ...source };
+    for (const field of LIVE_SOURCE_FIELDS) Reflect.deleteProperty(next, field);
+    if (source.children) next.children = source.children.map(strip);
+    return next;
   };
-  return !equal(editableScenes(previous.scenes), editableScenes(next.scenes)) || !equal(previous.playlists, next.playlists);
+  const editable = (scene: StreamScene) => ({ ...scene, sources: scene.sources.map(strip) });
+  return previous.scenes.length !== next.scenes.length
+    || previous.scenes.some((scene, index) => scene !== next.scenes[index] && !equal(editable(scene), editable(next.scenes[index]!)))
+    || !equal(previous.playlists, next.playlists);
 }
 
 export function describeSceneEdit(previous: SceneEditorState, next: SceneEditorState): string {
@@ -166,11 +168,13 @@ export class SceneHistory {
   get undoLabel(): string | null { return this.undoStack.at(-1)?.label ?? null; }
   get redoLabel(): string | null { return this.redoStack.at(-1)?.label ?? null; }
 
-  record(previous: SceneEditorState, label: string, group?: string): void {
-    if (!group || this.undoStack.at(-1)?.group !== group) {
+  record(previous: SceneEditorState, label: string, group?: string, reverted = false): void {
+    const latest = this.undoStack.at(-1);
+    if (!group || latest?.group !== group) {
       this.undoStack.push({ state: copyState(previous), label, group });
       if (this.undoStack.length > this.capacity) this.undoStack.shift();
-    }
+    } else if (reverted) this.undoStack.pop();
+    else latest.label = label;
     this.redoStack.length = 0;
   }
 

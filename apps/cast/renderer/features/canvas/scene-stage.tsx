@@ -1,15 +1,18 @@
 import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import type Konva from 'konva';
 import { Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva';
 import type { Id } from '@lumacast/kernel';
 import type { AlignTarget } from '@lumacast/composition';
 import { traverseSceneNodes } from '@lumacast/composition';
 import {
+  CropModeOverlay,
   SceneSlideBackground,
   useSceneStageEditor,
   useSceneStageViewport,
 } from '@lumacast/canvas';
 import { ContextMenu } from '@lumacast/ui';
 import { useElements } from '../../contexts/canvas/canvas-context';
+import { castApi } from '@renderer/runtime/cast-gateway';
 import { hasClipboardContent } from '../../contexts/element/use-element-history';
 import {
   pinFixedViewportStagePixelRatio,
@@ -23,13 +26,21 @@ import { InlineTextEditor } from './inline-text-editor';
 import { ElementKeyboardLayer } from './element-keyboard-layer';
 import { SceneNode } from '../../rendering/scene-node';
 import type { SceneNodeInteractions } from '../../rendering/scene-node';
-import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_GUIDE } from '@lumacast/canvas';
+import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_CROP_ANCHOR, SELECTION_GUIDE } from '@lumacast/canvas';
 
 type SceneStageProps = SceneRenderStageProps & { beginTextEditRef?: RefObject<((id: Id) => void) | null> };
 export { pinFixedViewportStagePixelRatio, publishCaptureSurface };
 
 function rotationSnaps(): number[] {
   return Array.from({ length: 24 }, (_value, index) => index * 15);
+}
+
+/** Crop handles are bars along the sides, so they are not taken for resize handles. */
+function shapeCropHandle(anchor: Konva.Rect): void {
+  const upright = anchor.hasName('middle-left') || anchor.hasName('middle-right');
+  if (!upright && !anchor.hasName('top-center') && !anchor.hasName('bottom-center')) return;
+  const [width, height] = upright ? [6, 22] : [22, 6];
+  anchor.setAttrs({ width, height, offsetX: width / 2, offsetY: height / 2 });
 }
 
 function fixedViewportEquals(
@@ -101,6 +112,7 @@ function EditableSceneStage({
       clearSelection,
       setDraftElements,
       commitElementUpdates,
+      duplicateSelection,
       setCanvasInteracting,
     },
   });
@@ -113,7 +125,10 @@ function EditableSceneStage({
   const viewport = useSceneStageViewport(scene.width, scene.height, resolvedFixedViewport);
   const snaps = useMemo(rotationSnaps, []);
   const sceneNodes = useMemo(() => traverseSceneNodes(scene.nodes), [scene.nodes]);
-  const stageWrapperStyle = viewportStyle(viewport.displayScale, viewport.viewportWidth, viewport.viewportHeight);
+  const stageWrapperStyle = {
+    ...viewportStyle(viewport.displayScale, viewport.viewportWidth, viewport.viewportHeight),
+    cursor: editor.copyOutlines.length > 0 ? 'copy' : undefined,
+  };
 
   const applyOrder = useCallback((kind: 'front' | 'forward' | 'backward' | 'back') => {
     const ids = effectiveElements.map((element) => element.id);
@@ -186,6 +201,19 @@ function EditableSceneStage({
   const canUngroup = singleSelectedElement?.type === 'group';
   const alignTarget: AlignTarget = selectedElementIds.length >= 2 ? 'selection' : 'slide';
 
+  // Handles are drawn on the canvas, so the stage shows the tip for the one under the pointer.
+  const cropKey = castApi.platform === 'darwin' ? '⌘' : 'Ctrl';
+  const canCrop = singleSelectedElement?.type === 'image' || singleSelectedElement?.type === 'video';
+  const isCropMode = editor.croppingElement !== null;
+  const handleTitle = isCropMode ? 'Drag to crop · Shift: preserve aspect · Double-click: show whole picture' : ['Drag to resize', 'Shift: preserve aspect',
+    ...(canCrop ? [`${cropKey}: crop`, `${cropKey} + double-click: reset crop`] : []), 'Alt: resize from center'].join(' · ');
+  function handleHandleHover(event: Konva.KonvaEventObject<MouseEvent>) {
+    const stage = event.target.getStage();
+    if (!stage) return;
+    const onHandle = event.type === 'mouseover' && event.target.hasName('_anchor') && !event.target.hasName('rotater');
+    stage.container().title = onHandle ? handleTitle : '';
+  }
+
   useViewportChangeEffect(onViewportChange, viewport, scene);
   useCaptureSurfaceEffect(editor.stageRef, resolvedFixedViewport, ndiCaptureSource, scene, viewport);
 
@@ -234,21 +262,47 @@ function EditableSceneStage({
                   strokeWidth={1 / viewport.sceneScale}
                 />
               ))}
+              {editor.copyOutlines.map((outline) => (
+                <Rect
+                  key={outline.id}
+                  x={outline.x}
+                  y={outline.y}
+                  width={outline.width}
+                  height={outline.height}
+                  rotation={outline.rotation}
+                  stroke={SELECTION_ACCENT}
+                  dash={[6, 4]}
+                  strokeWidth={1}
+                  strokeScaleEnabled={false}
+                  listening={false}
+                />
+              ))}
+              {/* The first layer is what a capture sends out, so the overlay stays off a captured stage. */}
+              {editor.croppingElement && !ndiCaptureSource ? (
+                <CropModeOverlay
+                  element={editor.croppingElement}
+                  nodeRefs={editor.nodeRefs}
+                  handlePanPress={editor.handlePanPress}
+                  handlePanStart={editor.handlePanStart}
+                  handlePanMove={editor.handlePanMove}
+                  handlePanEnd={editor.handlePanEnd}
+                />
+              ) : null}
               <Transformer
                 ref={editor.transformerRef}
                 onTransformStart={editor.handleNodeTransformStart}
+                onMouseOver={handleHandleHover}
+                onMouseOut={handleHandleHover}
                 visible={editor.editingTextId === null}
-                rotateEnabled
+                rotateEnabled={!isCropMode}
                 rotationSnaps={editor.shiftPressed ? snaps : []}
                 rotationSnapTolerance={5}
                 anchorSize={10}
                 borderStroke={SELECTION_ACCENT}
-                anchorStroke={SELECTION_ANCHOR_STROKE}
-                anchorFill={SELECTION_ACCENT}
-                boundBoxFunc={(oldBox, newBox) => {
-                  if (Math.abs(newBox.width) < 16 || Math.abs(newBox.height) < 16) return oldBox;
-                  return newBox;
-                }}
+                anchorStroke={isCropMode ? SELECTION_ACCENT : SELECTION_ANCHOR_STROKE}
+                anchorFill={isCropMode ? SELECTION_CROP_ANCHOR : SELECTION_ACCENT}
+                anchorStyleFunc={isCropMode ? shapeCropHandle : undefined}
+                boundBoxFunc={editor.boundTransformBox}
               />
             </Group>
           </Layer>

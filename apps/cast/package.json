@@ -1,6 +1,6 @@
 {
   "name": "@lumacast/cast",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "productName": "LumaCast",
   "private": true,
   "description": "LumaCast: the cross-platform presentation desktop app with NDI output.",
@@ -66,6 +66,7 @@
     "@office-kit/pptx": "0.28.0",
     "@office-kit/pptx-preview": "0.21.0",
     "@phosphor-icons/react": "2.1.10",
+    "@resvg/resvg-js": "2.6.2",
     "@sapphi-red/web-noise-suppressor": "^0.4.1",
     "@tanstack/react-virtual": "^3.13.24",
     "konva": "^10.2.0",

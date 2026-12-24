@@ -18,7 +18,8 @@ function copyOffset(sources: readonly StreamSource[], axis: 'x' | 'y'): number {
   return maximum > 0 ? maximum : minimum < 0 ? minimum : 0;
 }
 
-export function duplicateSource(source: StreamSource, id: string = crypto.randomUUID()): StreamSource {
+/** `offset` places the copy exactly; without one it lands beside the original. */
+export function duplicateSource(source: StreamSource, id: string = crypto.randomUUID(), offset?: { x: number; y: number }): StreamSource {
   const copy = structuredClone(source);
   const regenerateIds = (item: StreamSource, nextId: string): StreamSource => {
     const { captureResourceId: _captureResourceId, ...independentSource } = item;
@@ -31,8 +32,8 @@ export function duplicateSource(source: StreamSource, id: string = crypto.random
   const duplicated = regenerateIds(copy, id);
   // Group children use scene coordinates. Audio-only children have no canvas placement.
   const positioned = flattenSourceNodes([duplicated]).filter((item) => item === duplicated || !isAudioOnly(item));
-  const dx = copyOffset(positioned, 'x');
-  const dy = copyOffset(positioned, 'y');
+  const dx = offset?.x ?? copyOffset(positioned, 'x');
+  const dy = offset?.y ?? copyOffset(positioned, 'y');
   const moveCopy = (item: StreamSource): StreamSource => {
     const positioned = item === duplicated || !isAudioOnly(item);
     return {

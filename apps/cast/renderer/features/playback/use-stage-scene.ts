@@ -6,7 +6,7 @@ import type { BindingValue } from '@lumacast/composition';
 import type { RenderScene } from '@lumacast/composition';
 import { useStagePlayback } from '../../contexts/playback/playback-context';
 import { useProjectContent } from '../../contexts/use-project-content';
-import { useTimers } from '../../contexts/timers/timers-context';
+import { useShownTimerReadings } from '../../contexts/timers/use-shown-timer-readings';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
 import { useProgramSlideBinding } from '../../contexts/canvas/scene-contexts';
 
@@ -28,29 +28,38 @@ export function useStageScene(): RenderScene {
   }, [currentStageId, mediaProxyBySource, stagesById]);
 }
 
-export function useStageBindingValue(): BindingValue {
-  return useLiveBindingValue();
+export function useStageBindingValue(scene: RenderScene): BindingValue {
+  const live = useLiveBindingValue(scene);
+  const { message } = useStagePlayback();
+  const stageMessage = message?.text ?? '';
+  return useMemo(() => ({ ...live, stageMessage }), [live, stageMessage]);
 }
 
-/** Preview and Stage continue to follow the live, draft-projected slides. */
-export function useLiveBindingValue(): BindingValue {
+function useSceneTimerReadings(scene: RenderScene) {
+  return useShownTimerReadings(useMemo(() => scene.nodes.map((node) => node.element), [scene]));
+}
+
+/** What the text in `scene` is bound to. A stage message is for the stage only, so it is never up here. Preview and Stage continue to follow the live, draft-projected slides. */
+export function useLiveBindingValue(scene: RenderScene): BindingValue {
   const { liveSlide, liveElements, nextLiveSlide, nextLiveElements } = useSlides();
-  const { readings } = useTimers();
+  const readings = useSceneTimerReadings(scene);
 
   return useMemo(() => ({
     currentSlideText: liveSlide ? slideElementsText(liveElements) : null,
     nextSlideText: nextLiveSlide ? slideElementsText(nextLiveElements) : null,
     slideNotes: liveSlide ? liveSlide.notes : null,
+    stageMessage: '',
     timerReadings: readings,
   }), [liveElements, liveSlide, nextLiveElements, nextLiveSlide, readings]);
 }
 
-export function useProgramBindingValue(): BindingValue {
+export function useProgramBindingValue(scene: RenderScene): BindingValue {
   const slideBinding = useProgramSlideBinding();
-  const { readings } = useTimers();
+  const readings = useSceneTimerReadings(scene);
 
   return useMemo(() => ({
     ...slideBinding,
+    stageMessage: '',
     timerReadings: readings,
   }), [slideBinding, readings]);
 }

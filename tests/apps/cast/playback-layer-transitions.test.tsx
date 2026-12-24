@@ -8,6 +8,21 @@ import {
   buildOverlayPlaybackSnapshot, overlayEntriesEqual, overlayMembershipEntriesEqual,
   overlayPlaybackSnapshotsEqual, overlayRenderLayersEqual,
 } from '../../../apps/cast/renderer/contexts/playback/overlay-playback-snapshot';
+import { renderingElement } from './fixtures/rendering-scenes';
+
+const pictures = vi.hoisted(() => ({ settled: new Set<string>(), waiting: new Map<() => void, readonly string[]>() }));
+vi.mock('@lumacast/canvas', async (original) => ({
+  ...await original<object>(),
+  areImagesSettled: (sources: readonly string[]) => sources.every((src) => pictures.settled.has(src)),
+  whenImagesSettle: (sources: readonly string[], onSettled: () => void) => {
+    pictures.waiting.set(onSettled, sources);
+    return () => { pictures.waiting.delete(onSettled); };
+  },
+}));
+function settle(...sources: string[]) {
+  for (const src of sources) pictures.settled.add(src);
+  act(() => pictures.waiting.forEach((needed, onSettled) => { if (needed.every((src) => pictures.settled.has(src))) onSettled(); }));
+}
 
 const image: MediaAsset = {
   id: 'image', name: 'Backdrop', type: 'image', src: '/image', width: null, height: null,
@@ -30,6 +45,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 33));
   vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id));
+  pictures.settled.clear();
+  pictures.waiting.clear();
   status.mockClear();
   record.mockClear();
   clearOutput.mockClear();
@@ -154,6 +171,64 @@ describe('presentation layers', () => {
     expect(hook.result.current.activeOverlayPlayback).toEqual([]);
     expect(hook.result.current.overlayLayer.activeOverlayIds).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('an overlay whose picture is not ready', () => {
+  const lowerThird: Overlay = {
+    ...overlay, id: 'lower', name: 'Lower third', elements: [renderingElement('picture', 'image', { src: '/lower' })],
+  };
+  const withPicture = new Map([...overlays, [lowerThird.id, lowerThird]]);
+  const open = () => {
+    const hook = renderLayers();
+    hook.rerender({ mediaById: media, overlaysById: withPicture, output: null, version: 0 });
+    return hook;
+  };
+  const shown = (hook: ReturnType<typeof open>) => (
+    hook.result.current.activeOverlayPlayback.map(({ overlayId, state, opacityMultiplier }) => [overlayId, state, opacityMultiplier])
+  );
+
+  it('waits for it out of sight, keeps the previous overlay up, then plays its whole animation and full time', () => {
+    const hook = open();
+    act(() => hook.result.current.overlayLayer.activateOverlay('other'));
+    act(() => hook.result.current.overlayLayer.activateOverlay('lower'));
+    act(() => vi.advanceTimersByTime(700));
+    expect(hook.result.current.overlayLayer.activeOverlayIds).toEqual(['other', 'lower']);
+    expect(shown(hook)).toEqual([['other', 'live', 1], ['lower', 'entering', 0]]);
+    settle('/lower');
+    // Two frames in which the picture is drawn for the first time, still out of sight.
+    advanceFrames(2);
+    expect(shown(hook)).toEqual([['lower', 'entering', 0]]);
+    expect(hook.result.current.activeOverlayPlayback[0].remainingAutoClearMs).toBe(200);
+    advanceFrames(2);
+    expect(hook.result.current.activeOverlayPlayback[0].opacityMultiplier).toBeCloseTo(0.66);
+  });
+
+  it('shows it without its picture after the longest wait', () => {
+    const hook = open();
+    act(() => hook.result.current.overlayLayer.activateOverlay('lower'));
+    act(() => vi.advanceTimersByTime(1400));
+    expect(shown(hook)).toEqual([['lower', 'entering', 0]]);
+    act(() => vi.advanceTimersByTime(100));
+    advanceFrames(4);
+    expect(shown(hook)).toEqual([['lower', 'live', 1]]);
+    settle('/lower');
+    advanceFrames(2);
+    expect(shown(hook)[0]?.[1]).not.toBe('entering');
+  });
+
+  it('is dropped when it is cleared first, and never waits for a picture that has loaded or failed', () => {
+    const hook = open();
+    act(() => hook.result.current.overlayLayer.activateOverlay('lower'));
+    act(() => hook.result.current.overlayLayer.clearOverlay('lower'));
+    expect(shown(hook)).toEqual([]);
+    settle('/lower');
+    advanceFrames(3);
+    expect(shown(hook)).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => hook.result.current.overlayLayer.activateOverlay('lower'));
+    advanceFrames(2);
+    expect(hook.result.current.activeOverlayPlayback[0].opacityMultiplier).toBeCloseTo(0.66);
   });
 });
 

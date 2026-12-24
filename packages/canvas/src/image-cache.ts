@@ -21,7 +21,8 @@ interface ImageCacheEntry {
   warmEligibleForRetainHit: boolean;
 }
 
-export type WarmImageTier = 'T1' | 'T2';
+/** How soon a picture is needed. T3 is standby: anything a slide needs takes its room. */
+export type WarmImageTier = 'T1' | 'T2' | 'T3';
 export type WarmImageStatus = 'loading' | 'loaded' | 'broken' | 'evicted';
 
 interface WarmImageRef {
@@ -31,7 +32,8 @@ interface WarmImageRef {
 }
 
 const MAX_ENTRIES = 128;
-const MAX_ESTIMATED_BYTES = 96 * 1024 * 1024;
+/** Decoded pictures kept that nothing draws. Those on screen come on top. */
+export const IMAGE_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 
 const cache = new Map<string, ImageCacheEntry>();
 const statsListeners = new Set<() => void>();
@@ -51,6 +53,7 @@ interface ImageCacheStats {
   evictableEstimatedBytes: number;
   warmTier1Count: number;
   warmTier2Count: number;
+  warmTier3Count: number;
   warmIssuedCount: number;
   warmCancelledCount: number;
   warmWastedCount: number;
@@ -69,6 +72,7 @@ const stats: ImageCacheStats = {
   evictableEstimatedBytes: 0,
   warmTier1Count: 0,
   warmTier2Count: 0,
+  warmTier3Count: 0,
   warmIssuedCount: 0,
   warmCancelledCount: 0,
   warmWastedCount: 0,
@@ -123,8 +127,7 @@ function isSoftPinned(entry: ImageCacheEntry) {
 function resolveStrongestWarmTier(entry: ImageCacheEntry): WarmImageTier | null {
   let strongest: WarmImageTier | null = null;
   for (const ref of entry.warmRefs.values()) {
-    if (ref.tier === 'T1') return 'T1';
-    strongest = 'T2';
+    if (strongest === null || ref.tier < strongest) strongest = ref.tier;
   }
   return strongest;
 }
@@ -149,8 +152,9 @@ function isWarmProtected(entry: ImageCacheEntry, nowMs: number = Date.now()) {
 function warmEvictionPriority(entry: ImageCacheEntry, nowMs: number): number {
   const strongestTier = resolveStrongestWarmTier(entry);
   if (!strongestTier) return 0;
-  if (strongestTier === 'T2') return 1;
-  return isWarmProtected(entry, nowMs) ? Number.POSITIVE_INFINITY : 2;
+  if (strongestTier === 'T3') return 1;
+  if (strongestTier === 'T2') return 2;
+  return isWarmProtected(entry, nowMs) ? Number.POSITIVE_INFINITY : 3;
 }
 
 function adjustStatusCount(status: ImageCacheEntry['status'], delta: 1 | -1) {
@@ -215,9 +219,11 @@ function reconcileWarmTracking(entry: ImageCacheEntry) {
   if (entry.trackedWarmTier !== nextWarmTier) {
     if (entry.trackedWarmTier === 'T1') stats.warmTier1Count -= 1;
     else if (entry.trackedWarmTier === 'T2') stats.warmTier2Count -= 1;
+    else if (entry.trackedWarmTier === 'T3') stats.warmTier3Count -= 1;
 
     if (nextWarmTier === 'T1') stats.warmTier1Count += 1;
     else if (nextWarmTier === 'T2') stats.warmTier2Count += 1;
+    else if (nextWarmTier === 'T3') stats.warmTier3Count += 1;
 
     entry.trackedWarmTier = nextWarmTier;
   }
@@ -442,7 +448,7 @@ function evictIfNeeded() {
       updateEvictableMembership(entry);
     }
   }
-  if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) return;
+  if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= IMAGE_CACHE_MAX_BYTES) return;
   if (stats.evictableCount === 0) return;
 
   const nowMs = Date.now();
@@ -468,7 +474,7 @@ function evictIfNeeded() {
     });
 
   for (const [, entry] of candidates) {
-    if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= MAX_ESTIMATED_BYTES) break;
+    if (stats.evictableCount <= MAX_ENTRIES && stats.evictableEstimatedBytes <= IMAGE_CACHE_MAX_BYTES) break;
     if (entry.status === 'loaded') {
       if (entry.trackedWarmTier !== null || entry.warmRefs.size > 0) {
         destroyEntry(entry, 'wasted');
@@ -610,6 +616,31 @@ export function warmImage(src: string, options: WarmImageOptions): WarmImageHand
         evictIfNeeded();
       }
     },
+  };
+}
+
+/** Whether each picture has loaded or failed, so waiting for it changes nothing. */
+export function areImagesSettled(sources: readonly string[]): boolean {
+  return sources.every((src) => {
+    const entry = cache.get(src);
+    return entry !== undefined && entry.status !== 'loading';
+  });
+}
+
+/** Loads the pictures and calls back once, when all have settled. They stay loaded until the returned function runs. */
+export function whenImagesSettle(sources: readonly string[], onSettled: () => void): () => void {
+  const handles = sources.map((src) => warmImage(src, { tier: 'T1' }));
+  let pending = true;
+  const check = () => {
+    if (!pending || handles.some((handle) => handle.getStatus() === 'loading')) return;
+    pending = false;
+    onSettled();
+  };
+  for (const handle of handles) handle.subscribe(check);
+  check();
+  return () => {
+    pending = false;
+    for (const handle of handles) handle.release();
   };
 }
 

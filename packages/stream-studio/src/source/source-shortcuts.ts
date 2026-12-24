@@ -8,6 +8,12 @@ export interface SourceShortcutActions {
   selectAllSources: () => void;
   selectCanvasSources: () => void;
   clearSourceSelection: () => void;
+  /** Selects the source next to the selected one on the canvas, or the first or last. */
+  stepCanvasSelection: (step: 'previous' | 'next' | 'first' | 'last') => void;
+  /** Set while a source's text or crop is open on the canvas. */
+  canvasEdit: unknown;
+  editSelectedSource: () => void;
+  endCanvasEdit: () => void;
   collapsedGroupIds: string[];
   canGroupSelectedSources: boolean;
   setSourceMenuOpen: Dispatch<SetStateAction<boolean>>;

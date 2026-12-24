@@ -86,3 +86,24 @@ export function resolveMediaResidencyPlan(input: MediaResidencyPredictionInput):
     entries: [...byKey.values()].sort((left, right) => left.mediaKey.localeCompare(right.mediaKey)),
   };
 }
+
+/**
+ * Media to keep ready for what may be shown next. `candidates` lists what each one needs, most likely first. Each is
+ * taken whole while it fits in the budget, and passed over when it does not. Shared media counts once.
+ */
+export function planStandbyMedia(
+  candidates: readonly (readonly string[])[],
+  bytesOf: (mediaKey: string) => number,
+  budgetBytes: number,
+): string[] {
+  const planned = new Set<string>();
+  let remainingBytes = budgetBytes;
+  for (const mediaKeys of candidates) {
+    const added = [...new Set(mediaKeys)].filter((mediaKey) => !planned.has(mediaKey));
+    const bytes = added.reduce((total, mediaKey) => total + bytesOf(mediaKey), 0);
+    if (bytes > remainingBytes) continue;
+    remainingBytes -= bytes;
+    for (const mediaKey of added) planned.add(mediaKey);
+  }
+  return [...planned];
+}

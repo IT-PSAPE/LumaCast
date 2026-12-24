@@ -4,12 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type AppSnapshot, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SNAPSHOT_TABLE_KEYS } from '@lumacast/protocol';
-import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS } from '../../../apps/cast/main/bridge-channels';
+import { PATH_GRANT_CHANNELS, PROJECT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS } from '../../../apps/cast/main/bridge-channels';
 import { disposeIpcHandlers, fetchSessionMedia, registerIpcHandlers } from '../../../apps/cast/main/ipc';
 import { WindowProjects } from '../../../apps/cast/main/session/project/window-projects';
 import { workbenchReloadHandlers } from '../../../apps/cast/main/stream/workbench-reload';
 
 const services = vi.hoisted(() => ({
+  saveThumbnails: vi.fn(),
   coordinate: vi.fn((repo: unknown) => repo),
   adopt: vi.fn(async (_repo: unknown, _options: { onProgress: (p: unknown) => void; isCancelled: () => boolean }) => {}),
   schedule: vi.fn(),
@@ -29,6 +30,8 @@ vi.mock('../../../apps/cast/main/media-derivatives', async () => ({
   MediaDerivativeService: class {
     attachToResult = services.attach;
     scheduleBatch = services.schedule;
+    unfinished = async (assets: Array<{ id: string }>) => assets.map((asset) => asset.id);
+    flush = services.saveThumbnails;
     onProgress = (callback: (p: unknown) => void) => { services.derivativeProgress = callback; return () => {}; };
   },
 }));
@@ -66,7 +69,7 @@ function setup(options: Parameters<typeof registerIpcHandlers>[3] = {}) {
   const appWindow = createIpcWindow();
   let window: typeof appWindow.window | null = appWindow.window;
   const snapshot = Object.fromEntries(SNAPSHOT_TABLE_KEYS.map((key) => [key, []])) as unknown as AppSnapshot;
-  const repo = { getSnapshot: vi.fn(async () => snapshot) };
+  const repo = { getSnapshot: vi.fn(async () => snapshot), getMediaAssets: vi.fn(async (): Promise<unknown[]> => []) };
   const ndi = {
     onFrameReleased: vi.fn(), onOutputStateChanged: vi.fn(), onDiagnosticsChanged: vi.fn(),
   };
@@ -79,7 +82,7 @@ describe('IPC registration and lifecycle', () => {
     vi.useFakeTimers();
     const progress = vi.fn();
     const { event, repo, snapshot } = setup({ onPersistenceProgress: progress });
-    expect(electronHarness.handles.size).toBe(RPC_CHANNEL_NAMES.length + 1);
+    expect(electronHarness.handles.size).toBe(RPC_CHANNEL_NAMES.length + 2);
     for (const name of RPC_CHANNEL_NAMES) expect(electronHarness.handles.has(IPC[name])).toBe(true);
     let resolveSnapshot: (value: AppSnapshot) => void = () => {};
     repo.getSnapshot.mockImplementationOnce(() => new Promise<AppSnapshot>((resolve) => { resolveSnapshot = resolve; }));
@@ -89,6 +92,7 @@ describe('IPC registration and lifecycle', () => {
     expect(progress).toHaveBeenCalledTimes(2);
     resolveSnapshot(snapshot);
     await expect(pending).resolves.toEqual(snapshot);
+    await expect(invokeIpc(PROJECT_CHANNELS.readText, event)).resolves.toBe(JSON.stringify(snapshot));
     expect(progress).toHaveBeenLastCalledWith({ operation: 'getSnapshot', phase: 'complete', completed: 1, total: 1 });
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -105,8 +109,10 @@ describe('IPC registration and lifecycle', () => {
     expect(services.startSessions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...session, userDataPath: directory }));
     await expect(invokeIpc(IPC.sessionGetState, event)).resolves.toEqual({ phase: 'active' });
     await expect(fetchSessionMedia('file', ask)).resolves.toBe(answer);
+    expect(services.saveThumbnails).not.toHaveBeenCalled();
     await disposeIpcHandlers();
     expect(dispose).toHaveBeenCalledOnce();
+    expect(services.saveThumbnails).toHaveBeenCalledOnce();
     await expect(fetchSessionMedia('file', ask)).resolves.toBeNull();
   });
 
@@ -141,13 +147,15 @@ describe('IPC registration and lifecycle', () => {
       expect(options.isCancelled()).toBe(false);
       options.onProgress({ completed: 2 });
     });
-    const { event, sender, repo, snapshot } = setup({ getLatestPersistenceProgress: () => latest });
-    repo.getSnapshot.mockResolvedValueOnce({ ...snapshot, mediaAssets: [{ id: 'asset' }] } as never);
+    const { event, sender, repo } = setup({ getLatestPersistenceProgress: () => latest });
+    repo.getMediaAssets.mockResolvedValueOnce([{ id: 'asset' }]);
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     await vi.waitFor(() => expect(services.schedule).toHaveBeenCalledWith(['asset']));
+    // The project itself is a large read, and the window is waiting for its own.
+    expect(repo.getSnapshot).not.toHaveBeenCalled();
     expect(services.adopt).toHaveBeenCalledOnce();
-    expect(repo.getSnapshot).toHaveBeenCalledOnce();
+    expect(repo.getMediaAssets).toHaveBeenCalledOnce();
     expect(sender.send).toHaveBeenCalledWith(PERSISTENCE_EVENTS.progress, latest);
     expect(sender.send).toHaveBeenCalledWith(MEDIA_LIBRARY_EVENTS.progress, { completed: 2 });
     services.derivativeProgress?.({ completed: 3 });
@@ -171,7 +179,7 @@ describe('IPC registration and lifecycle', () => {
     setWindow(null);
     finishAdoption();
     await Promise.resolve();
-    expect(repo.getSnapshot).not.toHaveBeenCalled();
+    expect(repo.getMediaAssets).not.toHaveBeenCalled();
     expect(sender.send).not.toHaveBeenCalled();
     services.derivativeProgress?.({ completed: 1 });
     expect(sender.send).not.toHaveBeenCalled();
@@ -180,7 +188,7 @@ describe('IPC registration and lifecycle', () => {
   it('continues backfill after adoption fails and contains a backfill failure', async () => {
     services.adopt.mockRejectedValueOnce(new Error('adoption failed'));
     const { event, repo } = setup();
-    repo.getSnapshot.mockRejectedValueOnce(new Error('snapshot failed'));
+    repo.getMediaAssets.mockRejectedValueOnce(new Error('read failed'));
     sendIpc(PERSISTENCE_CHANNELS.subscribe, event);
     await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('[MediaDerivatives] Background startup backfill failed', expect.any(Error)));
     expect(console.error).toHaveBeenCalledWith('[MediaLibrary] Background adoption pass failed', expect.any(Error));

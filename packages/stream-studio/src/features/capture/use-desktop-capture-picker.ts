@@ -22,7 +22,7 @@ export function useDesktopCapturePicker(
   deps: Pick<RuntimeLifecycle, 'attachRuntime'> & Pick<NativeAudio, 'startNativeAudioRuntime'>,
 ) {
   const { manualCaptureRevision, captureAudioApplicationRequest, captureSessionGeneration, isVisibleInDraft, findSourceByOrigin, setSourceStatus, desktopRestoreAttempts } = core;
-  const { api, project, programProject, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, setActionError, working, setWorking, closeSourceMenu, addToActiveScene, updateSource } = params;
+  const { api, project, programProject, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, displayFrameRate, setActionError, working, setWorking, addToActiveScene, updateSource } = params;
   const { attachRuntime, startNativeAudioRuntime } = deps;
   const [captureOptions, setCaptureOptions] = useState<DesktopSourceOption[] | null>(null);
   const [captureKind, setCaptureKind] = useState<'screen' | 'window' | 'audio' | null>(null);
@@ -88,7 +88,6 @@ export function useDesktopCapturePicker(
     setCaptureOptions(null);
     setCaptureKind(kind);
     setCaptureTargetSourceId(targetSourceId ?? null);
-    closeSourceMenu();
     setActionError('');
     let savedApplicationPath: string | undefined;
     let initialAudioMode: CaptureAudioMode = 'off';
@@ -235,7 +234,7 @@ export function useDesktopCapturePicker(
       const displayLoopback = pickerKind === 'audio' || (selectedAudioMode === 'system' && api.platform === 'win32');
       const target = captureTargetSourceId ? findSourceByOrigin(captureTargetSourceId) : undefined;
       const frameRate = target ? desktopFrameRateForSource(getSourceRuntimeId(target), {
-        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate,
+        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, displayFrameRate,
         programFrameRate: programProject?.output.frameRate, draftFrameRate: project.output.frameRate,
       }) : project.output.frameRate;
       stream = await acquireDesktopStream({

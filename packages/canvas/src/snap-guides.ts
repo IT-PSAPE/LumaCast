@@ -22,6 +22,7 @@ interface AxisSnap {
 }
 
 const SNAP_THRESHOLD = 8;
+const NO_SNAP: AxisSnap = { delta: 0, line: null };
 
 function edgePoints(box: SnapBox) {
   const centerX = box.x + box.width / 2;
@@ -85,42 +86,44 @@ export function resolveSnap(box: SnapBox, others: SnapBox[], stageWidth: number,
   return { x: box.x + xSnap.delta, y: box.y + ySnap.delta, guides };
 }
 
-export function resolveTransformSnap(box: SnapBox, others: SnapBox[], stageWidth: number, stageHeight: number, anchor: string | null): TransformSnapResult {
+export function resolveTransformSnap(
+  box: SnapBox, others: SnapBox[], stageWidth: number, stageHeight: number, anchor: string | null, keepRatio = false,
+): TransformSnapResult {
   if (!anchor || anchor === 'rotater') {
     return { x: box.x, y: box.y, width: box.width, height: box.height, guides: [] };
   }
 
-  let x = box.x;
-  let y = box.y;
-  let width = box.width;
-  let height = box.height;
-  const guides: GuideLine[] = [];
-  const targetX = axisTargets(others, 'x', stageWidth);
-  const targetY = axisTargets(others, 'y', stageHeight);
+  const left = anchorTouchesEdge(anchor, 'left');
+  const right = anchorTouchesEdge(anchor, 'right');
+  const top = anchorTouchesEdge(anchor, 'top');
+  const bottom = anchorTouchesEdge(anchor, 'bottom');
+  const horizontal = left || right
+    ? bestAxisDelta([left ? box.x : box.x + box.width], axisTargets(others, 'x', stageWidth),
+      (value) => ({ points: [value, 0, value, stageHeight], orientation: 'vertical' }))
+    : NO_SNAP;
+  const vertical = top || bottom
+    ? bestAxisDelta([top ? box.y : box.y + box.height], axisTargets(others, 'y', stageHeight),
+      (value) => ({ points: [0, value, stageWidth, value], orientation: 'horizontal' }))
+    : NO_SNAP;
+  let width = Math.max(1, box.width + (left ? -horizontal.delta : horizontal.delta));
+  let height = Math.max(1, box.height + (top ? -vertical.delta : vertical.delta));
+  let guides = [horizontal.line, vertical.line];
 
-  if (anchorTouchesEdge(anchor, 'left')) {
-    const right = box.x + box.width;
-    const leftSnap = bestAxisDelta([box.x], targetX, (value) => ({ points: [value, 0, value, stageHeight], orientation: 'vertical' }));
-    x = box.x + leftSnap.delta;
-    width = Math.max(1, right - x);
-    if (leftSnap.line) guides.push(leftSnap.line);
-  } else if (anchorTouchesEdge(anchor, 'right')) {
-    const rightSnap = bestAxisDelta([box.x + box.width], targetX, (value) => ({ points: [value, 0, value, stageHeight], orientation: 'vertical' }));
-    width = Math.max(1, box.width + rightSnap.delta);
-    if (rightSnap.line) guides.push(rightSnap.line);
+  if (keepRatio) {
+    // Only one side can be put on a guide exactly; the other follows from the ratio.
+    const byWidth = horizontal.line !== null
+      && (vertical.line === null || Math.abs(horizontal.delta) <= Math.abs(vertical.delta));
+    if (byWidth) height = width * box.height / box.width;
+    else if (vertical.line !== null) width = height * box.width / box.height;
+    guides = [byWidth ? horizontal.line : vertical.line];
   }
 
-  if (anchorTouchesEdge(anchor, 'top')) {
-    const bottom = box.y + box.height;
-    const topSnap = bestAxisDelta([box.y], targetY, (value) => ({ points: [0, value, stageWidth, value], orientation: 'horizontal' }));
-    y = box.y + topSnap.delta;
-    height = Math.max(1, bottom - y);
-    if (topSnap.line) guides.push(topSnap.line);
-  } else if (anchorTouchesEdge(anchor, 'bottom')) {
-    const bottomSnap = bestAxisDelta([box.y + box.height], targetY, (value) => ({ points: [0, value, stageWidth, value], orientation: 'horizontal' }));
-    height = Math.max(1, box.height + bottomSnap.delta);
-    if (bottomSnap.line) guides.push(bottomSnap.line);
-  }
-
-  return { x, y, width, height, guides };
+  return {
+    // The side opposite the handle stays put. A side the handle does not move grows both ways.
+    x: left ? box.x + box.width - width : right ? box.x : box.x + (box.width - width) / 2,
+    y: top ? box.y + box.height - height : bottom ? box.y : box.y + (box.height - height) / 2,
+    width,
+    height,
+    guides: guides.filter((line): line is GuideLine => line !== null),
+  };
 }

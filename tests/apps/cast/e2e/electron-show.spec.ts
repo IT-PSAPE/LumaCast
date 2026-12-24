@@ -377,6 +377,8 @@ test('video markers follow a deck outside the playlist and keep Detach visible w
       await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/sync-playback.webm'));
       const clip = page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'sync-playback.webm' });
       await clip.click();
+      // Arriving in the middle of a click, the thumbnail would lose it if it took the press.
+      await expect(clip.locator('img')).toHaveCSS('pointer-events', 'none');
       const transport = page.getByRole('region', { name: 'Video transport' });
       const button = (name: string) => transport.getByRole('button', { name, exact: true });
       await button('Pause').click();
@@ -1039,6 +1041,59 @@ test('editor page keys and canvas history operate on the visible draft', async (
       await expect(page.locator('[data-automation-editor]')).toBeVisible();
       await page.keyboard.press('ControlOrMeta+1');
       await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('a Stream source is selected, moved and typed into on Preview, and on Program with Studio mode off', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-canvas-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      const preview = page.locator('[data-stream-preview]');
+      await expect(preview).toBeVisible();
+      await preview.press('Alt+2');
+      await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+      const selection = page.locator('[data-selection-box]');
+      const editOn = async (canvas: Locator, text: string) => {
+        await canvas.press('Escape');
+        await expect(selection).toHaveCount(0);
+        // A new text source covers the top of the canvas.
+        const box = (await canvas.boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height * 0.2];
+        await page.mouse.click(x, y);
+        await expect(selection).toBeVisible();
+        const before = (await selection.boundingBox())!;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + 20, { steps: 4 });
+        await page.mouse.move(x, y + 40, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(async () => (await selection.boundingBox())!.y - before.y).toBeGreaterThan(25);
+        await page.mouse.dblclick(x, y + 40);
+        const input = canvas.getByRole('textbox');
+        await expect(input).toBeFocused();
+        await page.keyboard.type(text);
+        await page.keyboard.press('ControlOrMeta+Enter');
+        await expect(input).toHaveCount(0);
+        await expect(canvas).toBeFocused();
+        await canvas.press('Enter');
+        await expect(input).toHaveValue(text);
+        await input.press('Escape');
+        return before.y;
+      };
+      const before = await editOn(preview, 'On Preview');
+      await preview.press('ControlOrMeta+z');
+      await preview.press('ControlOrMeta+z');
+      await expect.poll(async () => Math.abs((await selection.boundingBox())!.y - before)).toBeLessThan(1);
+      await preview.press('Alt+1');
+      await page.getByRole('button', { name: 'Studio mode', exact: true }).click();
+      await expect(preview).toHaveCount(0);
+      await editOn(page.locator('[data-shortcut-panel="stream-canvas"]'), 'On Program');
     });
   } finally {
     await rm(directory, { force: true, recursive: true });

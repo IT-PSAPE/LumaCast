@@ -1,122 +1,58 @@
-import type { NdiFrame } from '@lumacast/stream-model';
-import { ndiVideoRgba, validateNdiVideo } from './ndi-media';
+import { createNdiFramePublisher } from './ndi-frame-publisher';
+import { ndiVideoRgba, type NdiVideo } from './ndi-media';
 
-type Video = Extract<NdiFrame, { kind: 'video' }>;
-type GeneratorTrack = MediaStreamTrack & { writable: WritableStream<VideoFrame> };
+export type GeneratorTrack = MediaStreamTrack & { writable: WritableStream<VideoFrame> };
 type GeneratorConstructor = new (options: { kind: 'video' }) => GeneratorTrack;
-type Picture = Video | { kind: 'black'; width: number; height: number };
 
 export interface NdiVideoTrack {
   stream: MediaStream;
-  push: (frame: Video) => void;
+  push: (frame: NdiVideo) => void;
   black: () => void;
   stop: () => void;
 }
 
-/** Deliver native BGRA directly where supported. Keep only the newest pending picture. */
-export function createNdiVideoTrack(onError: (error: unknown) => void): NdiVideoTrack {
+/** A track that takes received pictures as they are. Null where the runtime cannot make one. */
+export function createNdiGeneratorTrack(): GeneratorTrack | null {
   const Generator = (globalThis as typeof globalThis & { MediaStreamTrackGenerator?: GeneratorConstructor }).MediaStreamTrackGenerator;
-  if (typeof Generator === 'function' && typeof VideoFrame === 'function') {
-    let track: GeneratorTrack | undefined;
-    let writer: WritableStreamDefaultWriter<VideoFrame> | undefined;
-    try {
-      // Some runtimes expose WebCodecs without supporting BGRA buffers.
-      const probe = new VideoFrame(Uint8Array.of(0, 0, 0, 255), {
-        format: 'BGRA', codedWidth: 1, codedHeight: 1, timestamp: 0,
-      });
-      probe.close();
-      track = new Generator({ kind: 'video' });
-      writer = track.writable.getWriter();
-      const stream = new MediaStream([track]);
-      return generatedTrack(stream, track, writer, onError);
-    } catch {
-      track?.stop();
-      if (writer) void writer.close().catch(() => undefined);
-    }
-  }
-  return canvasTrack();
+  if (typeof Generator !== 'function' || typeof VideoFrame !== 'function') return null;
+  try {
+    // Some runtimes expose WebCodecs without supporting BGRA buffers.
+    const probe = new VideoFrame(Uint8Array.of(0, 0, 0, 255), {
+      format: 'BGRA', codedWidth: 1, codedHeight: 1, timestamp: 0,
+    });
+    probe.close();
+    return new Generator({ kind: 'video' });
+  } catch { return null; }
 }
 
-function generatedTrack(
-  stream: MediaStream, track: GeneratorTrack, writer: WritableStreamDefaultWriter<VideoFrame>,
-  onError: (error: unknown) => void,
-): NdiVideoTrack {
-  let stopped = false;
-  let writing = false;
-  let pending: Picture | undefined;
-  let inFlight: VideoFrame | undefined;
-  let width = 1920;
-  let height = 1080;
-  let timestamp = -1;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    pending = undefined;
-    track.removeEventListener('ended', ended);
-    track.stop();
-    inFlight?.close();
-    inFlight = undefined;
-    void writer.close().catch(() => undefined);
-  };
-  const fail = (error: unknown) => {
-    if (stopped) return;
-    stop();
-    onError(error);
-  };
-  const ended = () => fail(new Error('NDI video output ended unexpectedly.'));
-  const publish = (picture: Picture) => {
-    if (stopped) return;
-    if (writing) { pending = picture; return; }
-    let frame: VideoFrame;
-    try {
-      timestamp = Math.max(timestamp + 1, Math.round(performance.now() * 1000));
-      if (picture.kind === 'black') {
-        const data = new Uint8Array(picture.width * picture.height * 4);
-        for (let i = 3; i < data.length; i += 4) data[i] = 255;
-        frame = new VideoFrame(data, { format: 'BGRA', codedWidth: picture.width, codedHeight: picture.height, timestamp });
-      } else {
-        try {
-          frame = new VideoFrame(picture.data, {
-            format: 'BGRA', codedWidth: picture.width, codedHeight: picture.height,
-            layout: [{ offset: 0, stride: picture.stride }], timestamp,
-          });
-        } catch {
-          // A valid NDI layout can still be rejected by a particular WebCodecs runtime.
-          frame = new VideoFrame(ndiVideoRgba(picture), {
-            format: 'RGBA', codedWidth: picture.width, codedHeight: picture.height, timestamp,
-          });
-        }
-      }
-    } catch (error) { fail(error); return; }
-    writing = true;
-    inFlight = frame;
-    let write: Promise<void>;
-    try { write = writer.write(frame); }
-    catch (error) { frame.close(); inFlight = undefined; writing = false; fail(error); return; }
-    void write.then(() => {
-      if (inFlight === frame) { frame.close(); inFlight = undefined; }
-      writing = false;
-      const next = pending;
-      pending = undefined;
-      if (next) publish(next);
-    }, (error) => {
-      if (inFlight === frame) { frame.close(); inFlight = undefined; }
-      writing = false;
-      fail(error);
-    });
-  };
-  track.addEventListener('ended', ended);
-  void writer.closed.then(ended, fail);
-  return {
-    stream, stop,
-    push: (frame) => {
+/** Deliver native pictures directly where supported. Keep only the newest pending one. */
+export function createNdiVideoTrack(onError: (error: unknown) => void): NdiVideoTrack {
+  const track = createNdiGeneratorTrack();
+  if (!track) return canvasTrack();
+  let publisher: ReturnType<typeof createNdiFramePublisher>;
+  try {
+    const stream = new MediaStream([track]);
+    let stopped = false;
+    const stop = () => {
       if (stopped) return;
-      validateNdiVideo(frame);
-      width = frame.width; height = frame.height;
-      publish(frame);
-    },
-    black: () => publish({ kind: 'black', width, height }),
-  };
+      stopped = true;
+      track.removeEventListener('ended', ended);
+      track.stop();
+      publisher.stop();
+    };
+    const fail = (error: unknown) => {
+      if (stopped) return;
+      stop();
+      onError(error);
+    };
+    const ended = () => fail(new Error('NDI video output ended unexpectedly.'));
+    publisher = createNdiFramePublisher(track.writable.getWriter(), fail);
+    track.addEventListener('ended', ended);
+    return { stream, stop, push: publisher.push, black: publisher.black };
+  } catch {
+    track.stop();
+    return canvasTrack();
+  }
 }
 
 /** Canvas capture is the fallback for runtimes without video generators. */

@@ -48,8 +48,9 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
     }
   }, [displaySrc, brokenSrc]);
 
+  // Presses go to the tile: the browser drops a click when the element pressed is replaced before the release.
   return (
-    <div ref={hostRef} className={isAssetBin ? 'absolute inset-0' : 'block h-full w-full'}>
+    <div ref={hostRef} className={`pointer-events-none ${isAssetBin ? 'absolute inset-0' : 'block h-full w-full'}`}>
       {showMissingSource && (
         <div
           className={[

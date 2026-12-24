@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useCast } from '../contexts/app-context';
 import { useAppMenu } from '../application/use-app-menu';
 import { useAgentChat } from '../features/agent';
@@ -6,19 +7,22 @@ import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
 import { AppToolbar } from '../features/workbench';
 import { useOpenProject } from '../contexts/use-project-switch';
-import { useCommandPalette } from '../contexts/command-palette-context';
+import { StageMessageBar } from '../features/playback';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
 import { OutputShortcuts } from '../application/output-shortcuts';
 import { StreamHost } from '../application/stream';
 import { BundleTransferHost } from '../features/items';
+import { loadPartsAhead } from '../utils/lazy-ahead';
 import { Button } from '@lumacast/ui';
 
 export function AppLayoutContent() {
   const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
   const project = useOpenProject();
-  const { open: openCommandPalette } = useCommandPalette();
   useAppMenu();
+  // The first screen is up, so there is time to get the next ones ready.
+  const opened = snapshot !== null;
+  useEffect(() => (opened ? loadPartsAhead() : undefined), [opened]);
   const { actions: assistant } = useAgentChat();
   // Stable, so screens below don't re-render each time the assistant does.
   const { askAssistant } = useStableActions({
@@ -30,7 +34,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} />
+      <AppToolbar message={<StageMessageBar />} outputs={<OutputToggles />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <AskAssistantProvider value={askAssistant}>

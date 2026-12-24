@@ -16,7 +16,9 @@ export type {
 } from './editor-source';
 
 export type { ImageHandle, ImageCacheEntry, WarmImageHandle, WarmImageOptions, WarmImageTier } from './image-cache';
-export { warmImage, peekImageEntry, retainImage, getImageCacheStats, subscribeImageCacheStats } from './image-cache';
+export {
+  areImagesSettled, getImageCacheStats, IMAGE_CACHE_MAX_BYTES, peekImageEntry, retainImage, subscribeImageCacheStats, warmImage, whenImagesSettle,
+} from './image-cache';
 
 export type { TextElementFit } from './inline-text-editor-utils';
 export { resolveInlineTextAlign, fitTextElementToBody } from './inline-text-editor-utils';
@@ -46,6 +48,7 @@ export { filterAllowedSelection, useElementSelection } from './use-element-selec
 
 export { useImageCacheStats } from './use-image-cache-stats';
 
+export { useImageStandby } from './use-image-standby';
 export { useKImage } from './use-k-image';
 
 export type { VideoLayerHandle, VideoPoolStats, WarmVideoHandle } from './use-k-video';
@@ -86,6 +89,7 @@ export { SceneNodeText } from './scene-node-text';
 
 export { needsOpaqueBackdrop, SceneSlideBackground } from './scene-slide-background';
 export { SceneOutputStage } from './scene-output-stage';
+export { CropModeOverlay } from './crop-mode-overlay';
 
 export {
   SELECTION_ACCENT,
@@ -93,6 +97,7 @@ export {
   SELECTION_ACCENT_HIGHLIGHT,
   SELECTION_GUIDE,
   SELECTION_ANCHOR_STROKE,
+  SELECTION_CROP_ANCHOR,
 } from './selection-colors';
 export { SceneVideoResourcesContext, SceneVideoSilenceContext } from './scene-video-resources';
 export { authoredVideoOptions, BACKGROUND_VIDEO_OPTIONS } from './scene-video-options';

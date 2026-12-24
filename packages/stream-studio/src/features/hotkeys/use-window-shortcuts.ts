@@ -19,6 +19,8 @@ const DIRECTIONS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
 
+const CANVAS_STEPS = { PageUp: 'previous', PageDown: 'next', Home: 'first', End: 'last' } as Readonly<Record<string, 'previous' | 'next' | 'first' | 'last' | undefined>>;
+
 function blocked(target: Element | null, context: WindowShortcuts) {
   return context.windowShortcutsEnabled?.current === false || context.working || !context.project
     || (target instanceof HTMLElement && target.isContentEditable)
@@ -82,7 +84,10 @@ export function useWindowShortcuts(options: WindowShortcuts) {
       }
       if (!primary && !event.altKey && !event.shiftKey) {
         if (panel.tree && key === 'a') return run(() => sources.setSourceMenuOpen(true));
-        if (key === 'escape') return run(sources.clearSourceSelection);
+        if (key === 'escape') return run(sources.canvasEdit ? sources.endCanvasEdit : sources.clearSourceSelection);
+        if (panel.canvas && key === 'enter') return run(sources.canvasEdit ? sources.endCanvasEdit : sources.editSelectedSource);
+        const step = panel.canvas && CANVAS_STEPS[event.key];
+        if (step) return run(() => sources.stepCanvasSelection(step));
       }
       const { selected } = panel;
       if (!selected) return;

@@ -1,10 +1,7 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
+import { SceneRenderStage } from '@renderer/rendering/scene-render-stage';
 import type { RenderScene, SceneSurface } from '@lumacast/composition';
-
-const SceneRenderStage = lazy(() =>
-  import('@renderer/rendering/scene-render-stage').then((module) => ({ default: module.SceneRenderStage })),
-);
 
 interface LazySceneStageProps {
   scene: RenderScene;
@@ -52,11 +49,7 @@ export function LazySceneStage({ scene, surface, className }: LazySceneStageProp
 
   return (
     <div ref={hostRef} className={className}>
-      {visible ? (
-        <Suspense fallback={null}>
-          <SceneRenderStage scene={scene} surface={surface} className="absolute inset-0 pointer-events-none" />
-        </Suspense>
-      ) : null}
+      {visible ? <SceneRenderStage scene={scene} surface={surface} className="absolute inset-0 pointer-events-none" /> : null}
     </div>
   );
 }

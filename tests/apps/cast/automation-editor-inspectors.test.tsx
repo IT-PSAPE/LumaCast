@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OTHERWISE, type Automation, type AutomationRunView, type TriggerBinding } from '@lumacast/automation';
+import { CUE_KINDS, OTHERWISE, TRIGGER_TYPES, type Automation, type AutomationRunView, type TriggerBinding } from '@lumacast/automation';
 import type { FlowSelection } from '../../../apps/cast/renderer/screens/automation-editor/screen-context';
 import { SplitPanel } from '../../../apps/cast/renderer/components/layout/panel-split/split-panel';
 import { AutomationEditorScreen } from '../../../apps/cast/renderer/screens/automation-editor/page';
@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { getWorkspaceMenu, runWorkspaceMenuCommand } from '@lumacast/commands';
 import { act, renderHook } from '@testing-library/react';
 import type { DraftStep } from '../../../apps/cast/renderer/screens/automation-editor/automation-draft';
+import { CUE_GROUPS, TRIGGER_GROUPS } from '../../../apps/cast/renderer/screens/automation-editor/step-text';
 
 const fixture = vi.hoisted(() => ({
   state: {
@@ -44,7 +45,14 @@ const fixture = vi.hoisted(() => ({
     mediaAssets: [{ id: 'video', name: 'Intro', type: 'video' }, { id: 'audio', name: 'Song', type: 'audio' }, { id: 'image', name: 'Still', type: 'image' }],
     automations: [{ id: 'demo', name: 'Demo' }, { id: 'other', name: 'Other' }],
     presentations: [{ id: 'deck', title: 'Deck' }], lyrics: [{ id: 'lyric', title: 'Song' }],
-    slidesForItemRef: (ref: { id: string }) => ref.id === 'deck' ? [{ id: 'slide1' }, { id: 'slide2' }] : [],
+    timers: [
+      { id: 'sermon', name: 'Sermon', kind: 'countdown', elapsedEndSeconds: null },
+      { id: 'service', name: 'Service', kind: 'countdown-to-time', elapsedEndSeconds: null },
+      { id: 'stopwatch', name: 'Stopwatch', kind: 'elapsed', elapsedEndSeconds: null },
+    ],
+    slidesForItemRef: (ref: { id: string } | null | undefined) => ref?.id === 'deck' ? [{ id: 'slide1' }, { id: 'slide2' }] : [],
+    liveSlidesById: new Map(['slide1', 'slide2'].map((id) => [id, { id, presentationId: 'deck', lyricId: null }])),
+    resolveItemRef: (ref: { id: string } | null | undefined) => ref?.id === 'deck' ? { id: 'deck', title: 'Deck' } : null,
   },
 }));
 vi.mock('../../../apps/cast/renderer/screens/automation-editor/screen-context', () => ({
@@ -54,6 +62,7 @@ vi.mock('../../../apps/cast/renderer/screens/automation-editor/screen-context', 
 vi.mock('../../../apps/cast/renderer/features/automation', async () => ({
   ...await import('../../../apps/cast/renderer/features/automation/flow-layout'),
   CueIcon: () => null,
+  useCueContext: (await import('../../../apps/cast/renderer/features/automation/use-cue-context')).useCueContext,
   FlowThumbnail: (await import('../../../apps/cast/renderer/features/automation/flow-thumbnail')).FlowThumbnail,
   useAutomation: () => ({ actions: {
     createAutomation: fixture.createAutomation, duplicateAutomation: fixture.duplicateAutomation,
@@ -224,7 +233,7 @@ describe('editor inspectors', () => {
     const view = render(<AutomationEditorInspectorPanel />);
     expect(screen.getByText(/Nothing starts this yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add trigger' }));
-    expect(fixture.createBinding).toHaveBeenCalledWith({ triggerType: 'slide.activate', sourceId: 'slide1', targetType: 'automation', targetId: 'demo' });
+    expect(fixture.createBinding).toHaveBeenCalledWith({ triggerType: 'slide.activate', sourceId: 'slide1', targetType: 'automation', targetId: 'demo', config: {} });
     await choose('When', 'LumaCast starts');
     expect(screen.queryByRole('combobox', { name: 'Slide' })).toBeNull();
     fixture.bindings = [{ id: 'binding', triggerType: 'app.startup', sourceId: null, targetType: 'automation', targetId: 'demo', config: {}, enabled: true, createdAt: '', updatedAt: '' }];
@@ -445,6 +454,12 @@ describe('cue target choices', () => {
     videoOptions: [{ value: 'video', label: 'Intro' }],
     audioOptions: [{ value: 'audio', label: 'Song' }],
     automationOptions: [{ value: '*', label: 'All active' }],
+    timerOptions: [{ value: 'sermon', label: 'Sermon' }],
+    slideItems: [{ id: 'deck', name: 'Deck', slideIds: ['slide1', 'slide2'] }, { id: 'blank', name: 'Blank', slideIds: [] }],
+    scenes: [
+      { id: 'wide', name: 'Wide', sources: [{ id: 'title', name: 'Title', audio: false }, { id: 'mic', name: 'Mic', audio: true }] },
+      { id: 'black', name: 'Black', sources: [] },
+    ],
   };
   it.each([
     ['overlay.clear', 'Overlay', 'Lower third', { overlayId: 'overlay' }],
@@ -453,12 +468,28 @@ describe('cue target choices', () => {
     ['audio.arm', 'Audio', 'Song', { assetId: 'audio' }],
     ['stage.set', 'Stage', 'Main', { stageId: 'stage' }],
     ['layer.clear', 'Layer', 'Video', { layer: 'video' }],
+    ['timer.start', 'Timer', 'Sermon', { timerId: 'sermon' }],
+    ['slide.show', 'Item', 'Deck', { slideId: 'slide1' }],
+    ['scene.show', 'Scene', 'Black', { sceneId: 'black', name: 'Black' }],
+    ['source.hide', 'Scene', 'Wide', { sceneId: 'wide', sceneName: 'Wide', sourceId: 'title', name: 'Title' }],
+    ['source.mute', 'Scene', 'Wide', { sceneId: 'wide', sceneName: 'Wide', sourceId: 'mic', name: 'Mic' }],
+    ['output.start', 'Output', 'YouTube', { output: 'youtube' }],
   ] as const)('selects a target for %s', async (kind, label, option, payload) => {
     const change = vi.fn();
     render(<CueTargetField kind={kind} payload={{}} options={options} onChange={change} />);
     await choose(label, option);
     expect(change).toHaveBeenCalledWith(payload);
   }, 30000);
+
+  it('finds a scene and source from another computer by name, and keeps what it was made with until the scenes are known', () => {
+    const payload = { sceneId: 'theirs', sceneName: 'Wide', sourceId: 'theirs-too', name: 'Mic' };
+    const view = render(<CueTargetField kind="source.show" payload={payload} options={options} onChange={vi.fn()} />);
+    expect(screen.getAllByRole('combobox').map((box) => box.textContent)).toEqual(['Wide', 'Mic']);
+    view.rerender(<CueTargetField kind="source.show" payload={{ ...payload, sceneName: 'Balcony' }} options={{ ...options, scenes: null }} onChange={vi.fn()} />);
+    expect(screen.getAllByRole('combobox').map((box) => box.textContent)).toEqual(['Balcony', 'Mic']);
+    view.rerender(<CueTargetField kind="scene.show" payload={{ sceneId: 'gone', name: 'Gone' }} options={options} onChange={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Scene' }).textContent).toBe('Choose a scene');
+  });
 
   it('leaves targetless cues without an unnecessary control', () => {
     const { container } = render(<CueTargetField kind="video.clear" payload={{}} options={options} onChange={vi.fn()} />);
@@ -595,7 +626,7 @@ describe('editor nested controls', () => {
     fixture.state.selection = { kind: 'trigger' };
     render(<AutomationEditorInspectorPanel />);
     await choose('Item', 'Song');
-    expect((screen.getByRole('combobox', { name: 'Slide' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('combobox', { name: 'Slide' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Add trigger' }) as HTMLButtonElement).disabled).toBe(true);
     await choose('Item', 'Deck');
     await choose('Slide', 'Slide 2');
@@ -603,10 +634,75 @@ describe('editor nested controls', () => {
     expect(fixture.createBinding).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'slide2' }));
   }, 30000);
 
+  it('sets a trigger for a time of day, with the days it runs on', async () => {
+    fixture.state.selection = { kind: 'trigger' };
+    const view = render(<AutomationEditorInspectorPanel />);
+    await choose('When', 'Clock reaches a time');
+    fireEvent.change(screen.getByLabelText('Time', { selector: 'input' }), { target: { value: '13:00' } });
+    const days = within(screen.getByRole('group', { name: 'Days' })).getAllByRole('button');
+    for (const day of days) if (day.getAttribute('aria-label') !== 'Sunday') fireEvent.click(day);
+    const add = screen.getByRole('button', { name: 'Add trigger' }) as HTMLButtonElement;
+    fireEvent.click(add);
+    const added = { triggerType: 'clock.time' as const, sourceId: null, targetType: 'automation' as const, targetId: 'demo', config: { time: '13:00', days: [0] } };
+    expect(fixture.createBinding).toHaveBeenCalledExactlyOnceWith(added);
+    fixture.bindings = [{ ...added, id: 'one', enabled: true, createdAt: '', updatedAt: '' }];
+    view.rerender(<AutomationEditorInspectorPanel />);
+    expect(screen.getByText('Sunday').parentElement?.textContent).toBe('1:00 PMSunday');
+    expect(add.disabled).toBe(true);
+    fireEvent.click(days[0]);
+    expect(add.disabled).toBe(true);
+    fireEvent.click(days[1]);
+    expect(add.disabled).toBe(false);
+  }, 30000);
+
+  it('offers only timers that can do it, and takes the time as a timer shows it', async () => {
+    fixture.state.selection = { kind: 'trigger' };
+    render(<AutomationEditorInspectorPanel />);
+    await choose('When', 'Timer starts');
+    fireEvent.click(screen.getByRole('combobox', { name: 'Timer' }));
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Sermon', 'Stopwatch']);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    await choose('When', 'Timer reaches a time');
+    expect((screen.getByRole('button', { name: 'Add trigger' }) as HTMLButtonElement).disabled).toBe(true);
+    await choose('Timer', 'Sermon');
+    const left = screen.getByLabelText('Time left');
+    fireEvent.change(left, { target: { value: '5:00' } });
+    fireEvent.blur(left);
+    fireEvent.click(screen.getByRole('button', { name: 'Add trigger' }));
+    expect(fixture.createBinding).toHaveBeenCalledExactlyOnceWith({ triggerType: 'timer.reached', sourceId: 'sermon', targetType: 'automation', targetId: 'demo', config: { seconds: 300 } });
+  }, 30000);
+
+  it('starts an output trigger on any stream, and offers every kind of trigger and cue once', async () => {
+    expect(TRIGGER_GROUPS.flatMap(({ kinds }) => kinds).sort()).toEqual([...TRIGGER_TYPES].sort());
+    expect(CUE_GROUPS.flatMap(({ kinds }) => kinds).sort()).toEqual([...CUE_KINDS].sort());
+    fixture.state.selection = { kind: 'trigger' };
+    render(<AutomationEditorInspectorPanel />);
+    await choose('When', 'Stream or recording starts');
+    fireEvent.click(screen.getByRole('button', { name: 'Add trigger' }));
+    expect(fixture.createBinding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ triggerType: 'output.started', sourceId: 'stream', config: {} }));
+  }, 30000);
+
+  it('names what each new trigger waits for on its card', () => {
+    const base = { id: 'binding', targetType: 'automation' as const, targetId: 'demo', enabled: true, createdAt: '', updatedAt: '' };
+    const card = (binding: Pick<TriggerBinding, 'triggerType' | 'sourceId' | 'config'>) => {
+      fixture.bindings = [{ ...base, ...binding }];
+      const view = render(<AutomationEditorFlowCanvas />);
+      const text = view.container.querySelector('[data-flow-key="trigger"]')?.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(card({ triggerType: 'clock.time', sourceId: null, config: { time: '10:30', days: [0, 6] } })).toBe('When clock reaches a time10:30 AM · Weekends');
+    expect(card({ triggerType: 'timer.reached', sourceId: 'sermon', config: { seconds: 300 } })).toBe('When timer reaches a timeSermon · At 5:00');
+    expect(card({ triggerType: 'item.live', sourceId: 'deck', config: {} })).toBe('When item goes liveDeck');
+    expect(card({ triggerType: 'media.ended', sourceId: 'gone', config: {} })).toBe('When media plays to the endMissing media');
+    // This computer has not said what its scenes are yet.
+    expect(card({ triggerType: 'scene.live', sourceId: 'scene', config: { name: 'Camera' } })).toBe('When scene goes on ProgramCamera');
+  });
+
   it('offers cue and flow steps through the same add menu', () => {
     const add = vi.fn();
     const entries = addStepEntries(add);
-    const cue = entries.find((entry) => 'id' in entry && entry.id === 'cue');
+    const cue = entries.find((entry) => 'id' in entry && entry.id === 'Show');
     if (!cue || !('children' in cue) || !cue.children) throw new Error('Missing cue choices');
     const overlay = cue.children.find((entry) => 'id' in entry && entry.id === 'overlay.activate');
     if (!overlay || !('onSelect' in overlay)) throw new Error('Missing overlay action');
@@ -801,7 +897,7 @@ describe('editor recovery and nested settings', () => {
     fixture.bindings = [binding, { ...binding, id: 'startup', triggerType: 'app.startup', sourceId: null }];
     fixture.state.selection = { kind: 'trigger' };
     render(<AutomationEditorInspectorPanel />);
-    expect(screen.getByText('Take').parentElement?.textContent).toContain('Slide');
+    expect(screen.getByText('Take').parentElement?.textContent).toContain('Missing slide');
     expect(screen.getByText('Startup').parentElement?.textContent).toContain('App');
   });
 

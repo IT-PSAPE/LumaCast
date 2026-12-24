@@ -1,5 +1,5 @@
-import type { SourceTransform } from '@lumacast/stream-model';
-import { normalizeSourceRotation } from '@lumacast/stream-model';
+import type { SourceCrop, SourceTransform } from '@lumacast/stream-model';
+import { MAX_SOURCE_COORDINATE, normalizeSourceRotation } from '@lumacast/stream-model';
 
 export interface SourceSize {
   width: number;
@@ -22,6 +22,12 @@ export function fitSourceToCanvas(sourceSize: SourceSize, canvasSize: SourceSize
     width,
     height,
   };
+}
+
+export interface SourceResizeOptions {
+  minimumSize?: number;
+  lockAspectRatio?: boolean;
+  fromCenter?: boolean;
 }
 
 export interface SourcePoint {
@@ -185,12 +191,11 @@ export function snapResizePointerDelta(
   deltaY: number,
   targets: SourceSnapTargets,
   tolerance: SourceSnapTolerance,
-  lockAspectRatio = false,
-  minimumSize = 16,
+  options: Omit<SourceResizeOptions, 'fromCenter'> = {},
 ): { deltaX: number; deltaY: number; guides: SourceSnapGuide[] } {
-  const resized = resizeSourceFromPointer(transform, handle, deltaX, deltaY, minimumSize, lockAspectRatio);
+  const resized = resizeSourceFromPointer(transform, handle, deltaX, deltaY, options);
   const point = sourceResizeHandlePosition(resized, handle);
-  const direction = resizeHandleDirection(transform, handle, lockAspectRatio);
+  const direction = resizeHandleDirection(transform, handle, options.lockAspectRatio === true);
   if (!direction) {
     const targetX = nearestAxisTarget(point.x, targets.x, tolerance.x);
     const targetY = nearestAxisTarget(point.y, targets.y, tolerance.y);
@@ -219,12 +224,13 @@ export function snapResizePointerDelta(
 
 export function sourceCropFromPointer(
   transform: SourceTransform,
-  crop: { top: number; right: number; bottom: number; left: number },
+  crop: SourceCrop,
   sourceSize: SourceSize,
   handle: string,
   deltaX: number,
   deltaY: number,
-): { transform: SourceTransform; crop: { top: number; right: number; bottom: number; left: number } } {
+  lockAspectRatio = false,
+): { transform: SourceTransform; crop: SourceCrop } {
   const width = Math.max(1, Math.round(sourceSize.width));
   const height = Math.max(1, Math.round(sourceSize.height));
   const left = clampCropValue(crop.left, Math.min(16384, width - 1));
@@ -235,13 +241,15 @@ export function sourceCropFromPointer(
   const visibleHeight = Math.max(1, height - top - bottom);
   const scaleX = transform.width / visibleWidth;
   const scaleY = transform.height / visibleHeight;
-  const radians = normalizeSourceRotation(transform.rotation) * Math.PI / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  const localDeltaX = cosine * deltaX + sine * deltaY;
-  const localDeltaY = -sine * deltaX + cosine * deltaY;
-  const widthDelta = handle.includes('e') ? localDeltaX : handle.includes('w') ? -localDeltaX : 0;
-  const heightDelta = handle.includes('s') ? localDeltaY : handle.includes('n') ? -localDeltaY : 0;
+  let { widthDelta, heightDelta } = handleSizeDelta(transform, handle, deltaX, deltaY);
+  if (lockAspectRatio && handle.length === 2) {
+    // Neither side can go past the edge of the picture, and the one that gets there first holds the other.
+    const largestScale = Math.min((visibleWidth + (handle.includes('e') ? right : left)) / visibleWidth,
+      (visibleHeight + (handle.includes('s') ? bottom : top)) / visibleHeight);
+    const scale = Math.min(largestScale, handleScale(transform, handle, widthDelta, heightDelta));
+    widthDelta = transform.width * (scale - 1);
+    heightDelta = transform.height * (scale - 1);
+  }
   const nextCrop = { top, right, bottom, left };
   if (handle.includes('e')) nextCrop.right = cropEdge(right - widthDelta / scaleX, Math.min(16384, width - left - 1));
   if (handle.includes('w')) nextCrop.left = cropEdge(left - widthDelta / scaleX, Math.min(16384, width - right - 1));
@@ -255,6 +263,31 @@ export function sourceCropFromPointer(
     transform: resizeSourceToDimensions(transform, handle, nextWidth, nextHeight),
     crop: nextCrop,
   };
+}
+
+/** Moves the picture inside its frame, as far as the picture reaches. */
+export function sourceCropFromPan(transform: SourceTransform, crop: SourceCrop, sourceSize: SourceSize, deltaX: number, deltaY: number): SourceCrop {
+  const { widthDelta, heightDelta } = handleSizeDelta(transform, 'se', deltaX, deltaY);
+  const right = Math.max(-crop.right, Math.min(crop.left,
+    Math.round(widthDelta * (sourceSize.width - crop.left - crop.right) / transform.width))) || 0;
+  const down = Math.max(-crop.bottom, Math.min(crop.top,
+    Math.round(heightDelta * (sourceSize.height - crop.top - crop.bottom) / transform.height))) || 0;
+  return { left: crop.left - right, right: crop.right + right, top: crop.top - down, bottom: crop.bottom + down };
+}
+
+/** The frame that shows the whole picture again, with the part already visible left where it is. */
+export function transformWithoutCrop(
+  transform: SourceTransform,
+  crop: SourceCrop,
+  sourceSize: SourceSize,
+): SourceTransform {
+  const scaleX = transform.width / Math.max(1, sourceSize.width - crop.left - crop.right);
+  const scaleY = transform.height / Math.max(1, sourceSize.height - crop.top - crop.bottom);
+  const topLeft = resizeSourceToDimensions(transform, 'nw', transform.width + crop.left * scaleX, transform.height + crop.top * scaleY);
+  const full = resizeSourceToDimensions(topLeft, 'se', topLeft.width + crop.right * scaleX, topLeft.height + crop.bottom * scaleY);
+  // A tiny part of a picture can be enlarged so far that the whole of it is beyond what a project stores.
+  const largest = Math.max(full.width, full.height, Math.abs(full.x), Math.abs(full.y));
+  return largest <= MAX_SOURCE_COORDINATE ? full : transform;
 }
 
 function clampCropValue(value: number, maximum: number): number {
@@ -290,39 +323,78 @@ function resizeSourceToDimensions(transform: SourceTransform, handle: string, wi
   };
 }
 
-/** Resizes from a named local-axis handle while keeping the opposite anchor fixed in scene space. */
+/**
+ * Resizes from a named local-axis handle while keeping the opposite anchor fixed in scene space, or the centre with
+ * `fromCenter`. A source that is already smaller than the minimum keeps its size as the lower limit.
+ */
 export function resizeSourceFromPointer(
   transform: SourceTransform,
   handle: string,
   deltaX: number,
   deltaY: number,
-  minimumSize = 16,
-  lockAspectRatio = false,
+  { minimumSize = 16, lockAspectRatio = false, fromCenter = false }: SourceResizeOptions = {},
 ): SourceTransform {
-  const radians = normalizeSourceRotation(transform.rotation) * Math.PI / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  const localDeltaX = cosine * deltaX + sine * deltaY;
-  const localDeltaY = -sine * deltaX + cosine * deltaY;
-  const widthDelta = handle.includes('e') ? localDeltaX : handle.includes('w') ? -localDeltaX : 0;
-  const heightDelta = handle.includes('s') ? localDeltaY : handle.includes('n') ? -localDeltaY : 0;
+  const { widthDelta, heightDelta } = handleSizeDelta(transform, handle, deltaX, deltaY, fromCenter);
+  const minimumWidth = Math.min(minimumSize, transform.width);
+  const minimumHeight = Math.min(minimumSize, transform.height);
   let width: number;
   let height: number;
   if (lockAspectRatio) {
-    const affectsWidth = handle.includes('e') || handle.includes('w');
-    const widthScale = (transform.width + widthDelta) / transform.width;
-    const heightScale = (transform.height + heightDelta) / transform.height;
-    const scale = affectsWidth && (handle.includes('n') || handle.includes('s'))
-      ? Math.abs(widthScale - 1) >= Math.abs(heightScale - 1) ? widthScale : heightScale
-      : affectsWidth ? widthScale : heightScale;
-    const minimumScale = Math.max(minimumSize / transform.width, minimumSize / transform.height);
-    const lockedScale = Math.max(minimumScale, Number.isFinite(scale) ? scale : 1);
-    width = Math.max(minimumSize, Math.round(transform.width * lockedScale));
-    height = Math.max(minimumSize, Math.round(transform.height * lockedScale));
+    const minimumScale = Math.max(minimumWidth / transform.width, minimumHeight / transform.height);
+    const scale = Math.max(minimumScale, handleScale(transform, handle, widthDelta, heightDelta));
+    width = Math.max(1, Math.round(transform.width * scale));
+    height = Math.max(1, Math.round(transform.height * scale));
   } else {
-    width = Math.max(minimumSize, Math.round(transform.width + widthDelta));
-    height = Math.max(minimumSize, Math.round(transform.height + heightDelta));
+    width = Math.max(minimumWidth, Math.round(transform.width + widthDelta));
+    height = Math.max(minimumHeight, Math.round(transform.height + heightDelta));
   }
-  const resized = resizeSourceToDimensions(transform, handle, width, height);
+  const resized = resizeSourceToDimensions(transform, fromCenter ? '' : handle, width, height);
   return { ...resized, x: Math.round(resized.x), y: Math.round(resized.y) };
+}
+
+/** Turns a pointer movement into how much wider and taller a handle makes the source, along the source's own axes. */
+function handleSizeDelta(transform: SourceTransform, handle: string, deltaX: number, deltaY: number, fromCenter = false) {
+  const radians = normalizeSourceRotation(transform.rotation) * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const reach = fromCenter ? 2 : 1;
+  const localDeltaX = (cosine * deltaX + sine * deltaY) * reach;
+  const localDeltaY = (-sine * deltaX + cosine * deltaY) * reach;
+  return {
+    widthDelta: handle.includes('e') ? localDeltaX : handle.includes('w') ? -localDeltaX : 0,
+    heightDelta: handle.includes('s') ? localDeltaY : handle.includes('n') ? -localDeltaY : 0,
+  };
+}
+
+/** One scale for both sides. A corner follows the pointer along its diagonal, so neither axis can take over halfway. */
+function handleScale({ width, height }: SourceSize, handle: string, widthDelta: number, heightDelta: number): number {
+  const sideways = handle.includes('e') || handle.includes('w');
+  const upright = handle.includes('n') || handle.includes('s');
+  if (sideways && upright) return 1 + (widthDelta * width + heightDelta * height) / (width * width + height * height);
+  return sideways ? 1 + widthDelta / width : 1 + heightDelta / height;
+}
+
+const ROTATION_STEP = 15;
+const ROTATION_STEP_TOLERANCE = 5;
+
+/** The rotation that keeps the source under a pointer that took hold of it at `start`. */
+export function rotationFromPointer(transform: SourceTransform, start: SourcePoint, point: SourcePoint, stepped: boolean): number {
+  const centerX = transform.x + transform.width / 2;
+  const centerY = transform.y + transform.height / 2;
+  const turned = Math.atan2(point.y - centerY, point.x - centerX) - Math.atan2(start.y - centerY, start.x - centerX);
+  const rotation = normalizeSourceRotation((transform.rotation ?? 0) + turned * 180 / Math.PI);
+  const step = Math.round(rotation / ROTATION_STEP) * ROTATION_STEP;
+  return normalizeSourceRotation(stepped && Math.abs(step - rotation) <= ROTATION_STEP_TOLERANCE ? step : Math.round(rotation * 10) / 10);
+}
+
+/** Where the rotate handle sits: above or below its box, or inside it when neither fits on the canvas. */
+export type RotateHandleSide = 'top' | 'bottom' | 'inside';
+
+/** The first place for the rotate handle, `reach` from the edge of its box, that is still on the canvas. */
+export function rotateHandleSide(box: SourceTransform, canvas: SourceSize, reach: number): RotateHandleSide {
+  const isOnCanvas = (y: number) => {
+    const point = rotatePointAroundSource({ x: box.x + box.width / 2, y }, box);
+    return point.x >= 0 && point.y >= 0 && point.x <= canvas.width && point.y <= canvas.height;
+  };
+  return isOnCanvas(box.y - reach) ? 'top' : isOnCanvas(box.y + box.height + reach) ? 'bottom' : 'inside';
 }

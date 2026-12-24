@@ -21,7 +21,7 @@ export function useDesktopRestore(
     & Pick<NativeAudio, 'startNativeAudioRuntime'> & { captureKind: 'screen' | 'window' | 'audio' | null; restoreRevision: number },
 ) {
   const { manualCaptureRevision, desktopRestoreQueue, runtimeRevision, runtimes, runtimeOwnershipEpochs, restoreBlockedProject, captureSessionGeneration, setSourceStatus, clearSourceStatus, desktopRestoreAttempts, desktopRestoreRef } = core;
-  const { api, projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programProject, setActionError, updateSource } = params;
+  const { api, projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, displayFrameRate, programProject, setActionError, updateSource } = params;
   const { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind, restoreRevision } = deps;
   useDesktopFrameRate(core, params);
   const restoreDesktopCapture = useCallback(async (source: RuntimeSource, reason: DesktopRestoreReason = 'startup') => {
@@ -87,7 +87,7 @@ export function useDesktopRestore(
       const audioMode = captureAudioModeForSource(source, api.platform);
       const includeDisplayAudio = audioMode === 'system' && api.platform === 'win32';
       const frameRate = desktopFrameRateForSource(source.id, {
-        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programFrameRate: programProject?.output.frameRate,
+        programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, displayFrameRate, programFrameRate: programProject?.output.frameRate,
         draftFrameRate: projectRef.current?.output.frameRate,
       });
       const cursorMode = source.cursorMode ?? 'motion';
@@ -204,7 +204,7 @@ export function useDesktopRestore(
       // Only stop the stream still owned by this restore.
       if (runtimeId && stream && runtimes.current.get(runtimeId) === stream) stopRuntimeRaw(runtimeId, false);
     }
-  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, programProject?.output.frameRate, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
+  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, programSourceIds, retainedSourceIds, outgoingSourceIds, outgoingFrameRate, displayFrameRate, programProject?.output.frameRate, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
 
   desktopRestoreRef.current = (source) => { void restoreDesktopCapture(source, 'track-ended'); };
 

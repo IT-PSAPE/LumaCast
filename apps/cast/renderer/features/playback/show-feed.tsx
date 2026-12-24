@@ -21,20 +21,20 @@ export function ShowFeedOutput({ channel }: { channel: OutputChannel }) {
 
 function ProgramFeed({ channel }: { channel: OutputChannel }) {
   const { scene } = useProgramOutput();
-  const binding = useProgramBindingValue();
   const visible = useMemo(() => withoutLayers(scene, channel.hiddenLayers), [channel.hiddenLayers, scene]);
+  const binding = useProgramBindingValue(visible);
   return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={visible} surface="show" /></BindingProvider>;
 }
 
 function PreviewFeed({ channel }: { channel: OutputChannel }) {
   const scene = useShowScene();
-  const binding = useLiveBindingValue();
+  const binding = useLiveBindingValue(scene);
   return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={scene} surface="monitor" /></BindingProvider>;
 }
 
 function StageFeed({ channel }: { channel: OutputChannel }) {
   const scene = useStageScene();
-  const binding = useStageBindingValue();
+  const binding = useStageBindingValue(scene);
   return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={scene} surface="stage" /></BindingProvider>;
 }
 

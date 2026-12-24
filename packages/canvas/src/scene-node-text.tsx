@@ -334,6 +334,9 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
     ctx.fillStrokeShape(shape);
   }, [useInsideStroke, insideStrokeCanvas, richTextLayout, sceneStroke, letterSpacing]);
 
+  // With no message up, its box goes too: an empty banner still looks like something was sent.
+  if (payload.binding?.kind === 'stage-message' && resolvedText === '') return null;
+
   return (
     <>
       <Rect

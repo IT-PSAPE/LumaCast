@@ -1,4 +1,4 @@
-import { SESSION_CHANNELS } from '../bridge-channels';
+import { PROJECT_CHANNELS, SESSION_CHANNELS } from '../bridge-channels';
 import { maskManagedMediaResult } from '../media-capability';
 import { MediaAdoption } from '../media-adoption';
 import { MediaDerivativeService } from '../media-derivatives';
@@ -21,7 +21,7 @@ import { registerRendererBridgeChannels } from './renderer-bridge';
 import { workbenchReloadHandlers } from '../stream/workbench-reload';
 import { createPathGrantRegistry } from '../path-grants';
 import { createRecoveryStateStore } from '../recovery-state';
-import { type RpcHandlerMap, registerRpcHandlers } from './rpc';
+import { type RpcHandlerMap, registerRpcHandlers, safeHandle } from './rpc';
 import { type NdiServiceLike } from '@lumacast/engine';
 import { type AppSnapshot, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { BrowserWindow, type IpcMainInvokeEvent, app, dialog, ipcMain } from 'electron';
@@ -32,6 +32,7 @@ const SNAPSHOT_HEARTBEAT_INTERVAL_MS = 5_000;
 
 let disposeAgent: (() => Promise<void>) | null = null;
 let sessions: Sessions | null = null;
+let saveThumbnails: (() => void) | null = null;
 
 /**
  * Stops producers of new writes (agent runs, MCP host, other machines in a
@@ -47,6 +48,8 @@ export async function disposeIpcHandlers(): Promise<void> {
     await dispose?.();
   } finally {
     await openSessions?.dispose();
+    saveThumbnails?.();
+    saveThumbnails = null;
   }
 }
 
@@ -66,6 +69,7 @@ export const registerIpcHandlers = (
   const repo = mediaLibrary.coordinateRepository(router.repository);
   const backgroundRepo = mediaLibrary.coordinateRepository(router.background);
   const mediaDerivatives = new MediaDerivativeService(backgroundRepo, app.getPath('userData'));
+  saveThumbnails = () => mediaDerivatives.flush();
 
   function reportPersistenceProgress(progress: PersistenceProgress): void {
     try {
@@ -242,4 +246,9 @@ export const registerIpcHandlers = (
     (result) => mediaDerivatives.attachToResult(result),
     windows ? (contents, operation, work) => windows.run(contents, operation, work) : undefined,
   );
+  // The same read as `getSnapshot`, with the same rewriting of media sources, for the window's own use.
+  safeHandle(PROJECT_CHANNELS.readText, async (event) => {
+    const snapshot = await (windows ? windows.run(event.sender, 'getSnapshot', getSnapshotWithHeartbeat) : getSnapshotWithHeartbeat());
+    return JSON.stringify(maskManagedMediaResult(mediaDerivatives.attachToResult(snapshot)));
+  });
 };

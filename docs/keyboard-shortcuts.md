@@ -37,6 +37,7 @@ On Windows and Linux, open **Application menu** at the top left for File, Edit, 
 | Mod+A · Esc | Select all in the focused area · clear or cancel |
 | Mod+Z / Mod+Shift+Z | Undo / redo. Lyrics and Stream also accept Mod+Y for redo |
 | Mod+S | Save the editor or automation draft without running it |
+| Stage message bar | Enter send · Shift+Enter new line · Esc close and keep the text |
 
 Fields and drafts have their own history. Committed Cast edits share project history. Each Stream collection keeps separate history. A change that would alter live output can block undo or redo. Check the Edit menu for the next action.
 
@@ -72,6 +73,8 @@ Fields and drafts have their own history. Committed Cast edits share project his
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |
 | Editable canvas | Arrows move · Alt+arrows resize · Shift increases step to 10 px |
 | Editable canvas | Shift+F fit · Shift+S stretch · Shift+C center · Shift+R reset |
+| Editable canvas | Page Up / Page Down previous / next source · Home / End first / last · Enter edit text or crop a picture |
+| Editable canvas | Drag with the [canvas drag keys](#canvas-drag-keys) |
 | Media transport | Space play/pause the focused source |
 | Interactive browser | Esc returns control to LumaCast |
 
@@ -88,7 +91,25 @@ Source copy and paste stay within Stream. Cut is limited to reversible Preview s
 | Selection | Mod+G / Mod+Shift+G group / ungroup · Delete / Backspace remove |
 | Layers | F2 rename · L lock/unlock · H hide/show · [ / ] move back/forward · add Shift for back/front |
 | Text | Mod+Enter edit or commit · Esc cancel · Mod+B / I / U bold / italic / underline |
+| Picture | Mod+Enter crop · Enter / Esc end the crop |
 | Lyrics | Mod+Enter save · Mod+F find · Enter / Shift+Enter next / previous match · ↑ / ↓ move selected blocks |
+
+## Canvas drag keys
+
+The Stream, Edit, Themes, Overlay and Stage canvases share these. A key can be pressed or released at any point in the drag.
+
+| Drag | Keys and actions |
+| --- | --- |
+| Corner handle | Always keeps proportions · Alt resize from the center |
+| Side handle | Shift keep proportions · Alt resize from the center |
+| Rotate handle | Shift rotate in 15° steps |
+| Selection | Shift move along one axis · Mod drag a copy · Alt ignore snapping |
+| Empty canvas | Select with a box · Shift or Mod add to the selection |
+| Any | Esc cancel |
+
+Double-click text to type in it. Double-click a picture or video to crop it: drag a handle to crop, with Shift to keep proportions, or drag the picture to move it inside its frame. Double-click a handle to show the whole picture again. Enter, Esc or a click elsewhere ends the crop.
+
+Mod with a handle crops without opening the picture first. Mod with a double-click on a handle resets the crop.
 
 ## Other controls
 

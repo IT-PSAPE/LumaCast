@@ -45,11 +45,15 @@ function SceneSlideBackgroundMedia({
   const imageState = useKImage(kind === 'image' && !isThumbnailSurface ? src : null);
   const proxyImageState = useKImage(proxySrc ?? null);
   const ownedVideo = useSceneVideoResource(surface, null, kind === 'video' && videoAutoplay ? src : null);
+  // Slides that share a background keep one player, as they do on Program. A claim
+  // finds the preloaded player when the file changes, and never replaces one in use.
+  const claim = useRef<{ src: string; key: string } | null>(null);
+  if (claim.current?.src !== src) claim.current = { src, key: buildVideoBackgroundClaimKey(surface, ownerId ?? src) };
   const localVideo = useKVideo(
     kind === 'video' && !isThumbnailSurface && !ownedVideo ? src : null,
     { ...BACKGROUND_VIDEO_OPTIONS, autoplay: videoAutoplay && isLive },
     false,
-    buildVideoBackgroundClaimKey(surface, ownerId ?? src),
+    claim.current.key,
   );
   const videoState = ownedVideo ?? localVideo;
   const primaryState = isThumbnailSurface

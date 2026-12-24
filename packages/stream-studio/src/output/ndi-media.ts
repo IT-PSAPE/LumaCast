@@ -3,15 +3,51 @@ import { fitCanvasToOutput, type VideoSize } from '../canvas/output-scaling';
 
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
-export function validateNdiVideo(frame: Extract<NdiFrame, { kind: 'video' }>): void {
-  const { width, height, stride, data } = frame;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
-    || width * height > 8_294_400 || !Number.isInteger(stride) || stride < width * 4
-    || data.byteLength < stride * height) throw new Error('Invalid NDI video frame.');
+export type NdiVideo = Extract<NdiFrame, { kind: 'video' }>;
+export type NdiAudio = Extract<NdiFrame, { kind: 'audio' }>;
+
+export function isNdiVideoI422(frame: NdiVideo): boolean {
+  return frame.format === 'I422';
 }
 
-export function ndiVideoRgba(frame: Extract<NdiFrame, { kind: 'video' }>): Uint8ClampedArray<ArrayBuffer> {
+export function validateNdiVideo(frame: NdiVideo): void {
+  const { width, height, stride, data } = frame;
+  const planar = isNdiVideoI422(frame);
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
+    || width * height > 8_294_400 || !Number.isInteger(stride) || stride < width * (planar ? 1 : 4)
+    || (planar && stride % 2 !== 0) || data.byteLength < stride * height * (planar ? 2 : 1)) throw new Error('Invalid NDI video frame.');
+}
+
+/** Where each plane starts, and the bytes in one of its rows. */
+export function ndiVideoLayout(frame: NdiVideo): PlaneLayout[] {
+  const { stride, height } = frame;
+  if (!isNdiVideoI422(frame)) return [{ offset: 0, stride }];
+  return [{ offset: 0, stride }, { offset: stride * height, stride: stride / 2 }, { offset: stride * height * 1.5, stride: stride / 2 }];
+}
+
+function i422Rgba(frame: NdiVideo): Uint8ClampedArray<ArrayBuffer> {
+  const { width, height, data } = frame;
+  const [luma, u, v] = ndiVideoLayout(frame);
+  const result = new Uint8ClampedArray(width * height * 4);
+  const standard = width <= 720 && height <= 576;
+  const [vr, ug, vg, ub] = standard ? [1.596, 0.392, 0.813, 2.017] : [1.793, 0.213, 0.533, 2.112];
+  for (let y = 0, to = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, to += 4) {
+      const light = (data[luma!.offset + y * luma!.stride + x]! - 16) * 1.164;
+      const cb = data[u!.offset + y * u!.stride + (x >> 1)]! - 128;
+      const cr = data[v!.offset + y * v!.stride + (x >> 1)]! - 128;
+      result[to] = light + vr! * cr;
+      result[to + 1] = light - ug! * cb - vg! * cr;
+      result[to + 2] = light + ub! * cb;
+      result[to + 3] = 255;
+    }
+  }
+  return result;
+}
+
+export function ndiVideoRgba(frame: NdiVideo): Uint8ClampedArray<ArrayBuffer> {
   validateNdiVideo(frame);
+  if (isNdiVideoI422(frame)) return i422Rgba(frame);
   const { width, height, stride, data } = frame;
   const result = new Uint8ClampedArray(width * height * 4);
   // Native receive frames are normally tightly packed and aligned. Swap
@@ -43,7 +79,7 @@ export function ndiVideoRgba(frame: Extract<NdiFrame, { kind: 'video' }>): Uint8
   return result;
 }
 
-export function ndiAudioChannels(frame: Extract<NdiFrame, { kind: 'audio' }>): Float32Array[] {
+export function ndiAudioChannels(frame: NdiAudio): Float32Array[] {
   const stride = frame.channelStrideBytes / 4;
   if (!Number.isInteger(frame.sampleRate) || frame.sampleRate < 8000 || frame.sampleRate > 192000
     || !Number.isInteger(frame.channels) || frame.channels < 1 || frame.channels > 16
@@ -113,11 +149,4 @@ export function sameNdiOutputFormat(a: NdiOutputFormat, b: NdiOutputFormat): boo
 
 export function ndiFormatFps(format: NdiOutputFormat): number {
   return Number((format.frameRateN / format.frameRateD).toFixed(2));
-}
-
-/** Advance on the original clock, skipping missed slots without replaying old frames. */
-export function nextNdiFrameDeadline(previous: number, now: number, interval: number): { deadline: number; skipped: number } {
-  const next = previous + interval;
-  const skipped = Math.max(0, Math.floor((now - next) / interval));
-  return { deadline: next + skipped * interval, skipped };
 }

@@ -1,8 +1,9 @@
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import type { AgentModelInfo, AgentModelVendor, AgentProviderId } from '@lumacast/protocol';
 import { cleanCatalogModelName, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import { withIdleTimeout } from './request-timeout';
 import { classifySdkError, toolCallPart } from './sdk-shared';
+import { loadOpenAI } from './sdks';
 import { ProviderError } from './types';
 import type {
   AssistantPart,
@@ -124,6 +125,7 @@ function mapFinishReason(finishReason: string | null): ProviderStopReason {
 }
 
 function classifyError(provider: AgentProviderId, error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
+  const OpenAI = loadOpenAI();
   const classified = classifySdkError(error, signal, OpenAI);
   // OpenRouter answers a key that works with 402 when credits run out, and
   // with 403 when the key's own budget does.
@@ -184,7 +186,7 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
         break;
     }
 
-    this.client = new OpenAI({
+    this.client = new (loadOpenAI())({
       apiKey: options.apiKey,
       baseURL,
       maxRetries: MAX_RETRIES,

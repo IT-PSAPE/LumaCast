@@ -1,9 +1,8 @@
 import {
-  flattenSourceNodes, getVisibleSourceIdsForScenes, updateStreamServiceSettings, validateStreamServiceSettings, REMOTE_MIXER_MAX_VOLUME,
+  captureAudioEnabledForMixer, flattenSourceNodes, getVisibleSourceIdsForScenes, updateStreamServiceSettings, validateStreamServiceSettings, REMOTE_MIXER_MAX_VOLUME,
   type RemoteChannelId, type RemoteStudioChannel, type RemoteStudioSource, type RemoteStudioState, type StreamSource,
 } from '@lumacast/stream-model';
 import { transitionOptions } from '../application/program-controls';
-import { captureAudioEnabledForMixer } from '../application/mixer-sources';
 import { channelRoute } from '../audio/channel-route';
 import { CHANNEL_LABELS } from '../features/channels';
 import { visibleOutputStatus } from '../features/streaming';
@@ -41,7 +40,7 @@ function mixerSources({ platform, runtime: { project, activeScene, liveScene, al
   return [...audible.filter(({ id }) => program.has(id)), ...audible.filter(({ id }) => preview.has(id) && !program.has(id))];
 }
 
-function channelStates(source: RemoteStudioSourceValue, safe: (text: string) => string): RemoteStudioChannel[] {
+export function channelStates(source: RemoteStudioSourceValue, safe: (text: string) => string): RemoteStudioChannel[] {
   const { streaming, recording, replayBuffer, ndi } = source.features;
   const channel = (id: RemoteChannelId, rest: Omit<RemoteStudioChannel, 'id' | 'name' | 'message'> & { message?: string | null }): RemoteStudioChannel => ({
     id, name: CHANNEL_LABELS[id], ...rest, message: rest.message ? safe(rest.message).slice(0, 2000) : null,

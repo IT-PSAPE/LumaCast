@@ -27,6 +27,22 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
     return row(label ?? definition.label, definition.accelerator.replace('CmdOrCtrl', mod));
   };
 
+  // The Show and Stream canvases give these keys the same meaning.
+  const canvasDrags = (live = false): ShortcutRow[] => [
+    row('Edit text / crop picture', 'Double-click', live),
+    row('End crop', 'Enter / Escape'),
+    row('Select with a box', 'Drag empty canvas'),
+    row('Keep proportions', 'Shift+Drag side handle', live),
+    row('Resize from center', `${alt}+Drag handle`, live),
+    row('Rotate in 15° steps', 'Shift+Drag rotate handle', live),
+    row('Crop image or video', 'Mod+Drag handle', live),
+    row('Reset crop', 'Mod+Double-click handle', live),
+    row('Move along one axis', 'Shift+Drag', live),
+    row('Drag a copy', 'Mod+Drag', live),
+    row('Ignore snapping', `${alt}+Drag`, live),
+    row('Cancel drag', 'Escape'),
+  ];
+
   return [
     { title: 'Navigation', scope: 'Anywhere in LumaCast', rows: [
       command('openSettings', 'Open Settings'), command('openShortcuts', 'Open Shortcuts'),
@@ -48,6 +64,9 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Select all', 'Mod+A'), command('clearSelection', 'Clear selection'),
       command('deleteSelected', 'Delete selection'),
     ] },
+    { title: 'Stage message', scope: 'Focused message bar', rows: [
+      row('Send', 'Enter', true), row('New line', 'Shift+Enter'), row('Close and keep the text', 'Escape'),
+    ] },
     { title: 'Show playback', scope: 'Click a slide or focus the slide browser. Arrows change live output when the selected slide is live.', rows: [
       row('Previous / next slide', 'Left Arrow / Right Arrow', true),
       command('activateSlide', 'Activate slide by number', true),
@@ -66,12 +85,13 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Previous / next object', 'Page Up / Page Down'),
       row('First / last object', 'Home / End'), row('Select object', 'Enter / Space'),
       row('Toggle object selection', 'Shift+Space'),
-      row('Edit selected text', 'Mod+Enter'),
+      row('Edit selected text / crop selected picture', 'Mod+Enter'),
       row('Move selection', 'Arrow keys'), row('Resize selection', `${alt}+Arrow keys`),
       row('Move by 10 px', 'Shift+Arrow keys'),
       row('Resize by 10 px', `${alt}+Shift+Arrow keys`),
       command('groupSelection', 'Group objects'), command('ungroupSelection', 'Ungroup objects'),
       row('Insert text / shape', 'T / R'), row('Pick image / video', 'I / V'),
+      ...canvasDrags(),
     ] },
     { title: 'Layers', scope: 'Focused layer row', rows: [
       row('Rename layer', 'F2'), row('Lock / unlock layer', 'L'), row('Hide / show layer', 'H'),
@@ -112,10 +132,13 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Reorder sibling sources', 'Mod+Up Arrow / Mod+Down Arrow', true),
     ] },
     { title: 'Stream source canvas', scope: 'Editable source canvas · Changes can go live with Studio off', rows: [
+      row('Previous / next source', 'Page Up / Page Down'), row('First / last source', 'Home / End'),
+      row('Edit selected text / crop selected picture', 'Enter', true),
       row('Move selection', 'Arrow keys', true), row('Resize selection', `${alt}+Arrow keys`, true),
       row('Move by 10 px', 'Shift+Arrow keys', true), row('Resize by 10 px', `${alt}+Shift+Arrow keys`, true),
       row('Fit / stretch source', 'Shift+F / Shift+S', true), row('Center source', 'Shift+C', true),
       row('Reset source transform', 'Shift+R', true),
+      ...canvasDrags(true),
     ] },
     { title: 'Stream history', scope: 'Stream workspace', rows: [
       command('globalUndo', 'Undo'), command('globalRedo', 'Redo'), row('Redo', 'Mod+Y'),

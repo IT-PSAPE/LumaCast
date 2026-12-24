@@ -3,7 +3,7 @@ import type Konva from 'konva';
 import type { Context } from 'konva/lib/Context';
 import { Group, Image as KonvaImage, Rect } from 'react-konva';
 import type { Id } from '@lumacast/kernel';
-import { LAYER_VIDEO_NODE_ID, readMediaCrop, readMediaCropFrame, readMediaFit } from '@lumacast/composition';
+import { LAYER_MEDIA_NODE_ID, LAYER_VIDEO_NODE_ID, OVERLAY_ELEMENT_SLIDE_ID, readMediaCrop, readMediaCropFrame, readMediaFit } from '@lumacast/composition';
 import type { ImageElementPayload, VideoElementPayload } from '@lumacast/composition';
 import type { RenderNode, ResolvedMediaState, SceneSurface, SlideBackgroundFit } from '@lumacast/composition';
 import { MISSING_MEDIA_SURFACES, MissingMediaPlaceholder } from './missing-media-placeholder';
@@ -126,7 +126,9 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
     : null;
   const videoOptions = authoredVideoOptions(videoPayload);
   const silenced = useSceneVideoSilenced();
-  const imageState = useKImage(isThumbnailSurface ? null : imageSrc);
+  // These outlast a slide, so a new picture here replaces the old one. A slide's node must never show another slide's.
+  const outlastsSlide = node.element.id === LAYER_MEDIA_NODE_ID || node.element.slideId === OVERLAY_ELEMENT_SLIDE_ID;
+  const imageState = useKImage(isThumbnailSurface ? null : imageSrc, { keepsPrevious: outlastsSlide });
   const proxyImageState = useKImage(proxyImageSrc);
   const isLayerVideoNode = node.element.id === LAYER_VIDEO_NODE_ID;
   const isLiveSurface = surface !== 'list' && surface !== 'deck-editor';

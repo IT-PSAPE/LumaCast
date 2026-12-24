@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
+import { OVERLAY_COLORS, createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
 import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
@@ -21,6 +21,7 @@ import { NdiServiceProxy } from './ndi/ndi-service-proxy';
 import { NoopNdiService, NdiConfigStore, type NdiServiceLike } from '@lumacast/engine';
 import { resolveAppIdentity } from './app-identity';
 import { PersistenceServiceProxy } from './persistence/persistence-service-proxy';
+import { readAhead } from './persistence/read-ahead';
 import { startPersistenceShell } from './persistence/start-persistence-shell';
 import { forkPersistenceHost } from './persistence/utility-process-transport';
 import { describeLibraryFailure } from './persistence/library-failure';
@@ -257,7 +258,8 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     minWidth: WORKBENCH_MIN_WIDTH,
     minHeight: WORKBENCH_MIN_HEIGHT,
     show: false,
-    backgroundColor: '#121212',
+    // The loading screen's own background, so the window opens in one colour.
+    backgroundColor: OVERLAY_COLORS.dark.color,
     icon: getAppIcon(),
     // Windows and Linux open the native application menu from the toolbar.
     ...windowChromeOptions(process.platform),
@@ -521,7 +523,7 @@ app.whenReady().then(() => {
       return service;
     },
     registerHandlers: (service) => registerIpcHandlers(
-      service,
+      readAhead(service),
       ndiService!,
       () => mainWindow,
       {

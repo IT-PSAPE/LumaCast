@@ -155,11 +155,10 @@ export const themesApi = defineMethods<ThemesApi>({
         this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(themeId);
       })();
     }
-    this.normalizeItemOrder(table);
-    const remainingThemeIds = (this.db.prepare(`SELECT id FROM ${table} ORDER BY order_index ASC`).all() as Array<{ id: string }>).map((row) => row.id);
+    const movedThemeIds = this.normalizeItemOrder(table);
 
     const patchSpec: BuildPatchSpec = {
-      ...this.themeUpsertSpec(themeType, remainingThemeIds),
+      ...this.themeUpsertSpec(themeType, movedThemeIds),
       ...this.themeDeleteSpec(themeType, [themeId]),
     };
     if (themeType === 'presentation') patchSpec.upsertPresentationIds = affectedItemIds;

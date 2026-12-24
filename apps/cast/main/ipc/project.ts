@@ -134,7 +134,7 @@ export function createProjectHandlers(ctx: IpcContext) {
         });
         return original.finalizeImportBundle(withMedia, { decisions: decoded.decisions, connections: adoptedChoices });
       });
-      mediaDerivatives.scheduleBatch(result.snapshot.mediaAssets.map((asset) => asset.id));
+      mediaDerivatives.scheduleBatch(await mediaDerivatives.unfinished(result.snapshot.mediaAssets));
       return result;
     },
     // Reuses the existing full project-backup validator (`packages/protocol/src/deck-bundles.ts`,

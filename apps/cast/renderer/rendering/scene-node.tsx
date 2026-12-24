@@ -9,7 +9,7 @@ import { renderSceneNodeContent } from '@lumacast/canvas';
 export interface SceneNodeInteractions {
   onSelect: (id: string, shiftKey: boolean) => void;
   onDoubleClick: (id: string) => void;
-  onDragStart: (id: string) => void;
+  onDragStart: (id: string, event?: MouseEvent | TouchEvent) => void;
   onDragMove: (id: string) => void;
   onDragEnd: () => void;
   onTransform: () => void;
@@ -51,8 +51,8 @@ const SceneNode = memo(function SceneNode({
     interactions?.onContextMenu(node.id, event.evt.clientX, event.evt.clientY);
   }
 
-  function handleDragStart() {
-    interactions?.onDragStart(node.id);
+  function handleDragStart(event: Konva.KonvaEventObject<MouseEvent | TouchEvent>) {
+    interactions?.onDragStart(node.id, event.evt);
   }
 
   function handleDragMove() {

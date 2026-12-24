@@ -1,5 +1,5 @@
-// Pure parse/format helpers for the timers panel's duration text inputs
-// (timer duration, elapsed start/end, threshold time). Independent of
+// Pure parse/format helpers for duration text inputs (a timer's duration,
+// elapsed start/end and threshold time, a trigger's time). Independent of
 // `Timer.format` (mm:ss/hh:mm:ss), which only controls the live readout —
 // these inputs always show/accept the shortest form that round-trips.
 //

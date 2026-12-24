@@ -33,6 +33,8 @@ vi.mock('@renderer/runtime/ndi-audio-capture', () => ({
   removeNdiAudioElement: (element: HTMLAudioElement) => { media.audio.delete(element); },
 }));
 vi.mock('@lumacast/canvas', () => ({
+  areImagesSettled: () => true,
+  whenImagesSettle: () => () => {},
   getLayerVideoElement: (src: string) => media.videos.get(src) ?? null,
   subscribeToVideoPool: (listener: () => void) => {
     media.listeners.add(listener);
@@ -169,6 +171,7 @@ export function installMain(project: AppSnapshot, session: SessionState = SESSIO
   const api: Record<string, unknown> = {
     platform: 'darwin',
     getSnapshot: () => main.load(),
+    getSnapshotText: async () => JSON.stringify(await main.load()),
     sessionGetState: async () => {
       if (main.live) for (const listener of [...listeners.get('live') ?? []]) listener(main.live as never);
       return main.session;
@@ -265,7 +268,7 @@ export function resetStores() {
 export const liveState = (patch: Partial<SessionLiveState> = {}): SessionLiveState => {
   const transport = { assetId: null, playing: false, loop: true, muted: false, volume: 1, positionSeconds: 0, sampledAtMs: 0 };
   return {
-    contentSeq: 1, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null,
+    contentSeq: 1, slide: null, contentVisible: true, mediaAssetId: null, overlayMode: 'single', overlays: [], stageId: null, stageMessage: null,
     audio: transport, video: transport, timers: {}, activeSyncKind: null, scheduleSuspended: false, automationRuns: [], ...patch,
   };
 };

@@ -53,7 +53,7 @@ interface GroupProps {
   onClick?: (event: KonvaEvent) => void; onTap?: (event: KonvaEvent) => void;
   onDblClick?: (event: KonvaEvent) => void; onDblTap?: (event: KonvaEvent) => void;
   onContextMenu?: (event: KonvaEvent) => void;
-  onDragStart?: () => void; onDragMove?: () => void; onDragEnd?: () => void;
+  onDragStart?: (event: KonvaEvent) => void; onDragMove?: () => void; onDragEnd?: () => void;
   onTransform?: () => void; onTransformEnd?: () => void;
 }
 export const Group = forwardRef<HTMLDivElement, GroupProps>(function Group(props, ref) {
@@ -61,7 +61,7 @@ export const Group = forwardRef<HTMLDivElement, GroupProps>(function Group(props
   return <div ref={ref} data-group={props.name ?? ''} data-x={props.x} data-scale-x={props.scaleX}
     data-listening={String(props.listening)} data-draggable={String(props.draggable)}
     onClick={event(props.onClick)} onDoubleClick={event(props.onDblClick)} onContextMenu={event(props.onContextMenu)}
-    onDragStart={props.onDragStart} onDrag={props.onDragMove} onDragEnd={props.onDragEnd}>{props.children}</div>;
+    onDragStart={event(props.onDragStart)} onDrag={props.onDragMove} onDragEnd={props.onDragEnd}>{props.children}</div>;
 });
 
 export function resetKonva() {

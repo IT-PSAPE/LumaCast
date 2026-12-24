@@ -187,6 +187,28 @@ describe('overlays on a client', () => {
   });
 });
 
+describe('an overlay the host holds back until its picture is ready', () => {
+  it('stays out of sight on a client until the host starts it', async () => {
+    const overlays = createProject().overlays.map((overlay) => ({ ...overlay, animation: { kind: 'dissolve' as const, durationMs: 500 } }));
+    let opacity: number | undefined;
+    function Opacity() {
+      opacity = useProgramOverlayPlayback().activeOverlays[0]?.opacityMultiplier;
+      return null;
+    }
+    await open({ overlays }, SESSION_OFF, <Opacity />);
+    main.emit('state', asClient(undefined, { clockOffsetMs: OFFSET }));
+    main.emit('project', { epoch: 1, seq: 1, kind: 'reset', snapshot: createProject({ overlays }) });
+    const entry = { overlayId: 'logo', state: 'entering' as const, exitStartedAt: null, exitStartOpacity: 1, stackOrder: 0, autoClearAt: null };
+    main.emit('live', liveState({ overlays: [{ ...entry, startedAt: NOW + OFFSET + 1_500 }] }));
+    await settle(400);
+    expect(opacity).toBe(0);
+    main.emit('live', liveState({ overlays: [{ ...entry, startedAt: NOW + OFFSET + 400 }] }));
+    for (let elapsed = 0; elapsed < 250; elapsed += 50) await settle(50);
+    expect(opacity).toBeGreaterThan(0.3);
+    expect(opacity).toBeLessThan(0.7);
+  });
+});
+
 describe('sound', () => {
   const show = () => liveState({ slide: live('one'), audio: playing('a'), video: playing('v', 20) });
 

@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import mammoth from 'mammoth';
 // `pdf-parse`'s package-root `index.js` runs a debug block (`!module.parent`)
 // that reads a fixture PDF off disk whenever it is required in a context
 // where `module.parent` is unset — true under bundlers/ESM interop, not just
@@ -228,6 +227,8 @@ async function extractPdf(
 
 async function extractDocx(filePath: string, fileName: string): Promise<string> {
   try {
+    // Slow to load, and only this needs it.
+    const { default: mammoth } = await import('mammoth');
     const result = await mammoth.extractRawText({ path: filePath });
     if (result.messages.length > 0) {
       const details = result.messages.map((message) => `[${message.type}] ${message.message}`).join('\n');

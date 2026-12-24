@@ -1,20 +1,19 @@
 import type { Id } from '@lumacast/kernel';
-import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
-import type { Cue, Automation, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, DescribeCueContext, TriggerBinding } from '@lumacast/automation';
 import { describeCue } from '@lumacast/automation';
 import { ContextMenu } from '@lumacast/ui';
 import { useOverlayEditor, useStageEditor } from '@renderer/contexts/asset-editor/asset-editor-context';
-import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { useAutomation } from './automation-context';
 import { CueIcon, AutomationIcon } from './cue-icons';
+import { useCueContext } from './use-cue-context';
 
 export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
   const {
     state: { cues, automations },
     actions: { deleteBinding, getBindingsForSourceTriggers, setCurrentAutomationId },
   } = useAutomation();
-  const { overlays, mediaAssets, stages } = useProjectContent();
+  const context = useCueContext();
   const { setCurrentOverlayId } = useOverlayEditor();
   const { setCurrentStageId } = useStageEditor();
   const { actions: { setWorkbenchMode } } = useWorkbench();
@@ -57,10 +56,7 @@ export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
           binding={binding}
           cue={cueById.get(binding.targetId)}
           automation={automationById.get(binding.targetId)}
-          overlays={overlays}
-          stages={stages}
-          mediaAssets={mediaAssets}
-          automations={automations}
+          context={context}
           onEdit={editTarget}
           onRemove={deleteBinding}
         />
@@ -73,10 +69,7 @@ function SlideBindingMenuItem(props: {
   binding: TriggerBinding;
   cue: Cue | undefined;
   automation: Automation | undefined;
-  overlays: Overlay[];
-  stages: Stage[];
-  mediaAssets: MediaAsset[];
-  automations: Automation[];
+  context: DescribeCueContext;
   onEdit: (binding: TriggerBinding, cue: Cue | undefined) => void;
   onRemove: (bindingId: Id) => Promise<void>;
 }) {
@@ -105,14 +98,14 @@ function AutomationBindingMenuItem({ binding, cue, automation, onEdit, onRemove 
   );
 }
 
-function CueBindingMenuItem({ binding, cue, overlays, stages, mediaAssets, automations, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
+function CueBindingMenuItem({ binding, cue, context, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
   return (
     <ContextMenu.Submenu
       label={(
         <span className="inline-flex min-w-0 items-center gap-2">
-          {cue && <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-md shrink-0 text-tertiary" />}
+          {cue && <CueIcon cue={cue} mediaAssets={context.mediaAssets} className="size-icon-md shrink-0 text-tertiary" />}
           <span className="min-w-0 truncate">
-            {describeCue(cue, { overlays, stages, mediaAssets, automations })}
+            {describeCue(cue, context)}
             {binding.triggerType === 'slide.take' ? ' · take' : ''}
             {binding.triggerType === 'slide.exit' ? ' · exit' : ''}
           </span>

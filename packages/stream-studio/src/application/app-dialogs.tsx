@@ -1,18 +1,16 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { VideoEncoderFamily } from '@lumacast/stream-model';
-import { createSource } from '../shared/source-factory';
 import { NdiDialog } from '../dialogs/ndi-dialog';
 import { NameDialog } from '../dialogs/name-dialog';
 import { StreamDialog } from '../dialogs/stream-dialog';
-import { BrowserSourceDialog } from '../dialogs/workspace-dialogs';
-import { ApplicationAudioPicker, CapturePicker, InputDevicePicker } from '../dialogs/pickers';
+import { ApplicationAudioPicker, CapturePicker } from '../dialogs/pickers';
 import { AboutDialog, ShortcutsDialog } from '../dialogs/info-dialogs';
 import { useWorkbenchContext } from './workbench-context';
 
 export interface AppDialogsProps {
   appName: string;
-  ndiDialog: 'input' | 'output' | null;
-  setNdiDialog: Dispatch<SetStateAction<'input' | 'output' | null>>;
+  ndiOutputDialogOpen: boolean;
+  setNdiOutputDialogOpen: Dispatch<SetStateAction<boolean>>;
   shortcutsDialogOpen: boolean;
   setShortcutsDialogOpen: Dispatch<SetStateAction<boolean>>;
   aboutDialogOpen: boolean;
@@ -22,24 +20,20 @@ export interface AppDialogsProps {
   systemVideoEncoder: VideoEncoderFamily | null;
 }
 
-/** Every modal the shell can open: NDI, scene/collection/profile names, browser source, stream, pickers, shortcuts and About. */
+/** Every modal the shell can open: NDI, scene/collection/profile names, stream, pickers for existing sources, shortcuts and About. */
 export function AppDialogs({
-  appName, ndiDialog, setNdiDialog, shortcutsDialogOpen, setShortcutsDialogOpen, aboutDialogOpen, setAboutDialogOpen,
+  appName, ndiOutputDialogOpen, setNdiOutputDialogOpen, shortcutsDialogOpen, setShortcutsDialogOpen, aboutDialogOpen, setAboutDialogOpen,
   appVersion, videoEncoderOptions, systemVideoEncoder,
 }: AppDialogsProps) {
   const { api, platform, working, features, runtime } = useWorkbenchContext();
-  const { workspace, scenes, sources, streaming, capture, ndi, program } = features;
+  const { workspace, scenes, streaming, capture, ndi, program } = features;
   const { project, activeScene, providerOperationCount, editorRuntimes } = runtime;
   return <>
-    {ndiDialog && <NdiDialog api={api.ndi} appName={appName} mode={ndiDialog} onClose={() => setNdiDialog(null)}
+    {ndiOutputDialogOpen && <NdiDialog api={api.ndi} appName={appName} onClose={() => setNdiOutputDialogOpen(false)}
       sending={ndi.studioOwnsSender && ndi.sending} starting={ndi.studioOwnsSender && ndi.starting} stopping={ndi.studioOwnsSender && ndi.stopping}
       inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender} onStart={ndi.startSending} onStop={ndi.stopSending}
       activeFormat={ndi.studioOwnsSender ? ndi.activeFormat : null}
-      output={program.programProject?.output} onSelect={(choice) => {
-        sources.addToActiveScene(createSource('ndi', project.output, choice.name.slice(0, 120),
-          { ndiSourceName: choice.name, ndiUrlAddress: choice.urlAddress, captureAudioEnabled: true }));
-        setNdiDialog(null);
-      }} />}
+      output={program.programProject?.output} />}
 
     {scenes.sceneDialog && <NameDialog
       noun="Scene"
@@ -80,13 +74,6 @@ export function AppDialogs({
       onClose={() => workspace.setProfileDialog(null)}
     />}
 
-    {sources.browserDialogOpen && <BrowserSourceDialog
-      url={sources.browserUrl}
-      setUrl={sources.setBrowserUrl}
-      onSubmit={sources.addBrowserSource}
-      onClose={() => sources.setBrowserDialogOpen(false)}
-    />}
-
     {streaming.streamDialogOpen && <StreamDialog
       project={project}
       setProjectValue={workspace.setProjectValue}
@@ -103,44 +90,18 @@ export function AppDialogs({
       onClose={() => streaming.setStreamDialogOpen(false)}
     />}
 
-    {capture.captureOptions && <CapturePicker
-      captureOptions={capture.captureOptions}
-      captureKind={capture.captureKind}
-      captureTargetSourceId={capture.captureTargetSourceId}
-      runtimesSnapshot={editorRuntimes}
+    {capture.captureOptions && capture.captureKind && capture.captureTargetSourceId && <CapturePicker
+      kind={capture.captureKind}
+      connected={editorRuntimes.has(capture.captureTargetSourceId)}
+      options={capture.captureOptions}
+      capture={capture}
       working={working}
-      supportsSystemAudio={capture.supportsSystemAudio}
-      supportsApplicationAudio={capture.supportsApplicationAudio}
-      captureAudioMode={capture.captureAudioMode}
-      setCaptureAudioMode={capture.setCaptureAudioMode}
-      captureAudioApplications={capture.captureAudioApplications}
-      captureAudioApplicationLoading={capture.captureAudioApplicationLoading}
-      selectedCaptureAudioApplication={capture.selectedCaptureAudioApplication}
-      onLoadCaptureAudioApplications={capture.onLoadCaptureAudioApplications}
-      onSelectCaptureAudioApplication={capture.onSelectCaptureAudioApplication}
-      captureCursorMode={capture.captureCursorMode}
-      setCaptureCursorMode={capture.setCaptureCursorMode}
-      onSelect={(option) => void capture.addDesktopCapture(option)}
       onClose={capture.resetPicker}
     />}
 
-    {capture.inputDevicePicker && <InputDevicePicker
-      kind={capture.inputDevicePicker}
-      devices={capture.inputDeviceOptions[capture.inputDevicePicker]}
-      audioDevices={capture.inputDeviceOptions.microphone}
-      captureAudioEnabled={capture.cameraAudioEnabled}
-      setCaptureAudioEnabled={capture.setCameraAudioEnabled}
-      audioDeviceId={capture.cameraAudioDeviceId}
-      setAudioDeviceId={capture.setCameraAudioDeviceId}
-      working={working}
-      onChoose={(device) => void capture.chooseInputDevice(device)}
-      onClose={() => capture.setInputDevicePicker(null)}
-    />}
-
-    {capture.applicationAudioOptions && <ApplicationAudioPicker
+    {capture.applicationAudioOptions && capture.applicationAudioTargetSourceId && <ApplicationAudioPicker
       options={capture.applicationAudioOptions}
-      targetSourceId={capture.applicationAudioTargetSourceId}
-      runtimesSnapshot={editorRuntimes}
+      connected={editorRuntimes.has(capture.applicationAudioTargetSourceId)}
       working={working}
       onChoose={(application) => void capture.chooseAudioApplication(application)}
       onClose={() => { capture.setApplicationAudioOptions(null); capture.setApplicationAudioTargetSourceId(null); }}

@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { BindingValue, RenderScene, SceneSurface } from '@lumacast/composition';
 
-export type SlideBindingValue = Omit<BindingValue, 'timerReadings'>;
+export type SlideBindingValue = Omit<BindingValue, 'timerReadings' | 'stageMessage'>;
 
 export interface RenderSceneValue {
   editScene: RenderScene;

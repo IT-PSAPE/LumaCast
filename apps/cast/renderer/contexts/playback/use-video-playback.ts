@@ -6,6 +6,8 @@ import { addNdiAudioElement, removeNdiAudioElement } from '../../runtime/ndi-aud
 import { resolveAdjacentAssetAllowingUnset } from '@lumacast/playback';
 import type { HostTransportControls, VideoValue } from './playback-types';
 import { useHostTransport } from './follow-host-transport';
+import { watchMediaTriggers } from './media-triggers';
+import { useLatest } from '../../hooks/use-latest';
 import { followsHost } from '../session/session-store';
 import { notifyLiveChange } from '../session/live-ports';
 
@@ -98,6 +100,11 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     addNdiAudioElement(layerVideoElement);
     return () => { removeNdiAudioElement(layerVideoElement); };
   }, [layerVideoElement]);
+
+  const videoAssetIdRef = useLatest(videoLayerAssetId);
+  useEffect(() => (
+    layerVideoElement ? watchMediaTriggers(layerVideoElement, () => (followsHost() || readOwed() ? null : videoAssetIdRef.current)) : undefined
+  ), [layerVideoElement, readOwed, videoAssetIdRef]);
 
   // Mirror the element's playback state into React state for the UI.
   useEffect(() => {

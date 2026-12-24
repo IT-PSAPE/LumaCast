@@ -26,8 +26,20 @@ async function loopback(runtime) {
     ), 2, 2, 12);
     const video = await ndi.receiveFrame(receiver, 100);
     assert.equal(video?.kind, 'video');
+    assert.equal(video.format, 'BGRA');
     assert.deepEqual([video.width, video.height, video.stride, video.frameRateN, video.frameRateD], [2, 2, 8, 60, 1]);
     assert.deepEqual([...video.data], [1, 2, 3, 255, 5, 6, 7, 255, 9, 10, 11, 255, 13, 14, 15, 255]);
+
+    const planar = await ndi.createReceiver({ name: 'synthetic' }, { videoFormat: 'I422' });
+    try {
+      for (const offset of [0, 100]) {
+        ndi.sendBgraFrame('synthetic', Uint8Array.from({ length: 16 }, (_, index) => index + offset), 2, 2, 8);
+        const picture = await ndi.receiveFrame(planar, 100);
+        assert.deepEqual([picture.format, picture.width, picture.height, picture.stride], ['I422', 2, 2, 2]);
+        // The sender makes every fourth byte opaque.
+        assert.deepEqual([...picture.data], [1 + offset, 255, 9 + offset, 255, offset, 8 + offset, 2 + offset, 10 + offset]);
+      }
+    } finally { await ndi.destroyReceiver(planar); }
 
     ndi.sendAudioFrame('synthetic', Float32Array.of(0.25, 0.5, -0.25, -0.5), 48000, 2, 2);
     const deadline = Date.now() + 2000;

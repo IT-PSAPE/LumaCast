@@ -140,6 +140,8 @@ export interface MediaApi {
    */
   updateMediaAssetSrc(id: Id, src: string, options?: { preserveMetadata?: boolean; expectedSrc?: string }): SnapshotPatch;
   getMediaAsset(id: Id): MediaAsset | null;
+  /** Every media row, for callers that would otherwise read the whole project to get them. */
+  getMediaAssets(): MediaAsset[];
   buildMediaAssetPatch(id: Id): SnapshotPatch;
   updateMediaAssetMetadata(
       id: Id,
@@ -154,7 +156,6 @@ export interface MediaInternals {
   mediaAssetTable(type: MediaAssetType): 'image_assets' | 'video_assets' | 'audio_assets';
   assertMediaSource(src: string): void;
   getMediaAssetsByIds(ids: Id[]): MediaAsset[];
-  getMediaAssets(): MediaAsset[];
   upsertMediaAssetRows(rows: readonly MediaAsset[] | undefined): void;
 }
 
@@ -253,6 +254,40 @@ export const mediaApi = defineMethods<MediaApi>({
 
   getMediaAsset(id: Id): MediaAsset | null {
     return this.getMediaAssetsByIds([id])[0] ?? null;
+  },
+
+  getMediaAssets(): MediaAsset[] {
+    const rows = this.db
+      .prepare(
+        SQL.selectImageAssets
+      )
+      .all() as Array<{
+      id: string;
+      name: string;
+      type: MediaAssetType;
+      src: string;
+      width: number | null;
+      height: number | null;
+      duration: number | null;
+      codec: string | null;
+      order_index: number;
+      created_at: string;
+      updated_at: string;
+    }>;
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      src: row.src,
+      width: row.width,
+      height: row.height,
+      duration: row.duration,
+      codec: row.codec,
+      order: row.order_index,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   },
 
   buildMediaAssetPatch(id: Id): SnapshotPatch {
@@ -421,40 +456,6 @@ export const mediaInternals = defineMethods<MediaInternals>({
       order: row.order_index,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-    }));
-  },
-
-  getMediaAssets(): MediaAsset[] {
-    const rows = this.db
-      .prepare(
-        SQL.selectImageAssets
-      )
-      .all() as Array<{
-      id: string;
-      name: string;
-      type: MediaAssetType;
-      src: string;
-      width: number | null;
-      height: number | null;
-      duration: number | null;
-      codec: string | null;
-      order_index: number;
-      created_at: string;
-      updated_at: string;
-    }>;
-
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      type: row.type,
-      src: row.src,
-      width: row.width,
-      height: row.height,
-      duration: row.duration,
-      codec: row.codec,
-      order: row.order_index,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at
     }));
   },
 

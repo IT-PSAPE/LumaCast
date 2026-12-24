@@ -18,6 +18,8 @@ export interface ComputeMediaCropGestureOptions {
   deltaY: number;
   /** Full, uncropped source image bounds mapped into local element coordinates. */
   sourceDrawRect: CropTransformRect;
+  /** Keeps the frame's proportions from a corner. Without it a corner moves both of its sides freely. */
+  keepRatio?: boolean;
   /** Minimum frame edge in local units. Defaults to 16. */
   minFrameSize?: number;
 }
@@ -65,7 +67,7 @@ export function computeMediaCropGesture(
   const corner = (west || east) && (north || south);
 
   let next: CropTransformRect;
-  if (corner) {
+  if (corner && options.keepRatio) {
     const anchorX = west ? frame.x + frame.width : frame.x;
     const anchorY = north ? frame.y + frame.height : frame.y;
     const requestedWidth = frame.width + (east ? deltaX : -deltaX);
@@ -97,9 +99,9 @@ export function computeMediaCropGesture(
     let bottom = frame.y + frame.height;
 
     if (west) left = clamp(left + deltaX, bounds.left, right - minimumWidth);
-    else if (east) right = clamp(right + deltaX, left + minimumWidth, bounds.right);
-    else if (north) top = clamp(top + deltaY, bounds.top, bottom - minimumHeight);
-    else if (south) bottom = clamp(bottom + deltaY, top + minimumHeight, bounds.bottom);
+    if (east) right = clamp(right + deltaX, left + minimumWidth, bounds.right);
+    if (north) top = clamp(top + deltaY, bounds.top, bottom - minimumHeight);
+    if (south) bottom = clamp(bottom + deltaY, top + minimumHeight, bounds.bottom);
 
     next = { x: left, y: top, width: right - left, height: bottom - top };
   }
@@ -107,7 +109,25 @@ export function computeMediaCropGesture(
   return mapFrameToCrop(next, sourceDrawRect);
 }
 
-function mapFrameToCrop(frame: CropTransformRect, source: CropTransformRect): MediaCropGestureResult | null {
+/**
+ * Moves the full source behind a frame that stays where it is. On each axis a
+ * source larger than the frame keeps covering it and a smaller one stays inside it.
+ */
+export function panMediaSource(frame: CropTransformRect, source: CropTransformRect, deltaX: number, deltaY: number): CropTransformRect {
+  return {
+    ...source,
+    x: panAxis(source.x + deltaX, source.width, frame.x, frame.width),
+    y: panAxis(source.y + deltaY, source.height, frame.y, frame.height),
+  };
+}
+
+function panAxis(position: number, sourceSize: number, frameStart: number, frameSize: number): number {
+  const atFrameEnd = frameStart + frameSize - sourceSize;
+  return clamp(position, Math.min(frameStart, atFrameEnd), Math.max(frameStart, atFrameEnd));
+}
+
+/** The part of the full source that a frame shows. */
+export function mapFrameToCrop(frame: CropTransformRect, source: CropTransformRect): MediaCropGestureResult | null {
   const left = Math.max(frame.x, source.x);
   const top = Math.max(frame.y, source.y);
   const right = Math.min(frame.x + frame.width, source.x + source.width);

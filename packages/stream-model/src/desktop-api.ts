@@ -157,6 +157,14 @@ export interface SlideshowImage {
 export interface ImportedPresentation {
   name: string;
   slides: SlideshowImage[];
+  /** Slide numbers, from 1, with visuals that could not be drawn and were left out. */
+  incompleteSlides?: number[];
+}
+
+/** Slides converted so far while a presentation is imported. */
+export interface PresentationProgress {
+  done: number;
+  total: number;
 }
 
 export type DroppedFileImportResult =
@@ -418,6 +426,14 @@ export interface StreamWorkspace {
   project: StreamProject;
 }
 
+/** A scene and everything in it, as much as it takes to choose one. */
+export interface StreamSceneSummary {
+  id: string;
+  name: string;
+  /** `audio` when the mixer has a channel for it. */
+  sources: { id: string; name: string; audio: boolean }[];
+}
+
 /** Shortcut settings available from Cast before the full Stream studio starts. */
 export interface StreamShortcutProfile {
   activeCollectionId: string;
@@ -425,7 +441,7 @@ export interface StreamShortcutProfile {
   hotkeys: StreamGlobalHotkeys;
   sceneSwitchHotkeys: Record<string, string>;
   sourceVisibilityHotkeys: Record<string, string>;
-  scenes: { id: string; name: string; sources: { id: string; name: string }[] }[];
+  scenes: StreamSceneSummary[];
   registrationError?: string;
 }
 
@@ -545,6 +561,7 @@ export interface StreamAPI {
   importMedia(kind: MediaKind): Promise<MediaAsset | null>;
   importSlideshowImages(maxImages: number): Promise<MediaAsset[]>;
   importPresentation(): Promise<ImportedPresentation | null>;
+  onPresentationProgress(listener: (progress: PresentationProgress) => void): () => void;
   /** Resolves native dropped File objects in preload, then imports each through managed media stores. */
   importDroppedFiles(files: File[]): Promise<DroppedFileImportResult[]>;
   remuxRecording(): Promise<string | null>;

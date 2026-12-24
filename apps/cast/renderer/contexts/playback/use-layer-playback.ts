@@ -2,11 +2,13 @@ import { buildOverlayPlaybackSnapshot, type OverlayPlaybackSnapshot } from './ov
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay } from '@lumacast/composition';
-import { activateOverlayPlayback, advanceOverlayPlayback, clearAllOverlayPlayback, clearOverlayPlayback, collapseOverlayPlaybackToSingle, getNextOverlayPlaybackDelay, resolveLayerClearPlan, resolveMediaLayerTarget, type OverlayPlaybackMode, type PresentationLayerKey } from '@lumacast/playback';
+import { activateOverlayPlayback, advanceOverlayPlayback, clearAllOverlayPlayback, clearOverlayPlayback, collapseOverlayPlaybackToSingle, getNextOverlayPlaybackDelay, isWaitingToStart, MAX_OVERLAY_WAIT_MS, resolveLayerClearPlan, resolveMediaLayerTarget, startWaitingOverlay, type OverlayPlaybackMode, type PresentationLayerKey } from '@lumacast/playback';
+import { areImagesSettled, whenImagesSettle } from '@lumacast/canvas';
 import type { ActiveOverlayLayer, ActiveOverlayPlayback, LayersValue, PresentationLayerActionsValue, PresentationMediaLayerValue, PresentationOverlayLayerValue } from './playback-types';
 import type { ObservabilityPort } from '../observability-port';
 import type { SessionLiveState } from '@lumacast/protocol';
 import { followsHost, useFollowsHost } from '../session/session-store';
+import { overlayImageSources } from '../../utils/media-residency';
 
 /** Whether a fade has more to draw. A client never moves an overlay to its next state itself. */
 const isFading = ({ state, opacityMultiplier }: OverlayPlaybackSnapshot['renderLayers'][number]): boolean => (
@@ -62,9 +64,12 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
   }, [follows, mediaAssetsById, videoLayerAssetId]);
 
   // Fades still animate on a client. Only the host decides that one has ended.
-  const advanceEntries = useCallback((entries: OverlayPlaybackSnapshot['entries'], now: number) => (
-    follows ? entries : advanceOverlayPlayback(entries, overlaysById, now)
-  ), [follows, overlaysById]);
+  const advanceEntries = useCallback((entries: OverlayPlaybackSnapshot['entries'], now: number) => {
+    if (follows) return entries;
+    // An overlay that waited for its pictures ends the one it replaces once it starts.
+    const current = overlayMode === 'single' ? collapseOverlayPlaybackToSingle(entries, overlaysById, now) : entries;
+    return advanceOverlayPlayback(current, overlaysById, now);
+  }, [follows, overlayMode, overlaysById]);
 
   const stepOverlayPlayback = useCallback((now: number) => {
     setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
@@ -104,6 +109,26 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
   useEffect(() => {
     stepOverlayPlayback(Date.now());
   }, [stepOverlayPlayback]);
+
+  // The host decides when the pictures are ready. Its clients follow the start time it shares.
+  useEffect(() => {
+    if (follows) return undefined;
+    const waiting = overlayEntriesRef.current.filter((entry) => isWaitingToStart(entry, Date.now()));
+    const start = (overlayId: Id) => {
+      const now = Date.now();
+      setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+        current,
+        advanceEntries(startWaitingOverlay(current.entries, overlaysById, overlayId, now), now),
+        overlaysById,
+        now,
+      ));
+    };
+    const releases = waiting.map(({ overlayId }) => whenImagesSettle(overlayImageSources(overlaysById.get(overlayId)), () => {
+      // A large picture can hold up its first draw. That happens while the overlay is still invisible, not in its animation.
+      requestAnimationFrame(() => requestAnimationFrame(() => start(overlayId)));
+    }));
+    return () => { releases.forEach((release) => release()); };
+  }, [advanceEntries, follows, overlayMembershipEntries, overlaysById]);
 
   const mediaLayerAsset = useMemo(() => {
     if (!mediaLayerAssetId) return null;
@@ -162,9 +187,11 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
     const overlay = overlaysById.get(overlayId);
     if (!overlay) return;
     const now = Date.now();
+    // Picture and text arrive together: the overlay starts once its pictures are ready, or after the longest wait.
+    const startAt = areImagesSettled(overlayImageSources(overlay)) ? now : now + MAX_OVERLAY_WAIT_MS;
     setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
       current,
-      activateOverlayPlayback(current.entries, overlaysById, overlayId, overlayMode, now),
+      activateOverlayPlayback(current.entries, overlaysById, overlayId, overlayMode, now, startAt),
       overlaysById,
       now,
     ));

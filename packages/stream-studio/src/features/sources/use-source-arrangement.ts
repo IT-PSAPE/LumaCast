@@ -8,6 +8,7 @@ import { friendlyError } from '../../shared/friendly-error';
 import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
 import { selectedSourceRoots, resizeSourceSelection, translateSourceSelection } from '../../source/source-selection';
+import { alignSourceSelection, distributeSourceSelection, orderSourceSelection, type SourceAlignment, type SourceDistribution, type SourceOrder } from '../../source/source-arrange';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';
 
@@ -183,11 +184,11 @@ export function useSourceArrangement(
     removeSources(true);
   };
 
-  const insertCopies = async (originals: StreamSource[], historyLabel: string) => {
+  const insertCopies = async (originals: StreamSource[], historyLabel: string, offset?: { x: number; y: number }) => {
     if (!activeScene || !project || !originals.length) return;
     const sceneId = activeScene.id;
     const workspaceKey = workspaceKeyRef.current;
-    const copies = originals.map((original) => duplicateSource(original));
+    const copies = originals.map((original) => duplicateSource(original, undefined, offset));
     setSourceActionsMenuOpen(false);
     const validationError = getPasteValidationError(projectRef.current, sceneId, copies);
     if (validationError) {
@@ -247,6 +248,8 @@ export function useSourceArrangement(
 
   const pasteSource = () => insertCopies(sourceClipboardRef.current, 'paste source');
   const duplicateSelectedSource = () => insertCopies(selectedSourceRoots(activeScene?.sources ?? [], selectedSourceIds), 'duplicate source');
+  /** Places copies of sources dragged on the canvas. */
+  const placeSourceCopies = (originals: StreamSource[], offset: { x: number; y: number }) => insertCopies(originals, 'duplicate source', offset);
 
   const moveSource = (sourceId: string, direction: -1 | 1) => {
     if (!activeScene) return;
@@ -293,6 +296,22 @@ export function useSourceArrangement(
         : scene),
     }));
   };
+
+  const arrangeSelection = (historyLabel: string, arrange: (sources: StreamSource[]) => StreamSource[]) => {
+    if (!activeScene || selectedSourceIds.length === 0) return;
+    setProjectValue((current) => {
+      const scene = current.scenes.find((candidate) => candidate.id === activeScene.id);
+      const sources = arrange(scene?.sources ?? []);
+      return !scene || sources.every((source, index) => source === scene.sources[index]) ? current
+        : { ...current, scenes: current.scenes.map((candidate) => candidate === scene ? { ...scene, sources } : candidate) };
+    }, { historyLabel });
+  };
+  const orderSelectedSources = (order: SourceOrder) =>
+    arrangeSelection('reorder sources', (sources) => orderSourceSelection(sources, selectedSourceIds, order));
+  const alignSelectedSources = (alignment: SourceAlignment) => arrangeSelection('align sources', (sources) => alignSourceSelection(
+    sources, selectedSourceIds, alignment, { width: project?.output.baseWidth ?? 1920, height: project?.output.baseHeight ?? 1080 }));
+  const distributeSelectedSources = (direction: SourceDistribution) =>
+    arrangeSelection('distribute sources', (sources) => distributeSourceSelection(sources, selectedSourceIds, direction));
 
   const groupSelectedSources = () => {
     if (!canGroupSelectedSources || !activeScene || !project) return;
@@ -342,7 +361,7 @@ export function useSourceArrangement(
 
   return {
     sourceClipboardAvailable, canCutSelectedSource, resetClipboard,
-    renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, moveSource, moveSourceTo,
-    onReorderSources, groupSelectedSources, ungroupSelectedSource,
+    renameLibrarySource, deleteLibrarySource, removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, cutSelectedSource, duplicateSelectedSource, pasteSource, placeSourceCopies, moveSource, moveSourceTo,
+    onReorderSources, orderSelectedSources, alignSelectedSources, distributeSelectedSources, groupSelectedSources, ungroupSelectedSource,
   };
 }

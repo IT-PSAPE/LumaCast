@@ -1,4 +1,5 @@
 import { subscribeToCanvasFrames } from '../canvas/canvas-frames';
+import { createOutputSlots } from './output-slots';
 
 type GeneratorTrack = MediaStreamTrack & { writable: WritableStream<VideoFrame> };
 type GeneratorConstructor = new (options: { kind: 'video' }) => GeneratorTrack;
@@ -66,8 +67,7 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
   let writing = false;
   let inFlightFrame: VideoFrame | undefined;
   let lastTimestamp = -1;
-  let sourceRate: number | undefined;
-  let sourcePhase = 0;
+  const slots = createOutputSlots(frameRate);
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -93,25 +93,9 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
     if (stopped) return;
     const skipped = Number.isFinite(missed) && missed > 0 ? Math.floor(missed) : 0;
     const rate = Number.isFinite(producerRate) && producerRate > 0 ? producerRate : frameRate;
-    if (rate > frameRate + 0.001) {
-      // Select target slots from the producer clock. Missed producer slots count
-      // only when a target frame was due in one of them.
-      if (sourceRate !== rate) { sourceRate = rate; sourcePhase = 0; }
-      else {
-        const ratio = frameRate / rate;
-        const before = sourcePhase + skipped * ratio;
-        const total = before + ratio;
-        const missedTargets = Math.floor(before + 1e-9);
-        const due = Math.floor(total + 1e-9);
-        counters.clockMissedFrames += missedTargets;
-        sourcePhase = total - due;
-        if (due === missedTargets) return;
-      }
-    } else {
-      sourceRate = rate;
-      sourcePhase = 0;
-      counters.clockMissedFrames += skipped;
-    }
+    const slot = slots.next(rate, skipped);
+    counters.clockMissedFrames += slot.missed;
+    if (!slot.due) return;
     if (writing) { counters.backpressureFrames += 1; return; }
     let frame: VideoFrame;
     try {
@@ -134,7 +118,7 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
     }
   };
   const capture: ProgramCapture = {
-    pause: () => { unsubscribe?.(); unsubscribe = undefined; sourceRate = undefined; sourcePhase = 0; },
+    pause: () => { unsubscribe?.(); unsubscribe = undefined; slots.reset(); },
     resume: () => { if (!stopped && !unsubscribe) unsubscribe = subscribeToCanvasFrames(canvas, publish); },
     stop,
   };

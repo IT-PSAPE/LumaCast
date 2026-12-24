@@ -4,7 +4,6 @@ import {
   copySteps,
   createAutomationRuntime,
   resolveAutomationScope,
-  type AutomationClock,
   type AutomationObservabilityPort,
   type AutomationRuntime,
   type AutomationRuntimePorts,
@@ -34,18 +33,24 @@ import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type AutomationL
 import { castApi } from '@renderer/runtime/cast-gateway';
 import { admitLive, getSession, useFollowsHost, useSessionStore } from '@renderer/contexts/session/session-store';
 import { notifyLiveChange, PERFORMED, performRefused, useLivePort, type LivePort } from '@renderer/contexts/session/live-ports';
+import { AUTOMATION_REAL_CLOCK } from './automation-clock';
 import { createAutomationProgressStore, type AutomationProgressStore } from './automation-progress';
+import { useCuePerformer } from './use-cue-performer';
 
 // The runtime's ports are structurally-typed (issue #219 W8): the runtime
 // declares its own minimal port interfaces so the package never imports
 // app code, and these real implementations satisfy them by shape alone.
 // `AutomationPlaybackPort` (package) and `PlaybackCommandPort` (app) are the
 // same shape; assigning the latter where the former is expected needs no cast.
-const AUTOMATION_REAL_CLOCK: AutomationClock = {
-  now: () => Date.now(),
-  setTimeout: (callback, ms) => window.setTimeout(callback, ms),
-  clearTimeout: (handle) => window.clearTimeout(handle as number),
-};
+
+interface NewBinding {
+  triggerType: TriggerType;
+  sourceId: Id | null;
+  targetType: TriggerBindingTargetType;
+  targetId: Id;
+  /** What the trigger needs besides its source. See `trigger-settings.ts`. */
+  config?: TriggerBinding['config'];
+}
 
 interface AutomationContextValue {
   state: {
@@ -79,7 +84,7 @@ interface AutomationContextValue {
     /** Forget how the last run went. Does nothing while one is still going. */
     clearAutomationRun: (automationId: Id) => void;
     ensureCue: (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }, history?: HistoryOptions) => Promise<Cue>;
-    createBinding: (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => Promise<void>;
+    createBinding: (input: NewBinding) => Promise<void>;
     deleteBinding: (bindingId: Id) => Promise<void>;
     getBindingsForSource: (triggerType: TriggerType, sourceId: Id | null) => TriggerBinding[];
     /** Same as `getBindingsForSource`, but matches any of several trigger types. */
@@ -155,6 +160,7 @@ export function AutomationProvider({ children, observability }: {
   const { cues, automations, triggerBindings, cuesById, automationsById, liveSlidesById } = useProjectContent();
   const playback = usePlaybackCommands();
   const { liveSlide } = useSlides();
+  const perform = useCuePerformer();
   const [currentAutomationId, setCurrentAutomationId] = useState<Id | null>(null);
   const cuesRef = useRef<Cue[]>(cues);
   cuesRef.current = cues;
@@ -187,6 +193,7 @@ export function AutomationProvider({ children, observability }: {
   // losing in-flight automation runs.
   const portsRef = useRef<AutomationRuntimePorts>({
     playback,
+    perform,
     clock: AUTOMATION_REAL_CLOCK,
     observability,
     onStatusText: setStatusText,
@@ -194,6 +201,7 @@ export function AutomationProvider({ children, observability }: {
   });
   portsRef.current = {
     playback,
+    perform,
     clock: AUTOMATION_REAL_CLOCK,
     observability,
     onStatusText: setStatusText,
@@ -332,12 +340,13 @@ export function AutomationProvider({ children, observability }: {
     latestRef.current = { automations: next.automations, cues: next.cues };
   }, [mutatePatch, requireEditableAutomation]);
 
-  const createBinding = useCallback(async (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => {
+  const createBinding = useCallback(async (input: NewBinding) => {
     const duplicate = triggerBindings.some((binding) => (
       binding.triggerType === input.triggerType
       && binding.sourceId === input.sourceId
       && binding.targetType === input.targetType
       && binding.targetId === input.targetId
+      && JSON.stringify(binding.config) === JSON.stringify(input.config ?? {})
     ));
     if (duplicate) return;
     await mutatePatch(() => castApi.createTriggerBinding(input));
@@ -366,13 +375,13 @@ export function AutomationProvider({ children, observability }: {
     return triggerBindings.filter((binding) => binding.targetType === 'automation' && binding.targetId === automationId);
   }, [triggerBindings]);
 
-  const fireTrigger = useCallback((triggerType: TriggerType, sourceId: Id | null) => {
+  const fireTrigger = useCallback(({ triggerType, sourceId, bindingId }: AutomationTriggerEventDetail) => {
     runtime.fireTrigger(triggerType, sourceId, {
       triggerBindings,
       resolveCue: (cueId) => cuesById.get(cueId),
       resolveAutomation: (automationId) => automationsById.get(automationId),
       resolveItemRef,
-    });
+    }, bindingId);
   }, [triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
 
   // The host runs every automation. A session client only keeps its runtime told
@@ -407,8 +416,7 @@ export function AutomationProvider({ children, observability }: {
       setLiveSlide((event as CustomEvent<AutomationLiveSlideEventDetail>).detail.slideId);
     }
     function handleTrigger(event: Event) {
-      const customEvent = event as CustomEvent<AutomationTriggerEventDetail>;
-      fireTrigger(customEvent.detail.triggerType, customEvent.detail.sourceId);
+      fireTrigger((event as CustomEvent<AutomationTriggerEventDetail>).detail);
     }
     window.addEventListener(AUTOMATION_TRIGGER_EVENT, handleTrigger);
     window.addEventListener(AUTOMATION_LIVE_SLIDE_EVENT, handleLiveSlide);
@@ -426,7 +434,7 @@ export function AutomationProvider({ children, observability }: {
     if (isLoading || !sessionResolved) return;
     startupFiredRef.current = true;
     // A window that opens during a session was reloaded. The show itself started long ago.
-    if (!follows && getSession().phase !== 'active') fireTrigger('app.startup', null);
+    if (!follows && getSession().phase !== 'active') fireTrigger({ triggerType: 'app.startup', sourceId: null });
   }, [isLoading, fireTrigger, follows, sessionResolved]);
 
   useLivePort('automation', useMemo<LivePort>(() => ({

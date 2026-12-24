@@ -1,6 +1,5 @@
-import { captureAudioEnabledForMixer } from './mixer-sources';
 import { MixerDock, type MixerDockProps } from '../docks/mixer-dock';
-import { getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
+import { captureAudioEnabledForMixer, getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import { useWorkbenchContext } from './workbench-context';
 
 type ConnectedMixerDockProps = Partial<Pick<MixerDockProps, 'style' | 'divider' | 'resizer' | 'onHide' | 'onOpenSourceProperties' | 'chrome'>>;

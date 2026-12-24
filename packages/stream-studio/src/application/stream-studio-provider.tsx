@@ -3,9 +3,10 @@ import {
   getVisibleSourceIdsForScenes, isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
   DEFAULT_STREAM_APP_NAME, VIDEO_ENCODER_OPTIONS, type StreamAPI,
 } from '@lumacast/stream-model';
-import { ActionNotifications } from '../action-notifications';
+import { ActionNotifications, PresentationImportNotification } from '../action-notifications';
 import { supportsAudioOutputSelection } from '../audio/monitor-device-routing';
 import { CanvasComposition } from '../canvas/canvas-composition';
+import { DISPLAY_FRAME_RATE } from '../canvas/canvas-frames';
 import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
 import { OperatorAnnouncer } from '../chrome/operator-announcer';
 import { RecoveryDialog } from '../dialogs/recovery-dialog';
@@ -59,6 +60,8 @@ export interface StreamStudioProviderProps {
   runtimeStatsPolling?: 'always' | 'on-demand';
   /** The host app's own pictures, offered as sources under its name. */
   hostFeeds?: readonly HostFeed[];
+  /** A local display shows Program. Program then runs at a display's rate, whatever rate streams and recordings use. */
+  programOnDisplay?: boolean;
   /**
    * Who controls this studio when it is not the operator at this machine, for example `Alex controls Stream`. While
    * set, everything that would change what is live is refused with this text; viewing stays open.
@@ -79,7 +82,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -96,7 +99,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const windowShortcutsEnabled = useRef(false);
   const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
-  const [ndiDialog, setNdiDialog] = useState<'input' | 'output' | null>(null);
+  const [ndiOutputDialogOpen, setNdiOutputDialogOpen] = useState(false);
   const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
 
   const settingsOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -160,17 +163,17 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const program = useProgram({ project, workspaceKey });
   const {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
-    draftOriginIds, programOriginIds, runtimeSources, referencedSourceIds,
+    draftOriginIds, programOriginIds, runtimeSources, mountedSources, referencedSourceIds,
     visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
     retainedSourceIds, slideshowPlaybackSources,
   } = useRuntimeScopes(project, program);
   const runtimeSourcesRef = useRef(runtimeSources);
   runtimeSourcesRef.current = runtimeSources;
   useEffect(() => {
-    const ownedIds = new Set(runtimeSources.map((source) => source.id));
+    const ownedIds = new Set(mountedSources.map((source) => source.id));
     setResourceStatuses((current) => Object.keys(current).some((id) => !ownedIds.has(id))
       ? Object.fromEntries(Object.entries(current).filter(([id]) => ownedIds.has(id))) : current);
-  }, [runtimeSources]);
+  }, [mountedSources]);
   const runtimeProjectRef = useRef(runtimeDraftProject);
   runtimeProjectRef.current = runtimeDraftProject;
   const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
@@ -196,15 +199,15 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const activeSourceIds = useMemo(() => new Set([...retainedSourceIds, ...draftSourceIds]), [retainedSourceIds, draftSourceIds]);
   activeSourceIdsRef.current = activeSourceIds;
 
+  const displayFrameRate = programOnDisplay ? DISPLAY_FRAME_RATE : undefined;
   const capture = useCapture({
     api, project: runtimeDraftProject, projectRef: runtimeProjectRef,
     allSources: runtimeSources, allSourcesRef: runtimeSourcesRef,
     liveScene: runtimeProgramProject?.scenes.find((scene) => scene.id === liveScene?.id) ?? null,
     programProject: runtimeProgramProject, programSourceIds, programSourceOriginIds: programOriginIds,
-    retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate,
+    retainedSourceIds, draftSourceIds, outgoingSourceIds, outgoingFrameRate: runtimeOutgoingProject?.output.frameRate, displayFrameRate,
     activeSourceIds, activeSourceIdsRef,
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
-    closeSourceMenu: () => sources.setSourceMenuOpen(false),
     addToActiveScene: (source) => sources.addToActiveScene(source),
     // Capture keeps the project in step with the devices it holds, whoever controls the studio.
     updateSource: (sourceId, update) => lock.runInternal(() => {
@@ -350,8 +353,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
         const feed = hostFeeds.find((candidate) => candidate.id === id);
         if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },
-      openNdiInput: () => setNdiDialog('input'),
-      openNdiOutput: () => setNdiDialog('output'),
+      openNdiOutput: () => setNdiOutputDialogOpen(true),
       openSourceProperties,
       startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
@@ -393,12 +395,13 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     <StreamStudioContext.Provider value={studio}>
       <WorkbenchProvider value={workbenchContext}>
         <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
+        <PresentationImportNotification progress={sources.sourceMenuOpen ? null : sources.presentationProgress} />
         {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps its full size, and its full frame rate while an output reads it. */}
         <div ref={programHost.parkingRef} className="program-offscreen" aria-hidden="true" />
         {loaded && <>
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
-            <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!}
+            <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!} minFrameRate={displayFrameRate}
               sending={ndi.sending || streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
                 || (recording.recordingStartedAt !== null && recording.recordingPausedAt === null)}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}
@@ -407,7 +410,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
               videoElements={videoElements.current} imageElements={imageElements.current}
               transition={scenes.transition} onTransitionEnd={scenes.finishTransition} />
           </ProgramHostPortal>
-          <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds}
+          <RuntimeVideoBank key={workspace.activeCollectionId} sources={mountedSources} referencedSourceIds={referencedSourceIds}
             runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current}
             images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds}
             playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources}
@@ -435,7 +438,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
           {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
             onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
           <AppDialogs
-            appName={appName} ndiDialog={ndiDialog} setNdiDialog={setNdiDialog}
+            appName={appName} ndiOutputDialogOpen={ndiOutputDialogOpen} setNdiOutputDialogOpen={setNdiOutputDialogOpen}
             shortcutsDialogOpen={shortcutsDialogOpen} setShortcutsDialogOpen={setShortcutsDialogOpen}
             aboutDialogOpen={aboutDialogOpen} setAboutDialogOpen={setAboutDialogOpen}
             appVersion={appVersion}

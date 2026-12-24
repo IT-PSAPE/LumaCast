@@ -1,12 +1,11 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
+import { lazyAhead } from '../../../utils/lazy-ahead';
 import { useAgentChat } from './agent-chat-context';
 
-const LazyAgentChatPopupRoot = lazy(() =>
-  import('./agent-chat-popup').then((module) => ({ default: module.AgentChatPopup.Root })),
-);
+const LazyAgentChatPopupRoot = lazyAhead(() => import('./agent-chat-popup').then((module) => module.AgentChatPopup.Root));
 
-/** Keep chat state eager while loading the popup UI only when it is open. */
+/** Keep chat state eager while mounting the popup UI only when it is open. */
 export function AgentChatPopupGate() {
   const { state: { open } } = useAgentChat();
 

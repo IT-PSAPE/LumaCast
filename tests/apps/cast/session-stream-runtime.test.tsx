@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SESSION_OFF, type SessionState } from '@lumacast/protocol';
 
-const fixture = vi.hoisted(() => ({ provider: vi.fn(), bridge: null as null | Record<string, never>, bridgeMounted: vi.fn() }));
+const fixture = vi.hoisted(() => ({ provider: vi.fn(), bridge: null as null | Record<string, never>, bridgeMounted: vi.fn(), control: null as null | import('@lumacast/stream-studio').StudioControlProps }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ actions: { setSettingsTab: vi.fn(), setWorkbenchMode: vi.fn() }, overlayStack: { stack: [] } }),
 }));
@@ -15,6 +15,7 @@ vi.mock('@lumacast/stream-studio', async () => {
   return {
     CHANNEL_KINDS: [], useChannelVisibility: () => ({ shown: [] }), useStreamStudio: () => ({ ready: false }), StreamSettingsPage: () => null,
     StreamStudioProvider: ({ children, ...props }: { children: React.ReactNode }) => { fixture.provider(props); return children; },
+    StudioControl: (props: import('@lumacast/stream-studio').StudioControlProps) => { fixture.control = props; return null; },
     RemoteStudioBridge: (props: Record<string, never>) => {
       fixture.bridge = props;
       useEffect(() => { fixture.bridgeMounted(); return () => { fixture.bridge = null; }; }, []);
@@ -24,7 +25,7 @@ vi.mock('@lumacast/stream-studio', async () => {
 });
 
 import StreamRuntime from '../../../apps/cast/renderer/application/stream/stream-runtime';
-import { useSessionStream } from '../../../apps/cast/renderer/application/stream/session-stream-events';
+import { useSessionStream } from '../../../apps/cast/renderer/contexts/session/session-stream';
 import { createStreamShortcutRelay } from '../../../apps/cast/renderer/application/stream/stream-shortcut-relay';
 import { useSessionStore } from '../../../apps/cast/renderer/contexts/session/session-store';
 import { performStreamCommand } from '../../../apps/cast/renderer/contexts/session/stream-performer';
@@ -52,7 +53,7 @@ it('publishes and performs only while hosting, and locks this operator while som
   expect(lockOf()).toBe('Alex controls Stream');
   act(() => useSessionStream.setState({ watched: true }));
   const bridge = fixture.bridge as unknown as {
-    watched: boolean; onState: (state: unknown) => void; onFrame: (frame: unknown) => void; onPerformer: (perform: ((command: unknown, options: { refusal: () => string | null }) => Promise<unknown>) | null) => void;
+    watched: boolean; onState: (state: unknown) => void; onFrame: (frame: unknown) => void;
   };
   expect(fixture.bridgeMounted).toHaveBeenCalledOnce();
   expect(bridge.watched).toBe(true);
@@ -63,15 +64,15 @@ it('publishes and performs only while hosting, and locks this operator while som
 
   const command = { type: 'transition', sceneId: 'two' };
   expect(await performStreamCommand(command, 'me', 1_000)).toEqual({ ok: false, reason: 'Stream is not ready on the host' });
-  const perform = vi.fn(async (_command: unknown, _options: { refusal: () => string | null }) => ({ ok: true }));
-  bridge.onPerformer(perform);
+  const perform = vi.fn(async (_command: unknown, _options?: { refusal?: () => string | null }) => ({ ok: true as const }));
+  act(() => fixture.control!.onRunner(perform));
   expect(await performStreamCommand(command, 'me', 1_000)).toEqual({ ok: true });
   expect(perform).toHaveBeenCalledExactlyOnceWith(command, { refusal: expect.any(Function), receivedAtMs: 1_000 });
   // Asked again when a waiting command gets its turn, for a guest and for this machine's own operator.
-  const { refusal } = perform.mock.calls[0]![1];
+  const refusal = perform.mock.calls[0]![1]!.refusal!;
   expect(refusal()).toBeNull();
   await performStreamCommand(command, 'host', 1_000);
-  const ownRefusal = perform.mock.calls[1]![1].refusal;
+  const ownRefusal = perform.mock.calls[1]![1]!.refusal!;
   expect(ownRefusal()).toBe('Alex controls Stream');
   act(() => useSessionStore.setState({ session: session('host') }));
   expect(refusal()).toBe('Sam controls Stream');

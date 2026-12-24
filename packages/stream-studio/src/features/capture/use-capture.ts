@@ -42,6 +42,8 @@ export interface UseCaptureParams {
   /** Runtime IDs and output rate retained by an outgoing transition. */
   outgoingSourceIds?: ReadonlySet<string>;
   outgoingFrameRate?: number;
+  /** Set while a local display shows Program. */
+  displayFrameRate?: number;
   liveScene: StreamScene | null;
   /** The memoized set of source ids currently rendered (depends on studio mode / multiview) — same value used to gate the RuntimeVideoBank. */
   activeSourceIds: Set<string>;
@@ -54,7 +56,6 @@ export interface UseCaptureParams {
   /** DOM map of mounted browser-source `<img>` elements, owned by App.tsx (rendered via RuntimeVideoBank). */
   imageElements: RefObject<Map<string, HTMLImageElement>>;
   /** Closes the Sources dock's "Add Source" menu — owned by the sources feature. */
-  closeSourceMenu: () => void;
   /** Adds a freshly created source to the active scene — owned by the sources feature. */
   addToActiveScene: (source: StreamSource) => StreamSource;
   /** Generic source patch — owned by the sources feature. */
@@ -150,7 +151,7 @@ function snapshotRuntimes(runtimes: Map<string, MediaStream>, revision: number):
 }
 
 export function useCapture(params: UseCaptureParams): UseCaptureResult {
-  const { api, project, allSources, allSourcesRef, programSourceIds, activeSourceIds, activeSourceIdsRef, setActionError, working, setWorking, imageElements, closeSourceMenu, addToActiveScene, updateSource } = params;
+  const { api, project, allSources, allSourcesRef, programSourceIds, activeSourceIds, activeSourceIdsRef, setActionError, working, setWorking, imageElements, addToActiveScene, updateSource } = params;
 
   const core = useCaptureCore(params);
   const { runtimes, runtimeSources, mixer, applicationAudioInputs, applicationAudioSessions, ensureMixer, releaseMixer, runtimeRevision, mediaPlaybackStates, meterLevels, sourceStatuses,
@@ -176,7 +177,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     inputDevicePicker, setInputDevicePicker, cameraAudioEnabled, setCameraAudioEnabled, cameraAudioDeviceId, setCameraAudioDeviceId,
     openInputDevicePicker, chooseInputDevice, switchInputDevice, updateCameraAudioSettings, updateCameraCaptureSettings, resetInputCapture,
   } = useInputCapture({
-    project, working, setWorking, setActionError, closeSourceMenu, addToActiveScene, updateSource, captureSessionGeneration,
+    project, working, setWorking, setActionError, addToActiveScene, updateSource, captureSessionGeneration,
     runtimes, attachRuntime, isVisibleInDraft, reportCameraAudioFailure, inputDeviceOptions, setInputDeviceOptions,
   });
 

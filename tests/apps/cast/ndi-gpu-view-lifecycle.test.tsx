@@ -6,7 +6,7 @@ import type { NdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { NdiGpuView, synchronizeLayerVideo } from '../../../apps/cast/renderer/output/ndi-gpu-view';
 
 const bridge = vi.hoisted(() => ({
-  stage: vi.fn(), playback: vi.fn(), retain: vi.fn(), release: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), ready: vi.fn(), remove: vi.fn(), onScene: vi.fn(),
+  stage: vi.fn(), standby: vi.fn(), playback: vi.fn(), retain: vi.fn(), release: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), ready: vi.fn(), remove: vi.fn(), onScene: vi.fn(),
   video: null as HTMLVideoElement | null,
 }));
 vi.mock('@lumacast/canvas', () => ({
@@ -14,6 +14,7 @@ vi.mock('@lumacast/canvas', () => ({
   SceneOutputStage: (props: unknown) => { bridge.stage(props); return <div data-testid="stage" />; },
   retainVideoSource: (...args: unknown[]) => { bridge.retain(...args); return { release: bridge.release }; },
   getLayerVideoElement: () => bridge.video,
+  useImageStandby: bridge.standby,
   subscribeToVideoPool: (callback: unknown) => { bridge.subscribe(callback); return bridge.unsubscribe; },
 }));
 vi.mock('../../../apps/cast/renderer/rendering/scene-video-playback', () => ({
@@ -62,6 +63,15 @@ describe('NDI output window', () => {
     element.currentTime = 29.99;
     expect(synchronizeLayerVideo(element, { ...clock, currentTime: 0.02, observedAtMs: 2000 }, 2000)).toBe(false);
     expect(element.currentTime).toBe(29.99);
+  });
+
+  it('keeps the pictures of the next overlays ready in its own image cache', () => {
+    render(<NdiGpuView />);
+    const onScene = bridge.onScene.mock.lastCall?.[0] as (scene: NdiGpuSceneSnapshot) => void;
+    act(() => onScene({ ...snapshot(), standbyImages: ['lower.png'] }));
+    expect(bridge.standby).toHaveBeenLastCalledWith(['lower.png']);
+    act(() => onScene(snapshot('rev-2')));
+    expect(bridge.standby).toHaveBeenLastCalledWith([]);
   });
 
   it('retains sources across clock updates, redraws after seeks, and releases on shutdown', () => {

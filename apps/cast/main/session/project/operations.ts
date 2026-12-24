@@ -85,6 +85,7 @@ export const PERSISTENCE_OPERATION_KINDS = {
   deleteMediaAsset: 'write',
   updateMediaAssetSrc: 'write',
   getMediaAsset: 'read',
+  getMediaAssets: 'read',
   buildMediaAssetPatch: 'read',
   updateMediaAssetMetadata: 'write',
   createOverlay: 'write',

@@ -4,7 +4,7 @@ import { SNAPSHOT_TABLE_KEYS, cloneBundleManifest, collectBundleMediaReferences,
 import type { AppSnapshot, BundleAutomation, BundleConnectionKind, BundleContentKind, BundleCue, BundleExportEstimate, BundleExportSelection, BundleExternalTarget, BundleImportConflict, BundleImportConnection, BundleImportInput, BundleImportResult, BundleInspection, BundleItem, BundleManifest, BundleMediaAsset, BundleOverlay, BundlePendingConnection, BundleSlide, BundleStage, BundleTheme, BundleTrigger, SnapshotPatch } from '@lumacast/protocol';
 import { asTypedSlideElement, resolveLinkedSlideElements, stampExplicitOverrides } from '@lumacast/composition';
 import type { ItemType, ThemeOwnerType, Lyric, SlideBackground, SlideBackgroundSource, SlideElement, SlideElementPayload, MediaAsset, MediaAssetType, Overlay, PresentationTheme, Stage } from '@lumacast/composition';
-import { cueIdsInSteps, mapSteps } from '@lumacast/automation';
+import { SLIDE_TRIGGER_TYPES, cueIdsInSteps, mapSteps } from '@lumacast/automation';
 import type { AutomationStep, Cue, CuePayload } from '@lumacast/automation';
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
@@ -368,7 +368,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
     // goes only when that automation goes too.
     const slideIds = new Set(items.flatMap((item) => item.slides.map((slide) => slide.id)));
     const slideTriggers = this.listTriggerBindings().filter((binding) =>
-      binding.triggerType !== 'app.startup' && binding.sourceId !== null && slideIds.has(binding.sourceId)
+      (SLIDE_TRIGGER_TYPES as readonly string[]).includes(binding.triggerType) && binding.sourceId !== null && slideIds.has(binding.sourceId)
       && (binding.targetType === 'cue' || automationIds.has(binding.targetId)));
 
     const cueIds = new Set<Id>(automations.flatMap((automation) => cueIdsInSteps(automation.steps)));
@@ -690,6 +690,9 @@ export const bundlesApi = defineMethods<BundlesApi>({
           // and warns where it is used until it is connected.
           if (connected) payload = retargetCue(payload, connected);
         }
+        // A slide that came along has a new id here. One that did not stays unknown until it is chosen again.
+        const slideId = 'slideId' in payload && slideIdMap.get(payload.slideId);
+        if (slideId) payload = { slideId };
         const cueId = createId();
         cueIdMap.set(cue.id, cueId);
         insertCue.run(cueId, cue.kind, JSON.stringify(payload), cue.failurePolicy, now, now);

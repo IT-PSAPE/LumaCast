@@ -52,7 +52,7 @@ function setupNdi() {
 const scene = {
   name: 'audience', surface: 'program', revisionId: 'revision-1',
   scene: { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] },
-  binding: { timerReadings: {}, currentSlideText: null, nextSlideText: null, slideNotes: null },
+  binding: { timerReadings: {}, currentSlideText: null, nextSlideText: null, slideNotes: null, stageMessage: null },
   layerVideo: null,
 };
 

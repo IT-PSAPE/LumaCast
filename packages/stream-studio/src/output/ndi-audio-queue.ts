@@ -2,7 +2,10 @@ import type { StreamNdiAPI } from '@lumacast/stream-model';
 
 type AudioFrame = Parameters<StreamNdiAPI['sendAudio']>[1];
 
-/** Preserve sample order while limiting latency if the NDI host stalls. */
+/**
+ * Preserve sample order while limiting latency if the NDI host stalls. The oldest waiting sound goes first: a moment
+ * of missing sound is better than ending the output, picture included. A host that is gone fails the send itself.
+ */
 export class NdiAudioQueue {
   private readonly pending: AudioFrame[] = [];
   private running = false;
@@ -17,10 +20,7 @@ export class NdiAudioQueue {
 
   enqueue(frame: AudioFrame): void {
     if (this.closed) return;
-    if (this.pending.length + Number(this.running) >= this.capacity) {
-      this.fail(new Error('NDI audio output could not keep up.'));
-      return;
-    }
+    if (this.pending.length + Number(this.running) >= this.capacity) this.pending.shift();
     this.pending.push(frame);
     if (!this.running) this.start();
   }

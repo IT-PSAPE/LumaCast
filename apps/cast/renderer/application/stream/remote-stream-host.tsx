@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { EmptyState } from '@lumacast/ui';
 import { useSessionStore } from '../../contexts/session/session-store';
+import { useSessionStream } from '../../contexts/session/session-stream';
 import { castApi } from '../../runtime/cast-gateway';
-import { useSessionStream } from './session-stream-events';
 import { StreamBoundary } from './stream-boundary';
 import { StreamOutputsFailure } from './stream-outputs-failure';
 import { StreamPlace, type StreamPlacement } from './stream-place';

@@ -11,7 +11,7 @@ import { useCast } from '../app-context';
 import { useAppStore } from '../app-store';
 import { usePresentationRenderLayer } from '../playback/playback-context';
 import { useSlides } from '../slide-context';
-import { useTimers } from '../timers/timers-context';
+import { useShownTimerReadings } from '../timers/use-shown-timer-readings';
 import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 import { EMPTY_SLIDE_ELEMENTS, thumbnailSourcePolicy } from './canvas-helpers';
@@ -37,7 +37,7 @@ interface ProgramSceneInputs {
   mediaAsset: MediaAsset | null;
   overlays: Array<{ overlay: Overlay; opacityMultiplier: number; stackOrder: number; startedAt: number }>;
   includeContent: boolean;
-  timerReadings: ReturnType<typeof useTimers>['readings'];
+  timerReadings: ReturnType<typeof useShownTimerReadings>;
   proxyMediaBySource: ReadonlyMap<string, string>;
 }
 
@@ -57,7 +57,8 @@ export function useCanvasScenes({
   const { getSlideElements } = useDeckEditor();
   const { mediaLayerAsset, videoLayerAsset, videoLayerPlayback, activeOverlays, contentLayerVisible } = usePresentationRenderLayer();
   const { state: { workbenchMode } } = useWorkbench();
-  const { readings: timerReadings } = useTimers();
+  // A layered scene takes only its overlays' timers. Slide text gets its own through `BindingProvider`.
+  const timerReadings = useShownTimerReadings(useMemo(() => activeOverlays.flatMap(({ overlay }) => overlay.elements), [activeOverlays]));
   const mediaProxyBySource = useMediaProxyMap();
 
   // Live inherited themes: the item editor paints the resolved slide (current
@@ -183,12 +184,15 @@ export function useCanvasScenes({
     setCommitRequest(null);
   }, [commitRequest, isEditing, liveSlideId, persistedProject, snapshot]);
 
+  const frozenTimerReadings = useShownTimerReadings(useMemo(
+    () => frozenInputs?.overlays.flatMap(({ overlay }) => overlay.elements) ?? [], [frozenInputs],
+  ));
   const frozenProgramScene = useMemo(() => frozenInputs
     ? buildLayeredRenderScene(
-      { ...frozenInputs, includeContent: contentLayerVisible, timerReadings },
+      { ...frozenInputs, includeContent: contentLayerVisible, timerReadings: frozenTimerReadings },
       { proxyMediaBySource: frozenInputs.proxyMediaBySource },
     )
-    : null, [contentLayerVisible, frozenInputs, timerReadings]);
+    : null, [contentLayerVisible, frozenInputs, frozenTimerReadings]);
 
   const persistedProgramScene = useMemo(() => (
     buildLayeredRenderScene(persistedInputs, { proxyMediaBySource: persistedInputs.proxyMediaBySource })

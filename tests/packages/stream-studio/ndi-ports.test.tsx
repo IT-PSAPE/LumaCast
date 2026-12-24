@@ -3,14 +3,19 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { StreamSource } from '@lumacast/stream-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useNdi } from '../../../packages/stream-studio/src/application/use-ndi';
+import { trackFrameRate } from '../../../packages/stream-studio/src/canvas/track-frame-rate';
+import { createNdiVideoReceiver } from '../../../packages/stream-studio/src/output/ndi-video-receiver';
 import { createNdiVideoSender } from '../../../packages/stream-studio/src/output/ndi-video-sender';
+import { readNdiPort } from '../../../packages/stream-studio/src/output/ndi-port-reader';
 import { createSessionPorts } from '../../../packages/stream-studio/src/session-ports';
 
-const test = vi.hoisted(() => ({ port: null as unknown, track: { stream: null as unknown, push: vi.fn(), black: vi.fn(), stop: vi.fn() } }));
+const test = vi.hoisted(() => ({ port: null as unknown, generator: null as unknown, track: { stream: null as unknown, push: vi.fn(), black: vi.fn(), stop: vi.fn() } }));
 vi.mock('../../../packages/stream-studio/src/output/ndi-media-port', () => ({
   waitForNdiMediaPort: async () => test.port, discardNdiMediaPort: vi.fn(),
 }));
-vi.mock('../../../packages/stream-studio/src/output/ndi-video-track', () => ({ createNdiVideoTrack: () => test.track }));
+vi.mock('../../../packages/stream-studio/src/output/ndi-video-track', () => ({
+  createNdiVideoTrack: () => test.track, createNdiGeneratorTrack: () => test.generator,
+}));
 
 class FakePort extends EventTarget {
   onmessage: ((event: { data: unknown }) => void) | null = null;
@@ -21,7 +26,7 @@ let port: FakePort;
 beforeEach(() => { port = new FakePort(); test.port = port; test.track.stream = { getTracks: () => [] }; });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-const source = { id: 'ndi', kind: 'ndi', ndiSourceName: 'Camera', captureAudioEnabled: false } as unknown as StreamSource;
+const source = { id: 'ndi', kind: 'ndi', ndiSourceName: 'Camera', ndiUrlAddress: '192.168.1.20:5961', captureAudioEnabled: false } as unknown as StreamSource;
 const sources = [source];
 const activeIds = new Set(['ndi']);
 function receive() {
@@ -35,6 +40,8 @@ function receive() {
 it('acknowledges each picture, shows signal loss and recovers', async () => {
   const { api, hook } = receive();
   await waitFor(() => expect(port.onmessage).toBeTruthy());
+  // By name only: the address saved with the source changes when the sender restarts.
+  expect(api.startReceive).toHaveBeenCalledExactlyOnceWith({ name: 'Camera' }, false);
   const frame = { kind: 'video', width: 1, height: 1, stride: 4, data: new Uint8Array(4) };
   act(() => port.onmessage!({ data: { type: 'frame', frame } }));
   expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'video-received' });
@@ -94,6 +101,48 @@ it('hands Program frames to the output worker once it is ready', async () => {
   worker.onmessage!({ data: { type: 'error', message: 'lost' } });
   expect(onError).toHaveBeenCalledExactlyOnceWith(new Error('lost'));
   expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it('receives in a worker, which signals the picture and hands over only the sound', async () => {
+  const worker = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null as ((event: unknown) => void) | null, onerror: null };
+  vi.stubGlobal('VideoFrame', class {});
+  vi.stubGlobal('MediaStream', class { constructor(readonly tracks: unknown[]) {} });
+  vi.stubGlobal('Worker', function Worker() { queueMicrotask(() => worker.onmessage!({ data: { type: 'ready' } })); return worker; });
+  const writable = {};
+  const track = Object.assign(new EventTarget(), { writable, stop: vi.fn() });
+  test.generator = track;
+  const handlers = { onSignal: vi.fn(), onAudio: vi.fn(), onError: vi.fn() };
+  const receiver = await createNdiVideoReceiver(port as never, handlers);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'open', writable }, [writable, port]);
+  expect(receiver.stream).toMatchObject({ tracks: [track] });
+  worker.onmessage!({ data: { type: 'signal', frameRate: 50 } });
+  expect(handlers.onSignal).toHaveBeenCalledExactlyOnceWith(50);
+  expect(trackFrameRate(track as never)).toBe(50);
+  const sound = { kind: 'audio' };
+  worker.onmessage!({ data: { type: 'audio', frame: sound } });
+  expect(handlers.onAudio).toHaveBeenCalledExactlyOnceWith(sound);
+  receiver.black();
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'black' });
+  worker.onmessage!({ data: { type: 'error', message: 'connection lost' } });
+  worker.onmessage!({ data: { type: 'error', message: 'again' } });
+  expect(handlers.onError).toHaveBeenCalledExactlyOnceWith(new Error('connection lost'));
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it('acknowledges every picture but signals only the first, a new rate and now and then', () => {
+  const push = vi.fn();
+  const handlers = { onSignal: vi.fn(), onAudio: vi.fn(), onError: vi.fn() };
+  readNdiPort(port as never, push, handlers);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  const receive = (at: number, frameRateN = 60) => {
+    clock.mockReturnValue(at);
+    port.onmessage!({ data: { type: 'frame', frame: { kind: 'video', frameRateN, frameRateD: 1 } } });
+  };
+  receive(0); receive(17); receive(34); receive(50, 30); receive(83, 30); receive(320, 30);
+  expect(push).toHaveBeenCalledTimes(6);
+  expect(port.postMessage).toHaveBeenCalledTimes(6);
+  expect(handlers.onSignal.mock.calls).toEqual([[60], [30], [30]]);
 });
 
 it('matches ports by session, before or after the wait, and closes discarded ones', async () => {

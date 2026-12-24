@@ -1,6 +1,5 @@
-import { parseRemoteStudioCommand, type RemoteChannelId, type RemoteStudioCommand, type StreamSource } from '@lumacast/stream-model';
+import { captureAudioEnabledForMixer, parseRemoteStudioCommand, type RemoteChannelId, type RemoteStudioCommand, type StreamSource } from '@lumacast/stream-model';
 import { transitionOptions } from '../application/program-controls';
-import { captureAudioEnabledForMixer } from '../application/mixer-sources';
 import { channelRoute, toggleChannelOutput } from '../audio/channel-route';
 import { CHANNEL_LABELS, NDI_NAME_STORAGE_KEY } from '../features/channels';
 import { scrubText } from './scrub-text';
@@ -17,6 +16,8 @@ export interface RemoteCommandPort {
 }
 
 const OK: RemoteCommandResult = { ok: true };
+/** How often a waiting command looks whether the transition before it is over. */
+const TRANSITION_POLL_MS = 50;
 const refuse = (reason: string): RemoteCommandResult => ({ ok: false, reason });
 const NOT_READY = 'Stream is not ready on the host';
 const TRANSITION_RUNNING = 'A transition is already running';
@@ -160,6 +161,8 @@ export interface RemoteCommandOptions {
   refusal?: () => string | null;
   /** When the session took the command in, on this machine's clock. Now, when it is not known. */
   receivedAtMs?: number;
+  /** For a sender on this machine, who can wait longer than a session does. A scene then also waits for the transition before it. */
+  waitMs?: number;
 }
 
 export type RemoteCommandRunner = (command: unknown, options?: RemoteCommandOptions) => Promise<RemoteCommandResult>;
@@ -186,15 +189,19 @@ function stillRunning(command: RemoteStudioCommand): string {
 /**
  * Runs commands from another machine. Those that touch the same thing run in order, each after the studio has rendered
  * what the one before it did: the studio decides from its last render, so two transitions in one tick would otherwise
- * both pass. A slow output holds back only its own commands. A command that could not begin in time never runs.
+ * both pass. A slow output holds back only its own commands. A command that could not begin in time never runs. This
+ * machine's automations send theirs the same way, so the two never cross.
  */
 export function createRemoteCommandRunner(port: RemoteCommandPort): RemoteCommandRunner {
   const lanes = new Map<string, Promise<void>>();
 
-  const perform = async (command: RemoteStudioCommand, blocked: () => string | null, begin: () => void): Promise<RemoteCommandResult> => {
+  const perform = async (command: RemoteStudioCommand, blocked: () => string | null, begin: () => void, patient: boolean): Promise<RemoteCommandResult> => {
     let secrets: string[] = [];
     try {
       await port.settle();
+      if (patient && (command.type === 'transition' || command.type === 'chooseScene')) {
+        while (port.current()?.features.scenes.transition && blocked() === null) await new Promise((resolve) => { setTimeout(resolve, TRANSITION_POLL_MS); });
+      }
       const reason = blocked();
       if (reason !== null) return refuse(reason);
       const studio = port.current();
@@ -208,10 +215,10 @@ export function createRemoteCommandRunner(port: RemoteCommandPort): RemoteComman
     }
   };
 
-  return (value, { refusal = () => null, receivedAtMs = Date.now() } = {}) => {
+  return (value, { refusal = () => null, receivedAtMs = Date.now(), waitMs } = {}) => {
     const command = parseRemoteStudioCommand(value);
     if (!command) return Promise.resolve(refuse('The host does not understand that command'));
-    const deadline = Math.min(receivedAtMs, Date.now()) + ANSWER_WITHIN_MS;
+    const deadline = Math.min(receivedAtMs, Date.now()) + (waitMs ?? ANSWER_WITHIN_MS);
     return new Promise((resolve) => {
       let answered = false;
       let begun = false;
@@ -226,7 +233,7 @@ export function createRemoteCommandRunner(port: RemoteCommandPort): RemoteComman
 
       const own = lanesOf(command);
       const earlier = Promise.all([STUDIO, ...own].map((lane) => lanes.get(lane)));
-      const done = earlier.then(async () => answer(await perform(command, blocked, () => { begun = true; })));
+      const done = earlier.then(async () => answer(await perform(command, blocked, () => { begun = true; }, waitMs !== undefined)));
       for (const lane of own) lanes.set(lane, done);
     });
   };

@@ -40,6 +40,7 @@ export function startCompositionClock(
   const interval = 1000 / frameRate;
   const minimumSpacing = interval / 3;
   let lastInput = -Infinity;
+  let inputSpan = 1;
   let lastPaint = -Infinity;
   let frame = 0;
   let timer = 0;
@@ -64,7 +65,7 @@ export function startCompositionClock(
       }
       const missed = presentation.advance(now, incoming ? interval * 0.7 : 0);
       if (incoming && missed === null) return;
-      if (active && !live) live = new LiveFrames(() => tick(performance.now(), true), frameRate);
+      if (active && !live) live = new LiveFrames((span) => { inputSpan = span; tick(performance.now(), true); }, frameRate);
       // Off screen with no output reading it, the canvas only has to stay recent. An output shows as `active`.
       const resting = !active && !thumbnail && isParked(canvas) && parked.advance(now) === null;
       if (!resting && (!active || missed !== null)) {
@@ -77,11 +78,13 @@ export function startCompositionClock(
     if (active) {
       window.clearTimeout(timer);
       // Give the next input a bounded window to arrive. A stalled source must never stall a transition.
-      const grace = now - lastInput < interval ? Math.min(8, interval * 0.75) : 0;
+      const sinceInput = now - lastInput;
+      const expected = sinceInput < interval * inputSpan && sinceInput > interval * (inputSpan - 1.5);
+      const grace = expected ? Math.min(8, interval * 0.75) : 0;
       // A late timer can land just before the next deadline. While following
       // a live source, let the next input paint first. After two quiet slots
       // return to the original clock so timer rounding cannot accumulate.
-      const fallbackSpacing = now - lastInput < interval * 2 ? interval : minimumSpacing;
+      const fallbackSpacing = sinceInput < interval * 2 ? interval : minimumSpacing;
       const afterPaint = performance.now();
       const wait = Math.max(presentation.delay(afterPaint) + grace, lastPaint + fallbackSpacing - afterPaint);
       timer = window.setTimeout(() => tick(performance.now()), Math.ceil(wait));

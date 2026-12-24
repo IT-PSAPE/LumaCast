@@ -25,12 +25,10 @@ const SQL = {
   deleteSlideElementsBySlideIdAndPresentationId: `DELETE FROM slide_elements WHERE slide_id IN (SELECT id FROM slides WHERE presentation_id = ?)`,
   deleteSlidesByPresentationId: `DELETE FROM slides WHERE presentation_id = ?`,
   deletePresentationsById: `DELETE FROM presentations WHERE id = ?`,
-  selectIdFromPresentations: `SELECT id FROM presentations ORDER BY order_index ASC`,
   selectIdFromSlidesByLyricId: `SELECT id FROM slides WHERE lyric_id = ?`,
   deleteSlideElementsBySlideIdAndLyricId: `DELETE FROM slide_elements WHERE slide_id IN (SELECT id FROM slides WHERE lyric_id = ?)`,
   deleteSlidesByLyricId: `DELETE FROM slides WHERE lyric_id = ?`,
   deleteLyricsById: `DELETE FROM lyrics WHERE id = ?`,
-  selectIdFromLyrics: `SELECT id FROM lyrics ORDER BY order_index ASC`,
   updatePresentationsById: `UPDATE presentations SET title = ?, updated_at = ? WHERE id = ?`,
   updateLyricsById: `UPDATE lyrics SET title = ?, updated_at = ? WHERE id = ?`,
   updateLyricsById2: `UPDATE lyrics SET blank_slide_mode = ?, updated_at = ? WHERE id = ?`,
@@ -284,7 +282,7 @@ export const itemsApi = defineMethods<ItemsApi>({
     const newElementIds: Id[] = [];
 
     this.db.transaction(() => {
-      this.db.prepare(`UPDATE ${table} SET order_index = order_index + 1, updated_at = ? WHERE order_index >= ?`).run(now, sourceOrder + 1);
+      this.db.prepare(`UPDATE ${table} SET order_index = order_index + 1 WHERE order_index >= ?`).run(sourceOrder + 1);
       if (input.type === 'lyric') {
         this.db
           .prepare(SQL.insertLyrics2)
@@ -360,18 +358,16 @@ export const itemsApi = defineMethods<ItemsApi>({
   deletePresentation(id: Id): SnapshotPatch {
     const deletedSlideIds = (this.db.prepare(SQL.selectIdFromSlidesByPresentationId).all(id) as Array<{ id: string }>).map((row) => row.id);
     const deletedSlideElementIds = this.getSlideElementIdsBySlideIds(deletedSlideIds);
-    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.db.transaction(() => {
+    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds, movedIds } = this.db.transaction(() => {
       const playlistRows = this.cascadeDeleteItemPlaylistRows('presentation_id', id);
       this.db.prepare(SQL.deleteSlideElementsBySlideIdAndPresentationId).run(id);
       this.db.prepare(SQL.deleteSlidesByPresentationId).run(id);
       this.db.prepare(SQL.deletePresentationsById).run(id);
-      this.normalizeItemOrder('presentations');
-      return playlistRows;
+      return { ...playlistRows, movedIds: this.normalizeItemOrder('presentations') };
     })();
-    const remainingIds = (this.db.prepare(SQL.selectIdFromPresentations).all() as Array<{ id: string }>).map((row) => row.id);
 
     return this.buildPatch({
-      upsertPresentationIds: remainingIds,
+      upsertPresentationIds: movedIds,
       deletedPresentationIds: [id],
       deletedSlideIds,
       deletedSlideElementIds,
@@ -383,18 +379,16 @@ export const itemsApi = defineMethods<ItemsApi>({
   deleteLyric(id: Id): SnapshotPatch {
     const deletedSlideIds = (this.db.prepare(SQL.selectIdFromSlidesByLyricId).all(id) as Array<{ id: string }>).map((row) => row.id);
     const deletedSlideElementIds = this.getSlideElementIdsBySlideIds(deletedSlideIds);
-    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.db.transaction(() => {
+    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds, movedIds } = this.db.transaction(() => {
       const playlistRows = this.cascadeDeleteItemPlaylistRows('lyric_id', id);
       this.db.prepare(SQL.deleteSlideElementsBySlideIdAndLyricId).run(id);
       this.db.prepare(SQL.deleteSlidesByLyricId).run(id);
       this.db.prepare(SQL.deleteLyricsById).run(id);
-      this.normalizeItemOrder('lyrics');
-      return playlistRows;
+      return { ...playlistRows, movedIds: this.normalizeItemOrder('lyrics') };
     })();
-    const remainingIds = (this.db.prepare(SQL.selectIdFromLyrics).all() as Array<{ id: string }>).map((row) => row.id);
 
     return this.buildPatch({
-      upsertLyricIds: remainingIds,
+      upsertLyricIds: movedIds,
       deletedLyricIds: [id],
       deletedSlideIds,
       deletedSlideElementIds,

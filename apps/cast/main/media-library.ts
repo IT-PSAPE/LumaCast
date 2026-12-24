@@ -172,8 +172,7 @@ export class MediaLibraryService {
       isCancelled?: () => boolean;
     } = {},
   ): Promise<MediaLibraryAdoptionResult> {
-    const snapshot = await repo.getSnapshot();
-    const pending = snapshot.mediaAssets.filter((asset) => (
+    const pending = (await repo.getMediaAssets()).filter((asset) => (
       asset.src
       && !isMediaLibraryReference(asset.src)
       && resolveLocalMediaSourcePath(asset.src) !== null
@@ -317,7 +316,7 @@ function libraryFileNameForPath(directory: string, filePath: string): string | n
 }
 
 /** What `adoptExistingAssets` needs from persistence, and nothing more. */
-export type MediaLibraryAdoptionRepository = Pick<PersistenceServiceLike, 'getSnapshot' | 'updateMediaAssetSrc'>;
+export type MediaLibraryAdoptionRepository = Pick<PersistenceServiceLike, 'getMediaAssets' | 'updateMediaAssetSrc'>;
 
 export interface MediaLibraryAdoptionResult {
   adopted: number;
@@ -403,7 +402,8 @@ function isUnreadableSourceError(error: unknown): boolean {
 async function hashFile(filePath: string): Promise<string> {
   const hash = createHash('sha256');
   await new Promise<void>((resolve, reject) => {
-    const stream = fs.createReadStream(filePath);
+    // The default 64 KiB pieces make a large video take half as long again.
+    const stream = fs.createReadStream(filePath, { highWaterMark: 1024 * 1024 });
     stream.on('data', (chunk) => hash.update(chunk));
     stream.on('error', reject);
     stream.on('end', resolve);

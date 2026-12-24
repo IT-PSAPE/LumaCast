@@ -4,8 +4,10 @@ import { Button, InspectorField, InspectorSection, Label, Select } from '@lumaca
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 
+export type TextLinkSurface = 'overlay' | 'stage';
+
 /** The Text link section of a text element: what live value its text shows. */
-export function BindingInspector() {
+export function BindingInspector({ surface }: { surface: TextLinkSurface }) {
   const { selectedElement, elementPayloadDraft, setElementPayloadDraft } = useElements();
   const { timers, readings, createTimer } = useTimers();
   const targetId = selectedElement?.type === 'text' ? selectedElement.id : null;
@@ -81,6 +83,7 @@ export function BindingInspector() {
             <Select.Option value="current-slide-text">Current slide text</Select.Option>
             <Select.Option value="next-slide-text">Next slide text</Select.Option>
             <Select.Option value="slide-notes">Slide notes</Select.Option>
+            {(surface === 'stage' || selectedKind === 'stage-message') && <Select.Option value="stage-message">Stage message</Select.Option>}
           </Select>
         </InspectorField>
 
@@ -116,6 +119,12 @@ export function BindingInspector() {
               <Select.Option value="24h-seconds">24-hour with seconds (13:23:45)</Select.Option>
             </Select>
           </InspectorField>
+        )}
+
+        {binding?.kind === 'stage-message' && (
+          <Label.sm tone="muted">
+            Shows what you send from the message bar. Hidden while there is no message, and never shown to the audience.
+          </Label.sm>
         )}
 
         {(binding?.kind === 'current-slide-text' || binding?.kind === 'next-slide-text' || binding?.kind === 'slide-notes') && (

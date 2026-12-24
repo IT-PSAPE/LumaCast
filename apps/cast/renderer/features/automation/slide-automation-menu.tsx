@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { CueKind, CuePayload, TriggerType } from '@lumacast/automation';
 import { ContextMenu, MenuEntries } from '@lumacast/ui';
+import { useStreamScenes } from '@renderer/contexts/stream-control';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useAutomation } from './automation-context';
 
@@ -16,12 +17,15 @@ export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slide
     state: { automations, isLoading },
     actions: { ensureCue, createBinding },
   } = useAutomation();
-  const { overlays, mediaAssets, stages } = useProjectContent();
+  const { overlays, mediaAssets, stages, timers } = useProjectContent();
+  const scenes = useStreamScenes() ?? [];
   const [triggerType, setTriggerType] = useState<TriggerType>('slide.activate');
 
   const images = mediaAssets.filter((asset) => asset.type === 'image');
   const videos = mediaAssets.filter((asset) => asset.type === 'video');
   const audios = mediaAssets.filter((asset) => asset.type === 'audio');
+  // A countdown to a time of day runs by itself.
+  const startable = timers.filter((timer) => timer.kind !== 'countdown-to-time');
   const sourceIds = slideIds ?? (slideId ? [slideId] : []);
 
   async function bindCue(input: { kind: CueKind; payload: CuePayload }) {
@@ -163,6 +167,32 @@ export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slide
             }}
           >
             {asset.name}
+          </ContextMenu.Item>
+        ))}
+      </ContextMenu.Submenu>
+
+      <ContextMenu.Submenu label="Start timer" disabled={startable.length === 0}>
+        {startable.map((timer) => (
+          <ContextMenu.Item
+            key={`timer.start:${timer.id}`}
+            onSelect={() => {
+              void bindCue({ kind: 'timer.start', payload: { timerId: timer.id } });
+            }}
+          >
+            {timer.name}
+          </ContextMenu.Item>
+        ))}
+      </ContextMenu.Submenu>
+
+      <ContextMenu.Submenu label="Go to scene" disabled={scenes.length === 0}>
+        {scenes.map((scene) => (
+          <ContextMenu.Item
+            key={`scene.show:${scene.id}`}
+            onSelect={() => {
+              void bindCue({ kind: 'scene.show', payload: { sceneId: scene.id, name: scene.name } });
+            }}
+          >
+            {scene.name}
           </ContextMenu.Item>
         ))}
       </ContextMenu.Submenu>

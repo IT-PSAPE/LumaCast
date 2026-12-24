@@ -5,6 +5,7 @@ import { useBinding, type BindingOverride, type BindingValue } from './binding-c
 const PLACEHOLDER_CURRENT_SLIDE_TEXT = '[Current Slide]';
 const PLACEHOLDER_NEXT_SLIDE_TEXT = '[Next Slide]';
 const PLACEHOLDER_SLIDE_NOTES = '[Slide Notes]';
+const PLACEHOLDER_STAGE_MESSAGE = '[Stage Message]';
 
 function pad(value: number): string {
   return value < 10 ? `0${value}` : `${value}`;
@@ -66,6 +67,10 @@ function resolveBindingValue(binding: TextBinding, fallback: string, runtime: Bi
   if (binding.kind === 'slide-notes') {
     if (runtime.slideNotes !== null) return { text: runtime.slideNotes, fill: null };
     return { text: fallback || PLACEHOLDER_SLIDE_NOTES, fill: null };
+  }
+  if (binding.kind === 'stage-message') {
+    if (runtime.stageMessage !== null) return { text: runtime.stageMessage, fill: null };
+    return { text: fallback || PLACEHOLDER_STAGE_MESSAGE, fill: null };
   }
   return { text: fallback, fill: null };
 }

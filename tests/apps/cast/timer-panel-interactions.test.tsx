@@ -5,7 +5,7 @@ import type { Timer } from '@lumacast/composition';
 import { ConfirmProvider } from '@lumacast/ui';
 import { BinControlsProvider } from '@renderer/components/controls/bin-controls';
 import { TimersPanel } from '../../../apps/cast/renderer/features/playback/timers-panel';
-import { formatDurationInput, parseDurationSeconds } from '../../../apps/cast/renderer/features/playback/timer-duration-input';
+import { formatDurationInput, parseDurationSeconds } from '../../../apps/cast/renderer/utils/duration-input';
 
 const fixture = vi.hoisted(() => ({
   timers: [] as Timer[],

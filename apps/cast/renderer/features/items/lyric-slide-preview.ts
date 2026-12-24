@@ -28,7 +28,7 @@ const MEASURE_CACHE_LIMIT = 500;
 export interface PreviewKitInput {
   /** The song's stored slides as drawn today. */
   storedSlidesById: ReadonlyMap<Id, Slide>;
-  storedElementsBySlideId: ReadonlyMap<Id, SlideElement[]>;
+  storedElementsBySlideId: Pick<ReadonlyMap<Id, SlideElement[]>, 'get'>;
   /** The theme the song has today. */
   presentThemeId: Id | null;
   /** The theme chosen in the editor, null for none. */
@@ -243,9 +243,9 @@ export function useLyricSlideLayouts({ blocks, activeId, kit, proxyMediaBySource
     };
     add(kit.fallbackText);
     add(kit.themedText);
-    for (const elements of kit.storedElementsBySlideId.values()) add(findLyricText(elements));
+    for (const block of blocks) add(findLyricText(kit.storedElementsBySlideId.get(block.id) ?? []));
     return [...specs].sort().join('\n');
-  }, [kit]);
+  }, [blocks, kit]);
 
   useEffect(() => {
     if (!fontKey) return;

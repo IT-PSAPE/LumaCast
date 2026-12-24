@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NdiAudioQueue } from '../../../packages/stream-studio/src/output/ndi-audio-queue';
-import { drawNdiProgramFrame, ndiAudioChannels, ndiFormatFps, ndiOutputFormat, ndiOutputFrameRate, ndiOutputRateRatio, ndiOutputSize, ndiVideoRgba, nextNdiFrameDeadline, sameNdiOutputFormat } from '../../../packages/stream-studio/src/output/ndi-media';
+import { drawNdiProgramFrame, ndiAudioChannels, ndiFormatFps, ndiOutputFormat, ndiOutputFrameRate, ndiOutputRateRatio, ndiOutputSize, ndiVideoRgba, sameNdiOutputFormat } from '../../../packages/stream-studio/src/output/ndi-media';
 
 function deferred() {
   let resolve!: () => void;
@@ -68,12 +68,6 @@ describe('NDI frame handling', () => {
     expect(drawing.drawImage).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the original deadline and skips elapsed slots', () => {
-    expect(nextNdiFrameDeadline(100, 105, 10)).toEqual({ deadline: 110, skipped: 0 });
-    expect(nextNdiFrameDeadline(100, 115, 10)).toEqual({ deadline: 110, skipped: 0 });
-    expect(nextNdiFrameDeadline(100, 145, 10)).toEqual({ deadline: 140, skipped: 3 });
-  });
-
   it('converts aligned padded and unaligned BGRA views without changing alpha', () => {
     const storage = Uint8Array.of(1, 2, 3, 4, 99, 99, 99, 99, 5, 6, 7, 8, 99, 99, 99, 99);
     const frame = { kind: 'video' as const, width: 1, height: 2, stride: 8, frameRateN: 60, frameRateD: 1, data: storage };
@@ -106,13 +100,25 @@ describe('NDI audio queue', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('reports overload and cancels pending work on close', async () => {
+  it('skips the oldest waiting sound while the host is held up, then carries on', async () => {
+    const first = deferred();
+    const send = vi.fn<ConstructorParameters<typeof NdiAudioQueue>[0]>().mockReturnValueOnce(first.promise).mockResolvedValue();
+    const error = vi.fn();
+    const queue = new NdiAudioQueue(send, error, 3);
+    for (let value = 1; value <= 6; value += 1) queue.enqueue(audio(value));
+    first.resolve();
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    queue.enqueue(audio(7));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+    expect(send.mock.calls.map(([frame]) => frame.data[0])).toEqual([1, 5, 6, 7]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('cancels pending work on close', async () => {
     const first = deferred();
     const send = vi.fn(() => first.promise);
-    const error = vi.fn();
-    const queue = new NdiAudioQueue(send, error, 2);
-    queue.enqueue(audio(1)); queue.enqueue(audio(2)); queue.enqueue(audio(3));
-    expect(error).toHaveBeenCalledOnce();
+    const queue = new NdiAudioQueue(send, vi.fn());
+    queue.enqueue(audio(1)); queue.enqueue(audio(2));
     const closing = queue.close();
     first.resolve();
     await closing;

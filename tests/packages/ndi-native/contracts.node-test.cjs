@@ -59,6 +59,9 @@ test('receiver timeouts are bounded and destroying an unknown receiver is safe',
   assert.throws(() => ndi.receiveFrame('missing', 100), /receiver was not found/);
   assert.throws(() => ndi.createReceiver({ name: '' }), /name or urlAddress is invalid/);
   assert.throws(() => ndi.createReceiver({ name: 'source' }, { includeAudio: 'yes' }), /includeAudio/);
+  for (const videoFormat of ['NV12', 1]) {
+    assert.throws(() => ndi.createReceiver({ name: 'source' }, { videoFormat }), /videoFormat must be BGRA or I422/);
+  }
   await ndi.destroyReceiver('missing');
   ndi.destroySender('missing');
 });

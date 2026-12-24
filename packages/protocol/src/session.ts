@@ -13,7 +13,7 @@ import type { AppSnapshot } from './rpc-results';
 import type { SnapshotPatch } from './snapshot-patch';
 
 /** Bumped whenever two versions could misread each other. Machines on different versions cannot join. */
-export const SESSION_PROTOCOL_VERSION = 1;
+export const SESSION_PROTOCOL_VERSION = 2;
 
 // ─── People and roles ───────────────────────────────────────────────
 
@@ -142,6 +142,8 @@ export type SessionLiveIntent =
   | { type: 'overlay.clearAll' }
   | { type: 'overlay.setMode'; mode: 'single' | 'multiple' }
   | { type: 'stage.set'; stageId: Id | null }
+  | { type: 'stage.message'; text: string; seconds: number | null }
+  | { type: 'stage.clearMessage' }
   | { type: 'transport.arm'; transport: SessionTransport; assetId: Id }
   | { type: 'transport.clear'; transport: SessionTransport }
   | { type: 'transport.setPlaying'; transport: SessionTransport; playing: boolean }
@@ -194,6 +196,17 @@ export interface SessionOverlayEntry {
   autoClearAt: number | null;
 }
 
+/** Long enough for a few sentences, which is already more than a stage can read at a glance. */
+export const STAGE_MESSAGE_MAX_LENGTH = 500;
+
+/** What the operator last sent to the people on stage. */
+export interface StageMessage {
+  text: string;
+  sentAtMs: number;
+  /** When the host takes it down. Null keeps it up until it is replaced or cleared. */
+  clearAtMs: number | null;
+}
+
 export interface SessionLiveState {
   /** The content change this state relies on. Hold the state until that change has been applied. */
   contentSeq: number;
@@ -203,6 +216,7 @@ export interface SessionLiveState {
   overlayMode: 'single' | 'multiple';
   overlays: SessionOverlayEntry[];
   stageId: Id | null;
+  stageMessage: StageMessage | null;
   audio: SessionTransportState;
   video: SessionTransportState;
   timers: Record<Id, TimerRunState>;
@@ -291,6 +305,12 @@ const unitNumber: Decoder<number> = (value, context) => {
   return number;
 };
 
+const stageMessageText: Decoder<string> = (value, context) => {
+  const text = d.nonEmptyString(value, context);
+  if (text.length > STAGE_MESSAGE_MAX_LENGTH) fail(context, 'is too long');
+  return text;
+};
+
 const role = d.enumOf(SESSION_ROLES);
 const layer = d.enumOf(['media', 'video', 'content', 'overlay']);
 const transport = d.enumOf(['audio', 'video']);
@@ -314,6 +334,10 @@ const LIVE_INTENTS: { [K in SessionLiveIntent['type']]: Decoder<Extract<SessionL
   'overlay.clearAll': d.object({ required: { type: literal('overlay.clearAll') } }),
   'overlay.setMode': d.object({ required: { type: literal('overlay.setMode'), mode: d.enumOf(['single', 'multiple']) } }),
   'stage.set': d.object({ required: { type: literal('stage.set'), stageId: d.nullable(id) } }),
+  'stage.message': d.object({
+    required: { type: literal('stage.message'), text: stageMessageText, seconds: d.nullable(d.nonNegativeNumber) },
+  }),
+  'stage.clearMessage': d.object({ required: { type: literal('stage.clearMessage') } }),
   'transport.arm': d.object({ required: { type: literal('transport.arm'), transport, assetId: id } }),
   'transport.clear': d.object({ required: { type: literal('transport.clear'), transport } }),
   'transport.setPlaying': d.object({ required: { type: literal('transport.setPlaying'), transport, playing: d.boolean } }),
@@ -391,6 +415,9 @@ export const decodeSessionLiveState: Decoder<SessionLiveState> = d.object({
       },
     })),
     stageId: d.nullable(id),
+    stageMessage: d.nullable(d.object({
+      required: { text: stageMessageText, sentAtMs: d.finiteNumber, clearAtMs: d.nullable(d.finiteNumber) },
+    })),
     audio: transportState,
     video: transportState,
     timers: mapOf(timerRunState),

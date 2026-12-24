@@ -1,14 +1,13 @@
-import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '@lumacast/ui';
 import { NDI_OUTPUT_NAMES, type NdiDiagnostics, type NdiOutputName } from '@lumacast/protocol';
 import { useNdi, useNdiDiagnostics } from '../../contexts/app-context';
 import { useOutputChannelsStore, usesNativeNdi } from '../../contexts/output-channels';
+import { lazyAhead } from '../../utils/lazy-ahead';
 import { NDI_TOOLS_URL, ndiFailure } from '../../utils/ndi-output-status';
 import { setNdiAudioEnabledOutputs } from '../../runtime/ndi-audio-capture';
 
-const NdiOutputs = lazy(() =>
-  import('./ndi-outputs').then((module) => ({ default: module.NdiOutputs })),
-);
+const NdiOutputs = lazyAhead(() => import('./ndi-outputs').then((module) => module.NdiOutputs));
 
 /**
  * Main reports failures asynchronously through diagnostics. A new runtime
