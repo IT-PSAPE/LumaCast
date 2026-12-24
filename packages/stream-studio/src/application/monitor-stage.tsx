@@ -10,7 +10,7 @@ import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
 import { fitCanvasToOutput, outputRectFromCanvasRect } from '../canvas/output-scaling';
 import { getSourceRuntimeId, type RuntimeProject } from '../source/source-runtime';
 import { ProgramSlot } from './program-host';
-import { getVisibleSourceIdsForScenes, type SourceTransform, type StreamScene } from '@lumacast/stream-model';
+import { getVisibleSourceIdsForScenes, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { DEFAULT_SOURCE_CROP } from '../shared/source-factory';
 import { movableSelection } from '../source/source-arrange';
 import { sourceSelectionBox, visibleSelectedSourceRoots } from '../source/source-selection';
@@ -179,13 +179,14 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
 function useCanvasMenu(scene: StreamScene) {
   const { features: { sources }, working, lockedReason } = useWorkbenchContext();
   const menu = usePointContextMenu();
+  const [underPointer, setUnderPointer] = useState<StreamSource[]>([]);
   return {
     menu: <PointContextMenu open={menu.open} position={menu.position} label="Source canvas" onClose={menu.close}
-      entries={menu.open ? buildCanvasMenuEntries(sources, movableSelection(scene.sources, sources.selectedSourceIds).length, working) : []} />,
+      entries={menu.open ? buildCanvasMenuEntries(sources, movableSelection(scene.sources, sources.selectedSourceIds).length, working, underPointer) : []} />,
     onContextMenu(event: MouseEvent<HTMLDivElement>) {
       event.preventDefault();
       if (lockedReason) return;
-      sources.handleStageContextMenu(event, scene);
+      setUnderPointer(sources.handleStageContextMenu(event, scene));
       menu.show(event);
     },
   };

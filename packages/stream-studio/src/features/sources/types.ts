@@ -119,7 +119,8 @@ export interface UseSourcesResult extends SourceShortcutActions {
   handleStagePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStagePointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStageDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
-  handleStageContextMenu: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
+  /** Returns the sources under the pointer, front to back. */
+  handleStageContextMenu: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => StreamSource[];
 
   /** Resets selection, dialogs and the clipboard — called when the active scene collection changes. */
   resetForWorkspaceChange: () => void;
