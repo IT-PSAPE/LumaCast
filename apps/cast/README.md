@@ -101,13 +101,14 @@ in total. Split large requests into smaller groups.
 ## Sessions
 
 Several operators can run one show from their own computers on the same local
-network. Open **Session** in the status bar. One person starts the session, and
-the others pick it from the list and join. Check that both screens show the
-same code before allowing someone in.
+network. Open **Session** in the title bar, after the outputs. One person starts
+the session. The others pick it from the list and ask to join, or the host
+invites them by the name or ID in their **Settings › Account**. They can be
+found once they have opened Session or Account on that computer.
 
 Show, Stream and Automation each have one operator. Everyone can browse,
-prepare and edit. Ask for a role with **Request**; its operator accepts or
-declines, and the host can move a role at any time.
+prepare and edit. The host gives and takes controls beside each name, and
+answers what others ask for with **Request**.
 
 Guests work on the host's project and media. Their own library is untouched and
 comes back when they leave. Displays and NDI outputs stay each computer's own.

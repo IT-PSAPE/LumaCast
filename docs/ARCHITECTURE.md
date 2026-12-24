@@ -73,10 +73,20 @@ guest's own library database. Media files the guest receives are kept in its
 library folder under their content hash. Guests apply the host's live state
 without running automations or schedules, and their media stays silent.
 
-Copies find each other with a UDP announcement, which is untrusted and never
-changes who controls anything. Joining needs the host's approval, and both
-screens show the same code. After that, messages are encrypted and tied to the
-key each member joined with. Media requests are signed, but the files
+Copies find each other with UDP announcements, which are untrusted and never
+change who controls anything. A copy announces its sessions, and once Session
+or its account has been opened, its operator's name and ID, so that others can
+invite them. The ID comes from a key each installation keeps in
+`session-settings.json`.
+
+Joining needs the host's approval, or an invitation from the host. An
+invitation names the key it is meant for, and only the copy that proves it
+holds that key is let in without a question. A name proves nothing: anyone on
+the network can use any name. Both sides of a join still work out the same
+six-digit code, but it is not shown at the moment, so nobody checks that no
+machine stands between them. After joining, messages are encrypted and tied to
+the key each member joined with. Only the host changes who controls what or
+answers a request for control. Media requests are signed, but the files
 themselves travel unencrypted. A file is checked against its hash when it is
 copied into the library, not when it is played directly from the host.
 
