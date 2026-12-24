@@ -10,6 +10,7 @@
       "@renderer/*": ["apps/cloud/renderer/*"],
       "@lumacast/kernel": ["packages/kernel/src/index.ts"],
       "@lumacast/media-model": ["packages/media-model/src/index.ts"],
+      "@lumacast/media-tools": ["packages/media-tools/src/index.ts"],
       "@lumacast/composition": ["packages/composition/src/index.ts"],
       "@lumacast/automation": ["packages/automation/src/index.ts"],
       "@lumacast/commands": ["packages/commands/src/index.ts"],

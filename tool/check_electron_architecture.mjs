@@ -154,6 +154,7 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // rules and is renderer-safe; the tools run FFmpeg and sharp in Node. The
   // tools take the engine from the app, so they never know where one is bundled.
   'media-model': [],
+  'media-tools': ['media-model'],
   // The native NDI addon (@lumacast/ndi-native) is not a dependency-direction
   // entry here — it is resolved via classifyExternal's 'native' kind, not a
   // pkg:* zone, and is governed by the engine-session rule below instead.

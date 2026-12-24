@@ -29,6 +29,7 @@
       "@lumacast/engine": ["packages/engine/src/index.ts"],
       "@lumacast/kernel": ["packages/kernel/src/index.ts"],
       "@lumacast/media-model": ["packages/media-model/src/index.ts"],
+      "@lumacast/media-tools": ["packages/media-tools/src/index.ts"],
       "@lumacast/persistence-sqlite": ["packages/persistence-sqlite/src/index.ts"],
       "@lumacast/photo-imaging": ["packages/photo-imaging/src/index.ts"],
       "@lumacast/photo-library": ["packages/photo-library/src/index.ts"],

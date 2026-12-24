@@ -31,6 +31,7 @@ export default defineConfig({
       '@lumacast/engine': path.resolve(__dirname, 'packages/engine/src/index.ts'),
       '@lumacast/kernel': path.resolve(__dirname, 'packages/kernel/src/index.ts'),
       '@lumacast/media-model': path.resolve(__dirname, 'packages/media-model/src/index.ts'),
+      '@lumacast/media-tools': path.resolve(__dirname, 'packages/media-tools/src/index.ts'),
       '@lumacast/persistence-sqlite': path.resolve(__dirname, 'packages/persistence-sqlite/src/index.ts'),
       '@lumacast/photo-imaging': path.resolve(__dirname, 'packages/photo-imaging/src/index.ts'),
       '@lumacast/photo-library': path.resolve(__dirname, 'packages/photo-library/src/index.ts'),
