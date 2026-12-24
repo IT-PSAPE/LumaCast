@@ -30,6 +30,19 @@ export const LEGACY_MANAGED_IDENTITIES: ReadonlySet<string> = new Set(['app.luma
 /** Suite apps, in the order Cloud lists them. */
 export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
   {
+    id: 'cloud',
+    productName: 'LumaCloud',
+    bundleId: 'com.lumacast.cloud',
+    summary: 'Installs and updates the suite',
+    versionScheme: 'semver',
+    releaseTagPrefix: 'cloud-v',
+    legacyTagPrefix: null,
+    feedTag: 'cloud-feed',
+    mac: { bundleName: 'LumaCloud.app' },
+    win: { executableName: 'LumaCloud.exe', displayName: 'LumaCloud' },
+    linux: { executableName: 'lumacloud', debPackageName: 'lumacloud' },
+  },
+  {
     id: 'cast',
     productName: 'LumaCast',
     bundleId: 'com.lumacast.app',
@@ -54,19 +67,6 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     mac: { bundleName: 'Lumaflux.app' },
     win: { executableName: 'Lumaflux.exe', displayName: 'Lumaflux' },
     linux: { executableName: 'lumaflux', debPackageName: 'lumaflux' },
-  },
-  {
-    id: 'cloud',
-    productName: 'LumaCloud',
-    bundleId: 'com.lumacast.cloud',
-    summary: 'Installs and updates the suite',
-    versionScheme: 'semver',
-    releaseTagPrefix: 'cloud-v',
-    legacyTagPrefix: null,
-    feedTag: 'cloud-feed',
-    mac: { bundleName: 'LumaCloud.app' },
-    win: { executableName: 'LumaCloud.exe', displayName: 'LumaCloud' },
-    linux: { executableName: 'lumacloud', debPackageName: 'lumacloud' },
   },
 ]);
 

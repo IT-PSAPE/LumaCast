@@ -151,9 +151,9 @@ export function createMockApi(): CloudDesktopAPI {
       error: null,
     },
     apps: [
+      buildInitialAppState("cloud", host.cloudVersion, host),
       buildInitialAppState("cast", "0.1.26", host),
       buildInitialAppState("flux", null, host),
-      buildInitialAppState("cloud", host.cloudVersion, host),
     ],
     selfUpdate: {
       status: "up-to-date",

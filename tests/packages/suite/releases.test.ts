@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, isSafeArtifactName, parseReleaseCatalog, selectInstallArtifact, suiteApp } from '@lumacast/suite';
+import { compareVersions, isSafeArtifactName, parseReleaseCatalog, selectInstallArtifact, SUITE_APP_IDS, suiteApp } from '@lumacast/suite';
 import type { AppRelease, GitHubRelease, UpdateMetadata } from '@lumacast/suite';
+
+it('lists LumaCloud first, then the apps it manages', () => {
+  expect(SUITE_APP_IDS).toEqual(['cloud', 'cast', 'flux']);
+});
 
 describe('release selection', () => {
   it('orders Flux revisions while rejecting revisions for stable-only apps', () => {
