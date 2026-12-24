@@ -27,7 +27,7 @@ const muxers: Record<MediaExport['format'], string> = {
 const leastPicture = 64;
 const attempts = 7;
 /** Part of a typed size that has to be used before another attempt is not worth the wait. */
-const closeEnough = 0.93;
+const closeEnough = 0.95;
 /** Encoders refuse lower rates than this, or ignore them. */
 const leastRate = 8000;
 
