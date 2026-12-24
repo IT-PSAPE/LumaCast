@@ -31,7 +31,7 @@ import { useSessionStore } from '../../../apps/cast/renderer/contexts/session/se
 import { performStreamCommand } from '../../../apps/cast/renderer/contexts/session/stream-performer';
 
 const session = (streamOwner: string): SessionState => ({
-  phase: 'active', sessionId: 's', sessionName: 'Sunday', epoch: 1, selfId: 'host', connection: 'connected', joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+  phase: 'active', sessionId: 's', sessionName: 'Sunday', epoch: 1, selfId: 'host', connection: 'connected', joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
   roster: { revision: 1, hostId: 'host', members: [{ id: 'host', name: 'Sam' }, { id: 'me', name: 'Alex' }], owners: { show: 'host', stream: streamOwner, automation: 'host' } },
 } as unknown as SessionState);
 const api = { startStreamRuntime: async () => undefined, sessionPublishStream: vi.fn(async () => undefined), sessionPublishStreamFrame: vi.fn(async () => undefined) };

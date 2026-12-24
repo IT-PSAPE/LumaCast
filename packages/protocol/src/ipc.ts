@@ -65,6 +65,11 @@ import type {
   SessionLiveState,
   SessionPerformedInput,
   SessionRequestRoleInput,
+  SessionAccount,
+  SessionCancelInviteInput,
+  SessionDeclineInviteInput,
+  SessionInviteInput,
+  SessionSetNameInput,
   SessionStartInput,
   SessionState,
   SessionStreamFrame,
@@ -372,12 +377,20 @@ interface RpcMethodSignatures {
   agentResetMcpKey: () => Promise<AgentMcpStatus>;
   // Multi-operator sessions (#260). State arrives through `onSessionState`.
   sessionGetState: () => Promise<SessionState>;
-  /** Starts looking for sessions; they arrive in the session state. Suggests a name for an operator who has not given one. */
-  sessionDiscover: () => Promise<{ suggestedName: string | null }>;
+  /**
+   * Starts looking for sessions and people, and lets others on the network see this operator's name and id
+   * from now on. What is found arrives in the session state.
+   */
+  sessionDiscover: () => Promise<SessionAccount>;
+  sessionSetName: (input: SessionSetNameInput) => Promise<void>;
   sessionStart: (input: SessionStartInput) => Promise<void>;
   sessionJoin: (input: SessionJoinInput) => Promise<void>;
   /** Cancels joining, leaves as a client, or ends the session for everyone as the host. */
   sessionLeave: () => Promise<void>;
+  /** Host: ask people to join. They are let in without asking again. */
+  sessionInvite: (input: SessionInviteInput) => Promise<void>;
+  sessionCancelInvite: (input: SessionCancelInviteInput) => Promise<void>;
+  sessionDeclineInvite: (input: SessionDeclineInviteInput) => Promise<void>;
   sessionAnswerJoin: (input: SessionAnswerJoinInput) => Promise<void>;
   sessionAssignRole: (input: SessionAssignRoleInput) => Promise<void>;
   sessionRequestRole: (input: SessionRequestRoleInput) => Promise<void>;
@@ -841,9 +854,13 @@ export const IPC = {
   agentResetMcpKey: 'agent:resetMcpKey',
   sessionGetState: 'session:getState',
   sessionDiscover: 'session:discover',
+  sessionSetName: 'session:setName',
   sessionStart: 'session:start',
   sessionJoin: 'session:join',
   sessionLeave: 'session:leave',
+  sessionInvite: 'session:invite',
+  sessionCancelInvite: 'session:cancelInvite',
+  sessionDeclineInvite: 'session:declineInvite',
   sessionAnswerJoin: 'session:answerJoin',
   sessionAssignRole: 'session:assignRole',
   sessionRequestRole: 'session:requestRole',

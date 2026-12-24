@@ -129,7 +129,7 @@ function session(mine: SessionRole[] = [], patch: object = {}): SessionState {
       members: [{ id: 'ana', name: 'Ana', joinOrder: 0, canHost: true, online: true }, { id: 'ben', name: 'Ben', joinOrder: 1, canHost: true, online: true }],
       owners: { show: owner('show'), stream: owner('stream'), automation: owner('automation') },
     },
-    connection: 'connected', joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0, ...patch,
+    connection: 'connected', joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0, ...patch,
   };
 }
 const use = (next: SessionState) => act(() => { useSessionStore.setState({ session: next }); });

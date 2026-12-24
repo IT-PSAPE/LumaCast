@@ -197,7 +197,7 @@ function active(hostId: 'ana' | 'ben', roles: readonly SessionRole[], patch: Par
   const ownerOf = (role: SessionRole) => (roles.includes(role) ? 'ben' : 'ana');
   return {
     phase: 'active', sessionId: 'session', sessionName: 'Sunday', epoch: 1, selfId: 'ben', connection: 'connected',
-    joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+    joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
     roster: {
       hostId,
       members: [
@@ -212,7 +212,7 @@ function active(hostId: 'ana' | 'ben', roles: readonly SessionRole[], patch: Par
 /** This machine is always Ben. */
 export const asClient = (roles: readonly SessionRole[] = everyRole, patch: Partial<Active> = {}) => active('ana', roles, patch);
 export const asHost = (roles: readonly SessionRole[] = everyRole, patch: Partial<Active> = {}) => active('ben', roles, patch);
-export const copying: SessionState = { phase: 'joining', sessionName: 'Sunday', hostName: 'Ana', code: null, stage: 'copying' };
+export const copying: SessionState = { phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Ana', code: null, stage: 'copying' };
 
 // ─── Show ───────────────────────────────────────────────────────────
 

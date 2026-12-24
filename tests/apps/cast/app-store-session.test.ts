@@ -27,9 +27,9 @@ function commit(patch: SnapshotPatch): SnapshotPatch {
 const active = (selfId: string, hostId = 'host'): SessionState => ({
   phase: 'active', sessionId: 'session', sessionName: 'Sunday', epoch, selfId,
   roster: { hostId, members: [], owners: { show: hostId, stream: hostId, automation: hostId } },
-  connection: 'connected', joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+  connection: 'connected', joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
 });
-const joining: SessionState = { phase: 'joining', sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' };
+const joining: SessionState = { phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Sunday', hostName: 'Desk', code: null, stage: 'copying' };
 const reset = (): SessionProjectChange => ({ epoch, seq: log.length, kind: 'reset', snapshot: repo.getSnapshot() });
 
 /** One machine: its own store module, and its own place in the change stream. */

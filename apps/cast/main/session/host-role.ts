@@ -4,6 +4,7 @@ import {
   type SessionActionResult,
   type SessionAnswerJoinInput,
   type SessionAnswerRoleInput,
+  type SessionInvitation,
   type SessionJoinRequest,
   type SessionLiveIntent,
   type SessionLiveState,
@@ -20,7 +21,7 @@ import {
 import { parseRemoteStudioCommand } from '@lumacast/stream-model';
 import { plainText } from '../mcp/plain-text';
 import { sameToken } from './guards';
-import { joinCode, joinCommitment, memberIdOf, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
+import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MEMBER_LIMITS, STRANGER_LIMITS, startTicking } from './link';
 import { askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
@@ -34,6 +35,7 @@ import {
 
 const MAX_WAITING = 8;
 const MAX_UNVERIFIED = 16;
+const MAX_INVITED = 32;
 const MAX_PERFORMS_PER_MEMBER = 32;
 const MAX_WRITES_PER_MEMBER = 256;
 /** Each takeover adds one. A rival that claims to be further ahead than this is not believed. */
@@ -49,8 +51,14 @@ interface Joiner {
   commitment: string;
   nonce: string;
   startedAt: number;
-  revealed: { memberId: string; publicKey: string; code: string } | null;
+  revealed: { memberId: string; publicKey: string; code: string; personId: string } | null;
   link: Link | null;
+}
+
+interface Invitation extends SessionInvitation {
+  /** New for each invitation, so an answer to an earlier one does nothing. */
+  token: string;
+  roles: SessionRole[];
 }
 
 interface MemberLink {
@@ -83,6 +91,8 @@ export class HostRole {
   readonly kind = 'host';
   private readonly members = new Map<string, MemberLink>();
   private readonly joiners = new Map<string, Joiner>();
+  /** By person. They end with this host: whoever takes over does not know them. */
+  private readonly invited = new Map<string, Invitation>();
   private readonly unverified = new Set<Link>();
   private readonly performs = new Map<string, (result: SessionActionResult) => void>();
   private readonly ackWaiters = new Set<() => void>();
@@ -325,6 +335,51 @@ export class HostRole {
     }
   }
 
+  // ─── Inviting ───────────────────────────────────────────────────────
+
+  get invitations(): SessionInvitation[] {
+    return [...this.invited.values()].map(({ personId, name, status }) => ({ personId, name, status }));
+  }
+
+  /** What to keep telling the network while somebody has yet to answer. */
+  get openInvitations(): { personId: string; token: string }[] {
+    return [...this.invited.values()].filter(({ status }) => status === 'waiting').map(({ personId, token }) => ({ personId, token }));
+  }
+
+  invite(people: readonly { id: string; name: string }[], roles: SessionRole[]): void {
+    for (const { id, name } of people) {
+      this.invited.delete(id);
+      if (this.invited.size >= MAX_INVITED) throw new Error('Too many people are invited at once.');
+      this.invited.set(id, { personId: id, name, status: 'waiting', token: randomToken(), roles });
+      // Already waiting to be let in, so there is nothing left to ask.
+      const joiner = [...this.joiners.values()].find((entry) => entry.link && entry.revealed?.personId === id);
+      if (joiner) this.letInvitedIn(joiner);
+    }
+    this.node.stateChanged();
+  }
+
+  cancelInvite(personId: string): void {
+    if (this.invited.delete(personId)) this.node.stateChanged();
+  }
+
+  inviteDeclined(personId: string, token: string): void {
+    const invitation = this.invited.get(personId);
+    if (invitation?.status !== 'waiting' || invitation.token !== token) return;
+    this.invited.set(personId, { ...invitation, status: 'declined' });
+    this.node.stateChanged();
+  }
+
+  /** True once somebody the host has invited is on their way in, so nobody has to be asked. */
+  private letInvitedIn(joiner: Joiner): boolean {
+    const invitation = joiner.revealed && this.invited.get(joiner.revealed.personId);
+    if (!invitation || !hasRoom(this.roster)) return false;
+    this.invited.delete(invitation.personId);
+    this.answerJoin({ requestId: joiner.requestId, accept: true, roles: invitation.roles }).catch((error: unknown) => {
+      console.warn('[Session] Somebody invited did not get in:', error);
+    });
+    return true;
+  }
+
   // ─── Asking to join ─────────────────────────────────────────────────
 
   get joinRequests(): SessionJoinRequest[] {
@@ -357,7 +412,10 @@ export class HostRole {
     if (!joiner || joiner.revealed || joiner.address !== address) throw new Refusal(403, 'Forbidden');
     const { sessionId, identity } = this.node;
     const honest = sameToken(joinCommitment(reveal.publicKey, reveal.nonce, joiner.name, joiner.port), joiner.commitment)
-      && verify(reveal.publicKey, signed.signature, 'join-reveal', sessionId, signed.body);
+      && verify(reveal.publicKey, signed.signature, 'join-reveal', sessionId, signed.body)
+      && verify(reveal.personKey, reveal.personProof, 'person', ...personProofParts({
+        sessionId, hostKey: identity.publicKey, requestId: reveal.requestId, joinerKey: reveal.publicKey,
+      }));
     const memberId = memberIdOf(reveal.publicKey);
     if (!honest || memberOf(this.roster, memberId)) {
       this.joiners.delete(joiner.requestId);
@@ -366,7 +424,7 @@ export class HostRole {
     const code = joinCode({
       sessionId, hostKey: identity.publicKey, joinerKey: reveal.publicKey, hostNonce: joiner.nonce, joinerNonce: reveal.nonce,
     });
-    joiner.revealed = { memberId, publicKey: reveal.publicKey, code };
+    joiner.revealed = { memberId, publicKey: reveal.publicKey, code, personId: memberIdOf(reveal.personKey) };
   }
 
   private joinerById(memberId: string): Joiner | undefined {
@@ -469,7 +527,7 @@ export class HostRole {
         if (this.joiners.delete(joiner.requestId)) this.node.stateChanged();
       },
     };
-    this.node.stateChanged();
+    if (!this.letInvitedIn(joiner)) this.node.stateChanged();
   }
 
   private returned(id: string, link: Link, endpoint: Endpoint, held: HeldPosition | null): void {

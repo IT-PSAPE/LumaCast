@@ -7,7 +7,7 @@ import { EPOCH, machine, overTheWire, pngBytes, wired } from './session-project-
 
 const CHANGED = 'The project has just changed';
 const active = { phase: 'active', sessionName: 'Easter', selfId: 'me', roster: { hostId: 'host', members: [], owners: {} } } as unknown as SessionState;
-const joining = { phase: 'joining', sessionName: 'Easter', hostName: 'Host', code: null, stage: 'copying' } as SessionState;
+const joining = { phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Easter', hostName: 'Host', code: null, stage: 'copying' } as SessionState;
 type Shared = SessionProjectPosition & { snapshot: AppSnapshot };
 
 /** A guest set up from the same backup as its host, so the same ids are in both projects. */

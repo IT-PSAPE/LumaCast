@@ -221,7 +221,13 @@ export const decodeJoinOffer = d.object({
   required: { requestId: id, commitment: token, publicKey, nonce: token, sessionName: name, hostName: name },
 });
 
-export const decodeJoinReveal = d.object({ required: { requestId: id, publicKey, nonce: token } });
+export const decodeJoinReveal = d.object({
+  required: {
+    requestId: id, publicKey, nonce: token,
+    /** Who is asking, beyond this session, with their signature under this very request. The host lets in whom it invited. */
+    personKey: publicKey, personProof: text(128),
+  },
+});
 
 export const decodeDialerHello = d.object({
   required: { version: count, sessionId, from: id, to: id, key: publicKey, nonce: token },
@@ -261,3 +267,16 @@ export const decodeBeacon = d.object({
   },
 });
 export type Beacon = Infer<typeof decodeBeacon>;
+
+/** Somebody running LumaCast, whether or not they are in a session. */
+export const decodePresence = d.object({
+  required: { version: count, personKey: publicKey, name, sessionId: d.nullable(sessionId) },
+});
+export type Presence = Infer<typeof decodePresence>;
+
+/** Sent for as long as the invitation stands. `to` is a person's id. */
+export const decodeInviteNote = d.object({ required: { sessionId, hostKey: publicKey, to: id, token } });
+export type InviteNote = Infer<typeof decodeInviteNote>;
+
+export const decodeDeclineNote = d.object({ required: { sessionId, personKey: publicKey, token } });
+export type DeclineNote = Infer<typeof decodeDeclineNote>;

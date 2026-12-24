@@ -10,7 +10,7 @@ import { FAST, until } from './session-net-harness';
 
 const roster = (hostId: string) => ({ hostId, members: [], owners: {} });
 const active = (hostId: string) => ({ phase: 'active', sessionName: 'Easter', selfId: 'me', roster: roster(hostId) }) as unknown as SessionState;
-const joining = (stage: 'waiting' | 'copying') => ({ phase: 'joining', sessionName: 'Easter', hostName: 'Host', code: null, stage }) as SessionState;
+const joining = (stage: 'waiting' | 'copying') => ({ phase: 'joining', listingId: 'listing', listings: [], sessionName: 'Easter', hostName: 'Host', code: null, stage }) as SessionState;
 
 describe('between the session and the main window', () => {
   it('lets go of the Stream shortcuts once per session it follows, before the window hears of it', async () => {
@@ -102,13 +102,13 @@ it('works over a real connection: joining, editing, files both ways, and a takeo
   const shared = host.libraryFile(pngBytes('from the host'));
   await host.repo.createMediaAsset({ name: 'shared', type: 'image', src: shared.src });
   const [hosting, joiningService] = await online([host, client]) as [SessionService, SessionService];
-  await hosting.start({ name: 'Sunday', operatorName: 'Host' });
+  await hosting.start({ name: 'Sunday' });
   joiningService.discover();
   const listing = await until('the session is listed', () => {
     const state = joiningService.getState();
     return state.phase === 'off' && state.listings[0];
   });
-  await joiningService.join({ listingId: listing.id, operatorName: 'Client' });
+  await joiningService.join({ listingId: listing.id });
   const request = await until('the host is asked', () => {
     const state = hosting.getState();
     return state.phase === 'active' && state.joinRequests[0];

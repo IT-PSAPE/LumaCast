@@ -111,7 +111,7 @@ it('restores native muting on capture loss and ignores callbacks from released l
 describe('in a session', () => {
   const machine = (hostId: string): SessionState => ({
     phase: 'active', sessionId: 'session', sessionName: 'Sunday', epoch: 1, selfId: 'ben', connection: 'connected',
-    joinRequests: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
+    joinRequests: [], people: [], invitations: [], roleRequests: [], clockOffsetMs: 0, pendingMedia: 0,
     roster: { hostId, members: [], owners: { show: 'ana', stream: 'ana', automation: 'ana' } },
   });
   const become = (session: SessionState) => act(() => { useSessionStore.setState({ session }); });
