@@ -5,20 +5,22 @@ import type {
   StreamServiceSettings,
   YouTubeAccount,
   YouTubeBroadcast,
-  YouTubeBroadcastDraft,
   YouTubeLiveDetails,
+  YouTubeStreamDraft,
+  YouTubeStreamPart,
 } from '@lumacast/stream-model';
-import { updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
+import { toWallTime, updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
+import { useToast } from '@lumacast/ui';
 import { providerErrorMessage } from '../../shared/provider-error';
+import { computerTimeZone, describeFailedParts, formatMoment } from './setup-text';
 
 const DETAILS_POLL_INTERVAL_MS = 30_000;
 const IDLE_DETAILS_POLL_INTERVAL_MS = 60_000;
 
-/** A saved start time that is still ahead, otherwise five minutes from now. */
-export function defaultScheduledStartTime(savedTime?: string): string {
-  const savedTimestamp = savedTime ? Date.parse(savedTime) : Number.NaN;
-  if (Number.isFinite(savedTimestamp) && savedTimestamp > Date.now()) return new Date(savedTimestamp).toISOString();
-  return new Date(Date.now() + 5 * 60 * 1000).toISOString();
+/** The parts of a new stream that need a request of their own; a plain stream needs none. */
+function partsToSet(draft: YouTubeStreamDraft): YouTubeStreamPart[] {
+  const details = draft.categoryId || draft.tags.length > 0 || draft.language || draft.paidPromotion || draft.alteredContent;
+  return [...(details ? ['details' as const] : []), ...(draft.thumbnailId ? ['thumbnail' as const] : []), ...(draft.playlistId ? ['playlist' as const] : [])];
 }
 
 export interface UseYouTubeChannelParams {
@@ -49,9 +51,10 @@ export interface YouTubeChannel {
   broadcastsLoading: boolean;
   broadcastsError: string;
   settingsError: string;
-  createError: string;
-  createBusy: boolean;
-  createOpen: boolean;
+  /** The open stream dialog. */
+  dialog: 'create' | 'edit' | null;
+  /** YouTube no longer accepts this sign-in. */
+  needsReconnect: boolean;
   /** Settings with the service forced to YouTube. */
   youtubeSettings: StreamServiceSettings;
   validationMessage: string | null;
@@ -75,13 +78,18 @@ export interface YouTubeChannel {
   reloadDetails(): void;
   connectAccount(): Promise<void>;
   disconnectAccount(): Promise<void>;
-  createStream(draft: YouTubeBroadcastDraft): Promise<void>;
+  /** Creates and selects a stream. Rejects only when there is no stream; a part that failed is offered again in a notification. */
+  createStream(draft: YouTubeStreamDraft): Promise<void>;
+  updateStream(broadcastId: string, draft: YouTubeStreamDraft, parts: YouTubeStreamPart[], previousPlaylistId: string): Promise<void>;
+  copyLink(): Promise<void>;
   selectBroadcast(broadcast: YouTubeBroadcast): void;
   /** Clears the selection so the list shows again; only while the output is idle. */
   clearSelection(): void;
   updateYoutubeDraft(patch: Partial<StreamServiceSettings['youtube']>): void;
   openCreate(): void;
-  closeCreate(): void;
+  /** Also while live: YouTube takes most changes then. */
+  openEdit(): void;
+  closeDialog(): void;
   resetSettingsError(): void;
 }
 
@@ -97,9 +105,8 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   const [broadcastsLoading, setBroadcastsLoading] = useState(false);
   const [broadcastsError, setBroadcastsError] = useState('');
   const [settingsError, setSettingsError] = useState('');
-  const [createError, setCreateError] = useState('');
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [dialog, setDialog] = useState<'create' | 'edit' | null>(null);
+  const { toast } = useToast();
   const [detailsResult, setDetailsResult] = useState<YouTubeDetailsResult | null>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
@@ -171,6 +178,8 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   const canUseManualOutput = !account && validationMessage === null;
   // Only this output locks its own selection: another channel running never does.
   const selectionLocked = Boolean(selectionLockedProp || outputIsRunning || outputActive);
+  const selectionLockedRef = useRef(selectionLocked);
+  selectionLockedRef.current = selectionLocked;
   const hasStaleSelection = Boolean(settings.youtube.broadcastId && !selectedBroadcast);
 
   useEffect(() => {
@@ -273,28 +282,76 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
     }
   }
 
-  async function createStream(draft: YouTubeBroadcastDraft): Promise<void> {
-    if (selectionLocked) return;
-    const finishOperation = onOperationStart?.();
-    setCreateBusy(true);
-    setCreateError('');
-    try {
-      const created = await api.createYouTubeBroadcast({ ...draft, broadcastId: '' });
-      knownBroadcastRef.current = created;
-      setBroadcasts((previous) => [created, ...previous.filter((broadcast) => broadcast.id !== created.id)]);
-      updateYoutubeDraft({
-        title: draft.title,
-        description: draft.description,
-        privacy: draft.privacy,
-        scheduledStartTime: draft.scheduledStartTime,
-        broadcastId: created.id,
+  /** Sets the parts that go with a stream. What fails is named, with a button that repeats only that. */
+  async function applyParts(done: 'created' | 'saved', broadcastId: string, draft: YouTubeStreamDraft, parts: YouTubeStreamPart[], previousPlaylistId: string): Promise<YouTubeStreamPart[]> {
+    if (parts.length === 0) return [];
+    const failed = await api.applyYouTubeStreamParts(broadcastId, draft, parts, previousPlaylistId).catch(() => parts);
+    const id = `youtube-parts-${broadcastId}`;
+    if (failed.length > 0) {
+      toast({
+        id, ...describeFailedParts(done, failed), tone: 'warning', duration: null,
+        action: { label: 'Try Again', onClick: () => {
+          void applyParts(done, broadcastId, draft, failed, previousPlaylistId).then((left) => {
+            if (left.length > 0) return;
+            toast({ id, title: 'Stream updated', description: `${draft.title} now has everything.`, tone: 'success' });
+            void refreshStreams();
+          });
+        } },
       });
-      setCreateOpen(false);
-    } catch (error) {
-      setCreateError(providerErrorMessage('YouTube', error, 'Could not create YouTube stream.'));
+    }
+    return failed;
+  }
+
+  async function createStream(draft: YouTubeStreamDraft): Promise<void> {
+    const finishOperation = onOperationStart?.();
+    try {
+      const created = await api.createYouTubeStream(draft);
+      const failed = await applyParts('created', created.id, draft, partsToSet(draft), '');
+      setBroadcasts((previous) => [created, ...previous.filter((broadcast) => broadcast.id !== created.id)]);
+      if (!selectionLockedRef.current) {
+        knownBroadcastRef.current = created;
+        updateYoutubeDraft({
+          title: draft.title,
+          description: draft.description,
+          privacy: draft.privacy,
+          scheduledStartTime: draft.scheduledStartTime,
+          broadcastId: created.id,
+          // The host keeps the uploaded picture under this name.
+          lastStream: { ...draft, thumbnailId: draft.thumbnailId && !failed.includes('thumbnail') ? 'last' : '' },
+        });
+      }
+      setDialog(null);
+      if (failed.length === 0) {
+        toast({
+          title: 'Stream created', tone: 'success',
+          description: `${draft.title} is set for ${formatMoment(toWallTime(Date.parse(draft.scheduledStartTime), computerTimeZone()))}.`,
+          action: { label: 'Copy Link', onClick: () => void copyBroadcastLink(created.id) },
+        });
+      }
     } finally {
-      setCreateBusy(false);
       finishOperation?.();
+    }
+  }
+
+  async function updateStream(broadcastId: string, draft: YouTubeStreamDraft, parts: YouTubeStreamPart[], previousPlaylistId: string): Promise<void> {
+    const updated = await api.updateYouTubeStream(broadcastId, draft);
+    const failed = await applyParts('saved', broadcastId, draft, parts, previousPlaylistId);
+    knownBroadcastRef.current = updated;
+    setBroadcasts((previous) => previous.map((broadcast) => (broadcast.id === updated.id ? updated : broadcast)));
+    if (!selectionLockedRef.current && latestSettings.current.youtube.broadcastId === broadcastId) {
+      updateYoutubeDraft({ title: updated.title, description: updated.description, scheduledStartTime: updated.scheduledStartTime });
+    }
+    setDetailsReload((current) => current + 1);
+    setDialog(null);
+    if (failed.length === 0) toast({ title: 'Stream saved', description: `${draft.title} is up to date on YouTube.`, tone: 'success' });
+  }
+
+  async function copyBroadcastLink(broadcastId: string): Promise<void> {
+    try {
+      await api.writeClipboardText(`https://www.youtube.com/watch?v=${broadcastId}`);
+      toast({ title: 'Link copied', tone: 'success' });
+    } catch {
+      toast({ title: 'The link could not be copied', tone: 'error' });
     }
   }
 
@@ -315,23 +372,23 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   }
 
   function openCreate(): void {
-    if (selectionLocked) return;
-    setCreateError('');
-    setCreateOpen(true);
+    if (!selectionLocked) setDialog('create');
   }
 
   return {
     account, accountLoading, accountBusy, broadcasts, scheduledBroadcasts, broadcastsLoading, broadcastsError,
-    settingsError, createError, createBusy, createOpen, youtubeSettings, validationMessage,
+    settingsError, dialog, needsReconnect: Boolean(account) && /\breconnect\b/i.test(broadcastsError), youtubeSettings, validationMessage,
     details, detailsResult, detailsLoading, detailsError, selectedBroadcast, displayedBroadcast,
     hasManagedSelection, hasStaleSelection, canUseManualOutput, outputIsRunning, selectionLocked,
     refreshBusy: accountLoading || broadcastsLoading || accountBusy,
     refreshStreams,
     refresh: () => { void refreshStreams(); setDetailsReload((current) => current + 1); },
     reloadDetails: () => setDetailsReload((current) => current + 1),
-    connectAccount, disconnectAccount, createStream, selectBroadcast, clearSelection, updateYoutubeDraft,
+    connectAccount, disconnectAccount, createStream, updateStream, selectBroadcast, clearSelection, updateYoutubeDraft,
     openCreate,
-    closeCreate: () => setCreateOpen(false),
+    openEdit: () => { if (settings.youtube.broadcastId) setDialog('edit'); },
+    closeDialog: () => setDialog(null),
+    copyLink: () => copyBroadcastLink(settings.youtube.broadcastId),
     resetSettingsError: () => setSettingsError(''),
   };
 }

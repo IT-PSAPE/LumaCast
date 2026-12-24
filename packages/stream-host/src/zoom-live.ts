@@ -1,26 +1,51 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import type { ZoomAccount, ZoomMeeting, ZoomMeetingDraft } from '@lumacast/stream-model';
+import type { ZoomAccount, ZoomMeeting, ZoomMeetingDetails, ZoomMeetingSetup, ZoomMeetingUpdate } from '@lumacast/stream-model';
 import { EncryptedAuthFile, base64Url, createPkce, completeBrowserSignIn, type OAuthTokens } from './oauth-support';
 import type { SignInBrand } from './sign-in-page';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
+import { createMeetingBody, readMeetingSetup, remainingOccurrences, updateMeetingBody, type ZoomMeetingResource } from './zoom-meeting-setup';
 
 const ZOOM_AUTH = 'https://zoom.us/oauth/authorize';
 const ZOOM_TOKEN = 'https://zoom.us/oauth/token';
 const ZOOM_API = 'https://api.zoom.us/v2';
-const ZOOM_SCOPES = ['meeting:read:list_meetings', 'meeting:write:meeting', 'user:read:user', 'user:read:zak'];
+const EDIT_SCOPES = ['meeting:read:meeting', 'meeting:update:meeting'];
+const ZOOM_SCOPES = ['meeting:read:list_meetings', 'meeting:write:meeting', ...EDIT_SCOPES, 'user:read:user', 'user:read:zak'];
+const MEETING_ID = /^\d{9,15}$/;
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const PROVIDER_TIMEOUT_MS = 20_000;
 
 interface StoredZoomAuth { tokens: OAuthTokens; account: ZoomAccount; }
 interface ZoomApiError { code?: number; message?: string; }
-interface ZoomMeetingResource { id?: number | string; topic?: string; start_time?: string; duration?: number; status?: string; }
+
+/** Carries the status so a caller can say what a refusal means for the thing it asked. */
+class ZoomRequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 
 function parseZoomError(value: unknown, status: number): Error {
   const body = value && typeof value === 'object' ? value as ZoomApiError : {};
-  if (status === 401 || body.code === 124) return new Error('Zoom denied access. Reconnect the account and confirm the app has the required meeting scopes.');
-  if (status === 403) return new Error('Zoom denied this request. Check the account plan, app scopes, and Meeting SDK app review status.');
-  return new Error(typeof body.message === 'string' ? `Zoom request failed: ${body.message.slice(0, 180)}` : `Zoom request failed (${status}).`);
+  if (status === 401 || body.code === 124) return new ZoomRequestError('Zoom denied access. Reconnect the account and confirm the app has the required meeting scopes.', status);
+  if (status === 403) return new ZoomRequestError('Zoom denied this request. Check the account plan, app scopes, and Meeting SDK app review status.', status);
+  return new ZoomRequestError(typeof body.message === 'string' ? `Zoom request failed: ${body.message.slice(0, 180)}` : `Zoom request failed (${status}).`, status);
+}
+
+/** Only a Zoom address is worth copying for people to open. */
+function joinUrl(value: unknown): string {
+  try {
+    const url = new URL(typeof value === 'string' ? value : '');
+    return url.protocol === 'https:' && /(^|\.)(zoom\.us|zoomgov\.com|zoom\.com)$/.test(url.hostname) ? url.toString() : '';
+  } catch { return ''; }
+}
+
+/** Zoom lists a repeating meeting once per date under the same ID. The nearest one stands for it. */
+function nearestOfEach(meetings: ZoomMeeting[]): ZoomMeeting[] {
+  const byId = new Map<string, ZoomMeeting>();
+  for (const meeting of meetings) {
+    const known = byId.get(meeting.id);
+    if (!known || Date.parse(meeting.startTime) < Date.parse(known.startTime)) byId.set(meeting.id, meeting);
+  }
+  return [...byId.values()];
 }
 
 function meetingSummary(resource: ZoomMeetingResource): ZoomMeeting {
@@ -31,21 +56,7 @@ function meetingSummary(resource: ZoomMeetingResource): ZoomMeeting {
     startTime: resource.start_time ?? '',
     durationMinutes: typeof resource.duration === 'number' ? resource.duration : 0,
     status: resource.status ?? 'scheduled',
-  };
-}
-
-function createMeetingBody(draft: ZoomMeetingDraft): Record<string, unknown> {
-  const topic = draft.topic.trim();
-  const start = Date.parse(draft.startTime);
-  if (!topic || topic.length > 200) throw new Error('Enter a meeting name between 1 and 200 characters.');
-  if (!Number.isFinite(start) || start < Date.now() - 60_000) throw new Error('Choose a meeting start time in the future.');
-  if (!Number.isInteger(draft.durationMinutes) || draft.durationMinutes < 1 || draft.durationMinutes > 1440) throw new Error('Meeting duration must be between 1 and 1,440 minutes.');
-  return {
-    topic,
-    type: 2,
-    start_time: new Date(start).toISOString(),
-    duration: draft.durationMinutes,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    joinUrl: joinUrl(resource.join_url),
   };
 }
 
@@ -108,7 +119,8 @@ export class ZoomLiveService {
     const generation = this.authGeneration;
     const stored = await this.authStore.load(signal);
     signal?.throwIfAborted();
-    return generation === this.authGeneration ? stored?.account ?? null : null;
+    if (!stored || generation !== this.authGeneration) return null;
+    return { ...stored.account, canEditMeetings: stored.account.canEditMeetings === true };
   }
 
   /** Main-process-only Meeting SDK app key; never return this through renderer IPC. */
@@ -170,15 +182,51 @@ export class ZoomLiveService {
         seenPageTokens.add(token);
         nextPageToken = token;
       }
-      return meetings;
+      return nearestOfEach(meetings);
     });
   }
 
-  async createMeeting(draft: ZoomMeetingDraft): Promise<ZoomMeeting> {
-    const body = createMeetingBody(draft);
-    const result = await withZoomProviderDeadline(this.authController.signal, (signal) =>
-      this.apiRequest<ZoomMeetingResource>('users/me/meetings', signal, { method: 'POST', body: JSON.stringify(body) }));
-    return meetingSummary(result);
+  async createMeeting(setup: ZoomMeetingSetup): Promise<ZoomMeeting> {
+    const body = createMeetingBody(setup);
+    const created = await this.meetingRequest(() => withZoomProviderDeadline(this.authController.signal, (signal) =>
+      this.apiRequest<ZoomMeetingResource>('users/me/meetings', signal, { method: 'POST', body: JSON.stringify(body) })));
+    return meetingSummary({ ...created, start_time: created.start_time ?? created.occurrences?.[0]?.start_time });
+  }
+
+  /** A meeting as Zoom has it now. A repeating one also says what its next date alone is set to. */
+  async getMeeting(meetingId: string): Promise<ZoomMeetingDetails> {
+    if (!MEETING_ID.test(meetingId)) throw new Error('Select a valid scheduled Zoom meeting.');
+    return this.meetingRequest(() => withZoomProviderDeadline(this.authController.signal, async (signal) => {
+      const meeting = await this.apiRequest<ZoomMeetingResource>(`meetings/${meetingId}`, signal);
+      const remaining = meeting.type === 8 ? remainingOccurrences(meeting) : [];
+      const next = remaining[0];
+      const setup = readMeetingSetup(meeting, next && { start_time: next.start_time });
+      if (!next) return { setup, series: null };
+      const occurrenceId = String(next.occurrence_id);
+      const occurrence = await this.apiRequest<ZoomMeetingResource>(`meetings/${meetingId}?${new URLSearchParams({ occurrence_id: occurrenceId })}`, signal);
+      return {
+        // Dates that have passed are gone, so a series counts from its next one.
+        setup: { ...setup, endCount: setup.ends === 'count' ? Math.min(setup.endCount, remaining.length) : setup.endCount },
+        series: { occurrenceId, count: remaining.length, next: readMeetingSetup({ ...meeting, ...occurrence, recurrence: meeting.recurrence, type: 8 }, next) },
+      };
+    }));
+  }
+
+  async updateMeeting(meetingId: string, update: ZoomMeetingUpdate): Promise<void> {
+    if (!MEETING_ID.test(meetingId)) throw new Error('Select a valid scheduled Zoom meeting.');
+    const body = updateMeetingBody(update);
+    if (!body) return;
+    const query = update.occurrenceId === null ? '' : `?${new URLSearchParams({ occurrence_id: update.occurrenceId })}`;
+    await this.meetingRequest(() => withZoomProviderDeadline(this.authController.signal, (signal) =>
+      this.apiRequest(`meetings/${meetingId}${query}`, signal, { method: 'PATCH', body: JSON.stringify(body) })));
+  }
+
+  private async meetingRequest<T>(request: () => Promise<T>): Promise<T> {
+    try { return await request(); }
+    catch (error) {
+      if (error instanceof ZoomRequestError && error.status === 403) throw new Error('This Zoom account is not allowed to schedule meetings. Ask the person who manages it.', { cause: error });
+      throw error;
+    }
   }
 
   async getZak(signal?: AbortSignal, expectedUserId?: string): Promise<string> {
@@ -231,17 +279,19 @@ export class ZoomLiveService {
       const authorization = Buffer.from(`${this.confidentialClientId}:${this.clientSecret}`, 'utf8').toString('base64');
       tokenHeaders.authorization = `Basic ${authorization}`;
     }
-    const { tokens, user } = await withZoomProviderDeadline(signal, async (requestSignal) => {
+    const { tokens, user, canEditMeetings } = await withZoomProviderDeadline(signal, async (requestSignal) => {
       const response = await this.fetcher(ZOOM_TOKEN, { method: 'POST', headers: tokenHeaders, body: tokenParameters, signal: requestSignal });
       requestSignal.throwIfAborted();
-      const body = await this.readJson<{ access_token?: string; refresh_token?: string; expires_in?: number }>(response);
+      const body = await this.readJson<{ access_token?: string; refresh_token?: string; expires_in?: number; scope?: string }>(response);
       requestSignal.throwIfAborted();
       if (!response.ok || typeof body?.access_token !== 'string' || !body.access_token.trim()
         || typeof body.refresh_token !== 'string' || !body.refresh_token.trim()
         || (body.expires_in !== undefined && (!Number.isFinite(body.expires_in) || body.expires_in <= 0))) throw parseZoomError(body, response.status);
       const tokens: OAuthTokens = { accessToken: body.access_token, refreshToken: body.refresh_token, expiresAt: Date.now() + Math.max(60, body.expires_in ?? 3600) * 1000 };
       const user = await this.apiRequest<{ id?: string; display_name?: string; first_name?: string; last_name?: string; email?: string }>('users/me', requestSignal, {}, tokens);
-      return { tokens, user };
+      // Zoom leaves out the scope when it granted all of them.
+      const granted = typeof body.scope === 'string' ? body.scope.split(/[\s,]+/) : EDIT_SCOPES;
+      return { tokens, user, canEditMeetings: EDIT_SCOPES.every((scope) => granted.includes(scope)) };
     });
     signal.throwIfAborted();
     if (typeof user?.id !== 'string' || !user.id.trim()) throw new Error('Zoom did not return a user ID for the connected account.');
@@ -249,6 +299,7 @@ export class ZoomLiveService {
       userId: user.id,
       displayName: user.display_name || [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Zoom account',
       email: user.email ?? '',
+      canEditMeetings,
     };
     await this.withAuthWrite(async () => {
       await this.saveAuth({ tokens, account }, generation, signal);
@@ -288,6 +339,7 @@ export class ZoomLiveService {
   }
 
   private async readJson<T>(response: Response): Promise<T> {
+    if (response.status === 204) return undefined as T;
     try { return await response.json() as T; }
     catch { throw new Error(`Zoom returned an invalid response (${response.status}).`); }
   }

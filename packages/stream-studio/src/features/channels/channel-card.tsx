@@ -9,7 +9,8 @@ const STATE_BADGE: Record<ChannelState, { label: string; tone: StatusTone } | nu
   live: { label: 'Live', tone: 'error' },
   paused: { label: 'Paused', tone: 'warning' },
   failed: { label: 'Failed', tone: 'error' },
-  disconnected: { label: 'Not connected', tone: 'neutral' },
+  // Its Connect button says so already.
+  disconnected: null,
 };
 
 const ChannelCardContext = createContext<ChannelState>('ready');
@@ -44,7 +45,7 @@ function Root({ state, className, children, ...rest }: ChannelCardRootProps) {
 export interface ChannelCardHeaderProps {
   icon: ReactNode;
   name: string;
-  /** Badge text, for example `Live 00:42:13`. Defaults to the state's own word; `ready` shows none. */
+  /** Badge text, for example `Live 00:42:13`. Defaults to the state's own word; `ready` and `disconnected` show none. */
   status?: ReactNode;
   /** Badge tone; defaults by state (live red, connecting and paused amber, failed red). */
   statusTone?: StatusTone;
@@ -58,7 +59,7 @@ function Header({ icon, name, status, statusTone, menu }: ChannelCardHeaderProps
   const tone = statusTone ?? preset?.tone ?? 'neutral';
   return (
     <div className="col-span-2 flex min-w-0 items-center gap-2">
-      <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center text-secondary [&>img]:size-icon-md [&>svg]:size-icon-md">{icon}</span>
+      <span aria-hidden="true" className="flex size-icon-lg shrink-0 items-center justify-center text-secondary [&>img]:size-icon-lg [&>svg]:size-icon-lg">{icon}</span>
       <Label.sm tone="primary" weight="strong" className="flex-1">{name}</Label.sm>
       {badgeText ? <Badge tone={tone}>{badgeText}</Badge> : null}
       {menu && menu.length > 0

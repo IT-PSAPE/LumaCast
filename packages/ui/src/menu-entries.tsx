@@ -45,7 +45,7 @@ function entryRowClassName(danger: boolean | undefined, disabled: boolean | unde
 function EntryLabel({ item }: { item: MenuItem }) {
   return (
     <>
-      {item.icon ? <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center [&>svg]:size-icon-md">{item.icon}</span> : null}
+      {item.icon ? <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center [&>img]:size-icon-md [&>svg]:size-icon-md">{item.icon}</span> : null}
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-caption tracking-wide text-tertiary">{item.shortcut}</span> : null}
       {item.checked ? <Check aria-hidden="true" className="size-icon-sm shrink-0" /> : null}

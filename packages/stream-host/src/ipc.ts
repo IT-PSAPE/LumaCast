@@ -4,14 +4,17 @@ import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSystemFiguresReader } from '@lumacast/desktop';
-import type { CaptureKind, DesktopCaptureTarget, MediaKind, RecordingOutputSettings, StreamAPI, StreamAudioSettings, StreamGlobalHotkeys, StreamOutputSettings, StreamProject, StreamServiceSettings, YouTubeBroadcastDraft, ZoomMeetingDraft, BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
+import type { CaptureKind, DesktopCaptureTarget, MediaKind, RecordingOutputSettings, StreamAPI, StreamAudioSettings, StreamGlobalHotkeys, StreamOutputSettings, StreamProject, StreamServiceSettings, BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
 import type { AudioSettingsStore } from './audio-settings-store';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
 import type { StreamSettingsStore } from './stream-settings-store';
 import { DesktopCaptureController } from './desktop-capture';
 import { BrowserSourceManager } from './browser-sources';
 import { applyApplicationMenu, validateSerializedMenu } from './application-menu';
-import { decodeRecordingOutputSettings, decodeStreamOutputSettings, decodeStreamServiceSettingsPayload, MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf, requireProjectPayload } from './ipc-validation';
+import {
+  decodeRecordingOutputSettings, decodeStreamOutputSettings, decodeStreamServiceSettingsPayload, decodeYouTubeStreamDraft, decodeYouTubeStreamParts,
+  decodeZoomMeetingSetup, decodeZoomMeetingUpdate, MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf, requireProjectPayload,
+} from './ipc-validation';
 import { MediaAssetStore } from './media-assets';
 import type { PresentationImporter } from './presentation-import';
 import { importDroppedFiles, validateDroppedFilePaths } from './dropped-file-import';
@@ -23,6 +26,7 @@ import { GlobalHotkeyManager } from './global-hotkeys';
 import { CollectionBundleStore } from './collection-bundles';
 import { ApplicationAudioCapture } from './application-audio-capture';
 import { YouTubeLiveService } from './youtube-live';
+import type { YouTubeThumbnailStore } from './youtube-thumbnails';
 import { ZoomLiveService } from './zoom-live';
 import { ZoomSdkStreaming } from './zoom-sdk-streaming';
 
@@ -78,6 +82,7 @@ export interface StreamIpcDependencies {
   applicationAudio: ApplicationAudioCapture;
   streamSettings: StreamSettingsStore;
   youtubeLive: YouTubeLiveService;
+  youtubeThumbnails: YouTubeThumbnailStore;
   zoomLive: ZoomLiveService;
   zoomStreaming: ZoomSdkStreaming;
   getContents: () => WebContents | null;
@@ -105,7 +110,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   const {
     projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
     recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
-    youtubeLive, zoomLive, zoomStreaming, getContents, isTrustedUrl, excludeChannels = [], recordingDirectory,
+    youtubeLive, youtubeThumbnails, zoomLive, zoomStreaming, getContents, isTrustedUrl, excludeChannels = [], recordingDirectory,
   } = dependencies;
   const readSystemFigures = createSystemFiguresReader({ app, diskPath: recordingDirectory });
   const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>): WebContents => {
@@ -122,6 +127,10 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   const table: Array<[string, ContentsHandler]> = [
     // App shell
     [IPC_CHANNELS.readClipboardText, () => clipboard.readText()],
+    [IPC_CHANNELS.writeClipboardText, (_, text: unknown) => {
+      if (typeof text !== 'string' || text.length > 4096) throw new Error('This text cannot be copied.');
+      return clipboard.writeText(text);
+    }],
     [IPC_CHANNELS.quit, () => { app.quit(); }],
     [IPC_CHANNELS.openExternal, (_, url: string) => {
       if (!isAllowedExternalStreamUrl(url)) throw new Error('This link cannot be opened.');
@@ -257,13 +266,31 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.disconnectYouTubeAccount, () => youtubeLive.disconnect()],
     [IPC_CHANNELS.listYouTubeBroadcasts, () => youtubeLive.listBroadcasts()],
     [IPC_CHANNELS.getYouTubeLiveDetails, (_, broadcastIdValue: unknown) => youtubeLive.getLiveDetails(broadcastIdValue)],
-    [IPC_CHANNELS.createYouTubeBroadcast, (_, draft: YouTubeBroadcastDraft) => youtubeLive.createBroadcast(draft)],
+    [IPC_CHANNELS.getYouTubeStreamOptions, () => youtubeLive.getStreamOptions()],
+    [IPC_CHANNELS.createYouTubeStream, (_, draft: unknown) => youtubeLive.createBroadcast(decodeYouTubeStreamDraft(draft))],
+    [IPC_CHANNELS.applyYouTubeStreamParts, (_, broadcastId: unknown, draft: unknown, parts: unknown, previousPlaylistId: unknown = '') => youtubeLive.applyStreamParts(
+      broadcastId, decodeYouTubeStreamDraft(draft), decodeYouTubeStreamParts(parts), requireId(previousPlaylistId, 'Invalid playlist.'))],
+    [IPC_CHANNELS.getYouTubeStream, (_, broadcastId: unknown, playlistId: unknown) => youtubeLive.getStream(broadcastId, requireId(playlistId, 'Invalid playlist.'))],
+    [IPC_CHANNELS.updateYouTubeStream, (_, broadcastId: unknown, draft: unknown) => youtubeLive.updateBroadcast(broadcastId, decodeYouTubeStreamDraft(draft))],
+    [IPC_CHANNELS.chooseYouTubeThumbnail, async (contents) => {
+      const result = await dialog.showOpenDialog(requireWindow(contents), {
+        title: 'Choose Thumbnail',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }],
+      });
+      const filePath = result.filePaths[0];
+      return result.canceled || !filePath ? null : youtubeThumbnails.openFile(filePath);
+    }],
+    [IPC_CHANNELS.fetchYouTubeThumbnail, (_, url: unknown) => youtubeThumbnails.download(requireId(url, 'Invalid image address.', 2048))],
+    [IPC_CHANNELS.getLastYouTubeThumbnail, () => youtubeThumbnails.getLast()],
     [IPC_CHANNELS.startYouTubeStreaming, (_, broadcastId: string, settings: StreamOutputSettings) => youtubeLive.startBroadcast(broadcastId, decodeStreamOutputSettings(settings))],
     [IPC_CHANNELS.getZoomAccount, () => zoomLive.getAccount()],
     [IPC_CHANNELS.connectZoomAccount, () => zoomLive.connect()],
     [IPC_CHANNELS.disconnectZoomAccount, () => zoomLive.disconnect()],
     [IPC_CHANNELS.listZoomMeetings, () => zoomLive.listMeetings()],
-    [IPC_CHANNELS.createZoomMeeting, (_, draft: ZoomMeetingDraft) => zoomLive.createMeeting(draft)],
+    [IPC_CHANNELS.createZoomMeeting, (_, setup: unknown) => zoomLive.createMeeting(decodeZoomMeetingSetup(setup))],
+    [IPC_CHANNELS.getZoomMeeting, (_, meetingId: unknown) => zoomLive.getMeeting(requireId(meetingId, 'Invalid Zoom meeting.', 16))],
+    [IPC_CHANNELS.updateZoomMeeting, (_, meetingId: unknown, update: unknown) => zoomLive.updateMeeting(requireId(meetingId, 'Invalid Zoom meeting.', 16), decodeZoomMeetingUpdate(update))],
     [IPC_CHANNELS.startZoomStreaming, (_, meetingId: string, settings: StreamOutputSettings) => zoomStreaming.start(requireId(meetingId, 'Invalid Zoom meeting.', 16), decodeStreamOutputSettings(settings))],
     [IPC_CHANNELS.stopZoomStreaming, (_, id: string) => { zoomStreaming.stop(requireId(id, 'Invalid Zoom streaming session.')); }],
 

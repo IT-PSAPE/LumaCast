@@ -1,12 +1,12 @@
 import { Button, Select, type MenuEntry } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomMeeting } from '@lumacast/stream-model';
 import { formatElapsed } from '../../shared/format-elapsed';
-import { CreateZoomMeetingDialog } from '../../docks/zoom-dialogs';
 import { ChannelCard, type ChannelState } from './channel-card';
 import { CHANNEL_ICONS } from './channel-icons';
 import { ChannelRunActions } from './channel-run-actions';
-import { formatKbps, formatScheduleClock, formatScheduledFor, joinDetail } from './channel-format';
+import { formatKbps, formatScheduleShort, formatScheduledFor, joinDetail } from './channel-format';
 import { useZoomChannel, type ZoomMeetingMetadata } from './use-zoom-channel';
+import { ZoomMeetingDialog } from './zoom-meeting-dialog';
 
 const NEW_MEETING = '__new-meeting__';
 
@@ -25,11 +25,6 @@ export interface ZoomChannelCardProps {
   onOperationStart?: () => () => void;
   /** Without it the menu offers no Remove. */
   onRemove?: () => void;
-}
-
-function meetingLabel(meeting: ZoomMeetingMetadata): string {
-  const clock = formatScheduleClock(meeting.startTime);
-  return clock ? `${meeting.topic} · ${clock}` : meeting.topic;
 }
 
 /** The Zoom channel: pick a scheduled meeting, start the output into it. */
@@ -58,18 +53,35 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
   else if (selected) detail = { tone: 'default', text: formatScheduledFor(selected.startTime, now) };
 
   const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : undefined;
+  const joinUrl = channel.selectedMeeting?.joinUrl ?? '';
   const menu: MenuEntry[] = [
-    { id: 'zoom.refresh', label: 'Refresh meetings', disabled: Boolean(channel.unavailableReason) || !account || loading || accountLoading, onSelect: () => void channel.refreshMeetings() },
+    {
+      id: 'zoom.edit',
+      label: account && !account.canEditMeetings ? 'Reconnect to edit…' : 'Edit meeting…',
+      // Signing in again is refused while this output runs; editing is not.
+      disabled: !account || !meetingId || channel.accountBusy || (!account.canEditMeetings && meetingChangesLocked),
+      onSelect: () => void channel.openEdit(),
+    },
+    { id: 'zoom.copy', label: 'Copy link', disabled: !joinUrl, onSelect: () => void channel.copyLink(joinUrl) },
     { id: 'zoom.new', label: 'New meeting…', disabled: !channel.canManageMeetings, onSelect: channel.openCreate },
+    { separator: true },
+    { id: 'zoom.refresh', label: 'Refresh meetings', disabled: Boolean(channel.unavailableReason) || !account || loading || accountLoading, onSelect: () => void channel.refreshMeetings() },
     { id: 'zoom.settings', label: 'Settings', onSelect: () => onOpenSettings('channels') },
     ...(onRemove ? [{ separator: true } as const, { id: 'zoom.remove', label: 'Remove', danger: true, disabled: running || outputActive, onSelect: onRemove }] : []),
   ];
 
+  const signIn = (state === 'disconnected' || channel.needsReconnect) && !running;
+  const nothingScheduled = Boolean(account) && !accountLoading && !loading && !running && !meetingId && options.length === 0 && !channel.meetingsError;
+
   return (
     <ChannelCard.Root state={state} aria-label="Zoom">
       <ChannelCard.Header icon={CHANNEL_ICONS.zoom} name="Zoom" status={channel.unavailableReason ? 'Unavailable' : badge} menu={menu} />
-      {channel.unavailableReason ? null : state === 'disconnected'
-        ? <ChannelCard.Target><Button fullWidth onClick={() => onOpenSettings('channels')}>Connect</Button></ChannelCard.Target>
+      {channel.unavailableReason ? null : signIn || nothingScheduled
+        ? <div className="col-span-2">
+          {signIn
+            ? <Button fullWidth disabled={channel.accountBusy || meetingChangesLocked} onClick={() => void channel.connectAccount()}>{channel.accountBusy ? 'Connecting…' : channel.needsReconnect ? 'Reconnect' : 'Connect'}</Button>
+            : <Button fullWidth disabled={!channel.canManageMeetings} onClick={channel.openCreate}>New Meeting…</Button>}
+        </div>
         : <>
           <ChannelCard.Target>
             <Select
@@ -83,7 +95,8 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
                 if (next) channel.selectMeeting(next);
               }}
             >
-              {options.map((meeting) => <Select.Option key={meeting.id} value={meeting.id} textValue={meeting.topic}>{meetingLabel(meeting)}</Select.Option>)}
+              {options.map((meeting) => <Select.Option key={meeting.id} value={meeting.id} textValue={meeting.topic}>{joinDetail([meeting.topic, formatScheduleShort(meeting.startTime, now)])}</Select.Option>)}
+              {account && options.length > 0 ? <Select.Separator /> : null}
               {account ? <Select.Option value={NEW_MEETING}>New meeting…</Select.Option> : null}
             </Select>
           </ChannelCard.Target>
@@ -93,7 +106,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
         </>}
       {detail && detail.text ? <ChannelCard.Detail tone={detail.tone}>{detail.text}</ChannelCard.Detail> : null}
       {status.state === 'live' && status.zoomSpotlightWarning && <ChannelCard.Detail tone="warning">{status.zoomSpotlightWarning}</ChannelCard.Detail>}
-      <CreateZoomMeetingDialog open={channel.createOpen} initialDraft={settings.zoom} busy={channel.createBusy} error={channel.createError} onClose={channel.closeCreate} onSubmit={(draft) => void channel.createMeeting(draft)} />
+      <ZoomMeetingDialog api={api} channel={channel} settings={settings} />
     </ChannelCard.Root>
   );
 }

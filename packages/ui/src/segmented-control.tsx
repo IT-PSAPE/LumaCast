@@ -2,6 +2,7 @@ import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { createContext, useContext, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn';
+import { useFieldContext } from './field';
 
 const rootStyles = 'flex items-center gap-0.5 rounded-container bg-surface-hover p-0.5';
 const itemStyles = {
@@ -29,11 +30,16 @@ interface ItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'child
 function Root({ children, value, defaultValue, onValueChange, fill = false, label, className, 'aria-label': ariaLabel, ...props }: RootProps) {
   const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue ?? '');
   const selected = value ?? uncontrolledValue;
+  const field = useFieldContext();
+  const name = ariaLabel ?? label;
   return (
     <FillContext.Provider value={fill}>
       <ToggleGroup
+        id={field?.id}
+        aria-labelledby={name ? undefined : field?.labelledBy}
+        aria-describedby={field?.describedBy}
         {...props}
-        aria-label={ariaLabel ?? label}
+        aria-label={name}
         multiple={false}
         value={selected ? [selected] : []}
         onValueChange={(values) => {

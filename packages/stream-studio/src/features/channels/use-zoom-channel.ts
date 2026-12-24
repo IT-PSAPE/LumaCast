@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '@lumacast/stream-model';
+import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting, ZoomMeetingSetup, ZoomMeetingUpdate } from '@lumacast/stream-model';
+import { useToast } from '@lumacast/ui';
 import { providerErrorMessage } from '../../shared/provider-error';
+import { describeMeeting } from './setup-text';
 
 export type ZoomMeetingMetadata = Pick<ZoomMeeting, 'id' | 'topic' | 'startTime' | 'durationMinutes'>;
 
@@ -23,11 +25,12 @@ export interface ZoomChannel {
   /** Meetings are being fetched. */
   loading: boolean;
   accountBusy: boolean;
-  createBusy: boolean;
   accountError: string;
   meetingsError: string;
-  createError: string;
-  createOpen: boolean;
+  /** The open meeting dialog. */
+  dialog: 'create' | 'edit' | null;
+  /** Zoom no longer accepts this sign-in. */
+  needsReconnect: boolean;
   outputActive: boolean;
   /** The meeting cannot change: this output is connecting or live, or the caller locked it. */
   meetingChangesLocked: boolean;
@@ -45,14 +48,20 @@ export interface ZoomChannel {
   statusMessage: string;
   retryAccountCheck(): Promise<void>;
   refreshMeetings(): Promise<void>;
-  connectAccount(): Promise<void>;
+  /** Resolves with the account, or null when the sign-in did not finish. */
+  connectAccount(): Promise<ZoomAccount | null>;
   disconnectAccount(): Promise<void>;
-  createMeeting(draft: StreamServiceSettings['zoom']): Promise<void>;
+  /** Creates and selects a meeting. Rejects when Zoom refuses. */
+  createMeeting(setup: ZoomMeetingSetup): Promise<void>;
+  updateMeeting(meetingId: string, update: ZoomMeetingUpdate): Promise<void>;
+  copyLink(joinUrl: string): Promise<void>;
   selectMeeting(meeting: ZoomMeeting): void;
   /** Clears the selection so the list shows again. */
   returnToList(): void;
   openCreate(): void;
-  closeCreate(): void;
+  /** Signs in again first when the account may not change meetings yet. */
+  openEdit(): Promise<void>;
+  closeDialog(): void;
   resetAccountError(): void;
 }
 
@@ -67,11 +76,10 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   const [accountLoading, setAccountLoading] = useState(!unavailableReason);
   const [loading, setLoading] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
-  const [createBusy, setCreateBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
   const [meetingsError, setMeetingsError] = useState('');
-  const [createError, setCreateError] = useState('');
-  const [createOpen, setCreateOpen] = useState(false);
+  const [dialog, setDialog] = useState<'create' | 'edit' | null>(null);
+  const { toast } = useToast();
   const [detailsMeetingId, setDetailsMeetingId] = useState(settings.zoom.selectedMeetingId);
   const [selectedMeetingMetadata, setSelectedMeetingMetadata] = useState<ZoomMeetingMetadata | null>(() => settings.zoom.selectedMeetingId ? {
     id: settings.zoom.selectedMeetingId,
@@ -91,7 +99,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   const meetingChangesLockedRef = useRef(meetingChangesLocked);
   meetingChangesLockedRef.current = meetingChangesLocked;
   const interactionBusy = accountBusy || loading || accountLoading;
-  const canManageMeetings = Boolean(account) && !meetingChangesLocked && !interactionBusy && !createBusy;
+  const canManageMeetings = Boolean(account) && !meetingChangesLocked && !interactionBusy;
 
   useEffect(() => {
     mounted.current = true;
@@ -150,9 +158,6 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
     }
     setActiveMeeting(null);
   }, [outputActive, selectedMeeting, selectedMeetingMetadata, activeMeeting]);
-  useEffect(() => {
-    if (meetingChangesLocked && !createBusy) setCreateOpen(false);
-  }, [createBusy, meetingChangesLocked]);
 
   const retainedMeeting = outputActive ? (activeMeeting ?? selectedMeeting ?? selectedMeetingMetadata) : selectedMeeting;
   const isShowingActiveMeeting = outputActive && Boolean(retainedMeeting);
@@ -221,8 +226,8 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
     await loadMeetings(id);
   }, [loadMeetings, unavailableReason]);
 
-  async function connectAccount(): Promise<void> {
-    if (meetingChangesLocked) return;
+  async function connectAccount(): Promise<ZoomAccount | null> {
+    if (meetingChangesLocked) return null;
     const finishOperation = onOperationStart?.();
     const id = ++requestId.current;
     setAccountLoading(false);
@@ -232,15 +237,16 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
     setMeetingsError('');
     try {
       const connected = await api.connectZoomAccount();
-      if (!mounted.current || id !== requestId.current) return;
-      if (meetingChangesLockedRef.current) return;
+      if (!mounted.current || id !== requestId.current) return null;
+      if (meetingChangesLockedRef.current) return null;
       setAccount(connected);
-      if (!connected) return;
       await loadMeetings(id);
+      return connected;
     } catch (error) {
       if (mounted.current && id === requestId.current) {
         setAccountError(providerErrorMessage('Zoom', error, 'Could not connect Zoom. Try again.'));
       }
+      return null;
     } finally {
       finishOperation?.();
       if (mounted.current && id === requestId.current) setAccountBusy(false);
@@ -274,33 +280,57 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
     }
   }
 
-  async function createMeeting(draft: StreamServiceSettings['zoom']): Promise<void> {
-    if (!canManageMeetings) return;
+  async function createMeeting(setup: ZoomMeetingSetup): Promise<void> {
     const finishOperation = onOperationStart?.();
-    setCreateBusy(true);
-    setCreateError('');
     try {
-      const created = await api.createZoomMeeting(draft);
+      const created = await api.createZoomMeeting(setup);
       if (!mounted.current) return;
       setMeetings((previous) => [created, ...previous.filter((meeting) => meeting.id !== created.id)]);
       if (!meetingChangesLockedRef.current) {
         const metadata: ZoomMeetingMetadata = {
-          id: created.id,
-          topic: created.topic || draft.topic,
-          startTime: created.startTime || draft.startTime,
-          durationMinutes: created.durationMinutes || draft.durationMinutes,
+          id: created.id, topic: created.topic || setup.topic, startTime: created.startTime, durationMinutes: created.durationMinutes || setup.durationMinutes,
         };
         setSelectedMeetingMetadata(metadata);
-        updateZoom({ topic: metadata.topic, startTime: metadata.startTime, durationMinutes: metadata.durationMinutes, selectedMeetingId: metadata.id });
+        updateZoom({
+          topic: metadata.topic, startTime: metadata.startTime, durationMinutes: metadata.durationMinutes, selectedMeetingId: metadata.id,
+          lastMeeting: { ...setup, passcode: '' },
+        });
         setDetailsMeetingId(metadata.id);
       }
-      setCreateOpen(false);
-    } catch (error) {
-      if (mounted.current) setCreateError(providerErrorMessage('Zoom', error, 'Could not create the Zoom meeting. Check the details and try again.'));
+      setDialog(null);
+      toast({
+        title: 'Meeting created', description: describeMeeting(setup), tone: 'success',
+        action: created.joinUrl ? { label: 'Copy Link', onClick: () => void copyLink(created.joinUrl) } : undefined,
+      });
     } finally {
       finishOperation?.();
-      if (mounted.current) setCreateBusy(false);
     }
+  }
+
+  async function updateMeeting(meetingId: string, update: ZoomMeetingUpdate): Promise<void> {
+    await api.updateZoomMeeting(meetingId, update);
+    if (!mounted.current) return;
+    setDialog(null);
+    toast({ title: 'Meeting saved', description: `${update.setup.topic} is up to date on Zoom.`, tone: 'success' });
+    await refreshMeetings();
+  }
+
+  async function copyLink(joinUrl: string): Promise<void> {
+    try {
+      await api.writeClipboardText(joinUrl);
+      toast({ title: 'Link copied', tone: 'success' });
+    } catch {
+      toast({ title: 'The link could not be copied', tone: 'error' });
+    }
+  }
+
+  async function openEdit(): Promise<void> {
+    if (!settings.zoom.selectedMeetingId || !account) return;
+    if (account.canEditMeetings) { setDialog('edit'); return; }
+    const connected = await connectAccount();
+    if (!connected) return;
+    if (connected.canEditMeetings) setDialog('edit');
+    else setAccountError('Zoom did not give permission to change meetings.');
   }
 
   function selectMeeting(meeting: ZoomMeeting): void {
@@ -311,20 +341,20 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   }
 
   return {
-    unavailableReason, account, meetings, accountLoading, loading, accountBusy, createBusy, accountError: unavailableReason ?? accountError, meetingsError, createError, createOpen,
+    unavailableReason, account, meetings, accountLoading, loading, accountBusy, accountError: unavailableReason ?? accountError, meetingsError, dialog,
+    needsReconnect: Boolean(account) && /\breconnect\b/i.test(`${accountError} ${meetingsError}`),
     outputActive, meetingChangesLocked, interactionBusy, canManageMeetings, selectedMeeting, retainedMeeting, selectableMeeting,
     selectedMeetingIsStale, detailsMeetingId, visibleMeeting, statusMessage,
-    retryAccountCheck, refreshMeetings, connectAccount, disconnectAccount, createMeeting, selectMeeting,
+    retryAccountCheck, refreshMeetings, connectAccount, disconnectAccount, createMeeting, updateMeeting, copyLink, selectMeeting,
     returnToList: () => {
       updateZoom({ selectedMeetingId: '' });
       setDetailsMeetingId('');
     },
     openCreate: () => {
-      if (!canManageMeetings) return;
-      setCreateError('');
-      setCreateOpen(true);
+      if (canManageMeetings) setDialog('create');
     },
-    closeCreate: () => setCreateOpen(false),
+    openEdit,
+    closeDialog: () => setDialog(null),
     resetAccountError: () => setAccountError(''),
   };
 }

@@ -17,6 +17,17 @@ export function formatScheduleClock(value: string, locale?: string): string {
   return date.toLocaleTimeString(locale, date.getMinutes() === 0 && hour12 ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
 }
 
+/** `10 AM` today, `Wed 19:00` within the week, `Sun 27 Dec, 10:00` after that; '' when the time is unknown. */
+export function formatScheduleShort(value: string, now: number = Date.now()): string {
+  const clock = formatScheduleClock(value);
+  if (!clock) return '';
+  const date = new Date(value);
+  if (isSameDay(date, new Date(now))) return clock;
+  const daysAhead = (new Date(date).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000;
+  const weekday = date.toLocaleDateString(undefined, { weekday: 'short' });
+  return daysAhead > 0 && daysAhead < 7 ? `${weekday} ${clock}` : `${weekday} ${date.getDate()} ${date.toLocaleDateString(undefined, { month: 'short' })}, ${clock}`;
+}
+
 /** `Scheduled for today, 10:00` or `Scheduled for Mon 3 Nov, 10:00`; '' when the time is unknown. */
 export function formatScheduledFor(value: string, now: number = Date.now()): string {
   const timestamp = Date.parse(value);
