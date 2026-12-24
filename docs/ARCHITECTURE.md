@@ -25,6 +25,7 @@ cannot import one another.
 | `photo-imaging` | Photo processing and RAW workers |
 | `stream-model`, `stream-host`, `stream-studio` | Stream contracts, main-process services and renderer |
 | `ui`, `selection` | Shared controls and selection behavior |
+| `media-model`, `media-tools` | Rules for converting, compressing, cropping and trimming media (renderer-safe), and the FFmpeg and sharp work in Node; the app supplies the FFmpeg |
 | `photo-model`, `photo-library`, `suite` | Photo data and catalog, managed-app registry and release models |
 
 ## Process boundaries
