@@ -79,7 +79,7 @@ export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, na
           <DropdownMenu
             align="end"
             entries={menuEntries}
-            trigger={<Button.Icon variant="ghost" size="sm" label={`${name} options`}><DotsThree /></Button.Icon>}
+            trigger={<Button.Icon size="sm" label={`${name} options`}><DotsThree /></Button.Icon>}
           />
         </Tile.Overlay>
       </Tile>

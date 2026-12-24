@@ -92,7 +92,7 @@ export function ControlsDock({
           <Label.md tone="primary">Controls</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Controls actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Controls', [], onHide)} align="end" />
+          <DropdownMenu trigger={<Button.Icon label="Controls actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Controls', [], onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 
