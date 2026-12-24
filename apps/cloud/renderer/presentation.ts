@@ -40,6 +40,7 @@ const ACTIVE_OPERATION_STATUSES: ReadonlySet<OperationStatus> = new Set([
   "queued",
   "downloading",
   "verifying",
+  "closing",
   "installing",
   "removing",
 ]);
@@ -48,6 +49,7 @@ const OPERATION_STATUS_WORDS: Record<OperationStatus, string> = {
   queued: "Queued",
   downloading: "Downloading",
   verifying: "Verifying",
+  closing: "Closing",
   installing: "Installing",
   removing: "Removing",
   done: "Done",
@@ -322,6 +324,8 @@ export function operationAnnouncement(operation: OperationSnapshot, productName:
       return `Downloading ${productName} ${operation.version}.`;
     case "verifying":
       return `Verifying ${productName} ${operation.version}.`;
+    case "closing":
+      return `Closing ${productName}.`;
     case "installing":
       return `Installing ${productName} ${operation.version}.`;
     case "removing":

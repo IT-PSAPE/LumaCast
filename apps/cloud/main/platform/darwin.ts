@@ -536,6 +536,26 @@ async function isRunning(deps: PlatformAdapterDeps, installed: InstalledApp): Pr
   return result.code === 0;
 }
 
+// `terminate` is the Dock's own Quit: the app's quit handlers run, and unlike
+// `tell application … to quit` it needs no Automation permission. Matching on
+// the bundle path leaves any other copy of the app alone.
+const REQUEST_QUIT_SCRIPT = `
+ObjC.import('AppKit');
+function run(argv) {
+  const real = (path) => $(path).stringByResolvingSymlinksInPath.js;
+  const target = real(argv[0]);
+  $.NSWorkspace.sharedWorkspace.runningApplications.js
+    .filter((app) => !app.bundleURL.isNil() && real(app.bundleURL.path.js) === target)
+    .forEach((app) => app.terminate);
+}`;
+
+async function requestQuit(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
+  const result = await deps.exec('osascript', ['-l', 'JavaScript', '-e', REQUEST_QUIT_SCRIPT, installed.location], { timeoutMs: 15_000 });
+  if (result.code !== 0) {
+    throw new Error(`Could not ask ${app.productName} to quit (${result.code}): ${result.stderr}`);
+  }
+}
+
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
   const result = await deps.exec('open', ['-a', installed.location]);
   if (result.code !== 0) {
@@ -663,6 +683,7 @@ export function createDarwinPlatformAdapter(deps: PlatformAdapterDeps): Platform
     install: (request) => install(deps, trust, request),
     uninstall: (request) => uninstall(deps, request),
     isRunning: (_app, installedApp) => isRunning(deps, installedApp),
+    requestQuit: (app, installedApp) => requestQuit(deps, app, installedApp),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
     recover: () => recover(deps),

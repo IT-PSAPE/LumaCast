@@ -41,10 +41,15 @@ const MAX_FINISHED_OPERATIONS = 50;
 
 /**
  * Statuses past the point of no return: bytes are being verified, replaced or
- * removed on disk, so the operation cannot be cancelled and quitting must
+ * removed on disk, or an open app was closed for it and must be reopened, so the operation cannot be cancelled and quitting must
  * wait for it.
  */
-const UNCANCELLABLE_ACTIVE_STATUSES: ReadonlySet<OperationStatus> = new Set(['verifying', 'installing', 'removing']);
+const UNCANCELLABLE_ACTIVE_STATUSES: ReadonlySet<OperationStatus> = new Set([
+  'verifying',
+  'closing',
+  'installing',
+  'removing',
+]);
 
 export function isUncancellableActive(status: OperationStatus): boolean {
   return UNCANCELLABLE_ACTIVE_STATUSES.has(status);
@@ -54,6 +59,10 @@ function errorCodeOf(error: unknown): OperationErrorCode | null {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   return code === 'app-running' || code === 'signature' || code === 'untrusted-url' ? code : null;
 }
+
+/** Long enough to answer LumaCast's "Stop and quit?" and for a recording to finish saving. */
+const QUIT_TIMEOUT_MS = 60_000;
+const QUIT_POLL_MS = 500;
 
 const TERMINAL_STATUSES: ReadonlySet<OperationStatus> = new Set(['done', 'failed', 'cancelled']);
 const CANCELLABLE_STATUSES: ReadonlySet<OperationStatus> = new Set(['queued', 'downloading']);
@@ -293,9 +302,11 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     const controller = new AbortController();
     record.controller = controller;
     this.setStatus(record, 'downloading');
+    let closedApp = false;
 
     try {
-      await this.assertNotRunning(descriptor);
+      // Refuse before the download only where the app cannot be closed for the user.
+      if (!this.deps.adapter.requestQuit) await this.assertNotRunning(descriptor);
       const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform);
       const selected = selectInstallArtifact({
         app: descriptor,
@@ -330,8 +341,8 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       });
 
       this.setStatus(record, 'verifying');
-      // The target may have been launched while the download ran.
-      await this.assertNotRunning(descriptor);
+      // Closed only now, so the app stays usable while its update downloads.
+      closedApp = await this.closeRunningApp(record, descriptor);
       this.setStatus(record, 'installing');
       await this.deps.adapter.install({
         app: descriptor,
@@ -350,8 +361,11 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       });
 
       await unlink(destination).catch(() => {});
+      if (closedApp) await this.reopenApp(record, descriptor);
       this.finish(record, 'done');
     } catch (error) {
+      // The previous version is usually still in place: give it back.
+      if (closedApp) await this.reopenApp(record, descriptor);
       if (isAbortError(error)) {
         this.finish(record, 'cancelled');
       } else {
@@ -385,6 +399,37 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       } else {
         this.fail(record, error);
       }
+    }
+  }
+
+  /**
+   * Asks a running app to quit and waits until it has. Resolves true when it was
+   * open, so it can be reopened afterwards. An app that stays open (it is live
+   * and the operator chose to keep it) is never forced: the operation fails.
+   */
+  private async closeRunningApp(record: OperationRecord, descriptor: ReturnType<typeof suiteApp>): Promise<boolean> {
+    const { adapter } = this.deps;
+    const installed = await this.deps.discover(descriptor.id);
+    if (!installed || !(await adapter.isRunning(descriptor, installed))) return false;
+    if (!adapter.requestQuit) throw new AppRunningError(descriptor.productName);
+
+    this.setStatus(record, 'closing');
+    await adapter.requestQuit(descriptor, installed);
+    const deadline = Date.now() + QUIT_TIMEOUT_MS;
+    while (await adapter.isRunning(descriptor, installed)) {
+      if (Date.now() >= deadline) throw new AppRunningError(descriptor.productName);
+      await new Promise((resolve) => setTimeout(resolve, QUIT_POLL_MS));
+    }
+    return true;
+  }
+
+  /** The install's outcome stands whether or not the app reopens; its card still offers Open. */
+  private async reopenApp(record: OperationRecord, descriptor: ReturnType<typeof suiteApp>): Promise<void> {
+    try {
+      const installed = await this.deps.discover(descriptor.id);
+      if (installed) await this.deps.adapter.launch(descriptor, installed);
+    } catch (error) {
+      this.log.error('operation.reopen-failed', { id: record.id, app: record.app, ...describeError(error) });
     }
   }
 

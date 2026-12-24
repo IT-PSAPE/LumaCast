@@ -295,6 +295,9 @@ export function createMockApi(): CloudDesktopAPI {
         };
         if (transferred >= total) current.status = "verifying";
       } else if (current.status === "verifying") {
+        // The preview's installed apps count as open, so an update closes them.
+        current.status = findAppState(current.app).installed ? "closing" : "installing";
+      } else if (current.status === "closing") {
         current.status = "installing";
       } else if (current.status === "installing") {
         current.status = "done";

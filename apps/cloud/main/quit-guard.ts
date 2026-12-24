@@ -18,7 +18,7 @@ export interface QuitGuardDeps {
   quit: () => void;
 }
 
-const ACTIVE = new Set(['queued', 'downloading', 'verifying', 'installing', 'removing']);
+const ACTIVE = new Set(['queued', 'downloading', 'verifying', 'closing', 'installing', 'removing']);
 
 export function createQuitGuard(deps: QuitGuardDeps) {
   let proceeding = false;

@@ -27,7 +27,7 @@ export class AppRunningError extends Error {
   readonly code = 'app-running';
 
   constructor(productName: string) {
-    super(`${productName} is running. Quit it, then retry.`);
+    super(`${productName} is still open.`);
     this.name = 'AppRunningError';
   }
 }
@@ -141,6 +141,13 @@ export interface PlatformAdapter {
   uninstall: (request: UninstallRequest) => Promise<void>;
   /** Whether the installed app has a running process (replace/uninstall must wait for it to quit). */
   isRunning: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<boolean>;
+  /**
+   * Asks a running app to quit the way a user would, so it can save its work and
+   * confirm first (LumaCast does while it is live). Returns once asked, not once
+   * it has quit, and never forces it. Absent where the platform has no such
+   * request: on Linux only SIGTERM exists, which ends a live stream unasked.
+   */
+  requestQuit?: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<void>;
   launch: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<void>;
   /** The path to reveal in the file manager for an installed app. */
   revealPath: (installed: InstalledApp) => string;

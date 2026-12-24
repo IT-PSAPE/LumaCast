@@ -439,6 +439,15 @@ async function isRunning(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Pr
   return result.code === 0 && result.stdout.toLowerCase().includes(`"${exe.toLowerCase()}"`);
 }
 
+/**
+ * Without `/F`, taskkill only asks each window to close, as its own close button
+ * does. Electron's helper processes have no window and make it exit non-zero
+ * even when the app is closing, so the caller watches `isRunning` instead.
+ */
+async function requestQuit(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<void> {
+  await deps.exec('taskkill', ['/IM', app.win.executableName], { timeoutMs: 15_000 });
+}
+
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
   if (!deps.spawnDetached) {
     throw new Error('win32 adapter requires spawnDetached to launch apps');
@@ -460,6 +469,7 @@ export function createWin32PlatformAdapter(deps: PlatformAdapterDeps): PlatformA
     install: (request) => install(deps, trust, request),
     uninstall: (request) => uninstall(deps, request),
     isRunning: (app) => isRunning(deps, app),
+    requestQuit: (app) => requestQuit(deps, app),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
   };

@@ -75,6 +75,7 @@ export type OperationStatus =
   | 'queued'
   | 'downloading'
   | 'verifying'
+  | 'closing' // waiting for the open app to quit before it is replaced
   | 'installing'
   | 'removing'
   | 'done'
