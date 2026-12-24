@@ -17,7 +17,7 @@ export function ThreadList() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {state.threads.length > 0 ? (
-        <div className="px-3 pt-3 pb-2">
+        <div className="px-2 pt-3 pb-2">
           <TextField type="search" aria-label="Search chats" placeholder="Search chats" value={query} onValueChange={setQuery}>
             <span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-md" /></span>
           </TextField>
@@ -95,7 +95,7 @@ function ThreadRow({ thread, withDay = false }: { thread: AgentThreadSummary; wi
         <span className="truncate text-body-sm text-tertiary">{formatThreadTime(thread.updatedAt, { withDay })} · {formatCount(thread.messageCount, 'message')}</span>
       </ListRow.Content>
       <ListRow.Actions className="has-data-popup-open:opacity-100">
-        <ThreadMenu threadId={thread.id} title={thread.title} size="md" onRequestRename={() => renameRef.current?.startEditing()} />
+        <ThreadMenu threadId={thread.id} title={thread.title} onRequestRename={() => renameRef.current?.startEditing()} />
       </ListRow.Actions>
     </ListRow>
   );
