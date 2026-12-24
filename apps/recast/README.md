@@ -1,6 +1,6 @@
 # Recast
 
-Local batch conversion, compression, editing and archiving.
+Converts, compresses, crops and trims files on this computer.
 
 ## Develop
 
@@ -13,31 +13,35 @@ npm run ci -- --app recast --only unit
 npm run pack --workspace apps/recast
 ```
 
-## Supported operations
+## What it does
 
-| Files | Operations |
-| --- | --- |
-| Images | Convert, compress, crop, rotate and resize |
-| Video | Convert, compress, trim and extract audio |
-| Audio | Convert, compress and trim |
-| PDF | Render pages, extract text or pages, and compress |
-| CSV, TSV, JSON | Convert tabular data |
-| Regular files | Create ZIP or GZIP archives |
+| Files | Changes | Saves as |
+| --- | --- | --- |
+| Video | Trim, crop, rotate, mirror, speed, sound, size or quality | MP4, MOV, WebM, MKV, or sound only |
+| Pictures | Crop, rotate, mirror, light, size or quality | JPEG, PNG, WebP, AVIF, TIFF |
+| Sound | Trim, speed, volume, fades, size or quality | MP3, M4A, WAV, FLAC, OGG, Opus, AIFF |
+| PDF | Leave out pages, make smaller | PDF, PNG for each page, text |
+| CSV, TSV, JSON | Leave out columns, header row on or off | CSV, TSV, JSON |
+| Any file | | ZIP, GZIP |
 
-Media processing needs FFmpeg and FFprobe. PDF compression and page extraction
-need Ghostscript. The **Supported formats** dialog reports missing tools.
-Restart Recast after installing them.
+Up to 200 files of one kind can be open; different kinds together open as an
+archive. Animated pictures and multi-page TIFFs use the first frame or page.
+PDFs can be up to 128 MB, and tables up to 16 MB and 2 million cells.
 
-## Workspaces
+Video and sound need FFmpeg. Making a PDF smaller or leaving out pages needs
+Ghostscript. Recast finds both when they are installed, without a restart.
 
-Drop files into a workspace or choose **Add files**. **All files** shows mixed
-batches, and each category shows its own files and settings. Choose a tool,
-select the files to include and review settings before export.
+## Exporting
 
-**Save to** defaults to Downloads. Existing outputs receive distinct names.
-Cancel stops the active batch; completed files remain available through
-**Show in folder**. Retrying a partial failure processes outstanding files.
+Files export one after another into the folder chosen last. Existing files are
+never replaced: the new one gets " (2)". When that folder is gone, the export
+fails. A file that fails does not stop the
+others, and stopping keeps the finished ones. A typed size is the total for all
+open files.
 
-Image exports use the first frame or page. PDF-to-PDF export may flatten
-interactive features. PDF input is limited to 128 MB, tabular input to 16 MB,
-and a workspace to 200 files.
+## Code
+
+`main` holds the file system, the tools and the export queue; `renderer` is the
+window; `shared/api.ts` is the contract between them. The window knows files by
+id and never receives a path. Media work lives in `packages/media-tools`, and
+the rules both sides use in `packages/media-model`.
