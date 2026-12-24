@@ -60,6 +60,8 @@ export interface StreamHostOptions {
   getWindow: () => BrowserWindow | null;
   isTrustedUrl: (url: string) => boolean;
   env: StreamHostEnvironment;
+  /** Trusted build-time destination for a packaged app's Google token grants. */
+  youtubeTokenEndpoint?: string;
   /** Opens a link in the OS browser. Defaults to `shell.openExternal`. */
   onOpenExternal?: (url: string) => void | Promise<void>;
   /**
@@ -213,7 +215,8 @@ function defaultServices({ options, platform, openExternal, trackWindow, shortcu
     recordingRemuxer: new RecordingRemuxer(getWindow),
     streamOutput,
     youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal, fetch, undefined, {
-      clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET,
+      clientSecret: env.LUMASTREAM_GOOGLE_CLIENT_SECRET?.trim(),
+      tokenEndpoint: options.youtubeTokenEndpoint,
       ...signInBrand,
     }),
     zoomLive,

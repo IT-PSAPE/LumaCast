@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { youtubeTokenEndpoint } from '../../../tool/youtube-sign-in/endpoint.mjs';
 
 const require = createRequire(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json'));
 const yauzl = require('yauzl');
@@ -20,6 +21,10 @@ export function castReleaseConfiguration(env, platform, arch) {
   if (platform !== 'linux') required.push('LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID');
   for (const key of required) {
     if (!env[key]?.trim() || /\s/.test(env[key].trim())) throw new Error(`Set ${key} for the Cast release.`);
+  }
+  const endpoint = youtubeTokenEndpoint(env.LUMACAST_YOUTUBE_TOKEN_ORIGIN);
+  if (env.GITHUB_ACTIONS === 'true' && !endpoint) {
+    throw new Error('Set LUMACAST_YOUTUBE_TOKEN_ORIGIN before packaging Cast. The Google client ID alone cannot sign in.');
   }
   const localPath = env.CAST_RELEASE_BUNDLE_PATH?.trim();
   const remoteUrl = env.CAST_RELEASE_BUNDLE_URL?.trim();
