@@ -115,7 +115,7 @@ export function StageMessageBar() {
         onMouseDown={handleMouseDown}
         style={frame}
         className={cn(
-          'absolute top-0 cursor-text overflow-hidden rounded-xl bg-tertiary transition-[left,width,height,background-color,box-shadow] duration-300 ease-(--motion-ease-standard) [-webkit-app-region:no-drag] motion-reduce:transition-none',
+          'absolute top-0 cursor-text overflow-hidden rounded-control bg-tertiary transition-[left,width,height,background-color,box-shadow] duration-300 ease-(--motion-ease-standard) [-webkit-app-region:no-drag] motion-reduce:transition-none',
           open ? 'bg-secondary shadow-popover ring-1 ring-inset ring-focus-ring' : 'hover:bg-brand-subtle',
         )}
       >
