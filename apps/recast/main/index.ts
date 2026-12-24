@@ -1,130 +1,104 @@
-import { app, dialog, ipcMain, nativeTheme, protocol, session, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import path from 'node:path';
 import { createAppWindow, createSecureWebPreferences, describeUrlSchemeForLogging, isTrustedRendererUrl, resolveDevServerOrigin, windowChromeOptions } from '@lumacast/desktop';
-import { channels, EXPORT_CANCELLED_MESSAGE, type Intake } from '../shared/api';
-import { exportJob } from './export';
-import { addSources, fileLimit, getPreview, mediaResponse, mediaScheme, sourcePickerOptions, type Source } from './input';
-import { availableTools, discoverEngines } from './media';
+import { app, dialog, nativeTheme, protocol, session, type BrowserWindow } from 'electron';
+import { MEDIA_SCHEME } from '../shared/api';
+import { installApplicationMenu } from './application-menu';
+import { FolderMemory } from './folder-memory';
+import { registerHandlers, type ExportState } from './handlers';
+import { createInspector } from './inspect';
+import { Measures } from './measures';
+import { mediaResponse } from './media-response';
+import { OpenFiles } from './open-files';
+import { leavePage } from './page-lifetime';
+import { PdfReader } from './pages';
+import { Previews } from './previews';
+import { Toolbox } from './tools';
 
 app.setName('Recast');
-nativeTheme.themeSource = 'light';
-protocol.registerSchemesAsPrivileged([{ scheme: mediaScheme, privileges: { standard: true, secure: true, stream: true } }]);
+nativeTheme.themeSource = 'dark';
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true, corsEnabled: true } }]);
 const rendererFile = path.join(__dirname, '../renderer/index.html');
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const devServerOrigin = resolveDevServerOrigin(devServerUrl);
+/** A page from a file has no origin of its own, which browsers write as "null". */
+const windowOrigin = devServerOrigin ?? 'null';
 const trusted = (url: string) => isTrustedRendererUrl(url, { packagedRendererFile: rendererFile, devServerOrigin });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   let window: BrowserWindow | undefined;
-  let activeExport: AbortController | undefined;
-  const sources = new Map<string, Source>();
-  const outputs = new Map<string, string>();
+  let asking = false;
+  const exporting: ExportState = {};
 
-  app.on('second-instance', () => { window?.show(); window?.focus(); });
+  /** Closing the window ends the app, so both ways out ask the same question while an export runs. */
+  async function confirmQuit() {
+    if (asking || !window) return;
+    asking = true;
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'warning', message: 'Stop the export and quit?',
+        detail: 'Files that are already saved stay where they are.',
+        buttons: ['Keep Exporting', 'Stop and Quit'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (response !== 1) return;
+      const { running } = exporting;
+      running?.stop();
+      await running?.ended;
+      app.quit();
+    } finally { asking = false; }
+  }
+  const holdExit = (event: { preventDefault(): void }) => {
+    if (!exporting.running) return;
+    event.preventDefault();
+    void confirmQuit();
+  };
+
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+  });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', (event) => { if (activeExport) event.preventDefault(); });
+  app.on('before-quit', holdExit);
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    await protocol.handle(mediaScheme, (request) => mediaResponse(request, sources));
-    const engines = await discoverEngines();
-    let outputFolder = app.getPath('downloads');
-    let intake = Promise.resolve<Intake>({ files: [], errors: [] });
+    installApplicationMenu();
 
-    function addFiles(paths: string[]) {
-      intake = intake.catch(() => ({ files: [], errors: [] })).then(() => addSources(sources, paths, engines));
-      return intake;
-    }
+    const tools = new Toolbox();
+    const pdfs = new PdfReader();
+    const previews = new Previews(tools, pdfs);
+    const measures = new Measures(tools);
+    const files = new OpenFiles(createInspector(tools, pdfs), (id) => { previews.forget(id); measures.forget(id); });
+    const folder = new FolderMemory(path.join(app.getPath('userData'), 'recast.json'), app.getPath('downloads'));
+    protocol.handle(MEDIA_SCHEME, (request) => mediaResponse(request, files, windowOrigin));
+    await tools.find();
 
-    function assertWindow(event: IpcMainInvokeEvent): BrowserWindow {
+    registerHandlers({ files, tools, pdfs, previews, measures, folder }, exporting, (event) => {
       const frame = event.senderFrame;
       if (!window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame.parent || !trusted(frame.url)) {
-        throw new Error('The Recast workspace is unavailable.');
+        throw new Error('The Recast window is unavailable.');
       }
       return window;
-    }
-
-    ipcMain.handle(channels.configuration, (event) => {
-      assertWindow(event);
-      return { tools: availableTools(engines), outputFolder };
-    });
-    ipcMain.handle(channels.pick, async (event, category?: unknown) => {
-      const owner = assertWindow(event);
-      const picked = await dialog.showOpenDialog(owner, sourcePickerOptions(category));
-      return picked.canceled ? { files: [], errors: [] } : addFiles(picked.filePaths);
-    });
-    ipcMain.handle(channels.drop, (event, value: unknown) => {
-      assertWindow(event);
-      if (!Array.isArray(value) || !value.every((file) => typeof file === 'string' && path.isAbsolute(file))) {
-        return { files: [], errors: ['Drop files from your file manager.'] };
-      }
-      return addFiles(value.slice(0, fileLimit + 1));
-    });
-    ipcMain.handle(channels.remove, (event, ids: unknown) => {
-      assertWindow(event);
-      if (Array.isArray(ids)) for (const id of ids.slice(0, fileLimit)) if (typeof id === 'string') sources.delete(id);
-    });
-    ipcMain.handle(channels.folder, async (event) => {
-      const owner = assertWindow(event);
-      const folder = await dialog.showOpenDialog(owner, {
-        title: 'Choose output folder', defaultPath: outputFolder, properties: ['openDirectory', 'createDirectory'],
-      });
-      if (folder.canceled || !folder.filePaths[0]) return null;
-      outputFolder = folder.filePaths[0];
-      return outputFolder;
-    });
-    ipcMain.handle(channels.preview, (event, id: string, page?: number) => {
-      assertWindow(event);
-      const source = sources.get(id);
-      return source ? getPreview(source, engines, page) : {};
-    });
-    ipcMain.handle(channels.export, async (event, request: unknown) => {
-      assertWindow(event);
-      if (activeExport) throw new Error('An export is already running.');
-      const controller = new AbortController();
-      activeExport = controller;
-      try {
-        const result = await exportJob(request, sources, outputFolder, engines, controller.signal);
-        return result.map(({ id, name, path: filePath, bytes }) => {
-          outputs.set(id, filePath);
-          return { id, name, bytes };
-        });
-      } catch (error) {
-        if (controller.signal.aborted && error === controller.signal.reason) return null;
-        throw error;
-      } finally {
-        activeExport = undefined;
-      }
-    });
-    ipcMain.handle(channels.cancelExport, (event) => {
-      assertWindow(event);
-      activeExport?.abort(new Error(EXPORT_CANCELLED_MESSAGE));
-    });
-    ipcMain.handle(channels.reveal, (event, id: string) => {
-      assertWindow(event);
-      const file = outputs.get(id);
-      if (file) shell.showItemInFolder(file);
-    });
-    ipcMain.handle(channels.openFolder, async (event) => {
-      assertWindow(event);
-      const error = await shell.openPath(outputFolder);
-      if (error) throw new Error('The output folder could not be opened.');
     });
 
     window = createAppWindow({
       title: 'Recast',
-      width: 1080, height: 760, minWidth: 660, minHeight: 590,
-      backgroundColor: '#f8f8fa',
+      width: 1120, height: 760, minWidth: 660, minHeight: 590,
+      backgroundColor: '#171717',
+      fixedTheme: 'dark',
       chrome: windowChromeOptions(process.platform),
       webPreferences: createSecureWebPreferences(path.join(__dirname, '../preload/preload.js')),
       rendererIndexPath: rendererFile,
       devServerUrl,
       isTrustedUrl: trusted,
       describeUrlScheme: describeUrlSchemeForLogging,
+      // After a crash the page loads again by itself, once this is done.
+      recovery: { beforeRecovery: () => leavePage(exporting, files) },
     });
-    window.on('close', (event) => { if (activeExport) event.preventDefault(); });
+    window.on('close', holdExit);
+    window.webContents.on('did-navigate', () => void leavePage(exporting, files));
   }).catch((error: unknown) => {
     console.error('[recast] startup failed', error);
     dialog.showErrorBox('Recast could not start', error instanceof Error ? error.message : String(error));
