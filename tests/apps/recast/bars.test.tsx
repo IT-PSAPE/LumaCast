@@ -179,6 +179,7 @@ describe('small texts', () => {
     expect(detailLine({ ...picture, problem: { code: 'moved' } }, 2, 3, true)).toBe('2 of 3');
     expect(detailLine({ ...picture, kind: 'video', duration: 3510, bytes: 3.2e9, hasAudio: false }, 2, 3, true)).toBe('2 of 3, 0:58:30, 3.2 GB, no sound');
     expect(detailLine({ ...picture, kind: 'video', duration: 3510, bytes: 3.2e9, hasAudio: true, soundLeftOut: 1 }, 2, 3, true)).toBe('2 of 3, 0:58:30, 3.2 GB, 1 sound track cannot be read');
+    expect(detailLine({ ...picture, kind: 'sound', duration: 3510, bytes: 3.2e9, hasAudio: true, pictureLeftOut: true }, 2, 3, true)).toBe('2 of 3, 0:58:30, 3.2 GB, picture cannot be read');
   });
   it('says that only the first page or frame is used, and that an SVG is a drawing', () => {
     expect(detailLine({ ...picture, detail: 'first-page', pages: 4 }, 1, 1, true)).toBe('First of 4 pages, 6000 × 4000, 18.4 MB');

@@ -46,6 +46,7 @@ export function detailLine(file: FileInfo, place: number, count: number, wide: b
   if (file.kind === 'pdf' && file.pages) parts.push(`${file.pages} ${file.pages === 1 ? 'page' : 'pages'}`);
   if (file.kind === 'data' && file.rows !== undefined) parts.push(`${file.rows.toLocaleString('en')} ${file.rows === 1 ? 'row' : 'rows'}`);
   parts.push(size);
+  if (file.pictureLeftOut) parts.push('picture cannot be read');
   if (file.soundLeftOut) parts.push(file.soundLeftOut === 1 ? '1 sound track cannot be read' : `${file.soundLeftOut} sound tracks cannot be read`);
   else if (file.kind === 'video' && file.hasAudio === false) parts.push('no sound');
   return parts.join(', ');

@@ -41,13 +41,13 @@ async function inspectMedia(file: OpenFile, tools: Toolbox) {
     if (errorCode(error) === 'ENOENT') throw error;
     throw new FileError({ code: 'nothing-to-play' });
   });
-  const { video, audio, audioTracks, soundLeftOut, duration, subtitles, hasCover, title, artist } = media;
+  const { video, audio, audioTracks, soundLeftOut, pictureLeftOut, duration, subtitles, hasCover, title, artist } = media;
   if (!audio && (!video || file.info.kind === 'sound')) throw new FileError({ code: 'nothing-to-play' });
   const kind = video && file.info.kind === 'video' ? 'video' as const : 'sound' as const;
   return {
     media,
     info: {
-      kind, duration, hasAudio: !!audio, audio, audioTracks, soundLeftOut, hasSubtitles: subtitles > 0, hasCover,
+      kind, duration, hasAudio: !!audio, audio, audioTracks, soundLeftOut, pictureLeftOut: file.info.kind === 'video' && !!pictureLeftOut || undefined, hasSubtitles: subtitles > 0, hasCover,
       coverBytes: hasCover ? await coverBytes(tools.media, file.path, file.closed.signal) : undefined, title, artist,
       ...(kind === 'video' ? { width: video!.width, height: video!.height, hdr: video!.hdr, framesPerSecond: video!.framesPerSecond } : {}),
       playable: isPlayable(file.info.extension, kind === 'video' ? media : { ...media, video: undefined }),

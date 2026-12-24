@@ -28,6 +28,8 @@ export interface FileInfo {
   audioTracks?: number;
   /** Sound tracks FFmpeg cannot read. Exports go without them. */
   soundLeftOut?: number;
+  /** The file has a picture FFmpeg cannot read, so only its sound is used. */
+  pictureLeftOut?: boolean;
   /** The first sound track, which decides the data rate a result gets. */
   audio?: AudioStreamInfo;
   hasSubtitles?: boolean;
