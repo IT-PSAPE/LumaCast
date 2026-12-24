@@ -94,19 +94,14 @@ export function BindingInspector({ surface }: { surface: TextLinkSurface }) {
                 {[{ value: '', label: 'Choose a timer' }, ...timers.map((timer) => ({ value: timer.id, label: timer.name }))].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
               </Select>
             </InspectorField>
-            <InspectorSection.Row>
-              {hasLinkedTimer && (
-                <>
-                  <Label.sm tone="muted" className="w-20 shrink-0">Reading</Label.sm>
-                  <span className="min-w-0 flex-1 truncate font-mono text-label-sm tabular-nums text-primary">
-                    {linkedReading?.text ?? '--:--'}
-                  </span>
-                </>
-              )}
-              <Button onClick={() => { void handleNewTimer(); }} fullWidth={!hasLinkedTimer} className="shrink-0">
-                New timer
-              </Button>
-            </InspectorSection.Row>
+            {hasLinkedTimer && (
+              <InspectorField label="Reading">
+                <span className="min-w-0 truncate font-mono text-label-sm tabular-nums text-primary">
+                  {linkedReading?.text ?? '--:--'}
+                </span>
+              </InspectorField>
+            )}
+            <Button onClick={() => { void handleNewTimer(); }} fullWidth>New timer</Button>
           </>
         )}
 
