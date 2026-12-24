@@ -21,6 +21,8 @@ export interface UseSourcesParams {
   activeScene: StreamScene | null;
   liveScene: StreamScene | null;
   programProject: StreamProject | null;
+  /** The active scene is being edited away from Program, with Studio Mode off. */
+  sceneEditing?: boolean;
   /** Runtime IDs visible in the committed Program snapshot. */
   programSourceIds?: ReadonlySet<string>;
   setProjectValue: (update: (current: StreamProject) => StreamProject, options?: SceneHistoryOptions) => void;
