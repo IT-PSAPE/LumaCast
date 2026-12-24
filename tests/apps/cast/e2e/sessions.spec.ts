@@ -155,10 +155,9 @@ test('two operators share a project, hand over Show, and carry on when the host 
     await test.step('the guest watches the host’s Stream', async () => {
       await button(host.page, 'Stream').click();
       const studio = host.page.locator('[data-ui-region="stream-host"]');
-      await studio.getByText('Edit', { exact: true }).click();
-      await studio.getByRole('button', { name: 'Add source', exact: true }).click();
+      await studio.getByRole('tab', { name: 'Sources', exact: true }).click();
+      await studio.getByRole('button', { name: 'Add source', exact: true }).first().click();
       await button(host.page, 'Text').click();
-      await studio.getByText('Live', { exact: true }).click();
       await button(guest.page, 'Stream').click();
       await expect(guest.page.getByText('Ana controls Stream')).toBeVisible({ timeout: 20_000 });
       await expect(button(guest.page, 'Transition scene')).toBeDisabled();
