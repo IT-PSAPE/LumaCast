@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ChannelAddMenu, ChannelList, ConnectedMixerDock, useWorkbenchContext, type StreamSettingsPageId } from '@lumacast/stream-studio';
-import { Tabs } from '@lumacast/ui';
+import { Panel, Tabs } from '@lumacast/ui';
 import { SourcePanels } from './source-panels';
 import { useSceneEditing } from './use-scene-editing';
 import { useStreamSources } from './stream-sources-context';
@@ -37,14 +37,14 @@ export function RightPanel({ onOpenSettings }: { onOpenSettings: (page: StreamSe
       {...(tab === 'sources' ? {} : { 'data-shortcut-panel': 'stream-mixer', 'aria-label': 'Mixer and channels', role: 'region', tabIndex: -1 })}>
       <ConnectedMixerDock onOpenSourceProperties={openSourceProperties} chrome={({ menuButton, body, overlays }) => (
         <Tabs value={tab} onValueChange={(next) => setTab(next as RightTab)} className="contents">
-          <div className="flex h-toolbar-sm shrink-0 items-center gap-1.5 border-b border-primary px-1">
+          <Panel.Subheader leadingTabs className="gap-1.5 border-primary">
             <Tabs.List aria-label="Mixer, channels and sources" divided={false} className="w-auto shrink min-w-0 [&>*]:shrink-0">
               <Tabs.Tab value="mixer">Mixer</Tabs.Tab>
               <Tabs.Tab value="channel">Channel</Tabs.Tab>
               {studioMode && <Tabs.Tab value="sources">Sources</Tabs.Tab>}
             </Tabs.List>
-            <div className="ml-auto flex shrink-0 items-center">{tab === 'mixer' ? menuButton : tab === 'channel' ? <ChannelAddMenu /> : addMenu}</div>
-          </div>
+            <Panel.HeaderActions>{tab === 'mixer' ? menuButton : tab === 'channel' ? <ChannelAddMenu /> : addMenu}</Panel.HeaderActions>
+          </Panel.Subheader>
           <div className="flex min-h-0 flex-1 flex-col">
             {tab === 'mixer' && <div className="flex min-h-0 flex-1 flex-col">{body}</div>}
             {tab === 'channel' && <ChannelList onOpenSettings={onOpenSettings} />}

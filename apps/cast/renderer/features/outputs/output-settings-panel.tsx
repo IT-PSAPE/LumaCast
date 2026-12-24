@@ -9,7 +9,7 @@ export function OutputSettingsPanel() {
     <section aria-labelledby="output-settings-title" className="flex flex-col gap-3">
       <header className="flex items-center justify-between gap-3">
         <h2 id="output-settings-title" className="text-label-sm font-semibold text-primary">Outputs</h2>
-        <Button onClick={addOutput} disabled={isFull}><Plus className="size-icon-md" />Add output</Button>
+        <Button size="sm" onClick={addOutput} disabled={isFull}><Plus className="size-icon-md" />Add output</Button>
       </header>
       {entries.map((entry) => <OutputCard key={entry.channel.id} {...entry} isNew={entry.channel.id === addedId} />)}
     </section>

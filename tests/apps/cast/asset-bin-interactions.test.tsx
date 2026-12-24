@@ -371,10 +371,11 @@ describe('overlay collection', { timeout: 30000 }, () => {
 });
 
 describe('stage collection', { timeout: 30000 }, () => {
-  it('toggles stage playback, opens its editor and clears the live stage', () => {
+  it('clears the live stage from its tile and opens the editor on double-click', () => {
     state.project.stages = [stage('Main stage')];
     state.stagePlayback.currentStageId = 'Main stage';
     render(<Shell mode="grid"><StageBinPanel /></Shell>);
+    expect(screen.queryByRole('button', { name: 'Clear stage' })).toBeNull();
     const tile = screen.getByRole('button', { name: /Main stage/ });
     fireEvent.click(tile);
     expect(state.stagePlayback.setCurrentStageId).toHaveBeenCalledWith(null);
@@ -382,8 +383,6 @@ describe('stage collection', { timeout: 30000 }, () => {
     expect(state.stage.setCurrentStageId).toHaveBeenCalledWith('Main stage');
     expect(state.stagePlayback.setCurrentStageId).toHaveBeenCalledWith('Main stage');
     expect(state.workbench.actions.setWorkbenchMode).toHaveBeenCalledWith('stage-editor');
-    fireEvent.click(screen.getByRole('button', { name: 'Clear stage' }));
-    expect(state.stagePlayback.setCurrentStageId).toHaveBeenCalledWith(null);
   });
 
   it('renames, duplicates and removes a stage from its context menu', async () => {

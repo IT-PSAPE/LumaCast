@@ -2,7 +2,7 @@
 // file drops.
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, cn, useOverlayContainer, useOverlayStackEntry, ClockCounterClockwise, Plus, X } from '@lumacast/ui';
+import { Button, cn, Panel, useOverlayContainer, useOverlayStackEntry, ClockCounterClockwise, Plus, X } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import { isPlainAgentKey } from '../agent-keyboard';
@@ -146,7 +146,7 @@ function Header() {
   const title = inHistory ? 'Chats' : notSetUp ? 'Assistant' : state.threadId ? '' : 'New chat';
 
   return (
-    <div className="flex shrink-0 items-center gap-1 border-b border-primary py-2 pr-2 pl-3">
+    <Panel.Header className="gap-1 border-primary">
       {thread ? (
         <RenameField inProject={false}
           ref={renameRef}
@@ -155,19 +155,21 @@ function Header() {
           className="flex-1 text-label-md text-primary"
         />
       ) : <span className="min-w-0 flex-1 truncate text-label-md text-primary">{title}</span>}
-      <Button.Icon
-        label="History"
-        variant="ghost"
-        pressed={inHistory}
-        className={cn(inHistory && 'bg-brand-soft text-brand hover:bg-brand-soft-hover hover:text-brand')}
-        onClick={() => actions.setView(inHistory ? 'transcript' : 'threads')}
-      >
-        <ClockCounterClockwise />
-      </Button.Icon>
-      <Button.Icon label="New chat" variant="ghost" onClick={actions.newChat}><Plus /></Button.Icon>
-      {thread ? <ThreadMenu threadId={thread.id} title={thread.title} size="lg" onRequestRename={() => renameRef.current?.startEditing()} /> : null}
-      <Button.Icon label="Close" variant="ghost" onClick={actions.close}><X /></Button.Icon>
-    </div>
+      <Panel.HeaderActions>
+        <Button.Icon
+          label="History"
+          variant="ghost"
+          pressed={inHistory}
+          className={cn(inHistory && 'bg-brand-soft text-brand hover:bg-brand-soft-hover hover:text-brand')}
+          onClick={() => actions.setView(inHistory ? 'transcript' : 'threads')}
+        >
+          <ClockCounterClockwise />
+        </Button.Icon>
+        <Button.Icon label="New chat" onClick={actions.newChat}><Plus /></Button.Icon>
+        {thread ? <ThreadMenu threadId={thread.id} title={thread.title} onRequestRename={() => renameRef.current?.startEditing()} /> : null}
+        <Button.Icon label="Close" variant="ghost" onClick={actions.close}><X /></Button.Icon>
+      </Panel.HeaderActions>
+    </Panel.Header>
   );
 }
 

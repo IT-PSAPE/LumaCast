@@ -123,7 +123,7 @@ function MessageBox({ onAttach, modelPickerOpen, onModelPickerOpenChange }: Omit
         className="w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-body-md text-primary outline-none placeholder:text-tertiary"
       />
       <div className="flex items-center gap-1 p-2">
-        <Button.Icon label="Attach files" variant="ghost" size="md" onClick={onAttach}><Paperclip /></Button.Icon>
+        <Button.Icon label="Attach files" size="md" onClick={onAttach}><Paperclip /></Button.Icon>
         <ModelPicker open={modelPickerOpen} onOpenChange={onModelPickerOpenChange} />
         <span className="flex-1" />
         {running ? (

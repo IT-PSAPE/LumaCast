@@ -110,7 +110,7 @@ function Item({ children, tone = 'neutral', onClick, live = false, className, ..
 }
 
 function Divider({ className }: { className?: string }) {
-  return <span role="separator" aria-orientation="vertical" className={cn('h-3.5 w-px shrink-0 border-l border-primary', className)} />;
+  return <span role="separator" aria-orientation="vertical" className={cn('h-4 w-px shrink-0 border-l border-primary', className)} />;
 }
 
 export const StatusBar = Object.assign(Root, { Start, Center, End, Item, Divider });

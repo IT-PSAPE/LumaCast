@@ -25,7 +25,7 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="lg" label="More source actions"><DotsThree className="size-icon-md" /></Button.Icon>}>
+      trigger={<Button.Icon ref={triggerRef} label="More source actions"><DotsThree /></Button.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
@@ -332,7 +332,7 @@ function CompositionThumbnail({ scene, menu }: { scene: StreamScene; menu: AddSo
 
 /** The Sources header's "+" button. It opens `AddSourceDialog`. */
 export function AddSourceButton({ onOpen, triggerRef }: { onOpen: () => void; triggerRef: TriggerRef }) {
-  return <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={onOpen}><Plus className="size-icon-md" /></Button.Icon>;
+  return <Button.Icon ref={triggerRef} label="Add source" onClick={onOpen}><Plus /></Button.Icon>;
 }
 
 /** Creates a source or reuses one. */

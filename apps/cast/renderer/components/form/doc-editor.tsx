@@ -1,7 +1,7 @@
 import { forwardRef, useImperativeHandle, useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import type { DragStartEvent } from '@dnd-kit/core'
 import { MagnifyingGlass } from '@phosphor-icons/react'
-import { ArrowUUpLeft, Button, CaretDown, CaretUp, Plus, ScrollArea, Separator, TextAa, TextField, X, cn } from '@lumacast/ui'
+import { ArrowUUpLeft, Button, CaretDown, CaretUp, Panel, Plus, ScrollArea, Separator, TextAa, TextField, X, cn } from '@lumacast/ui'
 import { SortableBlock, type BlockAction, type BlockHighlight } from './doc-sortable-block'
 import { isEditorComposition, isEditorMod } from './doc-keyboard'
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '../layout/sortable-list'
@@ -1162,23 +1162,23 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             onKeyDown={handleRootKeyDown}
             className={cn('relative flex h-full min-h-0 w-full flex-col outline-none', className)}
         >
-            <div className="flex h-10 shrink-0 items-center gap-1 border-b border-secondary px-4">
-                <Button.Icon variant="ghost" size="md" label="Undo" disabled={disabled || !canUndo} onClick={undo}>
+            <Panel.Header className="gap-1 px-4">
+                <Button.Icon variant="ghost" size="sm" label="Undo" disabled={disabled || !canUndo} onClick={undo}>
                     <ArrowUUpLeft />
                 </Button.Icon>
-                <Button.Icon variant="ghost" size="md" label="Redo" disabled={disabled || !canRedo} onClick={redo}>
+                <Button.Icon variant="ghost" size="sm" label="Redo" disabled={disabled || !canRedo} onClick={redo}>
                     <ArrowUUpLeft mirrored />
                 </Button.Icon>
                 <Separator orientation="vertical" className="h-4 self-auto" />
-                <Button.Icon ref={findButtonRef} variant="ghost" size="md" label="Find and replace" pressed={findOpen} disabled={disabled} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}>
+                <Button.Icon ref={findButtonRef} variant="ghost" size="sm" label="Find and replace" pressed={findOpen} disabled={disabled} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}>
                     <MagnifyingGlass />
                 </Button.Icon>
                 <div className="flex-1" />
-                <Button size="md" disabled={disabled} onClick={addSlideBelowActive}>
+                <Button size="sm" disabled={disabled} onClick={addSlideBelowActive}>
                     <Plus className="size-icon-md" />
                     Add slide
                 </Button>
-            </div>
+            </Panel.Header>
             {findOpen && (
                 <div data-testid="doc-find-bar" className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-secondary px-4 py-2">
                     <TextField

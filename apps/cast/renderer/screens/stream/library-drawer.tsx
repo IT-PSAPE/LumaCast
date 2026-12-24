@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useWorkbenchContext } from '@lumacast/stream-studio';
-import { Button, DropdownMenu, Tabs, DotsThree, Plus } from '@lumacast/ui';
+import { Button, DropdownMenu, Panel, Tabs, DotsThree, Plus } from '@lumacast/ui';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useGridSize } from '../../hooks/use-grid-size';
@@ -43,7 +43,7 @@ export function LibraryDrawer() {
       <Tabs value={tab} onValueChange={(next) => changeTab(next as LibraryTab)} className="contents">
         <footer data-ui-region="stream-library" data-shortcut-panel="stream-library" tabIndex={-1} aria-label="Stream library"
           className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] overflow-hidden border-t border-t-primary bg-primary">
-          <div className="flex h-toolbar-sm items-center gap-1.5 border-b border-primary px-1">
+          <Panel.Subheader leadingTabs className="gap-1.5 border-primary">
             <Tabs.List aria-label="Library" divided={false} className="w-auto shrink-0">
               <Tabs.Tab value="scene">Scene</Tabs.Tab>
               <Tabs.Tab value="source">Source</Tabs.Tab>
@@ -51,20 +51,20 @@ export function LibraryDrawer() {
             <div className="ml-auto min-w-28 w-full max-w-xs">
               <BinControlsSearchField placeholder={tab === 'scene' ? 'Search scenes…' : 'Search sources…'} />
             </div>
-            <div className="flex shrink-0 items-center gap-0.5 py-0.5">
+            <Panel.HeaderActions iconSize="md" className="ml-0">
               <DropdownMenu
                 align="end"
                 className="min-w-64"
-                trigger={<Button.Icon label="View options" variant="ghost" size="md" className="*:size-4"><DotsThree /></Button.Icon>}
+                trigger={<Button.Icon label="View options"><DotsThree /></Button.Icon>}
               >
                 <BinControlsViewOptions />
               </DropdownMenu>
               {tab === 'scene'
-                ? <Button.Icon label="New scene" variant="ghost" size="md" onClick={createScene}><Plus /></Button.Icon>
+                ? <Button.Icon label="New scene" onClick={createScene}><Plus /></Button.Icon>
                 // Without Studio Mode a source would go straight to Program; the scene editor adds it there.
-                : studioMode ? addMenu : <Button.Icon label="Add source" variant="ghost" size="lg" disabled><Plus /></Button.Icon>}
-            </div>
-          </div>
+                : studioMode ? addMenu : <Button.Icon label="Add source" disabled><Plus /></Button.Icon>}
+            </Panel.HeaderActions>
+          </Panel.Subheader>
           <BinShell>
             <BinShell.Content>
               {tab === 'scene' ? <SceneBin columns={sceneGrid.gridSize} /> : <SourceBin columns={sourceGrid.gridSize} />}

@@ -173,17 +173,15 @@ export function ProgramPanel() {
           </Tabs.List>
           {bottomTab !== 'timers' && (
             <Panel.Subheader>
-              <div className="ml-auto w-full min-w-0 max-w-width-md">
-                <BinControlsSearchField placeholder={ASSET_TAB_CONTROLS[bottomTab].search} />
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
+              <BinControlsSearchField placeholder={ASSET_TAB_CONTROLS[bottomTab].search} />
+              <Panel.HeaderActions iconSize="md">
                 <Button.Icon label={ASSET_TAB_CONTROLS[bottomTab].addLabel} onClick={createAsset[bottomTab]}>
                   <Plus />
                 </Button.Icon>
                 <DropdownMenu
                   align="end"
                   className="min-w-64"
-                  trigger={<Button.Icon label="More actions" variant="ghost" size="md"><DotsThree /></Button.Icon>}
+                  trigger={<Button.Icon label="More actions"><DotsThree /></Button.Icon>}
                 >
                   <DropdownMenu.Item
                     label={ASSET_TAB_CONTROLS[bottomTab].editLabel}
@@ -204,7 +202,7 @@ export function ProgramPanel() {
                   <DropdownMenu.Separator />
                   <BinControlsViewOptions />
                 </DropdownMenu>
-              </div>
+              </Panel.HeaderActions>
             </Panel.Subheader>
           )}
           <Tabs.Panel value="overlays" className="flex flex-1 min-h-0 w-full">
