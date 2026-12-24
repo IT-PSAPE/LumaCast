@@ -145,6 +145,11 @@ library title or press F2 to rename it. Double-click its thumbnail to add it.
 YouTube and Zoom sign-in pages confirm the connection once the app has
 verified and securely saved the account.
 
+Create or edit a YouTube stream or Zoom meeting from its channel's More
+menu. A new one starts with the settings of the last one, a week later.
+While a stream is live, YouTube fixes its start time, latency and auto
+start. People who connected Zoom before editing was added reconnect once.
+
 On Windows and macOS, Zoom output automatically requests a spotlight for
 the program feed. If Zoom needs more participants with video on, Cast
 keeps sending and retries. The Zoom channel shows any spotlight warning.

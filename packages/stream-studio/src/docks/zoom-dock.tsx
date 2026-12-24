@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone, ArrowsClockwise, DotsThree } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomMeeting } from '@lumacast/stream-model';
-import { useZoomChannel, type ZoomMeetingMetadata } from '../features/channels';
+import { useZoomChannel, ZoomMeetingDialog, type ZoomMeetingMetadata } from '../features/channels';
 import { formatElapsed } from '../shared/format-elapsed';
-import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
+import { ZoomSettingsDialog } from './zoom-dialogs';
 import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
 import calendarIcon from '../assets/zoom/calendar-days.svg';
 import zoomWordmark from '../assets/zoom/brand-zoom.svg';
@@ -138,7 +138,7 @@ export function ZoomDock({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const channel = useZoomChannel({ api, settings, onChange, status, selectionLocked, onOperationStart });
   const {
-    account, meetings, accountLoading, loading, accountBusy, createBusy, accountError, meetingsError, createError, createOpen,
+    account, meetings, accountLoading, loading, accountBusy, accountError, meetingsError,
     meetingChangesLocked, interactionBusy, canManageMeetings, visibleMeeting, selectedMeetingIsStale,
   } = channel;
   const firstMeetingRow = useRef<HTMLDivElement>(null);
@@ -169,8 +169,8 @@ export function ZoomDock({
         <Label.md tone="primary">Zoom</Label.md>
       </Panel.HeaderContent>
       <Panel.HeaderActions>
-        {account && <Button.Icon variant="ghost" size="md" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
-        <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
+        {account && <Button.Icon variant="ghost" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
+        <DropdownMenu trigger={<Button.Icon label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
       </Panel.HeaderActions>
     </Panel.Header>
 
@@ -216,7 +216,7 @@ export function ZoomDock({
     </div></ScrollArea></Panel.Body>
 
     <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void channel.connectAccount()} onDisconnect={() => void channel.disconnectAccount()} onClose={() => setSettingsOpen(false)} />
-    <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={channel.closeCreate} onSubmit={(draft) => void channel.createMeeting(draft)} />
+    <ZoomMeetingDialog api={api} channel={channel} settings={settings} />
     {resizer}
   </Panel>;
 }

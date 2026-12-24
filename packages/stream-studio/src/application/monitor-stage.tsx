@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { Button, Label, PointContextMenu, ResizeHandle, StatusDot, Tooltip, usePointContextMenu } from '@lumacast/ui';
-import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
+import { Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { friendlyError } from '../shared/friendly-error';
@@ -10,7 +10,7 @@ import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
 import { fitCanvasToOutput, outputRectFromCanvasRect } from '../canvas/output-scaling';
 import { getSourceRuntimeId, type RuntimeProject } from '../source/source-runtime';
 import { ProgramSlot } from './program-host';
-import { getVisibleSourceIdsForScenes, type SourceTransform, type StreamScene } from '@lumacast/stream-model';
+import { getVisibleSourceIdsForScenes, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { DEFAULT_SOURCE_CROP } from '../shared/source-factory';
 import { movableSelection } from '../source/source-arrange';
 import { sourceSelectionBox, visibleSelectedSourceRoots } from '../source/source-selection';
@@ -28,14 +28,22 @@ const STAGE_LABEL = (monitor: string, sceneName: string) => `${monitor} canvas, 
 /** How far the rotate handle stands from its box, in window pixels. Matches `--rotate-reach` in the styles. */
 const ROTATE_REACH = 24;
 
-/** Largest-first fit of the monitor stage: padding and label height are constants of its CSS. */
-export function monitorPreviewAvailableSize(stage: { clientWidth: number; clientHeight: number }, studioMode: boolean) {
-  const horizontalPadding = studioMode ? 24 : 36;
-  const horizontalGap = studioMode ? 12 : 0;
-  return {
-    width: (stage.clientWidth - horizontalPadding - horizontalGap) / (studioMode ? 2 : 1),
-    height: stage.clientHeight - 24 - 20,
-  };
+const STAGE_LABEL_HEIGHT = 20;
+
+/**
+ * Largest-first fit of the monitor stage: padding, gap and label height are constants of its CSS. Two monitors stand
+ * side by side, or Preview above Program where that shows them larger.
+ */
+export function fitMonitors(
+  stage: { clientWidth: number; clientHeight: number }, output: { width: number; height: number }, twoMonitors: boolean, labelled = true,
+) {
+  const label = labelled ? STAGE_LABEL_HEIGHT : 0;
+  const height = stage.clientHeight - 24;
+  if (!twoMonitors) return { stacked: false, size: fitPreviewSize(stage.clientWidth - 36, height - label, output.width, output.height) };
+  const width = stage.clientWidth - 24;
+  const beside = fitPreviewSize((width - 12) / 2, height - label, output.width, output.height);
+  const stacked = fitPreviewSize(width, (height - 12) / 2 - label, output.width, output.height);
+  return stacked.width > beside.width ? { stacked: true, size: stacked } : { stacked: false, size: beside };
 }
 
 /** What the studio shows in the monitor area: Preview and Program together, Program alone, or Preview alone and large. */
@@ -64,7 +72,15 @@ function useMonitorModel(): MonitorModel {
  * The monitor area itself: it measures the room available, fits the monitors to it and supplies the selection,
  * snap guides and browser interaction they share. Put `PreviewMonitor` and/or `ProgramMonitor` inside.
  */
-export function MonitorFrame({ view, centered = false, children }: { view?: MonitorView; centered?: boolean; children: ReactNode }) {
+export function MonitorFrame({ view, centered = false, labelled = true, header, children }: {
+  view?: MonitorView;
+  centered?: boolean;
+  /** Whether the monitors carry their name above the picture. */
+  labelled?: boolean;
+  /** Drawn above the monitor area, with access to what the monitors share. */
+  header?: ReactNode;
+  children: ReactNode;
+}) {
   const { api, features, runtime, actions, lockedReason } = useWorkbenchContext();
   const monitor = useMonitorSources();
   const { sources, workspace } = features;
@@ -75,7 +91,7 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
 
   const monitorStageRef = useRef<HTMLDivElement>(null);
   const browserInteractionButtonRef = useRef<HTMLButtonElement>(null);
-  const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
+  const [{ stacked, size: previewSize }, setLayout] = useState({ stacked: false, size: { width: 0, height: 0 } });
   const [previewDevicePixelRatio, setPreviewDevicePixelRatio] = useState(1);
   const [browserInteract, setBrowserInteract] = useState(false);
 
@@ -83,9 +99,8 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
     const monitorStage = monitorStageRef.current;
     if (!monitorStage) return;
     const updatePreviewSize = () => {
-      const available = monitorPreviewAvailableSize(monitorStage, sideBySide);
-      const nextSize = fitPreviewSize(available.width, available.height, project.output.width, project.output.height);
-      setPreviewSize((current) => current.width === nextSize.width && current.height === nextSize.height ? current : nextSize);
+      const next = fitMonitors(monitorStage, { width: project.output.width, height: project.output.height }, sideBySide, labelled);
+      setLayout((current) => current.stacked === next.stacked && current.size.width === next.size.width && current.size.height === next.size.height ? current : next);
     };
     const observer = new ResizeObserver(updatePreviewSize);
     observer.observe(monitorStage);
@@ -99,7 +114,7 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
       window.removeEventListener('resize', updatePreviewSize);
       stopWatchingDevicePixelRatio();
     };
-  }, [sideBySide, project.output.width, project.output.height]);
+  }, [sideBySide, labelled, project.output.width, project.output.height]);
 
   // Interaction is scoped to one selected browser source in one workspace.
   useEffect(() => { setBrowserInteract(false); }, [sources.selectedSourceId, project.activeSceneId, workspace.activeCollectionId, workspace.activeProfileId]);
@@ -170,7 +185,8 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   const model: MonitorModel = { view: resolvedView, previewSize, programSize, previewCompositionScale, editing, browserInteractionControl, interactionOverlay };
   return (
     <MonitorModelContext.Provider value={model}>
-      <div ref={monitorStageRef} className={`monitor-stage ${sideBySide ? 'studio' : ''} ${centered ? 'centered' : ''}`}>{children}</div>
+      {header}
+      <div ref={monitorStageRef} className={`monitor-stage ${sideBySide ? 'studio' : ''} ${stacked ? 'stacked' : ''} ${centered ? 'centered' : ''}`}>{children}</div>
     </MonitorModelContext.Provider>
   );
 }
@@ -179,13 +195,14 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
 function useCanvasMenu(scene: StreamScene) {
   const { features: { sources }, working, lockedReason } = useWorkbenchContext();
   const menu = usePointContextMenu();
+  const [underPointer, setUnderPointer] = useState<StreamSource[]>([]);
   return {
     menu: <PointContextMenu open={menu.open} position={menu.position} label="Source canvas" onClose={menu.close}
-      entries={menu.open ? buildCanvasMenuEntries(sources, movableSelection(scene.sources, sources.selectedSourceIds).length, working) : []} />,
+      entries={menu.open ? buildCanvasMenuEntries(sources, movableSelection(scene.sources, sources.selectedSourceIds).length, working, underPointer) : []} />,
     onContextMenu(event: MouseEvent<HTMLDivElement>) {
       event.preventDefault();
       if (lockedReason) return;
-      sources.handleStageContextMenu(event, scene);
+      setUnderPointer(sources.handleStageContextMenu(event, scene));
       menu.show(event);
     },
   };
@@ -212,22 +229,21 @@ function stagePointerHandlers(sources: ReturnType<typeof useWorkbenchContext>['f
 }
 
 /** The Preview monitor: the scene being edited, with selection frames, snap guides and browser interaction. */
-export function PreviewMonitor() {
+export function PreviewMonitor({ labelled = true }: { labelled?: boolean }) {
   const { features, runtime } = useWorkbenchContext();
   const monitor = useMonitorSources();
-  const { sources, multiview } = features;
+  const { sources } = features;
   const { activeScene, runtimeDraftProject, videoElements, imageElements, previewVideoElements } = runtime;
   const { previewSize, previewCompositionScale, editing, browserInteractionControl, interactionOverlay } = useMonitorModel();
   const canvasMenu = useCanvasMenu(activeScene);
   const runtimePreviewScene = runtimeDraftProject.scenes.find((scene) => scene.id === activeScene.id)!;
   return (
     <div className="stage-panel">
-      <div className="stage-label" style={{ width: previewSize.width }}>
+      {labelled && <div className="stage-label" style={{ width: previewSize.width }}>
         <div className="flex shrink-0 items-center gap-1"><StatusDot tone={MONITOR_TONES.preview} /><Label.sm tone="muted">PREVIEW</Label.sm></div>
         <Label.sm tone="secondary" className="ml-auto" data-stage-scene="">{activeScene.name}</Label.sm>
         {browserInteractionControl}
-        <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="sm" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
-      </div>
+      </div>}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas with direct keyboard manipulation */}
       <div className="stage-surface outline-none" role="application" tabIndex={0}
         data-shortcut-panel="stream-canvas" data-stream-preview={activeScene.id}
@@ -245,16 +261,16 @@ export function PreviewMonitor() {
 /**
  * The Program monitor. The Program canvas is not drawn here: the studio provider keeps it mounted and this monitor
  * only shows it, so mounting or unmounting a Program monitor never interrupts recording, streaming or NDI.
- * Shown alone (view `program`) it is also where the live scene is edited.
+ * Shown alone (view `program`) it is also where the live scene is edited, unless `editable` is false.
  */
-export function ProgramMonitor() {
+export function ProgramMonitor({ editable: allowed = true }: { editable?: boolean }) {
   const { features, runtime } = useWorkbenchContext();
   const monitor = useMonitorSources();
   const { sources } = features;
   const { liveScene } = runtime;
   const { view, programSize, editing, browserInteractionControl, interactionOverlay } = useMonitorModel();
   const canvasMenu = useCanvasMenu(liveScene);
-  const editable = view === 'program';
+  const editable = allowed && view === 'program';
   const runtimeProgramScene = monitor.runtimeProgramProject.scenes.find((scene) => scene.id === liveScene.id)!;
   return (
     <div className="stage-panel program-panel">
@@ -277,17 +293,48 @@ export function ProgramMonitor() {
   );
 }
 
+/** The scene being edited on its own, filling the space it is given. `toolbar` stands above it, before the control for a selected web page. */
+export function SceneEditorCanvas({ toolbar }: { toolbar: (browserInteractionControl: ReactNode) => ReactNode }) {
+  return (
+    <MonitorFrame view="preview" centered labelled={false} header={<MonitorModelContext.Consumer>{(model) => toolbar(model?.browserInteractionControl)}</MonitorModelContext.Consumer>}>
+      <PreviewMonitor labelled={false} />
+    </MonitorFrame>
+  );
+}
+
+/** Program as a picture to look at, as wide as its container. It borrows the canvas from the Program monitor for as long as it is shown. */
+export function ProgramPicture() {
+  const { runtime: { liveScene } } = useWorkbenchContext();
+  const { programHost, runtimeProgramProject: { output } } = useMonitorSources();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-1">
+        <StatusDot tone={MONITOR_TONES.program} /><Label.sm tone="muted">PROGRAM</Label.sm>
+        <Label.sm tone="secondary" className="ml-auto">{liveScene.name}</Label.sm>
+      </div>
+      <div role="img" aria-label={`Program monitor, ${liveScene.name}`} className="w-full overflow-clip bg-black" style={{ aspectRatio: `${output.width} / ${output.height}` }}>
+        <ProgramSlot host={programHost} />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Monitors with the transition, media and slide controls under them and the bottom-panel resize handle. `view`
  * defaults to Preview and Program in Studio Mode and Program alone otherwise; `preview` shows the Preview alone
  * and large (scene editing) without the Program controls.
  */
-export function MonitorStage({ view, centered, controls, resizeHandle = true }: {
+export function MonitorStage({ view, centered, controls, programEditable = true, resizeHandle = true }: {
   view?: MonitorView;
   /** Centre the monitors in the height left over. Defaults to the top. */
   centered?: boolean;
   /** Show the transition, media and slide controls under the monitors. Defaults to on for every view but `preview`. */
   controls?: boolean;
+  /**
+   * Whether Program, shown alone, is also where the live scene is edited. Off, Program is only watched, and the
+   * transition controls appear with Preview.
+   */
+  programEditable?: boolean;
   /** Draw the bottom-panel resize handle. A host with its own panel splitter turns it off. */
   resizeHandle?: boolean;
 }) {
@@ -301,10 +348,11 @@ export function MonitorStage({ view, centered, controls, resizeHandle = true }: 
     <section className="monitor-dock">
       <MonitorFrame view={resolvedView} centered={centered}>
         {resolvedView !== 'program' && <PreviewMonitor />}
-        {resolvedView !== 'preview' && <ProgramMonitor />}
+        {resolvedView !== 'preview' && <ProgramMonitor editable={programEditable} />}
       </MonitorFrame>
       {showControls && <ProgramControls
         studioMode={resolvedView !== 'program'}
+        showTransition={programEditable || resolvedView !== 'program'}
         transition={{
           type: scenes.transitionType, setType: scenes.setTransitionType, color: scenes.transitionColor, setColor: scenes.setTransitionColor,
           ms: scenes.transitionMs, setMs: scenes.setTransitionMs, canTransition: program.canTransition(project.activeSceneId),

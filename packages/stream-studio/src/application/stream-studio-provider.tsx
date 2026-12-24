@@ -153,20 +153,22 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       streaming.setStreamDialogOpen(false);
     },
   });
-  const { project, allSources, projectRef } = workspace;
+  const { project, committedProject, allSources, projectRef } = workspace;
+  const sceneEditing = workspace.sceneEdit !== null;
   const lock = useOperatorLock({ reason: lockedReason, setProjectValue: workspace.setProjectValue, setActionError });
   const { setProjectValue } = lock;
+  const runInternal = <T,>(run: () => T): T => workspace.runOutsideSceneEdit(() => lock.runInternal(run));
   const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
 
   const playlists = usePlaylists({ project, setProjectValue });
 
-  const program = useProgram({ project, workspaceKey });
+  const program = useProgram({ project: committedProject, workspaceKey });
   const {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
     draftOriginIds, programOriginIds, runtimeSources, mountedSources, referencedSourceIds,
     visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
     retainedSourceIds, slideshowPlaybackSources,
-  } = useRuntimeScopes(project, program);
+  } = useRuntimeScopes(project, program, sceneEditing);
   const runtimeSourcesRef = useRef(runtimeSources);
   runtimeSourcesRef.current = runtimeSources;
   useEffect(() => {
@@ -210,7 +212,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
     addToActiveScene: (source) => sources.addToActiveScene(source),
     // Capture keeps the project in step with the devices it holds, whoever controls the studio.
-    updateSource: (sourceId, update) => lock.runInternal(() => {
+    updateSource: (sourceId, update) => runInternal(() => {
       const originId = runtimeSourcesRef.current.find((source) => source.id === sourceId)?.originSourceId ?? sourceId;
       sources.updateSource(originId, (current) => {
         const updated = { ...update(current) } as typeof current & { originSourceId?: string };
@@ -233,7 +235,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   });
 
   const sources = useSources({
-    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, programProject: program.programProject, setProjectValue, setActionError, working, setWorking,
+    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, programProject: program.programProject, sceneEditing, setProjectValue, setActionError, working, setWorking,
     videoElements: editor.videoElements, imageElements: editor.imageElements, mediaElements: editor.mediaElements, programSourceIds,
     runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
     applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
@@ -254,7 +256,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   useEffect(() => () => resetSlidePlaybackStore(), []);
 
   const scenes = useScenes({
-    project, setProjectValue, setActionError, working, setWorking, selectSource: sources.selectSource,
+    project, sceneEditing, setProjectValue, setActionError, working, setWorking, selectSource: sources.selectSource,
     programSceneId: program.programSceneId, canTransition: program.canTransition, commitProgram: program.commitProgram, finishProgramTransition: program.finishOutgoingProgram,
     sceneRuntimePort: capture.createSceneRuntimePort(visibleDraftSourceIds),
   });
@@ -367,7 +369,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   } : null;
 
   const remoteSource: RemoteStudioSourceValue | null = workbenchContext && {
-    ...workbenchContext, features: ownFeatures, programCanvasRef, runInternal: lock.runInternal,
+    ...workbenchContext, features: ownFeatures, programCanvasRef, runInternal,
     ndiAvailable: Boolean(api.ndi), defaultNdiName: `${appName} Program`,
   };
 

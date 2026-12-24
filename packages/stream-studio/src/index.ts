@@ -1,7 +1,7 @@
 // Public entry of @lumacast/stream-studio: the renderer pieces an app composes. Import the stylesheet separately
 // as `@lumacast/stream-studio/styles.css`. Renderer only.
 export { AppStatusBar } from './application/app-status-bar';
-export { MonitorStage } from './application/monitor-stage';
+export { MonitorStage, ProgramPicture, SceneEditorCanvas } from './application/monitor-stage';
 export type { MonitorView } from './application/monitor-stage';
 export { subscribeToCanvasFrames } from './canvas/canvas-frames';
 export { PreviewOutputCanvas } from './application/preview-output-canvas';

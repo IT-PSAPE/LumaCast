@@ -1,116 +1,117 @@
-import { Combobox } from '@base-ui/react/combobox';
-import { useState, type ReactNode } from 'react';
-import { cn } from './cn';
-import { X } from './icons';
-import { OVERLAY_SURFACE_CLASSES, useOverlayContainer, useOverlayStackEntry } from './overlay';
+import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { cv } from './cv';
+import { useFieldContext } from './field';
+import { Tag, type TagSize } from './tag';
 
-export interface TagInputProps<T> {
-  /** What was picked, each shown as a tag that can be removed. */
-  value: readonly T[];
-  onValueChange: (value: readonly T[]) => void;
-  /** Everything there is to pick from. */
-  items: readonly T[];
-  itemKey: (item: T) => string;
-  /** The text on a tag. */
-  itemLabel: (item: T) => string;
-  matches: (item: T, query: string) => boolean;
-  isItemDisabled?: (item: T) => boolean;
-  /** A suggestion's row. Defaults to its label. */
-  renderItem?: (item: T) => ReactNode;
-  /** Shown when nothing matches what was typed. */
-  emptyText: string;
+// The box, focus ring and error ring are TextField's. The padding is 4px all round, the same as the
+// gap between tags; the input makes up the rest so its text starts where a TextField's does.
+const boxVariants = cv({
+  base: 'flex min-w-0 cursor-text flex-wrap items-center gap-1 rounded-control bg-tertiary p-1 text-primary transition-colors',
+  variants: {
+    size: { sm: 'min-h-control-sm', md: 'min-h-control-md', lg: 'min-h-control-lg' },
+    invalid: { true: 'ring-1 ring-error', false: 'focus-within:ring-1 focus-within:ring-focus-ring' },
+    disabled: { true: 'cursor-not-allowed opacity-50', false: 'hover:bg-brand-subtle' },
+  },
+  defaultVariants: { size: 'md', invalid: false, disabled: false },
+});
+
+const inputVariants = cv({
+  base: 'min-w-16 flex-1 bg-transparent text-label-sm text-primary placeholder:text-tertiary focus:outline-none disabled:cursor-not-allowed',
+  variants: { size: { sm: 'h-4 px-1', md: 'h-5 px-2', lg: 'h-6 px-1' } },
+  defaultVariants: { size: 'md' },
+});
+
+export interface TagInputProps {
+  value: readonly string[];
+  onValueChange: (value: string[]) => void;
+  size?: TagSize;
+  /** Shown while there are no tags. */
   placeholder?: string;
-  disabled?: boolean;
+  /** Longest single tag. */
   maxLength?: number;
+  /** Also ends a tag at a space, for values that never contain one (emails). */
+  splitOnSpace?: boolean;
+  disabled?: boolean;
   className?: string;
-  /** Accessible name of the text input. */
-  'aria-label': string;
+  /** Accessible name for a control outside a Field. */
+  'aria-label'?: string;
 }
 
-/** A text input that suggests while typing and turns each pick into a tag. The box grows as tags wrap. */
-export function TagInput<T>({
-  value, onValueChange, items, itemKey, itemLabel, matches, isItemDisabled, renderItem = itemLabel, emptyText, placeholder, disabled = false, maxLength,
-  className, 'aria-label': ariaLabel,
-}: TagInputProps<T>) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const { zIndex } = useOverlayStackEntry(open);
-  const container = useOverlayContainer();
-  const picked = new Set(value.map(itemKey));
-  const text = query.trim();
-  const suggestions = items.filter((item) => !picked.has(itemKey(item)) && (text === '' || matches(item, text)));
+/**
+ * A text field whose value is a list of tags. Enter, a comma, a pasted list or leaving the field adds
+ * what was typed; Backspace in the empty input takes the last tag away.
+ */
+export function TagInput({ value, onValueChange, size = 'md', placeholder, maxLength, splitOnSpace = false, disabled, className, 'aria-label': ariaLabel }: TagInputProps) {
+  const field = useFieldContext();
+  const generatedId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState('');
+  const isDisabled = Boolean(disabled ?? field?.disabled);
+
+  function add(text: string): void {
+    const next = [...value];
+    for (const part of text.split(splitOnSpace ? /[\s,;]+/ : /[,\r\n]+/)) {
+      const tag = part.trim().slice(0, maxLength);
+      if (tag && !next.some((existing) => existing.toLowerCase() === tag.toLowerCase())) next.push(tag);
+    }
+    setDraft('');
+    if (next.length !== value.length) onValueChange(next);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === ',' || (event.key === 'Enter' && draft.trim()) || (event.key === ' ' && splitOnSpace)) {
+      event.preventDefault();
+      add(draft);
+    } else if (event.key === 'Backspace' && draft === '' && value.length > 0) {
+      event.preventDefault();
+      onValueChange(value.slice(0, -1));
+    }
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLInputElement>): void {
+    const text = event.clipboardData.getData('text');
+    if (!(splitOnSpace ? /[\s,;]/ : /[,\r\n]/).test(text)) return;
+    event.preventDefault();
+    add(`${draft}${text}`);
+  }
 
   return (
-    <Combobox.Root<T, true>
-      multiple
-      items={suggestions}
-      filter={null}
-      value={[...value]}
-      onValueChange={(next, details) => {
-        // Escape is for closing what is open, not for throwing the tags away.
-        if (details.reason === 'escape-key') { details.allowPropagation(); return; }
-        onValueChange(next);
+    // The box is only a larger pointer target for the input, which keeps the keyboard and screen-reader role.
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- pointer convenience only
+    <div
+      className={boxVariants({ size, invalid: Boolean(field?.invalid), disabled: isDisabled, className })}
+      onMouseDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        input.current?.focus();
       }}
-      isItemEqualToValue={(item, other) => itemKey(item) === itemKey(other)}
-      itemToStringLabel={itemLabel}
-      inputValue={query}
-      onInputValueChange={setQuery}
-      open={open}
-      // Nothing to show until something is typed, unless the arrow keys ask for the list.
-      onOpenChange={setOpen}
-      openOnInputClick={false}
-      autoHighlight
-      disabled={disabled}
     >
-      <Combobox.InputGroup
-        className={cn(
-          'flex min-h-control-md min-w-0 flex-wrap items-center gap-1 rounded-control bg-tertiary px-2 py-1 text-label-sm text-primary transition-colors focus-within:ring-1 focus-within:ring-focus-ring',
-          disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-brand-subtle',
-          className,
-        )}
-      >
-        <Combobox.Chips className="contents">
-          {value.map((item) => (
-            <Combobox.Chip
-              key={itemKey(item)}
-              aria-label={itemLabel(item)}
-              className="flex h-5 min-w-0 max-w-full items-center gap-1 rounded-control bg-surface-pressed pr-1 pl-1.5 outline-none focus:ring-1 focus:ring-focus-ring"
-            >
-              <span className="truncate" title={itemLabel(item)}>{itemLabel(item)}</span>
-              <Combobox.ChipRemove aria-label={`Remove ${itemLabel(item)}`} className="flex shrink-0 cursor-pointer text-tertiary hover:text-primary">
-                <X aria-hidden="true" className="size-icon-sm" />
-              </Combobox.ChipRemove>
-            </Combobox.Chip>
-          ))}
-          <Combobox.Input
-            aria-label={ariaLabel}
-            placeholder={value.length === 0 ? placeholder : undefined}
-            maxLength={maxLength}
-            autoComplete="off"
-            spellCheck={false}
-            className="min-w-16 flex-1 bg-transparent px-1 text-primary placeholder:text-tertiary focus:outline-none disabled:cursor-not-allowed"
-          />
-        </Combobox.Chips>
-      </Combobox.InputGroup>
-      <Combobox.Portal container={container}>
-        <Combobox.Positioner align="start" sideOffset={4} positionMethod="fixed" className="pointer-events-none outline-none" style={{ zIndex }}>
-          <Combobox.Popup data-popover-content="true" className={cn(OVERLAY_SURFACE_CLASSES, 'w-60')}>
-            <Combobox.Empty className="px-2 py-1.5 text-body-sm text-tertiary empty:hidden">{emptyText}</Combobox.Empty>
-            <Combobox.List>
-              {(item: T) => (
-                <Combobox.Item
-                  key={itemKey(item)}
-                  value={item}
-                  disabled={isItemDisabled?.(item)}
-                  className="cursor-pointer rounded-control px-2 py-1.5 text-label-sm text-primary outline-none select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-surface-hover"
-                >
-                  {renderItem(item)}
-                </Combobox.Item>
-              )}
-            </Combobox.List>
-          </Combobox.Popup>
-        </Combobox.Positioner>
-      </Combobox.Portal>
-    </Combobox.Root>
+      {value.map((tag) => (
+        <Tag key={tag} size={size} disabled={isDisabled} removeLabel={`Remove ${tag}`} onRemove={() => {
+          onValueChange(value.filter((other) => other !== tag));
+          input.current?.focus();
+        }}>{tag}</Tag>
+      ))}
+      <input
+        ref={input}
+        id={field?.id ?? generatedId}
+        type="text"
+        value={draft}
+        disabled={isDisabled}
+        placeholder={value.length === 0 ? placeholder : undefined}
+        maxLength={maxLength}
+        autoComplete="off"
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
+        aria-invalid={field?.invalid || undefined}
+        aria-describedby={field?.describedBy}
+        className={inputVariants({ size })}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        onBlur={() => add(draft)}
+      />
+    </div>
   );
 }

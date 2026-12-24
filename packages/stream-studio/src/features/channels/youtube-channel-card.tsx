@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import { Button, Modal, Select, type MenuEntry } from '@lumacast/ui';
-import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, YouTubeBroadcast } from '@lumacast/stream-model';
+import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
 import { getStreamService } from '@lumacast/stream-model';
 import { formatElapsed } from '../../shared/format-elapsed';
 import { providerErrorMessage } from '../../shared/provider-error';
-import { CreateYouTubeStreamDialog } from '../../docks/youtube-dialogs';
 import { YouTubeStreamDetails } from '../../docks/youtube-stream-details';
 import { ChannelCard, type ChannelState } from './channel-card';
 import { CHANNEL_ICONS } from './channel-icons';
 import { ChannelRunActions } from './channel-run-actions';
-import { formatKbps, formatScheduleClock, formatScheduledFor, joinDetail } from './channel-format';
-import { defaultScheduledStartTime, useYouTubeChannel } from './use-youtube-channel';
+import { formatKbps, formatScheduleShort, formatScheduledFor, joinDetail } from './channel-format';
+import { useYouTubeChannel } from './use-youtube-channel';
+import { YouTubeStreamDialog } from './youtube-stream-dialog';
 
 const NEW_STREAM = '__new-stream__';
 const HEALTH_LABELS = { excellent: 'Excellent', warning: 'Warning', error: 'Error' } as const;
@@ -31,11 +31,6 @@ export interface YouTubeChannelCardProps {
   onOperationStart?: () => () => void;
   /** Without it the menu offers no Remove. */
   onRemove?: () => void;
-}
-
-function broadcastLabel(broadcast: YouTubeBroadcast): string {
-  const clock = formatScheduleClock(broadcast.scheduledStartTime);
-  return clock ? `${broadcast.title} · ${clock}` : broadcast.title;
 }
 
 /** The YouTube channel: pick a scheduled stream, start it, watch it. */
@@ -72,27 +67,37 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
     detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, formatKbps(status.bitrateKbps)]) };
   } else if (channel.broadcastsError && account) {
     detail = { tone: 'error', text: channel.broadcastsError };
-  } else if (notConnected && channel.broadcastsError) {
-    detail = { tone: 'error', text: channel.broadcastsError };
+  } else if (!account && (channel.settingsError || channel.broadcastsError)) {
+    detail = { tone: 'error', text: channel.settingsError || channel.broadcastsError };
   } else if (displayedBroadcast) {
     detail = { tone: 'default', text: formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
 
   const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : undefined;
   const menu: MenuEntry[] = [
+    { id: 'youtube.edit', label: 'Edit stream…', disabled: !account || !broadcastId || channel.hasStaleSelection, onSelect: channel.openEdit },
+    { id: 'youtube.copy', label: 'Copy link', disabled: !broadcastId, onSelect: () => void channel.copyLink() },
+    { id: 'youtube.new', label: 'New stream…', disabled: !account || selectionLocked, onSelect: channel.openCreate },
+    { separator: true },
     { id: 'youtube.refresh', label: 'Refresh streams', disabled: !account || channel.refreshBusy, onSelect: channel.refresh },
     { id: 'youtube.details', label: 'Stream details', disabled: !broadcastId && !manual, onSelect: () => setDetailsOpen(true) },
-    { id: 'youtube.new', label: 'New stream…', disabled: !account || selectionLocked, onSelect: channel.openCreate },
     { id: 'youtube.studio', label: 'Open YouTube Studio', onSelect: onOpenDashboard },
     { id: 'youtube.settings', label: 'Settings', onSelect: () => onOpenSettings('channels') },
     ...(onRemove ? [{ separator: true } as const, { id: 'youtube.remove', label: 'Remove', danger: true, disabled: running || outputActive, onSelect: onRemove }] : []),
   ];
 
+  const signIn = (state === 'disconnected' || channel.needsReconnect) && !running && !manual;
+  const nothingScheduled = Boolean(account) && !loading && !running && !broadcastId && options.length === 0 && !channel.broadcastsError;
+
   return (
     <ChannelCard.Root state={state} aria-label="YouTube">
       <ChannelCard.Header icon={CHANNEL_ICONS.youtube} name="YouTube" status={badge} menu={menu} />
-      {state === 'disconnected'
-        ? <ChannelCard.Target><Button fullWidth onClick={() => onOpenSettings('channels')}>Connect</Button></ChannelCard.Target>
+      {signIn || nothingScheduled
+        ? <div className="col-span-2">
+          {signIn
+            ? <Button fullWidth disabled={channel.accountBusy || selectionLocked} onClick={() => void channel.connectAccount()}>{channel.accountBusy ? 'Connecting…' : channel.needsReconnect ? 'Reconnect' : 'Connect'}</Button>
+            : <Button fullWidth disabled={selectionLocked} onClick={channel.openCreate}>New Stream…</Button>}
+        </div>
         : <>
           <ChannelCard.Target>
             <Select
@@ -107,7 +112,8 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
               }}
             >
               {manual ? <Select.Option value="manual">{settings.youtube.title || manualTitle}</Select.Option> : null}
-              {options.map((broadcast) => <Select.Option key={broadcast.id} value={broadcast.id} textValue={broadcast.title}>{broadcastLabel(broadcast)}</Select.Option>)}
+              {options.map((broadcast) => <Select.Option key={broadcast.id} value={broadcast.id} textValue={broadcast.title}>{joinDetail([broadcast.title, formatScheduleShort(broadcast.scheduledStartTime, now)])}</Select.Option>)}
+              {account && options.length > 0 ? <Select.Separator /> : null}
               {account ? <Select.Option value={NEW_STREAM}>New stream…</Select.Option> : null}
             </Select>
           </ChannelCard.Target>
@@ -117,15 +123,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
         </>}
       {detail && detail.text ? <ChannelCard.Detail tone={detail.tone}>{detail.text}</ChannelCard.Detail> : null}
 
-      <CreateYouTubeStreamDialog
-        open={channel.createOpen}
-        initialDraft={{ ...settings.youtube, broadcastId: '', scheduledStartTime: defaultScheduledStartTime(settings.youtube.scheduledStartTime) }}
-        busy={channel.createBusy}
-        selectionLocked={selectionLocked}
-        error={channel.createError}
-        onClose={channel.closeCreate}
-        onSubmit={(draft) => { void channel.createStream(draft); }}
-      />
+      <YouTubeStreamDialog api={api} channel={channel} settings={settings} onOpenDashboard={onOpenDashboard} />
       {detailsOpen ? (
         <Modal open onClose={() => setDetailsOpen(false)} size="sm">
           <Modal.Header><Modal.Title>Stream details</Modal.Title></Modal.Header>

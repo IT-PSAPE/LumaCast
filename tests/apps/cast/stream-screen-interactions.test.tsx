@@ -9,7 +9,7 @@ const actions = vi.hoisted(() => ({
     choosePlaylist: vi.fn(), addPlaylist: vi.fn(), reorderPlaylist: vi.fn(), renamePlaylist: vi.fn(),
     setPlaylistIcon: vi.fn(), duplicatePlaylist: vi.fn(), deletePlaylist: vi.fn(),
     reorderPlaylistScene: vi.fn(), addSceneToPlaylist: vi.fn(), removeSceneFromPlaylist: vi.fn(),
-    selectSource: vi.fn(), reuseSource: vi.fn(), renameLibrarySource: vi.fn(), deleteLibrarySource: vi.fn(), openSettings: vi.fn(), changeView: vi.fn(),
+    selectSource: vi.fn(), reuseSource: vi.fn(), renameLibrarySource: vi.fn(), deleteLibrarySource: vi.fn(), openSettings: vi.fn(),
 }));
 
 const fixture = vi.hoisted(() => ({
@@ -47,6 +47,8 @@ vi.mock('@lumacast/stream-studio', async () => {
     ChannelAddMenu: () => createElement('button', null, 'Add channel'),
     ChannelList: ({ onOpenSettings }: { onOpenSettings: (page: string) => void }) =>
       createElement('button', { onClick: () => onOpenSettings('channels') }, 'Channel settings'),
+    ProgramPicture: () => createElement('div', null, 'Program picture'),
+    SceneEditorCanvas: ({ toolbar }: { toolbar: (control: React.ReactNode) => React.ReactNode }) => createElement('section', null, toolbar(null)),
     ConnectedMixerDock: ({ chrome, onOpenSourceProperties }: {
       chrome: (parts: object) => React.ReactNode; onOpenSourceProperties: (id: string) => void;
     }) => chrome({ menuButton: createElement('button', null, 'Mixer menu'),
@@ -66,6 +68,7 @@ vi.mock('../../../apps/cast/renderer/components/layout/panel-split/split-panel',
   return { SplitPanel: { Panel, Segment: Panel } };
 });
 
+import { SceneEditorDialog } from '../../../apps/cast/renderer/screens/stream/scene-editor-dialog';
 import { CenterPanel } from '../../../apps/cast/renderer/screens/stream/center-panel';
 import { LibraryDrawer } from '../../../apps/cast/renderer/screens/stream/library-drawer';
 import { PlaylistsPanel } from '../../../apps/cast/renderer/screens/stream/playlists-panel';
@@ -98,7 +101,8 @@ function makeWorkbench() {
     runtime: { project: updatedProject, runtimeDraftProject: updatedProject, activeScene: scenes[1]!, liveScene: scenes[0]!,
       videoElements: new Map(), imageElements: new Map(), onThumbnailVisibilityChange: vi.fn() },
     features: {
-      workspace: { undoAvailable: false, redoAvailable: false, undoLabel: 'Undo', redoLabel: 'Redo', undoSceneEdit: vi.fn(), redoSceneEdit: vi.fn() },
+      workspace: { undoAvailable: false, redoAvailable: false, undoLabel: 'Undo', redoLabel: 'Redo', undoSceneEdit: vi.fn(), redoSceneEdit: vi.fn(),
+        sceneEdit: null as { sceneId: string; isNew: boolean; changed: boolean } | null, beginSceneEdit: vi.fn(() => true), beginNewScene: vi.fn(() => true), saveSceneEdit: vi.fn(), cancelSceneEdit: vi.fn() },
       scenes: { transition: null, chooseScene: actions.chooseScene, transitionScene: actions.transitionScene,
         addScene: actions.addScene, renameScene: actions.renameScene,
         duplicateActiveScene: actions.duplicateActiveScene, deleteScenes: actions.deleteScenes,
@@ -133,12 +137,6 @@ describe('Stream screen and library', () => {
     const screenView = render(<StreamScreen onOpenSettings={actions.openSettings} />);
     const monitor = screen.getByTestId('monitor');
     const press = (key: string, options: KeyboardEventInit) => fireEvent.keyDown(document.activeElement!, { key, ...options });
-    press('™', { altKey: true, code: 'Digit2' });
-    expect(monitor.dataset.view).toBe('preview');
-    press('1', { altKey: true, shiftKey: true });
-    expect(monitor.dataset.view).toBe('preview');
-    press('1', { altKey: true });
-    expect(monitor.dataset.view).toBe('studio');
     press('n', { ctrlKey: true });
     press('n', { metaKey: true, ctrlKey: true });
     press('n', { metaKey: true, shiftKey: true });
@@ -329,42 +327,80 @@ describe('Stream screen and library', () => {
 
   it('switches monitor views and exposes the scene drop overlay only during a drag', () => {
     fixture.drop.isDragActive = true;
-    const view = render(<CenterPanel view="live" onViewChange={actions.changeView} />);
+    const view = render(<CenterPanel />);
     expect(screen.getByTestId('monitor').dataset.view).toBe('studio');
     expect(screen.getByRole('status').textContent).toBe('Drop Preview scene');
-    fireEvent.click(screen.getByRole('button', { name: /studio mode/i }));
+    const toggle = screen.getByRole('button', { name: /studio mode/i });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(toggle);
     expect(actions.toggleStudioMode).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByText('Edit'));
-    expect(actions.changeView).toHaveBeenCalledWith('edit');
-    view.rerender(<CenterPanel view="edit" onViewChange={actions.changeView} />);
-    expect(screen.getByTestId('monitor').dataset.view).toBe('preview');
     fixture.workbench.runtime.project.studioMode = false;
     fixture.workbench.features.scenes.transition = {} as never;
-    fixture.drop.isDragActive = false;
-    view.rerender(<CenterPanel view="edit" onViewChange={actions.changeView} />);
+    view.rerender(<CenterPanel />);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('monitor').dataset.view).toBe('program');
     expect((screen.getByRole('button', { name: /studio mode/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('routes mixer source properties to Edit and channels to settings', () => {
-    const view = render(<RightPanel view="live" onViewChange={actions.changeView} onOpenSettings={actions.openSettings} />);
+  it('shows the sources of Preview in a tab that a selection opens, and channels lead to settings', () => {
+    const parts = { addMenu: <button>Add source</button>, body: 'Layers', properties: null };
+    const panel = (value: object) => <StreamSourcesProvider value={value as never}><RightPanel onOpenSettings={actions.openSettings} /></StreamSourcesProvider>;
+    const view = render(panel(parts));
+    expect(screen.queryByText('Layers')).toBeNull();
     fireEvent.click(screen.getByText('Open live source'));
     expect(actions.chooseScene).toHaveBeenCalledWith('live');
     expect(actions.selectSource).toHaveBeenCalledWith('source-live');
-    expect(actions.changeView).toHaveBeenCalledWith('edit');
+    expect(screen.getByText('Layers')).toBeTruthy();
+    expect(screen.getByText('Add source')).toBeTruthy();
+    expect(screen.getByText('Select a source')).toBeTruthy();
     fireEvent.click(screen.getByText('Channel'));
     expect(screen.getByText('Add channel')).toBeTruthy();
     fireEvent.click(screen.getByText('Channel settings'));
     expect(actions.openSettings).toHaveBeenCalledWith('channels');
-    view.rerender(<StreamSourcesProvider value={{ addMenu: null, body: null, properties: null } as never}>
-      <RightPanel view="edit" onViewChange={actions.changeView} onOpenSettings={actions.openSettings} />
-    </StreamSourcesProvider>);
-    expect(screen.getByText('Select a source')).toBeTruthy();
-    view.rerender(<StreamSourcesProvider value={{ addMenu: null, body: 'Layers', properties: 'Properties' } as never}>
-      <RightPanel view="edit" onViewChange={actions.changeView} onOpenSettings={actions.openSettings} />
-    </StreamSourcesProvider>);
+    fixture.workbench.features.sources.selectedSourceId = 'source-live';
+    view.rerender(panel({ ...parts, properties: 'Properties' }));
     expect(screen.getByText('Properties')).toBeTruthy();
+    fixture.workbench.runtime.project.studioMode = false;
+    view.rerender(panel({ ...parts }));
+    expect(screen.queryByRole('tab', { name: 'Sources' })).toBeNull();
+    expect(screen.getByText('Mixer menu')).toBeTruthy();
+  });
+
+  it('edits scenes in their own dialog with Studio mode off', async () => {
+    const { runtime, features: { workspace } } = fixture.workbench;
+    runtime.project.studioMode = false;
+    render(<ScenesPanel />);
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Preview scene' }), { clientX: 10, clientY: 20 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    expect(workspace.beginSceneEdit).toHaveBeenCalledWith('preview');
+    fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
+    expect(workspace.beginNewScene).toHaveBeenCalledOnce();
+    expect(actions.addScene).not.toHaveBeenCalled();
+  });
+
+  it('asks before it discards a changed scene, and updates Program only from the button', async () => {
+    const { runtime, features: { workspace } } = fixture.workbench;
+    const editor = () => <StreamSourcesProvider value={{ body: 'Layers', properties: null } as never}><SceneEditorDialog /></StreamSourcesProvider>;
+    const view = render(editor());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    workspace.sceneEdit = { sceneId: 'preview', isNew: false, changed: false };
+    view.rerender(editor());
+    expect(screen.getByText('Preview scene, 1 source')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Program picture')).toBeNull();
+    workspace.sceneEdit = { sceneId: 'live', isNew: false, changed: true };
+    runtime.activeScene = runtime.liveScene;
+    view.rerender(editor());
+    expect(screen.getByText('Program picture')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(fixture.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Discard changes?' })));
+    expect(workspace.cancelSceneEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Update Program' }));
+    expect(workspace.saveSceneEdit).toHaveBeenCalledOnce();
+    fixture.confirm.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(workspace.cancelSceneEdit).toHaveBeenCalledOnce());
   });
 
   it('previews and transitions scenes, identifies off-playlist output, and accepts scene drops once', () => {
@@ -398,7 +434,7 @@ describe('Stream screen and library', () => {
   });
 
   it('filters the library and keeps tab-specific view choices and add controls', () => {
-    render(<StreamSourcesProvider value={{ addMenu: <button>Add source</button> } as never}><LibraryDrawer view="live" /></StreamSourcesProvider>);
+    render(<StreamSourcesProvider value={{ addMenu: <button>Add source</button> } as never}><LibraryDrawer /></StreamSourcesProvider>);
     fireEvent.change(screen.getByPlaceholderText('Search scenes…'), { target: { value: 'missing' } });
     expect(screen.getByText('No results')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
@@ -503,17 +539,17 @@ describe('Stream screen and library', () => {
 
   it('restores valid library choices and resets invalid stored choices', () => {
     localStorage.setItem('lumacast.stream.library-tab', 'source');
-    render(<StreamSourcesProvider value={{ addMenu: <button>Add source</button> } as never}><LibraryDrawer view="edit" /></StreamSourcesProvider>);
+    render(<StreamSourcesProvider value={{ addMenu: <button>Add source</button> } as never}><LibraryDrawer /></StreamSourcesProvider>);
     expect(screen.getByPlaceholderText('Search sources…')).toBeTruthy();
-    expect(screen.queryByText('Add source')).toBeNull();
+    expect(screen.getByText('Add source')).toBeTruthy();
     cleanup();
     localStorage.setItem('lumacast.stream.library-tab', 'invalid');
-    render(<StreamSourcesProvider value={{ addMenu: null } as never}><LibraryDrawer view="live" /></StreamSourcesProvider>);
+    render(<StreamSourcesProvider value={{ addMenu: null } as never}><LibraryDrawer /></StreamSourcesProvider>);
     expect(screen.getByPlaceholderText('Search scenes…')).toBeTruthy();
   });
 
   it('changes library view per tab and keeps the other tab in grid view', async () => {
-    render(<StreamSourcesProvider value={{ addMenu: null } as never}><LibraryDrawer view="live" /></StreamSourcesProvider>);
+    render(<StreamSourcesProvider value={{ addMenu: null } as never}><LibraryDrawer /></StreamSourcesProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'View options' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'List' }));
     expect(screen.getByText('Preview scene')).toBeTruthy();
@@ -616,16 +652,22 @@ describe('Stream screen and library', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   }, 30000);
 
-  it('keeps Program unchanged when editing mixer sources outside Studio mode', () => {
-    fixture.workbench.runtime.project.studioMode = false;
-    render(<RightPanel view="live" onViewChange={actions.changeView} onOpenSettings={actions.openSettings} />);
+  it('opens mixer source settings in the scene editor with Studio mode off, and adds nothing to Program', () => {
+    const { runtime, features: { workspace } } = fixture.workbench;
+    runtime.project.studioMode = false;
+    const sources = { addMenu: <button>Add to Program</button> } as never;
+    render(<StreamSourcesProvider value={sources}><RightPanel onOpenSettings={actions.openSettings} /><LibraryDrawer /></StreamSourcesProvider>);
     fireEvent.click(screen.getByText('Open missing source'));
     expect(actions.selectSource).not.toHaveBeenCalled();
-    expect(actions.changeView).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Open live source'));
+    expect(workspace.beginSceneEdit).toHaveBeenCalledWith('live');
     expect(actions.chooseScene).not.toHaveBeenCalled();
-    expect(actions.selectSource).toHaveBeenCalledWith('source-live');
-    expect(actions.changeView).toHaveBeenCalledWith('edit');
+    expect(actions.selectSource).toHaveBeenLastCalledWith('source-live');
+    fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Blue' }));
+    expect(actions.reuseSource).not.toHaveBeenCalled();
+    expect(screen.queryByText('Add to Program')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add source' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('ignores unrelated drags and shows an empty playlist and unlisted on-air scene', () => {

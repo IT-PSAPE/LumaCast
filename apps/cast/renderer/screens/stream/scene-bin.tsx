@@ -8,6 +8,7 @@ import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
 import { ThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
 import { writeSceneDragData } from './scene-drag';
+import { useSceneEditing } from './use-scene-editing';
 import { useSceneStatuses } from './scene-status';
 import { StreamSceneThumbnail } from './stream-thumbnails';
 import { useStreamRowShortcuts } from './stream-shortcuts';
@@ -19,6 +20,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
   const inPlaylist = playlists.activePlaylist.sceneIds.includes(scene.id);
   const selected = scene.id === runtime.project.activeSceneId;
   const statuses = useSceneStatuses()(scene.id);
+  const { editScene } = useSceneEditing();
   const [renaming, setRenaming] = useState(false);
   const rename = () => setRenaming(true);
   const duplicate = () => void scenes.duplicateActiveScene(scene.id);
@@ -40,6 +42,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
     </Body.sm>
   );
   const entries: MenuEntry[] = [
+    ...(runtime.project.studioMode ? [] : [{ id: 'scene-bin.edit', label: 'Edit', onSelect: () => editScene(scene.id) }]),
     { id: 'scene-bin.preview', label: 'Preview', onSelect: () => scenes.chooseScene(scene.id) },
     { id: 'scene-bin.transition', label: 'Transition', disabled: !program.canTransition(scene.id), onSelect: () => scenes.transitionScene(scene.id) },
     { separator: true },

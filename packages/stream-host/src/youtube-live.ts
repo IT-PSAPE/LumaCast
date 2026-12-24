@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { youtubeStreamProfile, youtubeStreamSettings, type StreamOutputSettings, type YouTubeAccount, type YouTubeBroadcast, type YouTubeBroadcastDraft, type YouTubeLiveDetails, type YouTubeLiveNotice } from '@lumacast/stream-model';
+import { youtubeStreamProfile, youtubeStreamSettings, type StreamOutputSettings, type YouTubeAccount, type YouTubeBroadcast, type YouTubeLiveDetails, type YouTubeLiveNotice, type YouTubeStreamDetails, type YouTubeStreamDraft, type YouTubeStreamOptions, type YouTubeStreamPart } from '@lumacast/stream-model';
 import type { StreamOutput } from './stream-output';
 import { EncryptedAuthFile, base64Url, createPkce, completeBrowserSignIn, type OAuthTokens } from './oauth-support';
 import type { SignInBrand } from './sign-in-page';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
+import { createBroadcastBody, hasStarted, readPrivacy, readStreamDraft, updateBroadcastBody, updateVideoBody, type YouTubeBroadcastResource, type YouTubeVideoDetailsResource } from './youtube-stream-setup';
+import type { YouTubeThumbnailStore } from './youtube-thumbnails';
 
 const YOUTUBE_API = 'https://www.googleapis.com/youtube/v3';
+const YOUTUBE_THUMBNAIL_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 const GOOGLE_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = 'https://oauth2.googleapis.com/token';
 const GOOGLE_REVOKE = 'https://oauth2.googleapis.com/revoke';
@@ -14,6 +17,10 @@ const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const START_TIMEOUT_MS = 30_000;
 const COMPLETION_TIMEOUT_MS = 8_000;
+const SETUP_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+const BROADCAST_ID = /^[A-Za-z0-9_-]{6,128}$/;
+const BROADCAST_PARTS = 'id,snippet,status,contentDetails';
 
 interface StoredYouTubeAuth {
   tokens: OAuthTokens;
@@ -22,21 +29,6 @@ interface StoredYouTubeAuth {
 
 interface YouTubeApiErrorBody {
   error?: { message?: string; errors?: Array<{ reason?: string }> };
-}
-
-interface YouTubeBroadcastResource {
-  id?: string;
-  snippet?: {
-    title?: string;
-    description?: string;
-    scheduledStartTime?: string;
-    thumbnails?: { default?: { url?: string }; medium?: { url?: string }; high?: { url?: string } };
-  };
-  status?: { lifeCycleStatus?: string; privacyStatus?: string };
-  contentDetails?: {
-    boundStreamId?: string;
-    monitorStream?: { enableMonitorStream?: boolean };
-  };
 }
 
 interface YouTubeStreamResource {
@@ -173,27 +165,8 @@ function broadcastSummary(resource: YouTubeBroadcastResource): YouTubeBroadcast 
     description: resource.snippet?.description ?? '',
     scheduledStartTime: resource.snippet?.scheduledStartTime ?? '',
     status: resource.status?.lifeCycleStatus ?? 'created',
-    privacy: resource.status?.privacyStatus === 'public' || resource.status?.privacyStatus === 'private' ? resource.status.privacyStatus : 'unlisted',
+    privacy: readPrivacy(resource.status?.privacyStatus),
     thumbnailUrl: thumbnails?.high?.url ?? thumbnails?.medium?.url ?? thumbnails?.default?.url ?? '',
-  };
-}
-
-function createBroadcastBody(draft: YouTubeBroadcastDraft): Record<string, unknown> {
-  const title = draft.title.trim();
-  const description = draft.description.trim();
-  const start = Date.parse(draft.scheduledStartTime);
-  if (!title || title.length > 100) throw new Error('Enter a stream title between 1 and 100 characters.');
-  if (description.length > 5000) throw new Error('The stream description is too long.');
-  if (!Number.isFinite(start) || start < Date.now() - 60_000) throw new Error('Choose a valid stream start time in the future.');
-  if (draft.privacy !== 'public' && draft.privacy !== 'unlisted' && draft.privacy !== 'private') throw new Error('Choose a valid stream privacy setting.');
-  return {
-    snippet: { title, description, scheduledStartTime: new Date(start).toISOString() },
-    status: { privacyStatus: draft.privacy },
-    contentDetails: {
-      enableAutoStart: false,
-      enableAutoStop: true,
-      monitorStream: { enableMonitorStream: false },
-    },
   };
 }
 
@@ -262,6 +235,7 @@ export class YouTubeLiveService {
     private readonly fetcher: typeof fetch = fetch,
     private readonly secureStorage: SecureStorage = electronSecureStorage,
     private readonly options: SignInBrand & { clientSecret?: string; tokenEndpoint?: string } = {},
+    private readonly thumbnails?: YouTubeThumbnailStore,
   ) {
     this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'youtube-auth.json'), secureStorage, (value) => Boolean(value.account?.channelId), 'YouTube');
   }
@@ -352,7 +326,7 @@ export class YouTubeLiveService {
   }
 
   async getLiveDetails(broadcastIdValue: unknown): Promise<YouTubeLiveDetails> {
-    if (typeof broadcastIdValue !== 'string' || !/^[A-Za-z0-9_-]{6,128}$/.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
+    if (typeof broadcastIdValue !== 'string' || !BROADCAST_ID.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
     const generation = this.authGeneration;
     const broadcastId = broadcastIdValue;
     const broadcastParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,contentDetails' });
@@ -385,16 +359,144 @@ export class YouTubeLiveService {
     };
   }
 
-  async createBroadcast(draft: YouTubeBroadcastDraft): Promise<YouTubeBroadcast> {
+  /** The categories for the channel's country, and its playlists. */
+  async getStreamOptions(): Promise<YouTubeStreamOptions> {
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    const channels = await this.apiRequest<{ items?: Array<{ snippet?: { country?: string } }> }>('channels?part=snippet&mine=true', { signal });
+    const region = channels.items?.[0]?.snippet?.country ?? new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).region ?? 'US';
+    const [categories, playlists] = await Promise.all([
+      this.apiRequest<{ items?: Array<{ id?: string; snippet?: { title?: string; assignable?: boolean } }> }>(
+        `videoCategories?${new URLSearchParams({ part: 'snippet', regionCode: region })}`, { signal }),
+      this.listPlaylists(signal),
+    ]);
+    return {
+      categories: (categories.items ?? []).flatMap(({ id, snippet }) => id && snippet?.title && snippet.assignable ? [{ id, title: snippet.title }] : []),
+      playlists,
+    };
+  }
+
+  private async listPlaylists(signal: AbortSignal): Promise<YouTubeStreamOptions['playlists']> {
+    const playlists: YouTubeStreamOptions['playlists'] = [];
+    let pageToken = '';
+    // Ten pages is 500 playlists, more than a list to pick from can use.
+    for (let page = 0; page < 10; page += 1) {
+      const params = new URLSearchParams({ part: 'snippet', mine: 'true', maxResults: '50', ...(pageToken ? { pageToken } : {}) });
+      const result = await this.apiRequest<{ items?: Array<{ id?: string; snippet?: { title?: string } }>; nextPageToken?: string }>(`playlists?${params}`, { signal });
+      playlists.push(...(result.items ?? []).flatMap(({ id, snippet }) => id && snippet?.title ? [{ id, title: snippet.title }] : []));
+      pageToken = result.nextPageToken ?? '';
+      if (!pageToken) break;
+    }
+    return playlists;
+  }
+
+  async createBroadcast(draft: YouTubeStreamDraft): Promise<YouTubeBroadcast> {
     const body = createBroadcastBody(draft);
-    const result = await this.apiRequest<{ id?: string; snippet?: YouTubeBroadcastResource['snippet']; status?: YouTubeBroadcastResource['status'] }> (
-      'liveBroadcasts?part=id,snippet,status,contentDetails', { method: 'POST', body: JSON.stringify(body) },
-    );
-    return broadcastSummary(result);
+    return broadcastSummary(await this.apiRequest<YouTubeBroadcastResource>(
+      `liveBroadcasts?part=${BROADCAST_PARTS}`, { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(SETUP_TIMEOUT_MS) },
+    ));
+  }
+
+  /** Each part stands alone, so one refusal does not stop the others. Every part can be applied again safely. */
+  async applyStreamParts(broadcastIdValue: unknown, draft: YouTubeStreamDraft, parts: readonly YouTubeStreamPart[], previousPlaylistId = ''): Promise<YouTubeStreamPart[]> {
+    const broadcastId = this.requireBroadcastId(broadcastIdValue);
+    const failed: YouTubeStreamPart[] = [];
+    for (const part of parts) {
+      try {
+        if (part === 'details') await this.applyVideoDetails(broadcastId, draft);
+        else if (part === 'thumbnail') await this.uploadThumbnail(broadcastId, draft.thumbnailId);
+        else await this.moveToPlaylist(broadcastId, draft.playlistId, previousPlaylistId);
+      } catch (error) {
+        console.warn(`YouTube did not set the stream's ${part}.`, error instanceof Error ? error.message : '');
+        failed.push(part);
+      }
+    }
+    return failed;
+  }
+
+  async getStream(broadcastIdValue: unknown, playlistId: string): Promise<YouTubeStreamDetails> {
+    const broadcastId = this.requireBroadcastId(broadcastIdValue);
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    const [broadcast, video, playlistItem] = await Promise.all([
+      this.readBroadcast(broadcastId, signal),
+      this.readVideoDetails(broadcastId, signal),
+      // A playlist deleted since is no reason to refuse the edit.
+      playlistId ? this.findPlaylistItem(playlistId, broadcastId, signal).catch(() => null) : null,
+    ]);
+    return {
+      draft: readStreamDraft(broadcast, video, playlistItem ? playlistId : ''),
+      started: hasStarted(broadcast),
+      thumbnailUrl: broadcastSummary(broadcast).thumbnailUrl,
+    };
+  }
+
+  async updateBroadcast(broadcastIdValue: unknown, draft: YouTubeStreamDraft): Promise<YouTubeBroadcast> {
+    const broadcastId = this.requireBroadcastId(broadcastIdValue);
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    // YouTube is asked again rather than trusting what the dialog opened with: the stream may have gone live since.
+    const body = updateBroadcastBody(await this.readBroadcast(broadcastId, signal), draft);
+    return broadcastSummary(await this.apiRequest<YouTubeBroadcastResource>(
+      `liveBroadcasts?part=${BROADCAST_PARTS}`, { method: 'PUT', body: JSON.stringify(body), signal },
+    ));
+  }
+
+  private requireBroadcastId(value: unknown): string {
+    if (typeof value !== 'string' || !BROADCAST_ID.test(value)) throw new Error('Select a valid YouTube stream.');
+    return value;
+  }
+
+  private async readBroadcast(broadcastId: string, signal: AbortSignal): Promise<YouTubeBroadcastResource> {
+    const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(`liveBroadcasts?${new URLSearchParams({ id: broadcastId, part: BROADCAST_PARTS })}`, { signal });
+    const broadcast = result.items?.[0];
+    if (!broadcast) throw new Error('The selected YouTube stream could not be found. Refresh the stream list.');
+    return broadcast;
+  }
+
+  private async readVideoDetails(broadcastId: string, signal: AbortSignal): Promise<YouTubeVideoDetailsResource | undefined> {
+    const params = new URLSearchParams({ id: broadcastId, part: 'id,snippet,status,paidProductPlacementDetails' });
+    return (await this.apiRequest<{ items?: YouTubeVideoDetailsResource[] }>(`videos?${params}`, { signal })).items?.[0];
+  }
+
+  private async applyVideoDetails(broadcastId: string, draft: YouTubeStreamDraft): Promise<void> {
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    const current = await this.readVideoDetails(broadcastId, signal);
+    if (!current) throw new Error('YouTube has not created the video yet.');
+    const body = updateVideoBody(current, draft);
+    if (body) await this.apiRequest('videos?part=snippet,status,paidProductPlacementDetails', { method: 'PUT', body: JSON.stringify(body), signal });
+  }
+
+  private async uploadThumbnail(broadcastId: string, thumbnailId: string): Promise<void> {
+    const thumbnail = await this.thumbnails?.get(thumbnailId);
+    if (!thumbnail) throw new Error('The thumbnail is no longer available.');
+    await this.apiRequest(`${YOUTUBE_THUMBNAIL_UPLOAD}?${new URLSearchParams({ videoId: broadcastId, uploadType: 'media' })}`, {
+      method: 'POST',
+      headers: { 'content-type': thumbnail.mimeType },
+      body: new Uint8Array(thumbnail.bytes),
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+    // The upload worked; losing next week's copy is not a failure of this stream.
+    await this.thumbnails?.remember(thumbnail).catch(() => undefined);
+  }
+
+  private async findPlaylistItem(playlistId: string, broadcastId: string, signal: AbortSignal): Promise<string | null> {
+    const params = new URLSearchParams({ part: 'id', playlistId, videoId: broadcastId });
+    return (await this.apiRequest<{ items?: Array<{ id?: string }> }>(`playlistItems?${params}`, { signal })).items?.[0]?.id ?? null;
+  }
+
+  private async moveToPlaylist(broadcastId: string, playlistId: string, previousPlaylistId: string): Promise<void> {
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    if (playlistId && !(await this.findPlaylistItem(playlistId, broadcastId, signal))) {
+      await this.apiRequest('playlistItems?part=snippet', {
+        method: 'POST', signal,
+        body: JSON.stringify({ snippet: { playlistId, resourceId: { kind: 'youtube#video', videoId: broadcastId } } }),
+      });
+    }
+    if (!previousPlaylistId || previousPlaylistId === playlistId) return;
+    const previous = await this.findPlaylistItem(previousPlaylistId, broadcastId, signal);
+    if (previous) await this.apiRequest(`playlistItems?${new URLSearchParams({ id: previous })}`, { method: 'DELETE', signal });
   }
 
   async startBroadcast(broadcastIdValue: unknown, settings: StreamOutputSettings): Promise<string> {
-    if (typeof broadcastIdValue !== 'string' || !/^[A-Za-z0-9_-]{6,128}$/.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
+    if (typeof broadcastIdValue !== 'string' || !BROADCAST_ID.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
     if (this.pendingStarts.size || [...this.broadcastsByOutput.keys()].some((id) => !this.failedStops.has(id) || this.stoppingByOutput.has(id))) {
       throw new Error('A YouTube stream is already active or still stopping.');
     }
@@ -438,7 +540,7 @@ export class YouTubeLiveService {
       const destination = this.ingestDestination(stream);
       const outputId = this.output.start(destination, this.youtubeSettings(settings), 'youtube', 'external');
       this.broadcastsByOutput.set(outputId, broadcastId);
-      this.monitorTransition(outputId, broadcastId, streamId, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails?.monitorStream?.enableMonitorStream !== false);
+      this.monitorTransition(outputId, broadcastId, streamId, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails);
       return outputId;
     }
 
@@ -452,7 +554,7 @@ export class YouTubeLiveService {
     const destination = this.ingestDestination(stream);
     const outputId = this.output.start(destination, this.youtubeSettings(settings, stream.cdn?.frameRate), 'youtube', 'external');
     this.broadcastsByOutput.set(outputId, broadcastId);
-    this.monitorTransition(outputId, broadcastId, streamId, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails?.monitorStream?.enableMonitorStream !== false);
+    this.monitorTransition(outputId, broadcastId, streamId, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails);
     return outputId;
   }
 
@@ -577,7 +679,7 @@ export class YouTubeLiveService {
     const send = (accessToken: string) => {
       signal?.throwIfAborted();
       this.assertAuthGeneration(generation);
-      return this.fetcher(url, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${accessToken}`, ...(init.body ? { 'content-type': 'application/json' } : {}) } });
+      return this.fetcher(url, { ...init, headers: { ...(init.body ? { 'content-type': 'application/json' } : {}), ...(init.headers ?? {}), authorization: `Bearer ${accessToken}` } });
     };
     let response = await send(firstTokens.accessToken);
     signal?.throwIfAborted();
@@ -595,6 +697,7 @@ export class YouTubeLiveService {
   }
 
   private async readJson<T>(response: Response): Promise<T> {
+    if (response.status === 204) return undefined as T;
     try { return await response.json() as T; }
     catch { throw new Error(`The YouTube service returned an invalid response (${response.status}).`); }
   }
@@ -685,7 +788,10 @@ export class YouTubeLiveService {
     }
   }
 
-  private monitorTransition(outputId: string, broadcastId: string, streamId: string, scheduledStartTime: string, monitorStreamEnabled: boolean): void {
+  private monitorTransition(outputId: string, broadcastId: string, streamId: string, scheduledStartTime: string, contentDetails: YouTubeBroadcastResource['contentDetails']): void {
+    const monitorStreamEnabled = contentDetails?.monitorStream?.enableMonitorStream !== false;
+    // YouTube starts this stream itself once video arrives. Starting it here as well would race that.
+    const startsItself = contentDetails?.enableAutoStart === true;
     const controller = new AbortController();
     this.transitionMonitors.set(outputId, controller);
     void (async () => {
@@ -699,7 +805,7 @@ export class YouTubeLiveService {
           await wait(1500, controller.signal);
         }
         if (attempts >= 120) throw new Error('YouTube did not detect an incoming video stream. Check the encoder connection and try again.');
-        while (!controller.signal.aborted && scheduledStartTime) {
+        while (!controller.signal.aborted && scheduledStartTime && !startsItself) {
           const scheduledAt = Date.parse(scheduledStartTime);
           if (!Number.isFinite(scheduledAt) || scheduledAt <= Date.now()) break;
           await wait(Math.min(10_000, scheduledAt - Date.now()), controller.signal);
@@ -719,7 +825,7 @@ export class YouTubeLiveService {
         let state = await readState();
         if (controller.signal.aborted) return;
         if (state === 'complete' || state === 'revoked') throw new Error('YouTube ended or revoked this stream before it went live.');
-        if (state !== 'live' && state !== 'liveStarting') {
+        if (!startsItself && state !== 'live' && state !== 'liveStarting') {
           if (monitorStreamEnabled && state !== 'testing' && state !== 'testStarting') {
             await transition('testing');
             if (controller.signal.aborted) return;

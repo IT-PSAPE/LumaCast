@@ -169,7 +169,7 @@ export function ChannelAddMenu() {
   return (
     <DropdownMenu
       disabled={available.length === 0}
-      trigger={<Button.Icon variant="ghost" size="md" label="Add channel" disabled={available.length === 0}><Plus /></Button.Icon>}
+      trigger={<Button.Icon label="Add channel" disabled={available.length === 0}><Plus /></Button.Icon>}
       entries={entries}
       align="end"
     />

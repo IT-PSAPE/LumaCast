@@ -21,6 +21,8 @@ export interface UseSourcesParams {
   activeScene: StreamScene | null;
   liveScene: StreamScene | null;
   programProject: StreamProject | null;
+  /** The active scene is being edited away from Program, with Studio Mode off. */
+  sceneEditing?: boolean;
   /** Runtime IDs visible in the committed Program snapshot. */
   programSourceIds?: ReadonlySet<string>;
   setProjectValue: (update: (current: StreamProject) => StreamProject, options?: SceneHistoryOptions) => void;
@@ -119,7 +121,8 @@ export interface UseSourcesResult extends SourceShortcutActions {
   handleStagePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStagePointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleStageDoubleClick: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
-  handleStageContextMenu: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => void;
+  /** Returns the sources under the pointer, front to back. */
+  handleStageContextMenu: (event: ReactMouseEvent<HTMLDivElement>, scene: StreamScene) => StreamSource[];
 
   /** Resets selection, dialogs and the clipboard — called when the active scene collection changes. */
   resetForWorkspaceChange: () => void;

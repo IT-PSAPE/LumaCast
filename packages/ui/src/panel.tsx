@@ -1,4 +1,5 @@
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from 'react';
+import { IconButtonSizeContext, type ButtonSize } from './button';
 import { cn } from './cn';
 import { cv } from './cv';
 import { Label } from './text';
@@ -30,20 +31,21 @@ const headerStyles = cv({
   },
   compoundVariants: [
     { density: 'compact', height: 'fixed', class: 'h-8' },
-    { density: 'comfortable', height: 'fixed', class: 'h-10' },
+    { density: 'comfortable', height: 'fixed', class: 'h-toolbar-sm' },
     { density: 'compact', height: 'auto', class: 'min-h-8' },
-    { density: 'comfortable', height: 'auto', class: 'min-h-10' },
+    { density: 'comfortable', height: 'auto', class: 'min-h-toolbar-sm' },
   ],
   defaultVariants: { density: 'comfortable', height: 'fixed', divided: true },
 });
 
 const subheaderStyles = cv({
-  base: 'flex shrink-0 items-center justify-between gap-2 px-3',
+  base: 'flex shrink-0 items-center justify-between gap-2 pe-2',
   variants: {
-    density: { compact: 'h-7', comfortable: 'h-9' },
+    density: { compact: 'h-7', comfortable: 'h-toolbar-sm' },
+    leadingTabs: { true: '', false: 'ps-2' },
     divided: { true: 'border-b border-secondary', false: '' },
   },
-  defaultVariants: { density: 'comfortable', divided: true },
+  defaultVariants: { density: 'comfortable', divided: true, leadingTabs: false },
 });
 
 const footerStyles = cv({
@@ -88,10 +90,14 @@ export interface PanelHeaderContentProps extends HTMLAttributes<HTMLHeadingEleme
 
 export interface PanelHeaderActionsProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
+  /** Small by default. Use `md` beside a small text field to match its 24px height. */
+  iconSize?: ButtonSize;
 }
 
 export interface PanelSubheaderProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
+  /** The first tab supplies its own leading inset. */
+  leadingTabs?: boolean;
   /** Bottom border. Default true. */
   divided?: boolean;
 }
@@ -142,18 +148,18 @@ function HeaderContent({ children, className, ...rest }: PanelHeaderContentProps
   );
 }
 
-function HeaderActions({ children, className, ...rest }: PanelHeaderActionsProps) {
+function HeaderActions({ children, iconSize = 'sm', className, ...rest }: PanelHeaderActionsProps) {
   return (
     <div {...rest} className={cn('ml-auto flex shrink-0 items-center gap-1', className)}>
-      {children}
+      <IconButtonSizeContext.Provider value={iconSize}>{children}</IconButtonSizeContext.Provider>
     </div>
   );
 }
 
-function Subheader({ children, divided, className, ...rest }: PanelSubheaderProps) {
+function Subheader({ children, divided, leadingTabs, className, ...rest }: PanelSubheaderProps) {
   const density = useContext(DensityContext);
   return (
-    <div {...rest} className={cn(subheaderStyles({ density, divided }), className)}>
+    <div {...rest} className={cn(subheaderStyles({ density, divided, leadingTabs }), className)}>
       {children}
     </div>
   );

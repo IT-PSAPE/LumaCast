@@ -1,7 +1,7 @@
 import { SlidersHorizontal, SquaresFour } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { SlideTimingModal } from './slide-timing-modal';
-import { Button, DropdownMenu, Slider, List } from '@lumacast/ui';
+import { Button, DropdownMenu, Panel, Slider, List } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useDeckBrowser } from './deck-browser-context';
@@ -33,19 +33,19 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
   }
 
   return (
-    <header className="flex h-toolbar-sm shrink-0 items-center gap-2 border-b border-secondary bg-surface-floating px-2">
+    <Panel.Header className="bg-surface-floating px-2">
         {/* Left: content info */}
         {showPlaylistTabs
           ? <PlaylistTabItem items={items} />
           : <span className="min-w-0 truncate text-body-sm" title={currentItem?.title}>{currentItem?.title}</span>}
 
         {/* Right: toolbar controls */}
-        <div className="ml-auto flex items-center gap-1.5">
+        <Panel.HeaderActions>
           {/* Ordered by reach frequency: slide actions, size, then view. */}
           <DropdownMenu
             align="end"
             className="min-w-64"
-            trigger={<Button.Icon label="View options" variant="default" size="lg"><SlidersHorizontal className="size-icon-md" /></Button.Icon>}
+            trigger={<Button.Icon label="View options"><SlidersHorizontal /></Button.Icon>}
           >
             <DropdownMenu.Item label="Add slide" disabled={!currentItem} onSelect={handleAddSlide} />
             {currentItemRef?.type === 'lyric' && currentItem ? (
@@ -77,8 +77,8 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
             <DropdownMenu.Item label="Grid" icon={<SquaresFour className="size-icon-md" />} onSelect={() => setSlideBrowserMode('grid')} />
             <DropdownMenu.Item label="List" icon={<List className="size-icon-md" />} onSelect={() => setSlideBrowserMode('list')} />
           </DropdownMenu>
-        </div>
+        </Panel.HeaderActions>
       <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />
-    </header>
+    </Panel.Header>
   );
 }

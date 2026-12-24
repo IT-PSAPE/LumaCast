@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { SessionPerson, SessionRole, SessionState } from '@lumacast/protocol';
-import { Button, TagInput } from '@lumacast/ui';
+import { Button, TagPicker } from '@lumacast/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import { SessionAccess } from './session-access';
 import { startSession } from './session-account';
@@ -46,7 +46,7 @@ export function SessionInviteForm({ session, invited, onInvitedChange, action: {
 
   return (
     <div role="group" aria-label="Invite" className="flex flex-col gap-3 p-3">
-      <TagInput<SessionPerson>
+      <TagPicker<SessionPerson>
         aria-label="Invite by name or ID"
         placeholder="Invite by name or ID"
         value={invited}

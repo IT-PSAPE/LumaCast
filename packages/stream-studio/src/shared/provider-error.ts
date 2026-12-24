@@ -39,6 +39,8 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
       'Zoom could not verify this account for meeting access. Reconnect Zoom or ask your administrator to check account permissions.',
       'Zoom could not access the account or meeting. Reconnect Zoom; if the issue continues, ask your administrator to check the app permissions.',
       'This Zoom account is not eligible to stream live. Check its account plan and meeting permissions.',
+      'This Zoom account is not allowed to schedule meetings. Ask the person who manages it.',
+      'Zoom request timed out. Check your internet connection and try again.',
       'Connect a Zoom account before starting output.',
       'Select a valid scheduled Zoom meeting, then try again.',
       'Enter a meeting topic between 1 and 200 characters.',

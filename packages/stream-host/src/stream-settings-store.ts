@@ -6,6 +6,7 @@ import {
   STREAM_SERVICES, getStreamService, type StreamServiceId, isStreamKeyDestination, MAX_CUSTOM_STREAM_SERVER_LENGTH,
   updateStreamServiceSettings,
 } from '@lumacast/stream-model';
+import { decodeRemembered, decodeYouTubeStreamDraft, decodeZoomMeetingSetup } from './ipc-validation';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 interface PersistedStreamServiceSettings {
@@ -66,6 +67,7 @@ function decodeStreamServiceSettings(value: unknown, keys: Record<string, string
       privacy: normalizePrivacy(youtubeRaw.privacy),
       broadcastId: clampString(youtubeRaw.broadcastId, 128),
       scheduledStartTime: clampString(youtubeRaw.scheduledStartTime, 64),
+      lastStream: decodeRemembered(youtubeRaw.lastStream, decodeYouTubeStreamDraft),
     },
     zoom: {
       selectedMeetingId: clampString(zoomRaw.selectedMeetingId, 32),
@@ -73,6 +75,7 @@ function decodeStreamServiceSettings(value: unknown, keys: Record<string, string
       startTime: clampString(zoomRaw.startTime, 64),
       durationMinutes: typeof zoomRaw.durationMinutes === 'number' && Number.isInteger(zoomRaw.durationMinutes)
         ? Math.max(1, Math.min(1440, zoomRaw.durationMinutes)) : 60,
+      lastMeeting: decodeRemembered(zoomRaw.lastMeeting, decodeZoomMeetingSetup),
     },
   };
   return updateStreamServiceSettings(settings, {});
@@ -138,7 +141,7 @@ export class StreamSettingsStore {
     let hasStoredCredentials = false;
     try {
       const bytes = await readFile(this.filePath);
-      if (bytes.length > 64 * 1024) throw new CorruptSettingsError('too large');
+      if (bytes.length > 256 * 1024) throw new CorruptSettingsError('too large');
       let parsed: unknown;
       try { parsed = JSON.parse(bytes.toString('utf8')); } catch { throw new CorruptSettingsError('not valid JSON'); }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new CorruptSettingsError('not an object');

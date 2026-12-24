@@ -8,7 +8,7 @@ import { AudioMeter, EmptyState, Label, ListRow, Modal, PointContextMenu, Panel,
 import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
-import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
+import { AddSourceButton, AddSourceDialog, SourceActionsMenu } from './sources-dock-menus';
 import { DOCK_BODY_VIEWPORT } from './dock-header';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
@@ -396,7 +396,8 @@ export function SourcesDock({
 
   const isEmpty = sources.length === 0;
 
-  const addMenu = <AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />;
+  const addMenu = <AddSourceButton onOpen={() => setSourceMenuOpen(true)} triggerRef={sourceMenuTriggerRef} />;
+  const addDialog = <AddSourceDialog open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />;
   const actionsMenu = <SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
     onProperties={showSourceProperties} onFilters={showSourceFilters} />;
   const body = (
@@ -442,7 +443,7 @@ export function SourcesDock({
       actionsMenu,
       body,
       properties: selectedSource ? <SourceProperties source={selectedSource} {...properties} /> : null,
-      overlays: contextMenuNode,
+      overlays: <>{contextMenuNode}{addDialog}</>,
     })}</>;
   }
 
@@ -457,6 +458,7 @@ export function SourcesDock({
       </Panel.Header>
       <Panel.Body>{body}</Panel.Body>
       {contextMenuNode}
+      {addDialog}
       {propertiesOpen && selectedSource && <Modal
         open
         className="source-properties-modal"

@@ -1,4 +1,5 @@
 import type { MenuEntry } from '@lumacast/ui';
+import type { StreamSource } from '@lumacast/stream-model';
 import type { SourceAlignment, SourceDistribution, SourceOrder } from '../source/source-arrange';
 import type { WorkbenchDockFeatures } from './workbench-context';
 
@@ -10,10 +11,18 @@ const ALIGNMENTS: ReadonlyArray<[SourceAlignment, string]> = [
 ];
 const DISTRIBUTIONS: ReadonlyArray<[SourceDistribution, string]> = [['horizontal', 'Horizontally'], ['vertical', 'Vertically']];
 
-/** The right-click menu of the source canvas. Same entries and order as the Show canvas. */
-export function buildCanvasMenuEntries(sources: WorkbenchDockFeatures['sources'], movableCount: number, working: boolean): MenuEntry[] {
+/**
+ * The right-click menu of the source canvas: every source under the pointer, front to back, then the same entries and
+ * order as the Show canvas.
+ */
+export function buildCanvasMenuEntries(
+  sources: WorkbenchDockFeatures['sources'], movableCount: number, working: boolean, underPointer: readonly StreamSource[] = [],
+): MenuEntry[] {
   const nothingSelected = sources.selectedSourceIds.length === 0;
   return [
+    { id: 'select', label: 'Select', disabled: underPointer.length === 0,
+      children: underPointer.map((source) => ({ id: `select.${source.id}`, label: source.name, checked: sources.selectedSourceIds.includes(source.id), onSelect: () => sources.selectSource(source.id) })) },
+    { separator: true },
     ...ORDERS.map(([order, label]) => ({ id: `order.${order}`, label, disabled: nothingSelected, onSelect: () => sources.orderSelectedSources(order) })),
     { separator: true },
     { id: 'copy', label: 'Copy', disabled: nothingSelected, onSelect: () => sources.copySelectedSource() },

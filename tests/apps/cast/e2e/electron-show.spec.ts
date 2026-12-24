@@ -29,6 +29,71 @@ async function withCast(directory: string, run: (page: Page, instance: ElectronA
   }
 }
 
+test('Show aligns panel headers and keeps bin actions level with their search fields', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-panel-layout-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      const rect = (locator: Locator) => locator.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      });
+      const header = (name: string) => rect(page.locator('header').filter({ has: button(name) }));
+      const toolbar = await header('View options');
+      expect(toolbar.height).toBe(36);
+      expect(await header('New playlist')).toMatchObject({ y: toolbar.y, height: toolbar.height });
+      expect((await header('New separator')).height).toBe(toolbar.height);
+      for (const name of ['New playlist', 'New separator', 'View options']) {
+        expect(await rect(button(name))).toMatchObject({ width: 20, height: 20 });
+      }
+
+      const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+      const left = await tab('Overlays').evaluate((el) =>
+        el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+      const tile = page.getByRole('region', { name: 'Overlays' }).locator('[data-shortcut-id]').first();
+      expect((await rect(tile)).x).toBeCloseTo(left);
+      const fill = await button('New playlist').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(fill).not.toBe('rgba(0, 0, 0, 0)');
+      const checkActions = async (search: Locator, ...buttons: Locator[]) => {
+        const field = await rect(search.locator('..'));
+        for (const control of buttons) {
+          expect(await rect(control)).toMatchObject({ y: field.y, width: field.height, height: field.height });
+          await expect(control).toHaveCSS('background-color', fill);
+        }
+        return field;
+      };
+      const drawer = page.locator('[data-ui-region="resource-drawer"]');
+      await checkActions(drawer.getByRole('textbox'), drawer.getByRole('button', { name: 'More actions' }));
+      for (const [name, asset] of [['Overlays', 'overlay'], ['Stage', 'stage'], ['Automations', 'automation'], ['Timers', 'timer']]) {
+        await tab(name).click();
+        const search = page.getByPlaceholder(`Search ${asset}s…`, { exact: true });
+        const add = button(`Add ${asset}`);
+        const more = add.locator('..').getByRole('button', { name: /^More/ });
+        const field = await checkActions(search, add, more);
+        expect(field.x).toBeCloseTo(left);
+      }
+
+      // At minimum width the tab strip scrolls while search and More stay put.
+      await instance.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win.isMaximized()) win.unmaximize();
+        win.setSize(win.getMinimumSize()[0], win.getSize()[1]);
+      });
+      await page.reload();
+      await expect(tab('Deck')).toBeInViewport({ ratio: 0.99 });
+      await tab('Deck').focus();
+      await page.keyboard.press('End');
+      await expect(tab('Audio')).toHaveAttribute('aria-selected', 'true');
+      await expect(tab('Audio')).toBeInViewport({ ratio: 0.99 });
+      await expect(drawer.getByRole('button', { name: 'More actions' })).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press('Home');
+      await expect(tab('Deck')).toBeInViewport({ ratio: 0.99 });
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('Audience paints the active slide and clears it without waiting for a media stream', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-display-'));
   try {
@@ -811,7 +876,7 @@ test('focus stays on tiles and controls without outlining the surrounding worksp
       await checkPanel('steps');
       await page.keyboard.press('ControlOrMeta+2');
       await checkPanel('stream-library');
-      await page.locator('[data-stream-preview]').press('Alt+2');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       await checkPanel('stream-sources');
       await page.getByRole('button', { name: 'Add source', exact: true }).click();
       await page.getByRole('button', { name: 'Color Source', exact: true }).click();
@@ -872,7 +937,7 @@ test('renaming keeps the title, tile and surrounding rows in place', async () =>
 
       await checkRename(panel('playlist'), 'Sunday Service', 'Name');
       await page.keyboard.press('ControlOrMeta+2');
-      await page.locator('[data-stream-preview]').press('Alt+2');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       const scenes = panel('stream-scenes');
       await checkRename(scenes, 'Scene 1', 'Rename scene Scene 1');
       const library = panel('stream-library');
@@ -919,9 +984,9 @@ test('page keys, focused Stream commands and Space cancellation stay local in El
       await page.keyboard.press('ControlOrMeta+2');
       const preview = page.locator('[data-stream-preview]');
       await expect(preview).toBeVisible();
-      await preview.press('Alt+2');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       await expect(page.locator('[data-shortcut-panel="stream-sources"]')).toBeVisible();
-      await preview.press('Alt+1');
+      await page.getByRole('tab', { name: 'Mixer', exact: true }).click();
       await expect(page.locator('[data-shortcut-panel="stream-mixer"]')).toBeVisible();
       const scenes = page.locator('[data-shortcut-panel="stream-scenes"]');
       await scenes.getByRole('button', { name: /Scene 1/ }).first().click({ button: 'right' });
@@ -1047,7 +1112,7 @@ test('editor page keys and canvas history operate on the visible draft', async (
   }
 });
 
-test('a Stream source is selected, moved and typed into on Preview, and on Program with Studio mode off', async () => {
+test('a Stream source is selected, moved and typed into on Preview, and in the scene editor with Studio mode off', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-canvas-'));
   try {
     await withCast(directory, async (page) => {
@@ -1055,12 +1120,12 @@ test('a Stream source is selected, moved and typed into on Preview, and on Progr
       await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
       const preview = page.locator('[data-stream-preview]');
       await expect(preview).toBeVisible();
-      await preview.press('Alt+2');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
       await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
       const selection = page.locator('[data-selection-box]');
       const editOn = async (canvas: Locator, text: string) => {
-        await canvas.press('Escape');
+        if (await selection.count()) await canvas.press('Escape');
         await expect(selection).toHaveCount(0);
         // A new text source covers the top of the canvas.
         const box = (await canvas.boundingBox())!;
@@ -1090,10 +1155,37 @@ test('a Stream source is selected, moved and typed into on Preview, and on Progr
       await preview.press('ControlOrMeta+z');
       await preview.press('ControlOrMeta+z');
       await expect.poll(async () => Math.abs((await selection.boundingBox())!.y - before)).toBeLessThan(1);
-      await preview.press('Alt+1');
       await page.getByRole('button', { name: 'Studio mode', exact: true }).click();
       await expect(preview).toHaveCount(0);
-      await editOn(page.locator('[data-shortcut-panel="stream-canvas"]'), 'On Program');
+      await expect(page.getByRole('tab', { name: 'Sources', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Transition', exact: true })).toHaveCount(0);
+      // Program is only watched.
+      const program = (await page.locator('.program-slot').boundingBox())!;
+      await page.mouse.click(program.x + program.width / 2, program.y + program.height * 0.2);
+      await expect(selection).toHaveCount(0);
+      const scene = page.locator('[data-shortcut-panel="stream-scenes"]').getByRole('button', { name: /^Scene 1/ }).first();
+      await scene.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: 'Edit scene' });
+      const save = editor.getByRole('button', { name: 'Update Program', exact: true });
+      await expect(save).toBeDisabled();
+      const canvas = editor.locator('[data-shortcut-panel="stream-canvas"]');
+      const start = (await canvas.boundingBox())!;
+      await page.mouse.click(start.x + start.width / 2, start.y + start.height * 0.2);
+      const top = (await selection.boundingBox())!.y;
+      await canvas.press('Shift+ArrowDown');
+      await expect.poll(async () => (await selection.boundingBox())!.y).toBeGreaterThan(top);
+      await editOn(canvas, 'Edited');
+      // Escape first lets go of the source; with a change, closing asks.
+      await expect(selection).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(selection).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      const discard = page.getByRole('alertdialog', { name: 'Discard changes?' });
+      await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(editor).toBeVisible();
+      await save.click();
+      await expect(editor).toHaveCount(0);
     });
   } finally {
     await rm(directory, { force: true, recursive: true });

@@ -56,6 +56,11 @@ function SelectGroup({ label, children }: { label: string; children: ReactNode }
   );
 }
 
+/** A rule between options, for example above an action such as "New…". */
+function SelectSeparator() {
+  return <BaseSelect.Separator className="-mx-1 my-1 h-px bg-surface-hover" />;
+}
+
 /** The Content region: composed in the trigger before the selected value. */
 function SelectContent({ children }: { children: ReactNode }) {
   return <>{children}</>;
@@ -93,7 +98,7 @@ function warnUnrecognisedChild(child: ReactNode) {
   const name = isValidElement(child) && typeof child.type !== 'string'
     ? (child.type as { displayName?: string; name?: string }).displayName ?? (child.type as { name?: string }).name ?? 'a component'
     : isValidElement(child) ? `<${String(child.type)}>` : `a ${typeof child}`;
-  console.error(`[ui] Select ignores ${name}: only Select.Option, Select.Group and Fragments of them are read as options. Wrapper components are not expanded.`);
+  console.error(`[ui] Select ignores ${name}: only Select.Option, Select.Group, Select.Separator and Fragments of them are read as options. Wrapper components are not expanded.`);
 }
 
 // Reads the declared options off the element tree (without rendering) so the
@@ -105,7 +110,7 @@ function collectOptions(children: ReactNode, out: Array<OptionEntry & { option: 
       out.push({ value: option.props.value, label: option.props.selectedLabel ?? option.props.children, option });
     } else if (isElementOf(child, SelectGroup) || (isValidElement(child) && child.type === Fragment)) {
       collectOptions((child as ReactElement<{ children?: ReactNode }>).props.children, out);
-    } else {
+    } else if (!isElementOf(child, SelectSeparator)) {
       warnUnrecognisedChild(child);
     }
   }
@@ -185,7 +190,7 @@ function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, c
           className={cn(triggerVariants({ size, invalid: Boolean(field?.invalid) }), 'w-full', className)}
         >
           {content}
-          <BaseSelect.Value className="flex-1 truncate text-left">{display}</BaseSelect.Value>
+          <BaseSelect.Value className={cn('flex-1 truncate text-left', !selected && 'text-tertiary')}>{display}</BaseSelect.Value>
           <BaseSelect.Icon className="shrink-0 text-tertiary">
             <CaretDown className="size-icon-sm" aria-hidden="true" />
           </BaseSelect.Icon>
@@ -203,4 +208,4 @@ function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, c
   return <CSPProvider disableStyleElements>{control}</CSPProvider>;
 }
 
-export const Select = Object.assign(SelectRoot, { Option: SelectOption, Group: SelectGroup, Content: SelectContent });
+export const Select = Object.assign(SelectRoot, { Option: SelectOption, Group: SelectGroup, Separator: SelectSeparator, Content: SelectContent });

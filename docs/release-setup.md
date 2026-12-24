@@ -139,7 +139,10 @@ Configure these repository variables before releasing Cast.
   token service, without a path, credentials, query or fragment. Cast CI
   checks this value on all three platforms before downloading build inputs.
 - `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
-  Windows and macOS builds.
+  Windows and macOS builds. Its Marketplace app needs the scopes
+  `meeting:read:list_meetings`, `meeting:read:meeting`,
+  `meeting:write:meeting`, `meeting:update:meeting`, `user:read:user` and
+  `user:read:zak`. Add a scope there before releasing a build that asks for it.
 
 For GitHub assets, use the API URL
 `https://api.github.com/repos/OWNER/REPO/releases/assets/ID`. The workflow

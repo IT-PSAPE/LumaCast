@@ -224,7 +224,7 @@ const BlockBody = memo(function BlockBody({
                         align="end"
                         entries={entries}
                         onOpenChange={handleMenuOpenChange}
-                        trigger={<Button.Icon variant="ghost" size="md" label={`More for slide ${index + 1}`}><DotsThree /></Button.Icon>}
+                        trigger={<Button.Icon size="md" label={`More for slide ${index + 1}`}><DotsThree /></Button.Icon>}
                     />
                 ) : null}
             </div>

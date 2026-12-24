@@ -3,10 +3,10 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Banner, EmptyState, Panel, ScrollArea, Button, DropdownMenu, Label, ArrowsClockwise, DotsThree } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
 import { getStreamService } from '@lumacast/stream-model';
-import { defaultScheduledStartTime, useYouTubeChannel } from '../features/channels';
+import { useYouTubeChannel, YouTubeStreamDialog } from '../features/channels';
 import { providerErrorMessage } from '../shared/provider-error';
 import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
-import { YouTubeSettingsDialog, CreateYouTubeStreamDialog } from './youtube-dialogs';
+import { YouTubeSettingsDialog } from './youtube-dialogs';
 import { YouTubeStreamDetails } from './youtube-stream-details';
 import { YouTubeStreamRow } from './youtube-stream-row';
 import youtubeIcon from '../assets/youtube/youtube-icon.svg';
@@ -83,7 +83,7 @@ export function YouTubeDock({
   });
   const {
     account, accountLoading, accountBusy, scheduledBroadcasts, broadcastsLoading, broadcastsError, settingsError,
-    createError, createBusy, createOpen, youtubeSettings, details, detailsResult, detailsLoading, detailsError,
+    youtubeSettings, details, detailsResult, detailsLoading, detailsError,
     displayedBroadcast, hasManagedSelection, hasStaleSelection, canUseManualOutput, selectionLocked, refreshBusy,
   } = channel;
 
@@ -172,8 +172,8 @@ export function YouTubeDock({
           <Label.md tone="primary">YouTube Live</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          {account && <Button.Icon variant="ghost" size="md" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
+          {account && <Button.Icon variant="ghost" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
+          <DropdownMenu trigger={<Button.Icon label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 
@@ -192,15 +192,7 @@ export function YouTubeDock({
         onDisconnect={() => { void channel.disconnectAccount(); }}
         onClose={() => setSettingsOpen(false)}
       />
-      <CreateYouTubeStreamDialog
-        open={createOpen}
-        initialDraft={{ ...settings.youtube, broadcastId: '', scheduledStartTime: defaultScheduledStartTime(settings.youtube.scheduledStartTime) }}
-        busy={createBusy}
-        selectionLocked={selectionLocked}
-        error={createError}
-        onClose={channel.closeCreate}
-        onSubmit={(draft) => { void channel.createStream(draft); }}
-      />
+      <YouTubeStreamDialog api={api} channel={channel} settings={settings} onOpenDashboard={onOpenDashboard} />
       {resizer}
     </Panel>
   );

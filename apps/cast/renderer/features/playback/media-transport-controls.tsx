@@ -117,7 +117,7 @@ export function MediaTransport({
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       data-ui-region={`${noun}-transport`}
-      className="mt-2 flex flex-col gap-1.5 rounded-container bg-secondary p-2"
+      className="flex flex-col gap-1.5 px-1 pt-2 pb-1"
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex shrink-0 items-center gap-1">
@@ -131,7 +131,7 @@ export function MediaTransport({
             <Stop />
           </Button.Icon>
         </div>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2 text-body-sm">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 text-label-sm">
           <span className={cn('min-w-0 truncate', hasMedia ? 'text-primary' : 'text-tertiary')} title={name ?? undefined}>
             {name ?? `No ${noun}`}
           </span>
@@ -160,7 +160,7 @@ export function MediaTransport({
       </div>
       {track}
       {compact ? (
-        <div className="-mt-1 flex justify-between text-caption tabular-nums text-tertiary">
+        <div className="-mt-1 flex justify-between text-label-sm tabular-nums text-tertiary">
           <span>{position}</span>
           <span>{length}</span>
         </div>

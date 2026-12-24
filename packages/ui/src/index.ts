@@ -52,7 +52,9 @@ export {
 export { DropdownMenu, type DropdownMenuItemProps, type DropdownMenuSubmenuProps, type DropdownMenuRowProps, type DropdownMenuProps, type DropdownMenuRenderProps, type DropdownMenuContent } from './dropdown-menu';
 export { Field, useFieldContext, type FieldProps, type FieldLabelPlacement, type FieldLabelProps, type FieldHintProps, type FieldErrorProps, type FieldContextValue } from './field';
 export { TextField, type TextFieldProps } from './text-field';
+export { Tag, type TagProps, type TagSize } from './tag';
 export { TagInput, type TagInputProps } from './tag-input';
+export { TagPicker, type TagPickerProps } from './tag-picker';
 export { Textarea, type TextareaProps } from './textarea';
 export { NumberField, type NumberFieldProps, type NumberFieldRawProps } from './number-field';
 export { Slider, type SliderProps } from './slider';

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { createContext, useContext, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
 import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from './cn';
 import { cv } from './cv';
@@ -6,6 +6,9 @@ import { Spinner } from './spinner';
 
 export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
+
+// Panel actions can set a default through menu and tooltip triggers. Explicit sizes still win.
+export const IconButtonSizeContext = createContext<ButtonSize | undefined>(undefined);
 
 // One variant matrix drives both `Button` and `Button.Icon`. The
 // `kind` axis ('text' | 'icon') selects the geometry; variant colours, pressed
@@ -91,7 +94,7 @@ interface ButtonSharedProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>
   loading?: boolean;
   /** Toggle state. Sets `aria-pressed` and the pressed styling. */
   pressed?: boolean;
-  /** Default `lg`. */
+  /** Default `lg`. Icon buttons inherit the panel action size when present. */
   size?: ButtonSize;
   variant?: ButtonVariant;
 }
@@ -153,7 +156,8 @@ function Root(props: ButtonRootProps) {
 }
 
 function Icon(props: IconButtonProps) {
-  return renderButton('icon', props);
+  const inheritedSize = useContext(IconButtonSizeContext);
+  return renderButton('icon', { ...props, size: props.size ?? inheritedSize });
 }
 
 export const Button = Object.assign(Root, {

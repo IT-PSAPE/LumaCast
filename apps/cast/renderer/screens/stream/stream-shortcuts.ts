@@ -4,22 +4,23 @@ import { useWorkbenchContext } from '@lumacast/stream-studio';
 import { OverlayStackContext } from '@lumacast/ui';
 import { useLatest } from '../../hooks/use-latest';
 import { useStreamWorkspaceMenu } from './use-stream-workspace-menu';
-import type { StreamView } from './center-panel';
+import { useSceneEditing } from './use-scene-editing';
 
 function interactionActive() {
   return document.querySelector('[data-sortable-dragging], [data-source-dragging], [data-popup-open], [role="menu"]:not([hidden]), [role="dialog"]:not([hidden])') !== null;
 }
 
 /** Mounted only while the embedded Stream screen is visible. */
-export function useStreamPageShortcuts(setView: (view: StreamView) => void) {
+export function useStreamPageShortcuts() {
   const { features: { scenes, playlists, program }, platform, runtime, working } = useWorkbenchContext();
+  const editing = useSceneEditing();
   const overlays = useContext(OverlayStackContext);
   const [newPlaylistId, setNewPlaylistId] = useState<string | null>(null);
-  const current = useLatest({ scenes, playlists, program, runtime, working, setView, overlays });
+  const current = useLatest({ scenes, playlists, program, runtime, working, editing, overlays });
 
   const createScene = useCallback(() => {
-    const { scenes, working, overlays } = current.current;
-    if (!working && !scenes.transition && !overlays?.stack.length && !interactionActive()) scenes.addScene();
+    const { scenes, working, editing, overlays } = current.current;
+    if (!working && !scenes.transition && !overlays?.stack.length && !interactionActive()) editing.createScene();
   }, [current]);
   const createPlaylist = useCallback(() => {
     const { scenes, playlists, working, overlays } = current.current;
@@ -35,15 +36,6 @@ export function useStreamPageShortcuts(setView: (view: StreamView) => void) {
       const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
       if (!(target instanceof HTMLElement) || target !== document.activeElement || target.isContentEditable
         || target.closest('input, textarea, select, [contenteditable="true"], [data-shortcuts-scope="ignore"], .browser-interaction-region')) return;
-      if (event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-        // Option on macOS can produce a symbol instead of the number.
-        const digit = event.code === 'Digit1' ? '1' : event.code === 'Digit2' ? '2' : event.key;
-        if ((digit === '1' || digit === '2') && !interactionActive()) {
-          event.preventDefault();
-          current.current.setView(digit === '1' ? 'live' : 'edit');
-        }
-        return;
-      }
       if (event.altKey || !hasPrimaryModifier(event, host)) return;
       const command = fileCommandForEvent(event, host, 'stream');
       const key = event.key.toLowerCase();

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { Field } from './field';
 
-/** A labelled row of a property panel. Labels share one column, so every control in the panel starts at the same place. */
+/** A labelled control of a property panel. The label sits over the control, which takes the panel's full width. */
 export function InspectorField({ label, disabled, children }: { label: string; disabled?: boolean; children: ReactNode }) {
   return (
-    <Field labelPlacement="inline" size="sm" disabled={disabled} className="min-h-control-md flex-nowrap [&>:nth-child(2)]:min-w-0 [&>:nth-child(2)]:flex-1">
-      <Field.Label className="w-20">{label}</Field.Label>
+    <Field size="xs" disabled={disabled} className="gap-0.5">
+      <Field.Label>{label}</Field.Label>
       {children}
     </Field>
   );

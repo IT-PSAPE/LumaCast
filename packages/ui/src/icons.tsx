@@ -1,7 +1,7 @@
 import { forwardRef, type ReactNode } from 'react';
 import {
   ArrowClockwise as ArrowClockwiseGlyph, ArrowCounterClockwise as ArrowCounterClockwiseGlyph, ArrowDown as ArrowDownGlyph,
-  ArrowLeft as ArrowLeftGlyph, ArrowRight as ArrowRightGlyph, ArrowUp as ArrowUpGlyph, ArrowUUpLeft as ArrowUUpLeftGlyph,
+  ArrowLeft as ArrowLeftGlyph, ArrowRight as ArrowRightGlyph, ArrowUp as ArrowUpGlyph, ArrowUUpLeft as ArrowUUpLeftGlyph, ArrowUUpRight as ArrowUUpRightGlyph,
   ArrowsClockwise as ArrowsClockwiseGlyph, ArrowsDownUp as ArrowsDownUpGlyph, ArrowsHorizontal as ArrowsHorizontalGlyph, ArrowsOut as ArrowsOutGlyph,
   ArrowsOutCardinal as ArrowsOutCardinalGlyph, ArrowsVertical as ArrowsVerticalGlyph, CaretDown as CaretDownGlyph,
   CaretLeft as CaretLeftGlyph, CaretRight as CaretRightGlyph, CaretUp as CaretUpGlyph, Check as CheckGlyph,
@@ -41,6 +41,7 @@ export const ArrowLeft = /* @__PURE__ */ strokeIcon(ArrowLeftGlyph);
 export const ArrowRight = /* @__PURE__ */ strokeIcon(ArrowRightGlyph);
 export const ArrowUp = /* @__PURE__ */ strokeIcon(ArrowUpGlyph);
 export const ArrowUUpLeft = /* @__PURE__ */ strokeIcon(ArrowUUpLeftGlyph);
+export const ArrowUUpRight = /* @__PURE__ */ strokeIcon(ArrowUUpRightGlyph);
 export const ArrowsClockwise = /* @__PURE__ */ strokeIcon(ArrowsClockwiseGlyph);
 export const ArrowsDownUp = /* @__PURE__ */ strokeIcon(ArrowsDownUpGlyph);
 export const ArrowsHorizontal = /* @__PURE__ */ strokeIcon(ArrowsHorizontalGlyph);

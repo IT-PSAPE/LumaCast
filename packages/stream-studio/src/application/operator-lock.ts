@@ -31,7 +31,7 @@ const SCENE_ACTIONS = [
   'setTransitionMs', 'addScene', 'duplicateActiveScene',
 ] as const;
 const WORKSPACE_ACTIONS = [
-  'undoSceneEdit', 'redoSceneEdit', 'activateCollection', 'activateProfile', 'submitCollectionDialog', 'submitProfileDialog',
+  'undoSceneEdit', 'redoSceneEdit', 'beginSceneEdit', 'beginNewScene', 'saveSceneEdit', 'activateCollection', 'activateProfile', 'submitCollectionDialog', 'submitProfileDialog',
   'importCollectionFromFile', 'importProfileFromFile',
 ] as const;
 const RECORDING_ACTIONS = ['startRecording', 'stopRecording', 'pauseRecording', 'resumeRecording'] as const;

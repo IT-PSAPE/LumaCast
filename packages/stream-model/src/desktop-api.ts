@@ -1,4 +1,8 @@
 import type { ApplicationAudioConsumer } from './application-audio-transport';
+import type {
+  YouTubePrivacy, YouTubeStreamDetails, YouTubeStreamDraft, YouTubeStreamOptions, YouTubeStreamPart, YouTubeThumbnail, YouTubeThumbnailResult,
+  ZoomMeetingDetails, ZoomMeetingSetup, ZoomMeetingUpdate,
+} from './channel-setup';
 import { defaultTextFontFamilyForPlatform, defaultVideoEncoderForPlatform, type StreamPlatform } from './platform-capabilities';
 import type { StreamServiceId } from './stream-services';
 import type { StreamNdiAPI } from './ndi';
@@ -518,6 +522,7 @@ export interface StreamAPI {
   /** Host operating system, so the renderer can offer only the capture and encoder paths that exist there. */
   readonly platform: StreamPlatform;
   readClipboardText(): Promise<string>;
+  writeClipboardText(text: string): Promise<void>;
   /** Requests main-owned graceful project persistence and output teardown before quitting. */
   quit(): Promise<void>;
   loadProject(): Promise<StreamWorkspace>;
@@ -576,13 +581,27 @@ export interface StreamAPI {
   disconnectYouTubeAccount(): Promise<void>;
   listYouTubeBroadcasts(): Promise<YouTubeBroadcast[]>;
   getYouTubeLiveDetails(broadcastId: string): Promise<YouTubeLiveDetails>;
-  createYouTubeBroadcast(draft: YouTubeBroadcastDraft): Promise<YouTubeBroadcast>;
+  getYouTubeStreamOptions(): Promise<YouTubeStreamOptions>;
+  /** Creates the stream only. `applyYouTubeStreamParts` sets the rest, so a failed part never creates a second stream. */
+  createYouTubeStream(draft: YouTubeStreamDraft): Promise<YouTubeBroadcast>;
+  /** Sets the given parts and returns the ones that failed. A stream in `previousPlaylistId` leaves it for the draft's playlist. */
+  applyYouTubeStreamParts(broadcastId: string, draft: YouTubeStreamDraft, parts: YouTubeStreamPart[], previousPlaylistId?: string): Promise<YouTubeStreamPart[]>;
+  /** YouTube cannot say which playlists hold a stream, so only `playlistId` is checked. */
+  getYouTubeStream(broadcastId: string, playlistId: string): Promise<YouTubeStreamDetails>;
+  updateYouTubeStream(broadcastId: string, draft: YouTubeStreamDraft): Promise<YouTubeBroadcast>;
+  /** Opens the file dialog; null when nothing was picked. */
+  chooseYouTubeThumbnail(): Promise<YouTubeThumbnailResult | null>;
+  fetchYouTubeThumbnail(url: string): Promise<YouTubeThumbnailResult>;
+  /** The thumbnail of the last stream created here. */
+  getLastYouTubeThumbnail(): Promise<YouTubeThumbnail | null>;
   startYouTubeStreaming(broadcastId: string, settings: StreamOutputSettings): Promise<string>;
   getZoomAccount(): Promise<ZoomAccount | null>;
   connectZoomAccount(): Promise<ZoomAccount>;
   disconnectZoomAccount(): Promise<void>;
   listZoomMeetings(): Promise<ZoomMeeting[]>;
-  createZoomMeeting(draft: ZoomMeetingDraft): Promise<ZoomMeeting>;
+  createZoomMeeting(setup: ZoomMeetingSetup): Promise<ZoomMeeting>;
+  getZoomMeeting(meetingId: string): Promise<ZoomMeetingDetails>;
+  updateZoomMeeting(meetingId: string, update: ZoomMeetingUpdate): Promise<void>;
   startZoomStreaming(meetingId: string, settings: StreamOutputSettings): Promise<string>;
   stopZoomStreaming(id: string): Promise<void>;
   writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
@@ -656,8 +675,6 @@ export function createDefaultProject(platform: StreamPlatform = 'win32'): Stream
   };
 }
 
-export type YouTubePrivacy = 'public' | 'unlisted' | 'private';
-
 export interface YouTubeAccount {
   channelId: string;
   channelTitle: string;
@@ -697,12 +714,16 @@ export interface YouTubeBroadcastDraft {
   privacy: YouTubePrivacy;
   broadcastId: string;
   scheduledStartTime: string;
+  /** The last stream created here, which the next one starts from. */
+  lastStream: YouTubeStreamDraft | null;
 }
 
 export interface ZoomAccount {
   userId: string;
   displayName: string;
   email: string;
+  /** False for an account connected before LumaCast asked to change meetings. Reconnecting grants it. */
+  canEditMeetings: boolean;
 }
 
 export interface ZoomMeeting {
@@ -711,6 +732,8 @@ export interface ZoomMeeting {
   startTime: string;
   durationMinutes: number;
   status: string;
+  /** Where people join; '' when Zoom gave none. */
+  joinUrl: string;
 }
 
 export interface ZoomMeetingDraft {
@@ -718,6 +741,8 @@ export interface ZoomMeetingDraft {
   topic: string;
   startTime: string;
   durationMinutes: number;
+  /** The last meeting created here, which the next one starts from. Its passcode is never kept. */
+  lastMeeting: ZoomMeetingSetup | null;
 }
 
 export interface StreamServiceSettings {
@@ -744,7 +769,7 @@ export function createDefaultStreamServiceSettings(): StreamServiceSettings {
     streamKeyDestination: 'youtube:primary',
     streamKeys: {},
     legacyKeyNeedsReentry: false,
-    youtube: { title: '', description: '', privacy: 'unlisted', broadcastId: '', scheduledStartTime: '' },
-    zoom: { selectedMeetingId: '', topic: '', startTime: '', durationMinutes: 60 },
+    youtube: { title: '', description: '', privacy: 'unlisted', broadcastId: '', scheduledStartTime: '', lastStream: null },
+    zoom: { selectedMeetingId: '', topic: '', startTime: '', durationMinutes: 60, lastMeeting: null },
   };
 }

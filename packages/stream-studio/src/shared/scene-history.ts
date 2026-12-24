@@ -34,12 +34,12 @@ const RESOURCE_FIELDS = [
   'assetId', 'assetExtension', 'hostFeedId', 'slideshowImages', 'presentationSlides',
 ] as const;
 
-function sourcesById(scenes: StreamScene[]): Map<string, StreamSource> {
+export function sourcesById(scenes: StreamScene[]): Map<string, StreamSource> {
   return new Map(scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).map((source) => [source.id, source]));
 }
 
 /** Live mixer and playback state never belong to scene history. */
-function withCurrentLiveFields(source: StreamSource, current: Map<string, StreamSource>): StreamSource {
+export function withCurrentLiveFields(source: StreamSource, current: Map<string, StreamSource>): StreamSource {
   const existing = current.get(source.id);
   const next = { ...source };
   if (source.children) next.children = source.children.map((child) => withCurrentLiveFields(child, current));

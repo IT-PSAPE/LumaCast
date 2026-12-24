@@ -11,7 +11,7 @@ export function OverflowViewMenu({ value, onSelect, compact = false, className }
     <DropdownMenu
       align={compact ? 'start' : 'end'}
       trigger={(
-        <Button.Icon variant="ghost" size="md" label={compact ? 'Application views' : 'More views'}
+        <Button.Icon variant={compact ? 'ghost' : 'default'} size="md" label={compact ? 'Application views' : 'More views'}
           pressed={compact ? undefined : isActive} className={className} data-shortcuts-scope="ignore">
           {compact ? <SquaresFour aria-hidden="true" /> : <DotsThree aria-hidden="true" />}
         </Button.Icon>

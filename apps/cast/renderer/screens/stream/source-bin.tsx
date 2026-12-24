@@ -17,7 +17,9 @@ function SourceBinItem({ entry, mode }: { entry: LibrarySource; mode: 'grid' | '
   const { source } = entry;
   const audioOnly = source.kind === 'microphone' || source.kind === 'desktop-audio' || source.kind === 'application-audio' || (source.kind === 'media' && source.mediaKind === 'audio');
   const select = () => { if (placement) sources.selectSource(placement.id); };
-  const add = () => sources.reuseSource(source.id);
+  // Without Studio Mode the open scene is on air; the scene editor adds sources there.
+  const canAdd = runtime.project.studioMode;
+  const add = () => { if (canAdd) sources.reuseSource(source.id); };
   const confirm = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const busy = working || !!features.scenes.transition;
@@ -51,7 +53,7 @@ function SourceBinItem({ entry, mode }: { entry: LibrarySource; mode: 'grid' | '
   );
   const entries: MenuEntry[] = [
     { id: 'source-bin.select', label: 'Select', disabled: !placement, onSelect: select },
-    { id: 'source-bin.add', label: 'Add to scene', onSelect: add },
+    { id: 'source-bin.add', label: 'Add to scene', disabled: !canAdd, onSelect: add },
     { separator: true },
     { id: 'source-bin.rename', label: 'Rename', disabled: busy, onSelect: rename },
     { id: 'source-bin.delete', label: 'Delete', disabled: busy, danger: true, onSelect: requestDelete },
