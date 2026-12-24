@@ -1,16 +1,19 @@
 import { useEffect, useRef } from 'react';
-import { sessionMemberNames, SESSION_ROLES, isSessionHost, type SessionRole, type SessionState } from '@lumacast/protocol';
-import { useToast, type ToastOptions } from '@lumacast/ui';
+import { sessionMemberNames, SESSION_ROLES, isSessionHost, type SessionInvite, type SessionRole, type SessionState } from '@lumacast/protocol';
+import { useConfirm, useToast, type ToastOptions } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError } from '@renderer/runtime/readable-error';
 import { sessionRoleLabel, setSessionNotifier, useSessionStore } from '../../contexts/session/session-store';
-import { openSessionDialog, useSessionDialog } from '../../contexts/session-dialog-context';
+import { openSessionPopover, useSessionPopover } from '../../contexts/session-popover-context';
+import { confirmJoin } from './live-output';
 import { END_TITLES, joinRequestTitle, pendingAnswers, roleRequestTitle, type ActiveSession } from './session-text';
 
 const declinedId = (role: SessionRole) => `session-declined-${role}`;
-/** The dialog only shows that a declined request is gone. */
+/** The pop-over only shows that a declined request is gone. */
 const DECLINED_IDS = new Set(SESSION_ROLES.map(declinedId));
-const OPEN_SESSION = { label: 'Open Session', onClick: openSessionDialog };
+const OPEN_SESSION = { label: 'Open Session', onClick: openSessionPopover };
 
-/** What an operator who is not looking at the dialog has to hear about when the session changes. */
+/** What an operator who is not looking at the pop-over has to hear about when the session changes. */
 export function sessionChangeNotices(previous: SessionState, next: SessionState): ToastOptions[] {
   if (next.phase === 'off') {
     const keptCopy = next.keptCopy && (previous.phase !== 'off' || previous.keptCopy?.id !== next.keptCopy.id) ? next.keptCopy : null;
@@ -50,11 +53,12 @@ export function sessionChangeNotices(previous: SessionState, next: SessionState)
   return notices;
 }
 
-/** Brings session requests and changes to an operator whose dialog is closed. Mounted once. */
+/** Brings session requests, invites and changes to an operator whose pop-over is closed. Mounted once. */
 export function SessionNotices() {
   const session = useSessionStore((state) => state.session);
-  const { isOpen } = useSessionDialog();
+  const { isOpen } = useSessionPopover();
   const { toast, dismiss } = useToast();
+  const confirm = useConfirm();
   const previousRef = useRef(session);
   const announcedRef = useRef(new Set<string>());
 
@@ -72,24 +76,63 @@ export function SessionNotices() {
   }, [isOpen, session, toast]);
 
   useEffect(() => {
+    // Asked and answered in one place. What the answer led to is in the pop-over, so a yes to somebody new opens it.
+    const question = (title: string, answer: (accept: boolean) => Promise<unknown>, opens: boolean): ToastOptions => {
+      const reply = (accept: boolean) => {
+        answer(accept).then(() => { if (accept && opens) openSessionPopover(); }, (cause: unknown) => {
+          const reason = readableError(cause);
+          const { session: now } = useSessionStore.getState();
+          // A join that failed is explained where the session ended.
+          if (now.phase !== 'off' || now.lastEnd?.message !== reason) toast({ id: 'session-refused', tone: 'warning', title: reason });
+        });
+      };
+      return {
+        title, duration: null,
+        secondaryAction: { label: 'Decline', onClick: () => reply(false) },
+        action: { label: 'Accept', onClick: () => reply(true) },
+      };
+    };
+    const acceptInvite = async ({ listingId, sessionName }: SessionInvite) => {
+      if (!await confirmJoin(confirm, sessionName)) return;
+      openSessionPopover();
+      await castApi.sessionJoin({ listingId });
+    };
+    const waiting = new Map<string, () => ToastOptions>();
+    if (session.phase === 'off') {
+      for (const invite of session.invites) {
+        waiting.set(`session-invite-${invite.id}`, () => question(
+          `${invite.hostName} invited you to join`,
+          (accept) => (accept ? acceptInvite(invite) : castApi.sessionDeclineInvite({ inviteId: invite.id })),
+          false,
+        ));
+      }
+    }
     const { joins, roles } = pendingAnswers(session);
-    const waiting = new Map<string, string>(joins.map((request) => [`session-join-${request.id}`, joinRequestTitle(request)]));
+    for (const request of joins) {
+      waiting.set(`session-join-${request.id}`, () => question(
+        joinRequestTitle(request), (accept) => castApi.sessionAnswerJoin({ requestId: request.id, accept, roles: [] }), true,
+      ));
+    }
     if (session.phase === 'active') {
-      for (const request of roles) waiting.set(`session-ask-${request.id}`, roleRequestTitle(session, request));
+      for (const request of roles) {
+        waiting.set(`session-ask-${request.id}`, () => question(
+          roleRequestTitle(session, request), (accept) => castApi.sessionAnswerRole({ requestId: request.id, accept }), false,
+        ));
+      }
     }
     const announced = announcedRef.current;
     for (const id of announced) {
       if (isOpen || !waiting.has(id)) dismiss(id);
       if (!waiting.has(id)) announced.delete(id);
     }
-    for (const [id, title] of waiting) {
+    for (const [id, notice] of waiting) {
       if (announced.has(id)) continue;
       announced.add(id);
-      if (!isOpen) toast({ id, title, duration: null, action: OPEN_SESSION });
+      if (!isOpen) toast({ ...notice(), id });
     }
-  }, [dismiss, isOpen, session, toast]);
+  }, [confirm, dismiss, isOpen, session, toast]);
 
-  // Opening the dialog shows what these said.
+  // Opening the pop-over shows what these said.
   useEffect(() => {
     if (!isOpen) return;
     dismiss('session-end');

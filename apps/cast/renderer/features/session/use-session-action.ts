@@ -5,7 +5,7 @@ export interface SessionAction {
   /** The call under way, by the name it was started with. */
   pending: string | null;
   error: string | null;
-  /** Runs one call at a time and keeps its failure for the dialog to show. */
+  /** Runs one call at a time and keeps its failure for the pop-over to show. */
   run: (name: string, call: () => Promise<unknown>) => void;
 }
 

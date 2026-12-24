@@ -18,30 +18,47 @@ export function NamedLine({ name, after, className }: { name: string; after?: st
   );
 }
 
-/** One titled part of the dialog, on the dialog's own 16 px sides. */
+/** One titled part of the pop-over. */
 export function SessionSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 px-4 py-4">
-      <h3 className="text-label-md font-semibold text-primary">{title}</h3>
-      <div className="flex flex-col gap-4">{children}</div>
+    <section aria-label={title} className="flex flex-col gap-3 p-3">
+      <h3 className="text-label-sm text-secondary">{title}</h3>
+      {children}
     </section>
+  );
+}
+
+/** A name and an optional line under it. */
+export function SessionRowText({ name, detail }: { name: string; detail?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <NamedLine name={name} className="text-label-md text-primary" />
+      {detail ? <div className="min-w-0 text-body-sm text-tertiary">{detail}</div> : null}
+    </div>
   );
 }
 
 /** A name, an optional line under it, and the row's controls at the end. `label` names a row that says more than the name. */
 export function SessionRow({ name, label = name, detail, children }: { name: string; label?: string; detail?: ReactNode; children?: ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="flex items-center gap-3">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <NamedLine name={name} className="text-label-md text-primary" />
-        {detail ? <div className="text-body-sm text-tertiary">{detail}</div> : null}
-      </div>
+    <div role="group" aria-label={label} className="flex min-h-9 items-center gap-3">
+      <SessionRowText name={name} detail={detail} />
       {children ? <div className="flex shrink-0 items-center gap-2">{children}</div> : null}
     </div>
   );
 }
 
-export function SessionError({ message }: { message: string | null }) {
+function SessionError({ message }: { message: string | null }) {
   if (!message) return null;
-  return <p role="alert" className="px-4 pb-4 text-body-sm text-error wrap-anywhere">{message}</p>;
+  return <p role="alert" className="min-w-0 flex-1 text-body-sm text-error wrap-anywhere">{message}</p>;
+}
+
+/** The last thing the pop-over offers, with why it did not work beside it. */
+export function SessionFooter({ error, children }: { error: string | null; children: ReactNode }) {
+  return (
+    <footer className="flex items-center justify-end gap-3 px-3 py-2">
+      <SessionError message={error} />
+      {children}
+    </footer>
+  );
 }

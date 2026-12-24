@@ -61,26 +61,52 @@ const monitorHasPicture = (page: Page, monitor: 'Preview' | 'Program') => page.g
   }, undefined, { timeout: 1_000 }).catch(() => false);
 
 test('two operators share a project, hand over Show, and carry on when the host is gone', async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const machines = await Promise.all([launch('host'), launch('guest')]);
   const [host, guest] = machines as [Machine, Machine];
   try {
-    await test.step('the guest finds the session and is let in', async () => {
+    await test.step('both say who they are', async () => {
+      for (const [{ page }, name] of [[host, 'Ana'], [guest, 'Ben']] as const) {
+        await button(page, 'Session').click();
+        await button(page, 'Open Account settings').click();
+        await page.getByRole('textbox', { name: 'Name' }).fill(name);
+        await page.keyboard.press('Enter');
+        await page.getByRole('radio', { name: 'Show', exact: true }).or(button(page, 'Show')).first().click();
+      }
+    });
+
+    await test.step('the guest finds the session and is let in from the notice', async () => {
       await button(host.page, 'Session').click();
-      await host.page.getByRole('textbox', { name: 'Your name' }).fill('Ana');
       await button(host.page, 'Start Session').click();
       await expect(button(host.page, 'End Session')).toBeVisible();
       await host.page.keyboard.press('Escape');
 
       await button(guest.page, 'Session').click();
-      await guest.page.getByRole('textbox', { name: 'Your name' }).fill('Ben');
-      await button(guest.page, /^Join Ana/).click();
-      const code = await guest.page.getByLabel('Join code').innerText();
-      expect(code).toMatch(/^\d{3} \d{3}$/);
-      await button(host.page, 'Open Session').click();
-      await expect(host.page.getByLabel('Code for Ben')).toHaveText(code);
-      await button(host.page, 'Allow').click();
+      await button(guest.page, 'Join Ana’s Session').click();
+      await expect(guest.page.getByText('Waiting for Ana')).toBeVisible();
+      await expect(host.page.getByText('Ben wants to join')).toBeVisible();
+      await button(host.page, 'Accept').click();
+      await expect(host.page.getByRole('group', { name: 'Ben', exact: true }).getByText('Viewer')).toBeVisible({ timeout: 20_000 });
       await expect(button(guest.page, 'Leave')).toBeVisible({ timeout: 20_000 });
+      await button(guest.page, 'Leave').click();
+      await expect(button(guest.page, 'Start Session')).toBeVisible({ timeout: 20_000 });
+      await guest.page.keyboard.press('Escape');
+    });
+
+    await test.step('the host invites the guest back, who accepts in the notice', async () => {
+      const field = host.page.getByRole('combobox', { name: 'Invite by name or ID' });
+      await expect(async () => {
+        await field.fill('');
+        await field.pressSequentially('Ben');
+        await expect(host.page.getByRole('option', { name: /^Ben/ })).toBeEnabled({ timeout: 1_000 });
+      }).toPass({ timeout: 20_000 });
+      await host.page.keyboard.press('Enter');
+      await button(host.page, 'Invite').click();
+      await expect(host.page.getByText('Invited', { exact: true })).toBeVisible();
+      await expect(guest.page.getByText('Ana invited you to join')).toBeVisible();
+      await button(guest.page, 'Accept').click();
+      await expect(button(guest.page, 'Leave')).toBeVisible({ timeout: 20_000 });
+      await expect(host.page.getByText('Invited', { exact: true })).toHaveCount(0);
       await guest.page.keyboard.press('Escape');
       await host.page.keyboard.press('Escape');
     });
@@ -100,11 +126,11 @@ test('two operators share a project, hand over Show, and carry on when the host 
 
     await test.step('the guest asks for Show, gets it, and runs the host', async () => {
       await button(guest.page, 'Session, 2 operators').click();
-      await button(guest.page, 'Request Show').click();
-      await button(host.page, 'Open Session').click();
+      await button(guest.page, 'Request').click();
+      await guest.page.getByRole('menuitem', { name: 'Show' }).click();
+      await expect(guest.page.getByText('Viewer, asked for Show')).toBeVisible();
       await button(host.page, 'Accept').click();
       await expect(host.page.getByText('Ben wants to control Show')).toHaveCount(0);
-      await host.page.keyboard.press('Escape');
       await guest.page.keyboard.press('Escape');
       await expect(host.page.getByText('Ben controls Show').first()).toBeVisible();
       await slide(guest.page).click();
@@ -155,7 +181,7 @@ test('two operators share a project, hand over Show, and carry on when the host 
       await button(guest.page, 'End Session').click();
       const confirm = guest.page.getByRole('alertdialog').or(guest.page.getByRole('dialog', { name: 'End this session?' })).last();
       await confirm.getByRole('button', { name: 'End Session' }).click();
-      await expect(guest.page.getByText('A copy was kept')).toBeVisible();
+      await expect(guest.page.getByRole('region', { name: 'Copy' })).toBeVisible();
       await guest.page.keyboard.press('Escape');
       await expect(playlists(guest.page)).toHaveCount(1);
       expect(await programHasPicture(guest.page)).toBe(false);

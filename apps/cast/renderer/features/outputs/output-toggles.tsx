@@ -1,7 +1,7 @@
-import type { KeyboardEvent } from 'react';
 import { Button, StatusDot, cv } from '@lumacast/ui';
 import { useOutputChannelActions, useOutputChannels, type OutputChannelEntry } from '../../contexts/output-channels';
 import { ndiOutputStatusLabel, ndiOutputTone } from '../../utils/ndi-output-status';
+import { keepActivationKeys } from '../../utils/keep-activation-keys';
 import { OutputsPopover } from './outputs-popover';
 
 // A plain button when off, green edge when on (live or ready), amber when on but failing.
@@ -28,11 +28,6 @@ export function OutputToggles() {
       <OutputsPopover untoggled={others} onTriggerKeyDown={keepActivationKeys} />
     </>
   );
-}
-
-// Let a focused toolbar button handle its activation keys before the global Take shortcut.
-function keepActivationKeys(event: KeyboardEvent) {
-  if ((event.key === 'Enter' || event.key === ' ') && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) event.stopPropagation();
 }
 
 function OutputToggle({ channel, status, onToggle }: OutputChannelEntry & { onToggle: () => void }) {
