@@ -6,7 +6,7 @@
 // the path is resolved explicitly from *this app* and passed on as
 // ELECTRON_EXEC_PATH. `preview` goes through this launcher too, so a previewed
 // build runs the same pinned runtime instead of falling back to a hoisted one.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,10 @@ if (!MODES.includes(mode)) {
   );
   process.exit(1);
 }
+
+// Compiles the photo engine when it is missing or older than its sources.
+const engine = spawnSync(process.execPath, [path.resolve(appDir, '../../packages/photo-native/build.mjs')], { stdio: 'inherit' });
+if (engine.status !== 0) process.exit(1);
 
 const electronPath = resolveElectron();
 const vite = resolveElectronViteBin();

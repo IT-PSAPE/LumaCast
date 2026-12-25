@@ -8,9 +8,13 @@ The transformed calibration database in `data/lensfun/profiles.json` is CC BY-SA
 
 The TypeScript profile matcher and pixel renderer are independently implemented. No Lensfun C/C++ library source is incorporated. Mathematical models are documented in https://lensfun.github.io/manual/latest/group__Lens.html.
 
+## Photo engine
+
+The photo engine contains LibRaw 0.21.4 (copyright LibRaw LLC, with code by Dave Coffin and others), used under the LGPL 2.1, and libfacedetection (copyright Shiqi Yu), under the 3-clause BSD license. Its demosaicing of X-Trans sensors follows the one in LibRaw. The sources, with a list of the changes made to libfacedetection, are in `packages/photo-native/vendor` of the project's repository; the licenses are there too and accompany packaged apps next to the engine.
+
 ## Runtime dependencies
 
-Electron, React, Base UI, Tailwind, Sharp/libvips, LibRaw through libraw-wasm, the MCP SDK, and other dependencies retain the license notices included with their distributed packages. LibRaw and libvips include their own licensing terms; the application MIT license does not supersede them.
+Electron, React, Base UI, Tailwind, Sharp/libvips, the MCP SDK, and other dependencies retain the license notices included with their distributed packages. libvips and LibRaw have licensing terms of their own; the application MIT license does not supersede them.
 
 ## Research
 

@@ -14,7 +14,7 @@ async function main() {
   const configPath = process.argv[2];
   if (!configPath)
     throw new Error(
-      "Pass the connection file path shown in Lumaflux Agent settings.",
+      "Pass the connection file path shown under Assistant in LumaFlux.",
     );
   const config = JSON.parse(await readFile(configPath, "utf8"));
   const url = new URL(config.url);
@@ -30,7 +30,10 @@ async function main() {
   await client.connect(transport);
   const server = new Server(
     { name: "lumaflux", version: "0.1.0" },
-    { capabilities: { tools: {}, resources: {} } },
+    {
+      capabilities: { tools: {}, resources: {} },
+      instructions: client.getInstructions(),
+    },
   );
   server.setRequestHandler(ListToolsRequestSchema, () => client.listTools());
   server.setRequestHandler(CallToolRequestSchema, (req) =>
@@ -61,7 +64,7 @@ async function main() {
 }
 main().catch((e) => {
   console.error(
-    `Lumaflux MCP: ${(e as Error).message}. Open Lumaflux and enable agent access.`,
+    `LumaFlux MCP: ${(e as Error).message}. Open LumaFlux and turn on Assistant.`,
   );
   process.exit(1);
 });

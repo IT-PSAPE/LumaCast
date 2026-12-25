@@ -1,85 +1,98 @@
 import type {
   AppDelta,
-  AppState,
-  AutoToneSuggestion,
+  AutoJob,
+  AutoLight,
+  AutoSettings,
+  Crop,
+  CropShape,
   EditRequest,
   ExportJob,
   ExportOptions,
+  Flag,
   LensProfile,
-  MetadataPatch,
   Photo,
-  PhotoAnalysis,
+  Recipe,
   RemovedBatch,
 } from '@lumacast/photo-model';
 
-export interface FolderListing {
-  path: string;
-  parent: string;
-  folders: { name: string; path: string }[];
-  files: { name: string; path: string }[];
-}
-
 type PhotoId = { id: string };
-type RevisionInput = PhotoId & { expectedRevision: number };
-type RevisionResult = Pick<Photo, 'id' | 'revision'>;
-type LensResult = { profile: LensProfile | null; message: string; warnings: string[]; applied: boolean };
-type ToneResult = AutoToneSuggestion & {
-  id: string;
-  expectedRevision: number;
-  referenceId: string | undefined;
-  referenceRevision: number | undefined;
-};
+export type RevisionInput = PhotoId & { expectedRevision: number };
+export type RevisionResult = Pick<Photo, 'id' | 'revision'>;
+/** Suggestions change nothing. Pass the recipe on screen when it is not saved yet. */
+type Unsaved = PhotoId & { recipe?: Recipe };
+export type LensChoice = { id: string; name: string; maker: string };
 type Contract<Args, Result> = { args: Args; result: Result };
 
 /** The desktop command contract. Runtime validation remains in Commands.run. */
 export interface PhotoCommandMap {
-  browse_folder: Contract<{ path: string }, FolderListing>;
-  get_lens_match: Contract<PhotoId, LensResult>;
-  auto_lens_correction: Contract<RevisionInput, LensResult>;
-  analyze_photo: Contract<PhotoId, {
-    id: string;
-    revision: number;
-    format: string;
-    metadata: Photo['metadata'];
-    analysis: PhotoAnalysis;
-  }>;
-  suggest_adjustments: Contract<PhotoId & { referenceId?: string }, ToneResult>;
-  auto_adjust: Contract<RevisionInput & { referenceId?: string }, ToneResult>;
-  get_app_state: Contract<undefined, AppState>;
   /** What changed since a version from an earlier delta (omit for the full state); keeps command refreshes O(changes). */
   get_app_delta: Contract<{ since?: number }, AppDelta>;
-  /** Removals that can still be restored, newest first. */
-  list_removed_photos: Contract<undefined, RemovedBatch[]>;
-  get_photo: Contract<PhotoId, Photo>;
-  get_selection: Contract<undefined, string[]>;
-  import_photos: Contract<{ paths: string[] }, {
+  set_selection: Contract<{ ids: string[] }, void>;
+
+  /**
+   * Files and folders. Without `shootId` a new shoot is made at once, named after the folder, and photos
+   * appear in it as they are read. A photo is the same photo when its size and capture time (else its
+   * modified time) match, along with its path or its name; a used memory card brings new photos under old names.
+   * One already here is not added twice. One whose original had gone missing is found again, with its edits.
+   */
+  import_photos: Contract<{ paths: string[]; shootId?: string; name?: string }, {
+    shootId: string | null;
     imported: string[];
+    found: string[];
+    already: string[];
     errors: { path: string; message: string }[];
   }>;
-  /** Files inspected so far by a running import, or null when none is running. */
   import_progress: Contract<undefined, { done: number; total: number } | null>;
-  set_selection: Contract<{ ids: string[] }, void>;
+  /** Keeps what has arrived. */
+  cancel_import: Contract<undefined, void>;
+  rename_shoot: Contract<{ id: string; name: string }, void>;
+  set_shoot_auto: Contract<{ id: string; auto: AutoSettings }, void>;
+  /** Takes the shoot and its photos out of the library; the originals stay. Restoring its photos brings the shoot back. */
+  remove_shoot: Contract<{ id: string }, string[]>;
   remove_photos_from_library: Contract<{ ids: string[] }, string[]>;
-  /** Undo of `remove_photos_from_library`; removals stay restorable for 30 days, across restarts. */
+  /** Photos that are here already are left out; it fails only when that is all of them. Returns the ones that came back. */
   restore_photos_to_library: Contract<{ ids: string[] }, string[]>;
-  update_metadata: Contract<PhotoId & MetadataPatch, void>;
-  update_photos_metadata: Contract<{ ids: string[] } & MetadataPatch, string[]>;
-  apply_edits: Contract<EditRequest, RevisionResult[]>;
-  apply_batch_edits: Contract<{ edits: EditRequest[] }, RevisionResult[]>;
-  reset_edits: Contract<RevisionInput, RevisionResult[]>;
-  undo: Contract<RevisionInput, RevisionResult>;
-  redo: Contract<RevisionInput, RevisionResult>;
-  relink: Contract<PhotoId & { path: string }, void>;
-  // The runtime export schema defaults format, quality and suffix. The two
-  // destination/selection fields remain required at the type boundary too.
+  list_removed_photos: Contract<undefined, RemovedBatch[]>;
+  update_photos_metadata: Contract<{ ids: string[]; rating?: number; flag?: Flag | null }, string[]>;
+
+  /** All or nothing. Calls with the same `editSessionId` (one drag, one held key) are one undo step. */
+  apply_batch_edits: Contract<{ edits: EditRequest[]; editSessionId?: string }, RevisionResult[]>;
+  /** Back to how the photos arrived; the lens profile stays. */
+  reset_edits: Contract<{ photos: RevisionInput[] }, RevisionResult[]>;
+  /**
+   * One stack for the whole library, whoever made the change: edits, flags, stars, removals. A batch
+   * or a run of Auto is one step. Lasts until the app closes. Null when there is nothing to take back.
+   * With `step` (from `history`), undo acts only while that step is still the last, and answers null otherwise.
+   */
+  undo: Contract<{ step?: string } | undefined, { ids: string[]; label: string } | null>;
+  redo: Contract<undefined, { ids: string[]; label: string } | null>;
+
+  suggest_light: Contract<Unsaved, AutoLight>;
+  suggest_white_balance: Contract<Unsaved & { at?: [number, number] }, Pick<Recipe, 'temperature' | 'tint'>>;
+  /** Null when nothing in the picture shows which way is up. */
+  suggest_straighten: Contract<Unsaved, { straighten: number } | null>;
+  /** Frames the people. Null when the picture is not clearly of people. `everyone` is false when the shape cannot hold them all. */
+  suggest_crop: Contract<Unsaved & { shape: CropShape }, { crop: Crop; everyone: boolean } | null>;
+  get_lens_match: Contract<PhotoId, { profile: LensProfile | null; message: string }>;
+  /** Lenses in the database that fit this photo's camera, for choosing by hand. */
+  list_lenses: Contract<PhotoId & { query?: string }, LensChoice[]>;
+  get_lens_profile: Contract<PhotoId & { lensId: string }, { profile: LensProfile | null; message: string }>;
+
+  /**
+   * Runs in the background; progress arrives with `get_app_delta` as `auto`. It leaves a person's work alone:
+   * it flags only unflagged photos, crops and straightens only uncropped, level ones, sets light only where
+   * light is untouched or was set by Auto, and skips a photo that changed while it ran. `redo` lifts all but the last.
+   */
+  start_auto: Contract<{ ids: string[]; settings: AutoSettings; redo?: boolean }, AutoJob>;
+  cancel_auto: Contract<undefined, void>;
+
   export_photos: Contract<Pick<ExportOptions, 'ids' | 'directory'> & Partial<Omit<ExportOptions, 'ids' | 'directory'>>, ExportJob>;
-  get_export_job: Contract<PhotoId, ExportJob>;
   cancel_export_job: Contract<PhotoId, ExportJob>;
 }
 
 export type PhotoCommandName = keyof PhotoCommandMap;
-export type PhotoCommandArgs<Name extends PhotoCommandName> = PhotoCommandMap[Name]['args'] extends undefined
-  ? [args?: undefined]
+export type PhotoCommandArgs<Name extends PhotoCommandName> = undefined extends PhotoCommandMap[Name]['args']
+  ? [args?: PhotoCommandMap[Name]['args']]
   : [args: PhotoCommandMap[Name]['args']];
 export type PhotoCommandResult<Name extends PhotoCommandName> = PhotoCommandMap[Name]['result'];
 export type PhotoCommandRequest = {

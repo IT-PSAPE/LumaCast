@@ -12,6 +12,8 @@ interface PointerOptions {
   disabled?: boolean;
   readOnly?: boolean;
   interactionKey?: string;
+  /** Dragging moves the value from where it is, so a press alone changes nothing. */
+  relative?: boolean;
   onValueChange: (value: number) => void;
   onCommit?: (value: number) => void;
   onCancel?: () => void;
@@ -41,6 +43,7 @@ export function useSliderPointer({
   disabled = false,
   readOnly = false,
   interactionKey,
+  relative = false,
   onValueChange,
   onCommit,
   onCancel,
@@ -137,7 +140,7 @@ export function useSliderPointer({
       const rect = thumb?.getBoundingClientRect();
       const onThumb = thumb?.contains(event.target as Node);
       const geometry = trackRef.current!.getBoundingClientRect();
-      const offset = onThumb && rect
+      const offset = (onThumb || relative) && rect
         ? (vertical ? event.clientY - (rect.top + rect.height / 2)
           : event.clientX - (rect.left + rect.width / 2)) : 0;
       gesture.current = {

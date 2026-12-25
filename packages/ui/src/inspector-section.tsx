@@ -105,7 +105,8 @@ function Root({ id, open, onOpenChange, enabled, onEnabledChange, disabled = fal
 const rowStyles = 'flex h-row-lg w-full items-center gap-2 px-3';
 const hoverStyles = 'cursor-pointer hover:bg-surface-hover';
 
-function Header({ children }: PartProps) {
+/** `actions` sit beside the title and do not open or close the section. */
+function Header({ actions, children }: PartProps & { actions?: ReactNode }) {
   const { kind, titleId, enabled = false, onEnabledChange, disabled } = useContext(SectionContext);
   const title = typeof children === 'string' ? <Label.sm id={titleId} tone="primary" className="min-w-0 flex-1 truncate">{children}</Label.sm> : children;
   if (kind === 'plain') return <h3 className={cn('m-0', rowStyles)}>{title}</h3>;
@@ -122,7 +123,7 @@ function Header({ children }: PartProps) {
       </h3>
     );
   }
-  return (
+  const heading = (
     <h3 className="m-0">
       <Collapsible.Trigger className={cn(rowStyles, hoverStyles, 'group/title text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring')}>
         {title}
@@ -130,6 +131,8 @@ function Header({ children }: PartProps) {
       </Collapsible.Trigger>
     </h3>
   );
+  // Over the row, just before its arrow, so the arrows of all sections stay in line.
+  return actions === undefined ? heading : <div className="group/heading relative">{heading}<div className="absolute inset-y-0 right-7 flex items-center gap-1">{actions}</div></div>;
 }
 
 // A section with no title starts with the space its title would have given it.

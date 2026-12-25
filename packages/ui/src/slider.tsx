@@ -59,6 +59,7 @@ function SliderRoot({
   disabled,
   readOnly = false,
   interactionKey,
+  relative,
   valueText,
   title,
   id,
@@ -75,7 +76,7 @@ function SliderRoot({
   const labelId = `${controlId}-name`;
   const scrubbing = useRef(false);
   const interaction = useSliderInteraction({
-    value, min, max, step, disabled, readOnly, interactionKey,
+    value, min, max, step, disabled, readOnly, interactionKey, relative,
     onValueChange, onCommit, onCancel, largeStep: Math.max(step, (max - min) / 10), focusRing: 'control',
   });
   const endScrub = () => {

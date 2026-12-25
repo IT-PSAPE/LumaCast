@@ -1,122 +1,113 @@
-// Lumaflux's native menu. `buildApplicationMenuTemplate` is a pure function of
-// `ApplicationMenuDeps`, so labels, accelerators and command mapping are
-// testable without a real Menu; `installApplicationMenu` is the thin binding.
-// Installing our own menu replaces Electron's default one, which would ship
-// Reload and Toggle DevTools in production (Cmd+R blanks the app).
+// The native menu. The template is a pure function, so labels and commands can
+// be tested without a real menu. Having our own also keeps Electron's default
+// out of the shipped app: its Reload would blank the window.
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { APP_IDENTITY } from './app-identity';
-import type { AppCommand, RatingCommand } from '../shared/app-command';
+import type { AppCommand } from '../shared/app-command';
 
 export interface ApplicationMenuDeps {
   platform: NodeJS.Platform;
   isPackaged: boolean;
-  /** Pushes an AppCommand to the renderer over MENU_COMMAND_CHANNEL. */
   emit: (command: AppCommand) => void;
 }
+type Item = MenuItemConstructorOptions;
+const LINE: Item = { type: 'separator' };
 
-// Bare keys carry no modifier, so Electron would register them app-wide and
-// swallow them while typing in the search field. `registerAccelerator: false`
-// keeps the hint in the menu; the renderer's own keydown handling (which skips
-// text fields) is what actually fires them.
-function bareKey(
-  deps: ApplicationMenuDeps,
-  label: string,
-  accelerator: string,
-  command: AppCommand,
-): MenuItemConstructorOptions {
-  return { label, accelerator, registerAccelerator: false, click: () => deps.emit(command) };
-}
+export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: ApplicationMenuDeps): Item[] {
+  const mac = platform === 'darwin';
+  const item = (label: string, command: AppCommand, accelerator?: string): Item => ({ label, accelerator, click: () => emit(command) });
+  // The window handles these keys itself, because in a text field they mean
+  // something else. The menu only shows them.
+  const shown = (label: string, command: AppCommand, accelerator: string): Item => ({ ...item(label, command, accelerator), registerAccelerator: false });
+  const about: Item = { label: `About ${APP_IDENTITY.name}`, click: () => app.showAboutPanel() };
+  const assistant = item('Assistant…', 'assistant', 'CmdOrCtrl+,');
 
-function buildFileMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = [
-    { label: 'Import Photos…', accelerator: 'CmdOrCtrl+I', click: () => deps.emit('import-photos') },
-    { label: 'Import Folder…', accelerator: 'Shift+CmdOrCtrl+I', click: () => deps.emit('import-folder') },
-    { type: 'separator' },
-    { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: () => deps.emit('export') },
-  ];
-  // macOS has Quit in the app menu; other platforms get it at the end of File.
-  if (deps.platform !== 'darwin') items.push({ type: 'separator' }, { role: 'quit' });
-  return items;
-}
-
-function buildEditMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
   return [
-    { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => deps.emit('undo') },
-    { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: () => deps.emit('redo') },
-    { type: 'separator' },
-    { role: 'cut' },
-    { role: 'copy' },
-    { role: 'paste' },
-    { role: 'selectAll' },
-  ];
-}
-
-function buildPhotoMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
-  const ratings: MenuItemConstructorOptions[] = [1, 2, 3, 4, 5].map((n) =>
-    bareKey(deps, `${n} ${n === 1 ? 'Star' : 'Stars'}`, String(n), `rate-${n}` as RatingCommand),
-  );
-  return [
-    bareKey(deps, 'Toggle Favorite', 'F', 'favorite'),
-    { type: 'separator' },
-    ...ratings,
-    bareKey(deps, 'Clear Rating', '0', 'rate-0'),
-  ];
-}
-
-function buildViewMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
-  const items: MenuItemConstructorOptions[] = [
-    bareKey(deps, 'Library', 'G', 'library'),
-    bareKey(deps, 'Edit', 'E', 'edit'),
-    bareKey(deps, 'Toggle Clipping Warnings', 'J', 'toggle-clipping'),
-    { type: 'separator' },
-  ];
-  if (!deps.isPackaged) {
-    items.push({ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' });
-  }
-  items.push({ role: 'togglefullscreen' });
-  return items;
-}
-
-function buildWindowMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
-  return deps.platform === 'darwin'
-    ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }, { role: 'window' }]
-    : [{ role: 'minimize' }, { role: 'close' }];
-}
-
-export function buildApplicationMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
-  const template: MenuItemConstructorOptions[] = [];
-  if (deps.platform === 'darwin') {
-    template.push({
-      label: APP_IDENTITY.name,
+    ...(mac
+      ? [{
+          label: APP_IDENTITY.name,
+          submenu: [about, LINE, assistant, LINE, { role: 'services' }, LINE, { role: 'hide', label: `Hide ${APP_IDENTITY.name}` }, { role: 'hideOthers' }, { role: 'unhide' }, LINE, { role: 'quit', label: `Quit ${APP_IDENTITY.name}` }],
+        } satisfies Item]
+      : []),
+    {
+      label: 'File',
       submenu: [
-        { role: 'about' },
-        { type: 'separator' },
-        { role: 'services' },
-        { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { role: 'quit' },
+        item('Import Photos…', 'import-photos', 'CmdOrCtrl+I'),
+        item('Import Folder…', 'import-folder', 'Shift+CmdOrCtrl+I'),
+        LINE,
+        item('Export…', 'export', 'CmdOrCtrl+E'),
+        LINE,
+        item('Recently Removed…', 'recently-removed'),
+        ...(mac ? [LINE, { role: 'close' } satisfies Item] : [LINE, assistant, LINE, { role: 'quit' } satisfies Item]),
       ],
-    });
-  }
-  template.push(
-    { label: 'File', submenu: buildFileMenu(deps) },
-    { label: 'Edit', submenu: buildEditMenu(deps) },
-    { label: 'Photo', submenu: buildPhotoMenu(deps) },
-    { label: 'View', submenu: buildViewMenu(deps) },
-    { label: 'Window', submenu: buildWindowMenu(deps) },
-  );
-  // Non-macOS has no app menu, so About lives in a Help menu there.
-  if (deps.platform !== 'darwin') {
-    template.push({
-      role: 'help',
-      label: 'Help',
-      submenu: [{ label: `About ${APP_IDENTITY.name}`, click: () => app.showAboutPanel() }],
-    });
-  }
-  return template;
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        shown('Undo', 'undo', 'CmdOrCtrl+Z'),
+        shown('Redo', 'redo', 'Shift+CmdOrCtrl+Z'),
+        LINE,
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        shown('Select All', 'select-all', 'CmdOrCtrl+A'),
+      ],
+    },
+    {
+      label: 'Photo',
+      submenu: [
+        item('Auto…', 'auto', 'Shift+CmdOrCtrl+A'),
+        LINE,
+        item('Copy Edits', 'copy-edits', 'Shift+CmdOrCtrl+C'),
+        item('Paste Edits', 'paste-edits', 'Shift+CmdOrCtrl+V'),
+        item('Reset Edits', 'reset-edits', 'Shift+CmdOrCtrl+R'),
+        LINE,
+        shown('Pick', 'pick', 'P'),
+        shown('Reject', 'reject', 'X'),
+        shown('Remove Flag', 'unflag', 'U'),
+        {
+          label: 'Rating',
+          submenu: [
+            ...([1, 2, 3, 4, 5] as const).map((stars) => shown('★'.repeat(stars), `rate-${stars}`, String(stars))),
+            shown('No Stars', 'rate-0', '0'),
+          ],
+        },
+        LINE,
+        shown('Adjust', 'tool-adjust', 'E'),
+        shown('Crop', 'tool-crop', 'C'),
+        shown('Retouch', 'tool-retouch', 'Q'),
+        shown('Masks', 'tool-masks', 'M'),
+        LINE,
+        shown('Remove from Library', 'remove', 'Delete'),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        shown('Grid', 'toggle-grid', 'G'),
+        shown('Next Photo', 'next', 'Right'),
+        shown('Previous Photo', 'previous', 'Left'),
+        LINE,
+        item('Fit', 'zoom-fit', 'CmdOrCtrl+0'),
+        item('Actual Size', 'zoom-full', 'CmdOrCtrl+1'),
+        shown('Compare with Original', 'compare', '\\'),
+        shown('Show Clipping', 'toggle-clipping', 'J'),
+        LINE,
+        item('Shoots', 'toggle-shoots'),
+        item('Photos', 'toggle-photos'),
+        item('Property panel', 'toggle-inspector'),
+        LINE,
+        ...(isPackaged ? [] : ([{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, LINE] satisfies Item[])),
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: mac ? [{ role: 'minimize' }, { role: 'zoom' }, LINE, { role: 'front' }] : [{ role: 'minimize' }, { role: 'close' }],
+    },
+    // Without an app menu, About lives in Help.
+    ...(mac ? [] : [{ role: 'help', label: 'Help', submenu: [about] } satisfies Item]),
+  ];
 }
 
 export function installApplicationMenu(deps: ApplicationMenuDeps): void {

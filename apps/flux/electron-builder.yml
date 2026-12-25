@@ -44,16 +44,22 @@ publish:
 
 electronUpdaterCompatibility: ">=2.16"
 
+# electron-builder compiles @lumacast/photo-native for the packaged platform, so
+# only the finished addon, its loader and the licences of what is in it ship.
 files:
   - out/**/*
   - resources/**/*
+  - "!node_modules/@lumacast/photo-native/{src,binding.gyp,build.mjs,build.d.mts}"
+  - "!node_modules/@lumacast/photo-native/vendor/**/*.{h,c,cpp}"
+  - "!node_modules/@lumacast/photo-native/{bin,build}/**/*"
+  - node_modules/@lumacast/photo-native/build/Release/photo_native.node
 
-# Sharp (libvips) and the LibRaw WASM decoder are native/binary payloads: they
-# must sit as real files on disk, not inside the asar archive.
+# Sharp (libvips) and the photo engine are native code: they must sit as real
+# files on disk, not inside the asar archive.
 asarUnpack:
   - node_modules/sharp/**/*
   - node_modules/@img/**/*
-  - node_modules/libraw-wasm/**/*
+  - node_modules/@lumacast/photo-native/**/*
 
 extraResources:
   # The stdio MCP bridge is spawned by an external client with `node`, from

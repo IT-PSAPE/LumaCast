@@ -1,0 +1,45 @@
+/** What the window looks like, kept between launches. */
+export interface Prefs {
+  shoots: boolean;
+  photos: boolean;
+  inspector: boolean;
+  shootsWidth: number;
+  photosHeight: number;
+  tileSize: number;
+  /** P and X go on to the next photo. */
+  advance: boolean;
+}
+
+export const limits = {
+  shootsWidth: { min: 160, max: 320, fallback: 200 },
+  photosHeight: { min: 112, max: 560, fallback: 148 },
+  tileSize: { min: 96, max: 320, fallback: 176 },
+} as const;
+const KEY = 'lumaflux.window';
+
+export const defaultPrefs: Prefs = {
+  shoots: true, photos: true, inspector: true, advance: true,
+  shootsWidth: limits.shootsWidth.fallback, photosHeight: limits.photosHeight.fallback, tileSize: limits.tileSize.fallback,
+};
+
+export function within(key: keyof typeof limits, value: number): number {
+  return Math.max(limits[key].min, Math.min(limits[key].max, value));
+}
+
+export function readPrefs(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;
+    // A value of another type is from another version; the default stands in for it.
+    return Object.fromEntries(Object.entries(defaultPrefs).map(([key, value]) => {
+      const kept = saved[key];
+      if (typeof kept !== typeof value) return [key, value];
+      return [key, key in limits ? within(key as keyof typeof limits, kept as number) : kept];
+    })) as unknown as Prefs;
+  } catch {
+    return defaultPrefs;
+  }
+}
+
+export function savePrefs(prefs: Prefs): void {
+  try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* A full or blocked storage only costs the layout. */ }
+}

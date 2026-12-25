@@ -1,4 +1,4 @@
-// The agent endpoint's transport. Lumaflux's MCP server runs in the main
+// The agent endpoint's transport. LumaFlux's MCP server runs in the main
 // process behind a loopback HTTP endpoint (bearer token, 127.0.0.1 only, no
 // browser origins, bounded request bodies, capped sessions). The tools it
 // serves are registered in ./tools.ts. The stdio bridge in this folder is the
@@ -10,13 +10,10 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import type { Commands } from "@lumacast/photo-library";
-import { createMcpServer, MCP_REQUEST_LIMITS } from "./tools";
-
-export { assertAllowed, createMcpServer, MCP_REQUEST_LIMITS } from "./tools";
+import { createMcpServer, MCP_REQUEST_LIMITS, type ToolContext } from "./tools";
 
 export async function startMcp(
-  commands: Commands,
+  context: ToolContext,
   options: { token: string; roots: string[]; port?: number },
 ) {
   const sessions = new Map<
@@ -76,7 +73,7 @@ export async function startMcp(
           deny(429, "Too many agent sessions");
           return;
         }
-        const server = createMcpServer(commands, options.roots);
+        const server = createMcpServer(context, options.roots);
         const transport: StreamableHTTPServerTransport =
           new StreamableHTTPServerTransport({
             sessionIdGenerator: () => randomUUID(),

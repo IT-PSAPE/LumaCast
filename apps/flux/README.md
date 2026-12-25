@@ -14,20 +14,40 @@ npm run ci -- --app flux --only unit
 
 Set `LUMAFLUX_DATA_DIR` for an isolated catalog.
 
-## Catalog and recovery
+The photo engine is a native addon; `npm run dev:flux` and the build make it
+when it is missing or out of date.
 
-The user-data directory holds `catalog.json`, its edit journal and a rolling
-backup. Flux preserves damaged catalogs during recovery. Removed photos remain
-restorable in **Library > Recently removed** for 30 days, including after
-restart. Removing a catalog entry never deletes the original.
+## How it is put together
 
-## Agent access
+| Process | What it does |
+| --- | --- |
+| main (`main/`) | the library (`@lumacast/photo-library`), thumbnails, menu, assistant endpoint |
+| engine (`main/engine/host.ts`) | reads and renders photos (`@lumacast/photo-imaging`) |
+| window (`renderer/`) | everything on screen, through `shared/desktop-api.ts` |
 
-Enable **Agent access** from the header menu to expose the local MCP endpoint.
-It listens on `127.0.0.1`, requires a bearer token and limits import and export
-to allowed folders. The displayed client configuration runs `mcp/stdio.mjs`
-with Node.js. Turning access off closes the endpoint and removes the
-connection file.
+Pictures for the stage go straight from the engine to the window over a message
+port. The window names photos by id; only main and the engine know paths. If a
+file brings the engine down, it is started again, the work under way is tried
+once more, and only the photo at fault fails.
 
-Photo processing and RAW workers live in `@lumacast/photo-imaging`. See its
-[consumer requirements](../../packages/photo-imaging/README.md).
+## Library
+
+The user-data directory holds `catalog.json`, its edit journal, a rolling
+backup, the removed photos and `thumbnails/`, which can be deleted at any time.
+Originals are never changed, moved or deleted. A photo whose original is gone
+is left out until the file returns. Removed photos can be put back under
+**File > Recently Removed**.
+
+A catalog from an earlier version is upgraded when it is opened. An untouched
+copy of the old files stays in `catalog.json.before-upgrade/`.
+
+## Assistant
+
+**Assistant** in the menu turns on a local MCP endpoint. It listens on
+`127.0.0.1`, requires a token that changes with every launch, and imports from
+and exports to the chosen folders only. The client configuration shown there
+runs `mcp/stdio.mjs` with Node.js. Turning it off closes the endpoint and
+deletes the connection file.
+
+The tools are in `main/mcp/tools.ts`. What an assistant is told about editing is
+[one text](skills/professional-photo-editing/SKILL.md), also usable as a skill.

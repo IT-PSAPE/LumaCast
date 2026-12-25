@@ -1,14 +1,15 @@
-import React from "react";
-import { createRoot } from "react-dom/client";
-import { ConfirmProvider, OverlayStackProvider } from "@lumacast/ui";
-import { App } from "./App";
-import "./style.css";
-createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
+import { ConfirmProvider, DuotoneIcons, OverlayStackProvider, TooltipProvider } from '@lumacast/ui';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import './style.css';
+
+createRoot(document.getElementById('root')!).render(<StrictMode>
+  <DuotoneIcons>
     <OverlayStackProvider>
-      <ConfirmProvider>
-        <App />
-      </ConfirmProvider>
+      <TooltipProvider>
+        <ConfirmProvider><App /></ConfirmProvider>
+      </TooltipProvider>
     </OverlayStackProvider>
-  </React.StrictMode>,
-);
+  </DuotoneIcons>
+</StrictMode>);

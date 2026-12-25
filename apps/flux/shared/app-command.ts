@@ -1,20 +1,33 @@
-// Every action the native menu and the renderer's keyboard bindings share.
-// Main pushes these over MENU_COMMAND_CHANNEL; the renderer resolves its own
-// keydown events to the same names, so a menu item and its key run one code
-// path. Process-neutral: imported by main, the preload and the renderer.
-export type RatingCommand = 'rate-0' | 'rate-1' | 'rate-2' | 'rate-3' | 'rate-4' | 'rate-5';
-
+/** Commands the native menu and the keyboard share. */
 export type AppCommand =
   | 'import-photos'
   | 'import-folder'
   | 'export'
+  | 'auto'
   | 'undo'
   | 'redo'
+  | 'copy-edits'
+  | 'paste-edits'
+  | 'reset-edits'
   | 'select-all'
-  | 'previous'
+  | 'remove'
+  | 'recently-removed'
+  | 'pick'
+  | 'reject'
+  | 'unflag'
+  | `rate-${0 | 1 | 2 | 3 | 4 | 5}`
   | 'next'
+  | 'previous'
+  | 'toggle-grid'
+  | 'compare'
+  | 'zoom-fit'
+  | 'zoom-full'
   | 'toggle-clipping'
-  | 'library'
-  | 'edit'
-  | 'favorite'
-  | RatingCommand;
+  | 'tool-adjust'
+  | 'tool-crop'
+  | 'tool-retouch'
+  | 'tool-masks'
+  | 'toggle-shoots'
+  | 'toggle-photos'
+  | 'toggle-inspector'
+  | 'assistant';

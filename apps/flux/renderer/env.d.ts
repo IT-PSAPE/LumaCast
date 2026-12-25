@@ -1,3 +1,6 @@
 /// <reference types="vite/client" />
+import type { DesktopAPI } from '../shared/desktop-api';
 
-export {};
+declare global {
+  interface Window { lumaflux: DesktopAPI }
+}

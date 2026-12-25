@@ -2,7 +2,6 @@ import { mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentSettings } from '@lumacast/photo-model';
-import type { Commands } from '@lumacast/photo-library';
 import type { startMcp } from './mcp/server';
 
 type McpHandle = Awaited<ReturnType<typeof startMcp>>;
@@ -10,10 +9,16 @@ type McpHandle = Awaited<ReturnType<typeof startMcp>>;
 export interface AgentSettingsOptions {
   dataDir: string;
   token: string;
-  commands: Commands;
   /** Command line an MCP client runs to reach the stdio bridge. */
   clientConfig: (configPath: string) => string;
-  start: (commands: Commands, options: { token: string; roots: string[] }) => Promise<McpHandle>;
+  start: (options: { token: string; roots: string[] }) => Promise<McpHandle>;
+}
+
+/** The folder's real path; as given while it cannot be reached (an unplugged drive), when it opens nothing; null for a file. */
+async function folderAt(root: string): Promise<string | null> {
+  const canonical = await realpath(root).catch(() => null);
+  if (!canonical) return root;
+  return (await stat(canonical)).isDirectory() ? canonical : null;
 }
 
 /**
@@ -47,7 +52,7 @@ export class AgentSettingsController {
     };
   }
 
-  /** Restores the saved choice; a removed or unmounted folder simply grants no access. */
+  /** Restores the saved choice. */
   async restore(): Promise<void> {
     const roots: string[] = [];
     let enabled = false;
@@ -57,12 +62,8 @@ export class AgentSettingsController {
         .parse(JSON.parse(await readFile(this.settingsPath, 'utf8')));
       enabled = saved.enabled === true;
       for (const root of saved.roots) {
-        try {
-          const canonical = await realpath(root);
-          if ((await stat(canonical)).isDirectory()) roots.push(canonical);
-        } catch {
-          /* Unavailable roots grant no access. */
-        }
+        const folder = await folderAt(root).catch(() => root);
+        if (folder) roots.push(folder);
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -75,12 +76,12 @@ export class AgentSettingsController {
   /** Turns the endpoint on or off and sets the folders agents may use. */
   update(enabled: boolean, roots: string[]): Promise<AgentSettings> {
     const update = this.tail.then(async () => {
-      if (this.closing) throw new Error('Lumaflux is shutting down');
+      if (this.closing) throw new Error('LumaFlux is closing');
       const canonical = await Promise.all(
         roots.map(async (root) => {
-          const resolved = await realpath(root);
-          if (!(await stat(resolved)).isDirectory()) throw new Error('Agent roots must be folders');
-          return resolved;
+          const folder = await folderAt(root);
+          if (!folder) throw new Error('Agent roots must be folders');
+          return folder;
         }),
       );
       if (!enabled) {
@@ -94,7 +95,7 @@ export class AgentSettingsController {
       }
       // Start the replacement before closing the current endpoint so a failed
       // folder update cannot leave agent access disabled.
-      const next = await this.options.start(this.options.commands, { token: this.options.token, roots: canonical });
+      const next = await this.options.start({ token: this.options.token, roots: canonical });
       const temp = `${this.configPath}.tmp`;
       try {
         await mkdir(this.options.dataDir, { recursive: true });

@@ -1,8 +1,6 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { copyFile, mkdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build as viteBuild, type Plugin } from 'vite';
 
@@ -33,72 +31,21 @@ function workspaceAlias(): Record<string, string> {
   );
 }
 
-// The main bundle cannot express three extra outputs, so they are built
-// explicitly after it:
-//
-//  1. out/main/imaging/render-worker.js — the worker thread RenderPool starts.
-//     It is a separate module file because a worker is `new Worker(path)`, not
-//     an import from the main bundle. Its native dependencies (sharp/libvips and
-//     the LibRaw WASM decoder) stay external, because a native addon cannot be
-//     bundled into a worker file; the packaged app ships them as real files in
-//     node_modules and the worker requires them at runtime.
-//  2. out/main/imaging/raw-decoder.mjs — the photo-imaging worker entry,
-//     copied alongside the render worker. Its libraw-wasm loader resolves
-//     the installed package and its .wasm file at runtime.
-//  3. out/mcp/stdio.mjs — the standalone stdio bridge an external MCP client
-//     spawns with `node`. It is bundled to a single ESM file (including the
-//     MCP SDK) because a packaged build copies only this one file into
-//     resources/, where nothing would be able to resolve a bare specifier, and
-//     because it must never pull in a repository workspace path.
-function extraMainOutputsPlugin(): Plugin {
-  let inProgress = false;
+// out/mcp/stdio.mjs is the bridge an MCP client starts with `node`. A packaged
+// build copies only this one file into resources/, where nothing could resolve
+// a package, so everything it uses is inlined.
+function mcpBridgePlugin(): Plugin {
+  let building = false;
   return {
-    name: 'lumaflux-extra-main-outputs',
+    name: 'lumaflux-mcp-bridge',
     enforce: 'post',
     async closeBundle() {
-      if (inProgress) return;
-      inProgress = true;
+      if (building) return;
+      building = true;
       try {
         await viteBuild({
           configFile: false,
           logLevel: 'warn',
-          // sharp (libvips) and the LibRaw WASM decoder are loaded as native and
-          // binary payloads from node_modules at runtime, so they must stay
-          // external here; the workspace imaging package is bundled (see the
-          // alias) because its source is raw TypeScript Node cannot require.
-          // `ssr.external` only accepts strings, so the @img/* subpath pattern
-          // lives in rollupOptions.external below, which does take a RegExp.
-          ssr: { external: ['sharp', 'libraw-wasm'] },
-          build: {
-            outDir: path.resolve(__dirname, 'out/main'),
-            emptyOutDir: false,
-            ssr: true,
-            target: 'node22',
-            sourcemap: true,
-            lib: {
-              entry: path.resolve(__dirname, 'main/imaging/render-worker.ts'),
-              formats: ['cjs'],
-            },
-            rollupOptions: {
-              external: ['electron', /^node:/, 'sharp', /^@img\//, 'libraw-wasm'],
-              output: {
-                // An SSR lib build names its chunk from entryFileNames, not from
-                // lib.fileName, so the imaging/ subdirectory has to be requested
-                // here: the worker must land beside raw-decoder.mjs, where
-                // resolveImagingResources expects it.
-                entryFileNames: 'imaging/render-worker.js',
-              },
-            },
-          },
-          resolve: { alias: workspaceAlias() },
-        });
-
-        await viteBuild({
-          configFile: false,
-          logLevel: 'warn',
-          // A single self-contained file: nothing in resources/ can resolve a
-          // bare specifier, so every dependency — the MCP SDK included — must
-          // be inlined. Node builtins stay external and are resolved by Node.
           ssr: { noExternal: true },
           build: {
             outDir: path.resolve(__dirname, 'out/mcp'),
@@ -120,14 +67,8 @@ function extraMainOutputsPlugin(): Plugin {
             },
           },
         });
-
-        await mkdir(path.resolve(__dirname, 'out/main/imaging'), { recursive: true });
-        await copyFile(
-          createRequire(import.meta.url).resolve('@lumacast/photo-imaging/raw-decoder.mjs'),
-          path.resolve(__dirname, 'out/main/imaging/raw-decoder.mjs'),
-        );
       } finally {
-        inProgress = false;
+        building = false;
       }
     },
   };
@@ -154,13 +95,18 @@ function rendererManualChunks(id: string): string | undefined {
 export default defineConfig({
   main: {
     plugins: [
-      externalizeDepsPlugin({ exclude: [...BUNDLED_WORKSPACE_PACKAGES] }),
-      extraMainOutputsPlugin(),
+      // sharp and @lumacast/photo-native are native, so they stay outside too.
+      externalizeDepsPlugin({ exclude: [...BUNDLED_WORKSPACE_PACKAGES], include: ['sharp', '@lumacast/photo-native'] }),
+      mcpBridgePlugin(),
     ],
     build: {
       outDir: 'out/main',
       lib: {
-        entry: path.resolve(__dirname, 'main/index.ts'),
+        entry: {
+          index: path.resolve(__dirname, 'main/index.ts'),
+          // Started as a process of its own.
+          'engine/host': path.resolve(__dirname, 'main/engine/host.ts'),
+        },
       },
     },
     resolve: {
