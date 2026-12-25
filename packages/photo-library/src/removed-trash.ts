@@ -1,22 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
-import type { Photo, RemovedBatch } from "@lumacast/photo-model";
-import { trashFileSchema, type TrashFile } from "./catalog-schema.js";
+import type { Photo, RemovedBatch, Shoot } from "@lumacast/photo-model";
+import { trashFileSchema } from "./catalog-schema.js";
 
 /** Removed photos stay restorable this long, including across restarts. */
 export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-/** Bounds on what the trash file can grow to (a photo may carry 200 history recipes). */
 const MAX_BATCHES = 50;
 const MAX_BYTES = 64 * 1024 * 1024;
 const NAMES_SHOWN = 3;
 
-export type TrashEntry = { photo: Photo; index: number };
-export type TrashBatch = { id: string; removedAt: string; entries: TrashEntry[] };
+type TrashBatch = { id: string; removedAt: string; entries: { photo: Photo }[]; shoots: Shoot[] };
 
 /**
  * Photos removed from the library, kept in memory and in a small file beside
- * the catalog so Undo and "Recently removed" survive a restart. Losing the
- * file costs only that recoverability, never the catalog.
+ * the catalog so "Recently removed" survives a restart. Losing the file costs
+ * only that, never the catalog.
  */
 export class RemovedTrash {
   private batches: TrashBatch[] = [];
@@ -27,11 +25,7 @@ export class RemovedTrash {
 
   async load(): Promise<void> {
     try {
-      const parsed: TrashFile = trashFileSchema.parse(JSON.parse(await readFile(this.filePath, "utf8")));
-      this.batches = parsed.batches.map((batch) => ({
-        ...batch,
-        entries: batch.entries.map((entry) => ({ photo: Object.freeze(entry.photo), index: entry.index })),
-      }));
+      this.batches = trashFileSchema.parse(JSON.parse(await readFile(this.filePath, "utf8"))).batches;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
         console.error("Removed photos could not be read:", (error as Error).message);
@@ -47,25 +41,29 @@ export class RemovedTrash {
       .slice(-MAX_BATCHES);
   }
 
-  record(entries: TrashEntry[]) {
-    this.batches.push({ id: randomUUID(), removedAt: new Date(this.now()).toISOString(), entries });
+  record(photos: Photo[], shoots: Shoot[]) {
+    this.batches.push({ id: randomUUID(), removedAt: new Date(this.now()).toISOString(), entries: photos.map((photo) => ({ photo })), shoots });
     this.expire();
   }
 
-  /** The recorded entries for these photo ids. */
-  find(ids: ReadonlySet<string>): Map<string, TrashEntry> {
-    const found = new Map<string, TrashEntry>();
-    for (const batch of this.batches)
-      for (const entry of batch.entries)
-        if (ids.has(entry.photo.id)) found.set(entry.photo.id, entry);
-    return found;
+  find(ids: ReadonlySet<string>): Map<string, Photo> {
+    return new Map(this.batches.flatMap((batch) => batch.entries).filter(({ photo }) => ids.has(photo.id)).map(({ photo }) => [photo.id, photo]));
+  }
+  /** A shoot as it was when its photos were removed, newest first. */
+  shoot(id: string): Shoot | undefined {
+    return this.batches.flatMap((batch) => batch.shoots).reverse().find((shoot) => shoot.id === id);
   }
 
-  /** Takes restored photos out of the trash. */
-  take(ids: ReadonlySet<string>) {
-    this.batches = this.batches
-      .map((batch) => ({ ...batch, entries: batch.entries.filter((entry) => !ids.has(entry.photo.id)) }))
+  /** Takes restored photos out. Returns whether there were any. */
+  take(ids: ReadonlySet<string>): boolean {
+    const before = this.batches;
+    this.batches = before
+      .map((batch) => {
+        const entries = batch.entries.filter(({ photo }) => !ids.has(photo.id));
+        return entries.length === batch.entries.length ? batch : { ...batch, entries };
+      })
       .filter((batch) => batch.entries.length);
+    return this.batches.length !== before.length || this.batches.some((batch, i) => batch !== before[i]);
   }
 
   /** Newest first, for the "Recently removed" list. */
@@ -74,8 +72,8 @@ export class RemovedTrash {
     return [...this.batches].reverse().map((batch) => ({
       id: batch.id,
       removedAt: batch.removedAt,
-      photoIds: batch.entries.map((entry) => entry.photo.id),
-      names: batch.entries.slice(0, NAMES_SHOWN).map((entry) => entry.photo.name),
+      photoIds: batch.entries.map(({ photo }) => photo.id),
+      names: batch.entries.slice(0, NAMES_SHOWN).map(({ photo }) => photo.name),
     }));
   }
 

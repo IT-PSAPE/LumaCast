@@ -8,7 +8,7 @@ export type ImportError = { path: string; message: string };
 
 /**
  * Resolves what the user chose into image files: folders are walked (symlinks
- * skipped), each real path is visited once, and an explicitly chosen file of an
+ * and hidden files skipped), each real path is visited once, and an explicitly chosen file of an
  * unsupported type is reported rather than ignored.
  */
 export async function collectImportCandidates(
@@ -28,7 +28,8 @@ export async function collectImportCandidates(
       if (info.isDirectory()) {
         for (const item of await readdir(canonical, { withFileTypes: true })) {
           if (limitReached) break;
-          if (item.isSymbolicLink()) continue;
+          // Hidden files include the "._" twins macOS leaves on memory cards.
+          if (item.isSymbolicLink() || item.name.startsWith(".")) continue;
           await walk(path.join(canonical, item.name));
         }
       } else if (extensions.has(path.extname(canonical).toLowerCase())) {
@@ -55,5 +56,6 @@ export async function collectImportCandidates(
     if (limitReached) break;
     await walk(input, true);
   }
-  return { candidates, errors };
+  const byName = new Intl.Collator("en", { numeric: true });
+  return { candidates: candidates.sort(byName.compare), errors };
 }

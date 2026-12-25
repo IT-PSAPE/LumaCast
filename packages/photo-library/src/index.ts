@@ -1,5 +1,5 @@
-export { PhotoService, CatalogDamagedError } from './service.js';
-export { ExportManager, exportSchema, type Renderer } from './export.js';
-export { LatestPreview } from './preview.js';
-export { Commands } from './commands.js';
-export type { ChangeEvent } from './service.js';
+export { PhotoService, CatalogDamagedError, type ChangeEvent } from './service.js';
+export { exportSchema } from './export.js';
+export { Commands, type CommandOptions } from './commands.js';
+export { bitsApart, choosePicks, focusOf, type Candidate } from './picking.js';
+export { suggestCrop } from './framing.js';

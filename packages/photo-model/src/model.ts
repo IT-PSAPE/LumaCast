@@ -1,96 +1,24 @@
 import { z } from "zod";
-import { lensProfileSchema } from "./lens-profile.js";
+import type { AutoSettings } from "./auto.js";
+import type { AutoLight, PhotoMeasures } from "./analysis.js";
+import { isRawFile } from "./formats.js";
+import { startingRecipe, type Recipe } from "./recipe.js";
 
 export const MAX_PHOTO_BATCH_SIZE = 10_000;
 
-export const adjustmentControls = [
-  ["exposure", "Exposure", -5, 5, 0.05, "Light"],
-  ["brightness", "Brightness", -100, 100, 1, "Light"],
-  ["contrast", "Contrast", -100, 100, 1, "Light"],
-  ["highlights", "Highlights", -100, 100, 1, "Light"],
-  ["shadows", "Shadows", -100, 100, 1, "Light"],
-  ["whites", "Whites", -100, 100, 1, "Light"],
-  ["blacks", "Blacks", -100, 100, 1, "Light"],
-  ["temperature", "Temperature", -100, 100, 1, "Color"],
-  ["tint", "Tint", -100, 100, 1, "Color"],
-  ["hue", "Hue", -180, 180, 1, "Color"],
-  ["saturation", "Saturation", -100, 100, 1, "Color"],
-  ["vibrance", "Vibrance", -100, 100, 1, "Color"],
-  ["noiseLuminance", "Luminance noise", 0, 100, 1, "Detail"],
-  ["noiseColor", "Color noise", 0, 100, 1, "Detail"],
-  ["lensDistortion", "Distortion", -100, 100, 1, "Lens correction"],
-  ["lensVignette", "Corner illumination", 0, 100, 1, "Lens correction"],
-  ["lensRed", "Red / cyan fringe", -100, 100, 1, "Lens correction"],
-  ["lensBlue", "Blue / yellow fringe", -100, 100, 1, "Lens correction"],
-  ["sharpening", "Sharpening", 0, 100, 1, "Detail"],
-  ["vignette", "Vignette", 0, 100, 1, "Detail"],
-] as const;
-const signed = z.number().finite().min(-100).max(100);
-export const cropSchema = z
-  .object({
-    x: z.number().min(0).max(1),
-    y: z.number().min(0).max(1),
-    width: z.number().positive().max(1),
-    height: z.number().positive().max(1),
-  })
-  .strict()
-  .refine(
-    (c) => c.x + c.width <= 1.000001 && c.y + c.height <= 1.000001,
-    "Crop must fit inside image",
-  );
-export const recipeSchema = z
-  .object({
-    exposure: z.number().finite().min(-5).max(5).default(0),
-    brightness: signed.default(0),
-    contrast: signed.default(0),
-    highlights: signed.default(0),
-    shadows: signed.default(0),
-    whites: signed.default(0),
-    blacks: signed.default(0),
-    temperature: signed.default(0),
-    tint: signed.default(0),
-    hue: z.number().finite().min(-180).max(180).default(0),
-    saturation: signed.default(0),
-    vibrance: signed.default(0),
-    noiseLuminance: z.number().min(0).max(100).default(0),
-    noiseColor: z.number().min(0).max(100).default(0),
-    lensProfile: lensProfileSchema.nullable().default(null),
-    lensDistortion: signed.default(0),
-    lensVignette: z.number().min(0).max(100).default(0),
-    lensRed: signed.default(0),
-    lensBlue: signed.default(0),
-    sharpening: z.number().min(0).max(100).default(0),
-    vignette: z.number().min(0).max(100).default(0),
-    rotation: z.number().int().min(0).max(3).default(0),
-    straighten: z.number().min(-45).max(45).default(0),
-    flipX: z.boolean().default(false),
-    flipY: z.boolean().default(false),
-    crop: cropSchema.nullable().default(null),
-  })
-  .strict();
-// Remove field defaults before making a patch: Zod v4 applies defaults inside optional fields.
-type PatchShape = {
-  [K in keyof typeof recipeSchema.shape]: z.ZodOptional<
-    ReturnType<(typeof recipeSchema.shape)[K]["removeDefault"]>
-  >;
-};
-const patchShape = Object.fromEntries(
-  Object.entries(recipeSchema.shape).map(([key, value]) => [
-    key,
-    value.removeDefault().optional(),
-  ]),
-) as PatchShape;
-export const patchSchema = z.object(patchShape).strict();
+export const flagSchema = z.enum(["pick", "reject"]);
+export type Flag = z.infer<typeof flagSchema>;
 export const metadataPatchSchema = z
   .object({
     rating: z.number().int().min(0).max(5).optional(),
-    favorite: z.boolean().optional(),
+    flag: flagSchema.nullable().optional(),
   })
   .strict();
-export type Recipe = z.infer<typeof recipeSchema>;
 export type MetadataPatch = z.infer<typeof metadataPatchSchema>;
-export const neutralRecipe = (): Recipe => recipeSchema.parse({});
-export type AdjustmentKey = (typeof adjustmentControls)[number][0];
+
+/** Photos brought in together. The app shows one shoot at a time. */
+export type Shoot = { id: string; name: string; createdAt: string; auto: AutoSettings };
+
 export type ImageInfo = {
   width: number;
   height: number;
@@ -105,13 +33,19 @@ export type Photo = ImageInfo & {
   folder: string;
   importedAt: string;
   modifiedAt: string;
+  /** When the camera took it, or null when the file does not say. */
+  capturedAt: string | null;
+  shootId: string;
   rating: number;
-  favorite: boolean;
+  flag: Flag | null;
+  /** The original is not where it was. The app leaves the photo out until it returns; nothing is ever deleted for it. */
   missing?: boolean;
+  /** Filled in the background after import. */
+  measures?: PhotoMeasures;
+  /** The light Auto last gave it, to tell Auto's work from a person's. */
+  autoLight?: AutoLight;
   recipe: Recipe;
   revision: number;
-  history: Recipe[];
-  future: Recipe[];
 };
 export type EditRequest = {
   id: string;
@@ -124,8 +58,25 @@ export type ExportOptions = {
   format: "jpeg" | "png" | "webp";
   quality: number;
   maxDimension?: number;
+  /** A little sharpness for the finished size, for pictures made smaller. */
+  sharpen: boolean;
   suffix: string;
 };
+/** Auto at work on a batch of photos, or the last one that finished. */
+export type AutoJob = {
+  id: string;
+  status: "running" | "completed" | "cancelled";
+  total: number;
+  done: number;
+  picked: number;
+  rejected: number;
+  edited: number;
+  /** Left uncropped although cropping was asked for: no clear people, or the shape cannot hold them all. */
+  skipped: number;
+  failed: number;
+};
+/** What Undo or Redo would do next, or null. `step` names the one Undo would take back; it stays the same while a gesture is joined to it. */
+export type UndoState = { undo: string | null; redo: string | null; step: string | null };
 export type ExportJob = {
   id: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -142,9 +93,12 @@ export type Activity = {
   action: string;
 };
 export type AppState = {
+  shoots: Shoot[];
   photos: Photo[];
   selection: string[];
   jobs: ExportJob[];
+  auto: AutoJob | null;
+  history: UndoState;
   activity: Activity[];
 };
 /**
@@ -160,8 +114,12 @@ export type AppDelta = {
   removed: string[];
   /** The full catalog order, present only when photos were added, removed or reordered. */
   order: string[] | null;
+  /** Always whole: there are few. */
+  shoots: Shoot[];
   selection: string[];
   jobs: ExportJob[];
+  auto: AutoJob | null;
+  history: UndoState;
   activity: Activity[];
 };
 /** A removal that can still be undone, newest batch first in listings. */
@@ -180,35 +138,6 @@ export type AgentSettings = {
   configPath: string;
   clientConfig: string;
 };
-export type RenderOptions = {
-  /** Screen previews may use a bounded, downsampled source cache. Exports never do. */
-  preview?: boolean;
-  maxDimension?: number;
-  format?: "jpeg" | "png" | "webp";
-  quality?: number;
-};
 
-/** The recipe fields that change the image geometry; changing one invalidates the crop. */
-export const geometryFields = [
-  "rotation",
-  "straighten",
-  "flipX",
-  "flipY",
-  "lensProfile",
-  "lensDistortion",
-  "lensRed",
-  "lensBlue",
-] as const satisfies readonly (keyof Recipe)[];
-
-/** Stable identity of the geometry fields; equal keys mean equal geometry. */
-export function geometryKey(recipe: Recipe | undefined): string {
-  if (!recipe) return "";
-  return geometryFields.map((field) => JSON.stringify(recipe[field])).join("|");
-}
-
-/** Whether applying `patch` to `recipe` changes any geometry field. */
-export function geometryChanged(patch: Partial<Recipe>, recipe: Recipe): boolean {
-  return geometryFields.some(
-    (field) => field in patch && JSON.stringify(patch[field]) !== JSON.stringify(recipe[field]),
-  );
-}
+/** The recipe a photo came with, and goes back to on Reset. The lens was found at import, so it stays. */
+export const asArrived = (photo: Pick<Photo, "path" | "recipe">): Recipe => ({ ...startingRecipe(isRawFile(photo.path)), lensProfile: photo.recipe.lensProfile });
