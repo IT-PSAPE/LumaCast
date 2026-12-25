@@ -135,6 +135,8 @@ const deleteElements = (r: Reader) => {
   return say`Delete ${countPhrase(ids.length, 'elements')} from ${findObject(r.snapshot, r.slideOfElement(ids[0]))}`;
 };
 
+const PREVIEW_NOUNS: Readonly<Record<string, string>> = { overlay: 'overlays', theme: 'themes', stage: 'stage layouts', media: 'media files' };
+
 const SENTENCES: Partial<Record<ActionId, (r: Reader) => Sentence | null>> = {
   'slide.take': (r) => say`Take ${findObject(r.snapshot, r.result.slideId ?? r.names.selectedSlideId)} live`,
   'slide.activate': takeLive,
@@ -143,9 +145,22 @@ const SENTENCES: Partial<Record<ActionId, (r: Reader) => Sentence | null>> = {
   'slide.get': (r) => say`Look at ${r.object('slideId')}`,
   'slide.render': (r) => say`Look at ${r.object('slideId')} to check the fit`,
   'slide.renderContactSheet': (r) => {
+    if (r.args.itemRef) return say`Look at the slides of ${r.object('itemRef')}`;
     const first = Array.isArray(r.args.slideIds) ? r.args.slideIds[0] : null;
     return say`Look at ${r.count('slideIds', 'slides')} in ${findSlideItem(r.snapshot, first)}` ?? say`Look at ${r.count('slideIds', 'slides')}`;
   },
+  'preview.render': (r) => {
+    const items = Array.isArray(r.args.items) ? r.args.items : [];
+    const [first, second, third] = items.map((item) => findObject(r.snapshot, fields(item).id));
+    const named = [null, say`Look at ${first ?? null}`, say`Look at ${first ?? null} and ${second ?? null}`, say`Look at ${first ?? null}, ${second ?? null} and ${third ?? null}`][items.length];
+    if (named) return named;
+    const counts = Object.entries(PREVIEW_NOUNS).flatMap(([type, noun]) => {
+      const { length } = items.filter((item) => fields(item).type === type);
+      return length > 0 ? [countPhrase(length, noun)] : [];
+    });
+    return [`Look at ${new Intl.ListFormat('en-GB').format(counts)}`];
+  },
+  'output.getLive': (r) => [r.args.screen === 'stage' ? 'Look at the stage screen' : 'Look at what is live'],
   // A new slide always goes to the end; there is no position to give.
   'slide.create': (r) => say`Add ${r.reported('slide')} at the end`
     ?? say`Add a slide to ${r.object('presentationId') ?? r.object('lyricId')}`,

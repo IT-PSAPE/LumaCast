@@ -97,6 +97,7 @@ let boundPort = 0;
 let credentials: McpHostCredential[] = [];
 let currentTools: McpToolSpec[] = [];
 let currentResources: McpResourceSpec[] = [];
+let currentInstructions = '';
 const sessions = new Map<string, SessionEntry>();
 const pendingCalls = new Map<string, PendingCall>();
 let sweepTimer: NodeJS.Timeout | null = null;
@@ -267,7 +268,7 @@ function toResourceContents(uri: string, content: McpContent[]): ReadResourceRes
 // ---------------------------------------------------------------------------
 
 function createMcpServer(sessionId: () => string, calls: Map<RequestId, AbortController>): Server {
-  const server = new Server({ name: HOST_NAME, version: HOST_VERSION }, { capabilities: { tools: {}, resources: {} } });
+  const server = new Server({ name: HOST_NAME, version: HOST_VERSION }, { capabilities: { tools: {}, resources: {} }, instructions: currentInstructions });
 
   // Keep the SDK's signal live so the transport can release its request
   // correlation without sending a response to a client that cancelled it.
@@ -525,6 +526,7 @@ function startServer(command: Extract<McpHostCommand, { type: 'start' }>): void 
   credentials = command.credentials;
   currentTools = command.tools;
   currentResources = command.resources;
+  currentInstructions = command.instructions;
 
   const server = http.createServer((req, res) => {
     void handleMcpRequest(req, res).catch((error: unknown) => {

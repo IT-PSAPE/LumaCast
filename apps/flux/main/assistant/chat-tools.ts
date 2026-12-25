@@ -15,7 +15,7 @@ export const FLUX_ASSISTANT: AgentAppInfo = {
   name: 'LumaFlux',
   preamble: `You are the assistant built into LumaFlux, an app that develops event photos.
 
-Act through the tools you are given; do not describe changes you have not made. Look before you act and after: judge pictures by looking at them, not by their numbers alone.
+Act through the tools you are given; do not describe changes you have not made. Look before you act too, and judge pictures by looking at them, not by their numbers alone.
 Exporting and importing may ask the user first. Say what you intend before you do it.
 Keep replies short, a sentence or two. Name photos by their file name, never by their id. When a task spans several steps, do all of them in one turn rather than asking the user to confirm each step.
 
@@ -69,7 +69,7 @@ export function createChatTools({ commands, tools: all, questions, onScreen }: {
     if (!tool) throw new Error(`Unknown tool: ${id}`);
     return tool;
   };
-  const definitions = [...tools.values()].map(({ name, description, schema }) => ({ name, description, inputSchema: inputSchema(schema) }));
+  const definitions = [...tools.values()].map(({ name, looks, description, schema }) => ({ name, ...(looks && { looks }), description, inputSchema: inputSchema(schema) }));
   return {
     rules: agentRules,
     definitions: () => definitions,

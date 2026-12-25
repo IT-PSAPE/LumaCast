@@ -1,15 +1,15 @@
 import type { AgentModelInfo, AgentProviderId } from '@lumacast/agent-model';
 
 /**
- * Model families worth starting with, best first: ones that use tools well
- * without being a provider's most expensive. Families rather than ids, so the
+ * Model families worth starting with, best first: ones that use tools well and
+ * see pictures, without being a provider's most expensive. Families rather than ids, so the
  * newest release of each wins without an update to the app.
  */
 const PREFERRED: Readonly<Record<AgentProviderId, readonly RegExp[]>> = {
   anthropic: [/^claude-sonnet-\d/],
   openai: [/^gpt-\d+(\.\d+)?$/],
   google: [/^(models\/)?gemini-\d+(\.\d+)?-flash$/],
-  groq: [/gpt-oss-\d+b$/, /^llama.*versatile$/],
+  groq: [/llama-4-maverick/, /llama-4/],
   openrouter: [/^anthropic\/claude-sonnet-\d+(\.\d+)?$/],
   opencode: [/^claude-sonnet-\d/],
   'openai-compatible': [],
@@ -24,7 +24,7 @@ function versionOf(id: string): string {
 
 /** The model to start a new connection with, or `null` when the provider listed none that can chat. */
 export function defaultModel(provider: AgentProviderId, models: readonly AgentModelInfo[]): string | null {
-  const usable = models.filter((model) => model.supportsTools && !NOT_FOR_CHAT.test(model.id));
+  const usable = models.filter((model) => model.supportsTools && model.supportsPictures !== false && !NOT_FOR_CHAT.test(model.id));
   for (const family of PREFERRED[provider]) {
     const newest = usable
       .filter((model) => family.test(model.id))

@@ -85,6 +85,8 @@ export interface AgentConfig {
   /** The user's custom system instructions, prepended to every agent conversation. */
   instructions: string;
   permissions: AgentPermissions;
+  /** Every tool there was when these settings were saved, to tell a new one by. Files from before this list lack it. */
+  seenTools?: string[];
   mcp: {
     enabled: boolean;
     /**
@@ -424,7 +426,7 @@ export function decodeAgentConfig(
 ): AgentConfig {
   if (!isRecord(value)) fail(context, 'agent config must be an object');
   if (value.version !== 2) fail(child(context, 'version'), `must be 2, got ${String(value.version)}`);
-  rejectUnknownKeys(value, context, ['version', 'provider', 'model', 'baseUrl', 'providerBaseUrls', 'providerApps', 'instructions', 'permissions', 'mcp', 'filesystem']);
+  rejectUnknownKeys(value, context, ['version', 'provider', 'model', 'baseUrl', 'providerBaseUrls', 'providerApps', 'instructions', 'permissions', 'seenTools', 'mcp', 'filesystem']);
 
   const permissionsContext = child(context, 'permissions');
   if (!isRecord(value.permissions)) fail(permissionsContext, 'must be an object');
@@ -452,6 +454,7 @@ export function decodeAgentConfig(
       chat: decodeRules(value.permissions.chat, child(permissionsContext, 'chat')),
       apps: decodeRules(value.permissions.apps, child(permissionsContext, 'apps')),
     },
+    ...(value.seenTools !== undefined && { seenTools: decodeArray(value.seenTools, context, 'seenTools', (id, at) => expectString(id, at, 'id')) }),
     mcp: {
       enabled: decodeMcpEnabled(value.mcp, mcpContext),
       port: decodeMcpPort(value.mcp.port, mcpContext, 'port'),

@@ -17,7 +17,7 @@ function byLabel(a: AgentModelInfo, b: AgentModelInfo): number {
   return a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
 }
 
-/** The models of every connected provider, loaded again when a connection changes. */
+/** The models of every connected provider that can look at pictures, loaded again when a connection changes. */
 export function useModelCatalogs(config: AgentConfig, statuses: AgentCredentialStatus[]) {
   const { bridge } = useAgentApp();
   const [loaded, setLoaded] = useState<Record<string, LoadedCatalog>>({});
@@ -34,7 +34,7 @@ export function useModelCatalogs(config: AgentConfig, statuses: AgentCredentialS
     let next: LoadedCatalog;
     try {
       const models = await bridge.agentListModels({ provider, ...(refresh ? { refresh: true } : {}) });
-      next = { models: [...models].sort(byLabel), state: 'ready' };
+      next = { models: models.filter((model) => model.supportsPictures !== false).sort(byLabel), state: 'ready' };
     } catch {
       next = { models: [], state: 'failed' };
     }

@@ -461,6 +461,24 @@ describe('when something is wrong', () => {
     expect(await screen.findByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
   }, 20000);
 
+  it('offers another model when the chosen one cannot look at pictures, once it has said so too', async () => {
+    const blind = { ...model, id: 'gpt-3.5', label: 'GPT 3.5', supportsPictures: false };
+    gateway.models.mockResolvedValue([model, blind]);
+    gateway.get.mockResolvedValue({ ...thread('a'), provider: 'openai', model: 'gpt-3.5' });
+    mount();
+    await openThread('a');
+    await waitFor(() => expect(gateway.validate).toHaveBeenCalled());
+    expect(screen.queryByText(/can’t look at pictures/)).toBeNull();
+    gateway.validate.mockResolvedValue('no-pictures');
+    start();
+    finish();
+    expect(await screen.findByText(/can’t look at pictures\./)).toBeTruthy();
+    fireEvent.click(button('Choose Model'));
+    expect(await screen.findByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
+    // Only the one in use stays in the list, so that it is clear what is chosen.
+    expect(screen.queryAllByRole('menuitem', { name: /3\.5/ }).length).toBeLessThanOrEqual(1);
+  }, 20000);
+
   it('offers retries for failed settings, history and conversation loads', async () => {
     gateway.config.mockRejectedValueOnce(new Error('Settings offline'));
     gateway.list.mockRejectedValueOnce(new Error('History offline'));

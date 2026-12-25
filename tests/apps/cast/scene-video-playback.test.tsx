@@ -4,7 +4,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RenderScene, ResolvedMediaState } from '@lumacast/composition';
 import type { NdiGpuAuthoredVideoClock } from '@lumacast/protocol';
-import { SceneVideoPlayback, getProgramSceneVideoClocks, subscribeToProgramSceneVideoClockChanges } from '../../../apps/cast/renderer/rendering/scene-video-playback';
+import { SceneVideoPlayback, getProgramSceneVideoClocks, hasProgramSceneVideo, subscribeToProgramSceneVideoClockChanges } from '../../../apps/cast/renderer/rendering/scene-video-playback';
 import { collectSceneVideoSessions } from '../../../apps/cast/renderer/rendering/scene-video-sessions';
 import { buildRenderScene } from '../../../apps/cast/renderer/rendering/build-render-scene';
 import { renderingElement, renderingSlide } from './fixtures/rendering-scenes';
@@ -73,6 +73,27 @@ afterEach(() => {
   fixture.media.clear();
   fixture.claims = [];
   vi.restoreAllMocks();
+});
+
+it('knows that Program has a video while it loads or is paused, and not from an output or a broken file', () => {
+  const show = (surface: 'show' | 'ndi-show', shown = scene('slide', 'video', false)) => <SceneVideoPlayback scene={shown} surface={surface} audible>{null}</SceneVideoPlayback>;
+  const output = render(show('ndi-show'));
+  expect(hasProgramSceneVideo()).toBe(false);
+  output.unmount();
+  const program = render(show('show'));
+  expect(hasProgramSceneVideo()).toBe(true);
+  const { video } = makeVideo();
+  fixture.media.set('clip', { status: 'loaded', resource: video });
+  program.rerender(show('show', scene('slide', 'video', false)));
+  expect(video.paused).toBe(true);
+  expect(hasProgramSceneVideo()).toBe(true);
+  fixture.media.set('clip', { status: 'broken' });
+  program.rerender(show('show', scene('slide', 'video', false)));
+  expect(hasProgramSceneVideo()).toBe(false);
+  program.unmount();
+  const empty = render(show('show', buildRenderScene(renderingSlide('empty'), [])));
+  expect(hasProgramSceneVideo()).toBe(false);
+  empty.unmount();
 });
 
 describe('scene video ownership', () => {

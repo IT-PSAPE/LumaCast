@@ -33,15 +33,16 @@ import { usePlayback } from '../../contexts/playback/playback-context';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useTimers } from '../../contexts/timers/timers-context';
+import { useProjectContent } from '../../contexts/use-project-content';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { usePanelRoute } from '../../components/layout/panel-split/split-panel';
-import { useAutomation } from '../../features/automation';
+import { useAutomation, useAutomationRunLookup } from '../../features/automation';
 import { useCommandPalette } from '../../contexts/command-palette-context';
 import { useLyricEditor } from '../../features/items';
 import { cancelAgentPermissionPrompt, requestAgentPermission, denyAllAgentPermissionPrompts } from '../../features/agent';
 import { runAgentMutation } from './agent-mutation';
 import { invokeRpc } from './rpc-invokers';
-import { resolveAssetIdReferences } from './asset-id-resolution';
+import { findMedia, resolveAssetIdReferences } from './asset-id-resolution';
 import {
   InvalidActionParamsError,
   executeRendererAction,
@@ -98,6 +99,8 @@ export function useAgentActionDispatcher(): void {
   const playback = usePlayback();
   const schedules = usePlaybackSchedules();
   const automation = useAutomation();
+  const automationRun = useAutomationRunLookup();
+  const content = useProjectContent({ includeThemeDrafts: false });
   const workbench = useWorkbench();
   const elements = useElements();
   const panelRoute = usePanelRoute();
@@ -125,6 +128,8 @@ export function useAgentActionDispatcher(): void {
     playback,
     schedules,
     automation,
+    automationRun,
+    content,
     workbench,
     elements,
     panelRoute,
@@ -133,7 +138,7 @@ export function useAgentActionDispatcher(): void {
     timers,
     flushStagedEdits,
   }), [
-    automation, cast, commandPalette, elements, flushStagedEdits, lyricEditor,
+    automation, automationRun, cast, commandPalette, content, elements, flushStagedEdits, lyricEditor,
     navigation, panelRoute, playback, schedules, slides, timers, workbench,
   ]);
 
@@ -208,10 +213,8 @@ export function useAgentActionDispatcher(): void {
 
         // Agent-facing media references are asset ids; the RPC wants the
         // snapshot's masked src. Resolve them against the latest snapshot.
-        const invoke = (mediaAssets: NonNullable<typeof contextsRef.current.cast.snapshot>['mediaAssets']) => {
-          const resolved = resolveAssetIdReferences(params, (assetId) => (
-            mediaAssets.find((asset) => asset.id === assetId)?.src ?? null
-          ));
+        const invoke = (snapshot: typeof contextsRef.current.cast.snapshot) => {
+          const resolved = resolveAssetIdReferences(params, (assetId) => snapshot && findMedia(snapshot, assetId));
           return invokeMainAction(actionId as MainActionId, resolved);
         };
 
@@ -221,7 +224,7 @@ export function useAgentActionDispatcher(): void {
           const result = await runAgentMutation(contextsRef.current.cast, actionId as MainActionId, batchId,
             // The store may have been busy with a user edit. Never invoke a
             // request that was cancelled while waiting for its turn.
-            async (snapshot) => (isCancelled(requestId) ? null : invoke(snapshot.mediaAssets)));
+            async (snapshot) => (isCancelled(requestId) ? null : invoke(snapshot)));
           return { requestId, outcome: 'succeeded', result: result ?? null, ...allowed };
         }
 
@@ -230,7 +233,7 @@ export function useAgentActionDispatcher(): void {
           return result === null ? cancelled : { requestId, outcome: 'succeeded', result, ...allowed };
         }
 
-        const raw = await invoke(contextsRef.current.cast.snapshot?.mediaAssets ?? []);
+        const raw = await invoke(contextsRef.current.cast.snapshot);
         if (actionId === 'media.ensureDerivative' && isRecord(raw) && isSnapshotPatch(raw.patch)) {
           await contextsRef.current.cast.applyPatchLocally(raw.patch);
           const { patch: _patch, ...result } = raw;
@@ -239,7 +242,7 @@ export function useAgentActionDispatcher(): void {
         return { requestId, outcome: 'succeeded', result: raw ?? null, ...allowed };
       }
 
-      const result = await executeRendererAction(actionId as RendererActionId, params, contextsRef.current);
+      const result = await executeRendererAction(actionId as RendererActionId, params, contextsRef.current, () => isCancelled(requestId));
       return { requestId, outcome: 'succeeded', result: result ?? null, ...allowed };
     } catch (error) {
       if (error instanceof InvalidActionParamsError) {

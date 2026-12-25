@@ -65,6 +65,12 @@ Cast, photos and the catalog in Flux.
 A tool can answer with pictures. They are kept as files beside the thread and
 go to the model in its provider's own format.
 
+Whatever a tool can change, another can show or read back, so that an agent
+checks its own work. A tool that shows something is marked `looks`; how to work
+with those is said once for all apps in `packages/agent-host/src/looking.ts`.
+Looking is drawn apart from the live output and never decodes a second video
+while one is live.
+
 ## Sessions
 
 Several copies of Cast on one local network can share a show. The code is in

@@ -48,7 +48,7 @@ import { emptyParamsSchema, idSchema } from './action-schemas-common';
 import { elementCreateSchema, elementCreateVariantSchema, elementUpdateSchema, slideUpdateBackgroundSchema } from './action-schemas-elements';
 import { cueCreateSchema, cueUpdateSchema, automationCreateSchema, automationUpdateSchema, scheduleSaveSchema, slideTagAssignSchema, slideTagCreateSchema, slideTagUpdateSchema, timerCreateSchema, timerUpdateSchema, triggerBindingCreateSchema } from './action-schemas-automation';
 import { clipboardWriteSchema, logsReadSessionSchema, outputSetEnabledSchema, outputUpdateConfigSchema, projectExportBundleSchema, projectImportBundleSchema, projectInspectBundleSchema, projectRestoreBackupSchema, searchContentSchema } from './action-schemas-project';
-import { audioArmSchema, audioSeekSchema, audioSetVolumeSchema, cueRunSchema, documentExtractTextSchema, elementAlignSchema, elementDistributeSchema, elementGroupSchema, elementNudgeSchema, elementOptionalTargetSchema, elementRenameSchema, elementSelectManySchema, elementSelectSchema, elementSetRichTextSchema, elementToggleLockSchema, elementToggleVisibilitySchema, elementUngroupSchema, automationRunSchema, mediaLayerSetSchema, navigationBrowseItemSchema, navigationSelectPlaylistEntrySchema, navigationSelectPlaylistSchema, overlayActivateSchema, overlayClearSchema, overlaySetModeSchema, slideActivateSchema, slideJumpToSchema, slideRenderContactSheetSchema, slideRenderSchema, slideSelectRangeSchema, slideSelectSchema, stageArmSchema, timerResetSchema, timerStartSchema, timerStopSchema, videoArmSchema, videoSeekSchema, videoSetVolumeSchema, workbenchSetModeSchema, workbenchSetProgramModeSchema, workbenchSetSlideBrowserModeSchema, workbenchTogglePanelSchema } from './action-schemas-renderer';
+import { audioArmSchema, audioSeekSchema, audioSetVolumeSchema, cueRunSchema, documentExtractTextSchema, elementAlignSchema, elementDistributeSchema, elementGroupSchema, elementNudgeSchema, elementOptionalTargetSchema, elementRenameSchema, elementSelectManySchema, elementSelectSchema, elementSetRichTextSchema, elementToggleLockSchema, elementToggleVisibilitySchema, elementUngroupSchema, automationRunSchema, mediaLayerSetSchema, navigationBrowseItemSchema, navigationSelectPlaylistEntrySchema, navigationSelectPlaylistSchema, overlayActivateSchema, overlayClearSchema, outputGetLiveSchema, overlaySetModeSchema, previewRenderSchema, slideActivateSchema, slideJumpToSchema, slideRenderContactSheetSchema, slideRenderSchema, slideSelectRangeSchema, slideSelectSchema, stageArmSchema, timerResetSchema, timerStartSchema, timerStopSchema, videoArmSchema, videoSeekSchema, videoSetVolumeSchema, workbenchSetModeSchema, workbenchSetProgramModeSchema, workbenchSetSlideBrowserModeSchema, workbenchTogglePanelSchema } from './action-schemas-renderer';
 
 
 // ---------------------------------------------------------------------------
@@ -177,6 +177,8 @@ export const ACTION_SCHEMAS: Readonly<Record<ActionId, ActionSchema>> = {
   // --- Reserved for upcoming features (main) ---
   'slide.render': { params: slideRenderSchema },
   'slide.renderContactSheet': { params: slideRenderContactSheetSchema },
+  'preview.render': { params: previewRenderSchema },
+  'output.getLive': { params: outputGetLiveSchema },
   'document.extractText': { params: documentExtractTextSchema },
   'element.setRichText': { params: elementSetRichTextSchema },
   'element.group': { params: elementGroupSchema },
@@ -227,6 +229,7 @@ export const ACTION_SCHEMAS: Readonly<Record<ActionId, ActionSchema>> = {
   'stage.arm': { params: stageArmSchema },
   'stage.clear': { params: emptyParamsSchema },
   // --- Timers (renderer) ---
+  'timer.list': { params: emptyParamsSchema },
   'timer.start': { params: timerStartSchema },
   'timer.stop': { params: timerStopSchema },
   'timer.reset': { params: timerResetSchema },

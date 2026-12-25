@@ -16,6 +16,7 @@ import type { ModelCatalogCache } from './model-catalog-cache';
 import type { ProviderApp } from './provider-apps/types';
 import { createProviderAdapter } from './providers';
 import { ProviderError } from './providers/types';
+import { seesPictures, withPictureKnowledge } from './text-only-models';
 
 /** Someone is looking at a dialog while a key is checked. */
 const KEY_CHECK_TIMEOUT_MS = 15_000;
@@ -80,7 +81,7 @@ export class ProviderConnections {
   async takesPictures(provider: AgentProviderId, model: string): Promise<boolean | null> {
     const app = await this.connectedApp(provider);
     const models = app ? await app.listModels().catch(() => []) : this.deps.catalogs.peek(provider, this.baseUrl(provider));
-    return models.find((entry) => entry.id === model)?.supportsPictures ?? null;
+    return seesPictures(provider, models.find((entry) => entry.id === model) ?? { id: model });
   }
 
   /** What using a connection showed about it. A refused key is remembered until it works again or is replaced. */
@@ -140,11 +141,11 @@ export class ProviderConnections {
 
   async listModels({ provider, baseUrl, refresh = false }: AgentListModelsInput): Promise<AgentModelInfo[]> {
     const app = await this.connectedApp(provider);
-    if (app) return app.listModels(refresh);
+    if (app) return withPictureKnowledge(provider, await app.listModels(refresh));
 
     const apiKey = this.requireKey(provider);
     const endpoint = baseUrl === undefined ? this.baseUrl(provider) : baseUrl;
-    return this.deps.catalogs.list(provider, endpoint, () => this.loadModels(provider, apiKey, endpoint), refresh);
+    return withPictureKnowledge(provider, await this.deps.catalogs.list(provider, endpoint, () => this.loadModels(provider, apiKey, endpoint), refresh));
   }
 
   async validateModel({ provider, model, baseUrl }: AgentValidateModelInput): Promise<AgentModelValidation> {
@@ -263,7 +264,7 @@ export class ProviderConnections {
 
       const models = await this.listModels({ provider });
       if (isChosen && models.some((entry) => entry.id === model)) return;
-      const next = connection === 'app' ? models[0]?.id ?? null : defaultModel(provider, models);
+      const next = connection === 'app' ? models.find((entry) => entry.supportsPictures !== false)?.id ?? null : defaultModel(provider, models);
       if (next) this.deps.configStore.update({ provider, model: next });
     } catch (error) {
       // The connection itself is fine; the person can still pick a model.

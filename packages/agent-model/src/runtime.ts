@@ -165,8 +165,12 @@ export interface AgentValidateModelInput {
   baseUrl?: string | null;
 }
 
-/** `unknown` means the provider offers no way to check — not that the model is bad. */
-export type AgentModelValidation = 'valid' | 'not-found' | 'unknown';
+/**
+ * `unknown` means the provider offers no way to check — not that the model is
+ * bad. `no-pictures`: it is there, but it can't look at pictures, which the
+ * assistant needs to check its work.
+ */
+export type AgentModelValidation = 'valid' | 'not-found' | 'no-pictures' | 'unknown';
 
 export interface AgentFilesystemRootInput {
   path: string;

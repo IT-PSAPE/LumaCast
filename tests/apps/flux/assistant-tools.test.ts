@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { expect, it, vi } from 'vitest';
 import type { PhotoEngine } from '@lumacast/photo-imaging';
 import type { RenderStats } from '@lumacast/photo-model';
@@ -59,6 +59,60 @@ it('takes an event from folder to export', async () => {
 
   const exported = await call('export', { shoot, directory: library.file('open/out'), longEdge: 2048 });
   expect(exported).toMatchObject({ status: 'completed', done: 2, errors: [] });
+});
+
+it('looks at exported files as they were written', async () => {
+  const { library, tools, call } = await assistant();
+  const { shoot } = await call('import', { paths: [library.file('open/Gala')] });
+  const exported = await call('export', { shoot, directory: library.file('open/out'), naming: { base: 'custom', custom: 'Gala', suffix: 'number' } });
+  // In the order they were finished, as several are written at once.
+  const names: string[] = exported.files.map((file: string) => file.split(/[\\/]/).at(-1));
+  expect([...names].sort()).toEqual(['Gala-001.jpg', 'Gala-002.jpg', 'Gala-003.jpg']);
+  // What counts is the file, not what was asked for.
+  await writeFile(exported.files[1], await sharp({ create: { width: 30, height: 90, channels: 4, background: '#0000' } }).png().toBuffer());
+  await rm(exported.files[2]);
+  const grid = await call('check_export', { job: exported.job });
+  expect(grid).toMatchObject({ page: 1, pages: 1, gone: 1, files: { 1: expect.stringMatching(/^Gala-00\d\.jpg jpeg \d+x\d+ \d+ bytes$/), 2: expect.stringContaining('png 30x90'), 3: `${names[2]} is not there or cannot be read` } });
+  expect((await sharp(Buffer.from(grid.image, 'base64')).metadata()).format).toBe('jpeg');
+  const one = await call('check_export', { job: exported.job, file: 2 });
+  expect(one).toMatchObject({ file: exported.files[1], format: 'png', width: 30, height: 90 });
+  expect(await sharp(Buffer.from(one.image, 'base64')).metadata()).toMatchObject({ width: 30, height: 90 });
+  await expect(call('check_export', { job: exported.job, file: 3 })).rejects.toThrow(`${names[2]} is no longer there`);
+  await expect(call('check_export', { job: exported.job, file: 4 })).rejects.toThrow('There are 3 files');
+  expect(tools.filter(({ looks }) => looks).map(({ name }) => name)).toEqual(['contact_sheet', 'check_photo', 'check_export']);
+});
+
+it('says how far an export is when its files are looked at', async () => {
+  let release = () => {}, encoded = 0;
+  const gates = [new Promise<void>((resolve) => (release = resolve))];
+  let first = () => {};
+  gates.push(new Promise<void>((resolve) => (first = resolve)));
+  const { library, call } = await assistant({ encode: async () => {
+    const nth = ++encoded;
+    await (nth === 1 ? gates[1] : gates[0]);
+    if (nth === 3) throw new Error('The disk is full');
+    return picture;
+  } });
+  await call('import', { paths: [library.file('open/Gala')] });
+  const { id } = await library.commands.exports.start({ ids: ['1.jpg', '2.jpg', '3.jpg'].map((name) => library.named(name).id), directory: library.file('open/out'), format: 'jpeg', quality: 90 });
+  await vi.waitFor(() => expect(library.commands.exports.get(id).status).toBe('running'));
+  await expect(call('check_export', { job: id })).rejects.toThrow('has written no files yet: running, 0 of 3 done, 0 failed');
+  first();
+  await vi.waitFor(() => expect(library.commands.exports.get(id).outputs).toHaveLength(1));
+  expect(await call('check_export', { job: id })).toMatchObject({ status: 'running', done: 1, total: 3, failed: 0 });
+  expect(await call('check_export', { job: id, file: 1 })).toMatchObject({ status: 'running', done: 1, total: 3, failed: 0 });
+  await expect(call('check_export', { job: id, file: 2 })).rejects.toThrow('There are 1 files so far');
+  release();
+  await vi.waitFor(() => expect(['queued', 'running']).not.toContain(library.commands.exports.get(id).status));
+  expect(await call('check_export', { job: id })).toMatchObject({ status: library.commands.exports.get(id).status, total: 3, failed: 1 });
+});
+
+it('does not open exported files in a folder that is closed to assistants', async () => {
+  const { library, call } = await assistant();
+  await call('import', { paths: [library.file('open/Gala')] });
+  const { id } = await library.commands.exports.start({ ids: [library.named('1.jpg').id], directory: library.file('private'), format: 'jpeg', quality: 90 });
+  await vi.waitFor(() => expect(library.commands.exports.get(id).status).toBe('completed'));
+  await expect(call('check_export', { job: id })).rejects.toThrow('PATH_DENIED');
 });
 
 it('stays inside the opened folders and explains wrong values', async () => {

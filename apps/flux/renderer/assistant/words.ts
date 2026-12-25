@@ -10,7 +10,7 @@ import { lastPathPart } from '../../shared/text';
 const ICONS: Record<AssistantTool, StepIcon> = {
   list_shoots: 'search', get_shoot: 'search', contact_sheet: 'look', check_photo: 'look', suggest: 'look',
   set_flags: 'edit', edit_photos: 'edit', run_auto: 'edit', undo: 'edit', import: 'file', export: 'file',
-  get_editing_guide: 'text', get_import: 'file', get_auto: 'look', get_export: 'file',
+  get_editing_guide: 'text', get_import: 'file', get_auto: 'look', get_export: 'file', check_export: 'look',
 };
 
 const FIELDS: Readonly<Record<string, string>> = {
@@ -86,6 +86,10 @@ export function summarizeToolCall(part: ToolCallPart, library: NamedLibrary): To
     get_import: () => ['Check the import'],
     get_auto: () => ['Check Auto'],
     get_export: () => ['Check the export'],
+    check_export: () => {
+      const file = text(result.file);
+      return file ? say`Look at ${clip(lastPathPart(file) ?? file)}` : ['Look at the exported files'];
+    },
   };
   /** For photos of a memory card. */
   const copied = (): AgentChangeRow[] => [...(text(result.copiedTo) ? [{ label: 'Copied to', after: String(result.copiedTo) }] : []), ...count('notCopied', 'Not copied')];

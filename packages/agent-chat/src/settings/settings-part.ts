@@ -1,7 +1,8 @@
-// Which part of the settings a button in the chat leads to. The settings load
-// after the click, so the part waits here until it is on screen.
+/** The parts of the assistant's settings, for an app that gives each a page of its own. */
+export type SettingsPart = 'providers' | 'chat' | 'permissions' | 'folders' | 'apps';
 
-export type SettingsPart = 'folders';
+// Which part a button in the chat leads to. The settings load after the click,
+// so it waits here until that part is on screen.
 
 let asked: SettingsPart | null = null;
 

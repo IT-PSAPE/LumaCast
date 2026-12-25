@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultAgentConfig, type AgentConfig, type AgentCredentialStatus, type AgentModelInfo, type AgentProviderId, type AgentSettingsUpdate } from '@lumacast/agent-model';
-import { AgentAppProvider, AssistantSettings } from '@lumacast/agent-chat';
+import { AgentAppProvider, AssistantSettings, type SettingsPart } from '@lumacast/agent-chat';
 import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
 
 const mocks = vi.hoisted(() => ({
@@ -40,8 +40,11 @@ afterEach(cleanup);
 
 const flush = async () => { await act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); }); };
 async function mount(...statuses: AgentCredentialStatus[]) {
+  await mountPart(undefined, ...statuses);
+}
+async function mountPart(part: SettingsPart | undefined, ...statuses: AgentCredentialStatus[]) {
   mocks.api.agentGetCredentialStatus.mockResolvedValue(statuses);
-  render(<AgentAppProvider app={castAgentApp}><AssistantSettings /></AgentAppProvider>);
+  render(<AgentAppProvider app={castAgentApp}><AssistantSettings part={part} /></AgentAppProvider>);
   await flush();
 }
 const chat = () => within(screen.getByRole('region', { name: 'Chat' }));
@@ -270,6 +273,14 @@ describe('default model', () => {
     expect(screen.getByText('No models match.')).toBeTruthy();
   });
 
+  it('leaves out models that cannot look at pictures', async () => {
+    mocks.api.agentListModels.mockResolvedValue([{ ...model('sees', 'Sees'), supportsPictures: true }, { ...model('blind', 'Blind'), supportsPictures: false }, model('unknown', 'Unknown')]);
+    await mount(withKey('openai'));
+    await click('Default model: Choose a model');
+    await search();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Sees', 'Unknown']);
+  });
+
   it('shows the model main chose for a new connection', async () => {
     await mount();
     await click('Connect Groq');
@@ -305,5 +316,22 @@ describe('default model', () => {
     await flush();
     expect(chat().getByRole('button', { name: 'Default model: Claude A' })).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('Disk full');
+  });
+});
+
+describe('one part on a page of its own', () => {
+  it.each([
+    ['providers', 'Providers'], ['permissions', 'Permissions'], ['folders', 'Folders'], ['apps', 'Apps on this Mac'],
+  ] as const)('shows only %s, and leaves its title to the page', async (part, name) => {
+    await mountPart(part);
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual([expect.stringMatching(new RegExp(name, 'i'))]);
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+  });
+
+  it('puts the default model and the instructions on the chat page', async () => {
+    await mountPart('chat', withKey('openai'));
+    expect(screen.getByRole('button', { name: /^Default model/ })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Instructions' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Connect / })).toBeNull();
   });
 });

@@ -22,11 +22,6 @@ interface ReservedSlideRenderParams {
   height?: number;
   format?: 'png' | 'jpeg';
 }
-interface ReservedSlideRenderContactSheetParams {
-  slideIds: Id[];
-  columns?: number;
-  thumbnailWidth?: number;
-}
 interface ReservedDocumentExtractTextParams {
   path: string;
   maxChars?: number;
@@ -61,10 +56,22 @@ export const slideRenderSchema = s.object({
 }) satisfies Schema<ReservedSlideRenderParams>;
 
 export const slideRenderContactSheetSchema = s.object({
-  slideIds: s.array(idSchema),
+  itemRef: s.optional(itemRefSchema),
+  slideIds: s.optional(s.array(idSchema)),
+  page: s.optional(s.number({ integer: true, min: 1 })),
   columns: s.optional(s.number()),
   thumbnailWidth: s.optional(s.number()),
-}) satisfies Schema<ReservedSlideRenderContactSheetParams>;
+}) satisfies Schema<RendererActionParams['slide.renderContactSheet']>;
+
+export const previewRenderSchema = s.object({
+  items: s.array(s.object({ type: s.enum(['overlay', 'theme', 'stage', 'media'] as const), id: idSchema })),
+  second: s.optional(s.number({ min: 0 })).describe('For a video: the time of the frame, in seconds'),
+  includeElements: s.optional(s.boolean()),
+}) satisfies Schema<RendererActionParams['preview.render']>;
+
+export const outputGetLiveSchema = s.object({
+  screen: s.optional(s.enum(['program', 'stage'] as const)),
+}) satisfies Schema<RendererActionParams['output.getLive']>;
 
 export const documentExtractTextSchema = s.object({
   path: s.string().describe('Absolute filesystem path to the document'),

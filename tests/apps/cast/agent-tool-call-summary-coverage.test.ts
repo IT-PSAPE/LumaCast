@@ -50,6 +50,20 @@ describe('step sentences', () => {
     expect(say('media.import', { path: '/Users/someone/Desktop/loop.mp4' })).toBe('Imported loop.mp4');
   });
 
+  it('says what it looks at', () => {
+    expect(say('slide.renderContactSheet', { itemRef: { type: 'lyric', id: 'song' } })).toBe('Looked at the slides of Morning Light');
+    expect(say('slide.renderContactSheet', { slideIds: ['s1', 's2'] })).toBe('Looked at 2 slides in Morning Light');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'lower' }] })).toBe('Looked at Lower Third');
+    expect(say('preview.render', { items: [{ type: 'media', id: 'sky' }, { type: 'media', id: 'gone' }] })).toBe('Looked at 2 media files');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'lower' }, { type: 'media', id: 'sky' }] })).toBe('Looked at Lower Third and Sky.mp4');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'gone' }, { type: 'media', id: 'sky' }, { type: 'media', id: 'sky' }, { type: 'media', id: 'sky' }] })).toBe('Looked at 1 overlay and 3 media files');
+    expect(approvalQuestion('preview.render', { items: [{ type: 'overlay', id: 'lower' }, { type: 'media', id: 'sky' }] }, names)).toBe('Look at Lower Third and Sky.mp4?');
+    expect(approvalQuestion('preview.render', { items: [{ type: 'theme', id: 'gone' }] }, names)).toBe('Look at 1 theme?');
+    expect(summarizeToolCall(call('output.getLive'), names)).toMatchObject({ icon: 'look', sentence: ['Looked at what is live'] });
+    expect(say('output.getLive', { screen: 'stage' })).toBe('Looked at the stage screen');
+    expect(say('timer.list', {}, { result: [{ name: 'Countdown' }] })).toBe('Found 1 timer');
+  });
+
   it('uses the old name in a rename that already happened', () => {
     expect(say('playlist.rename', { id: 'sunday', name: 'Evening' }, { status: 'running' })).toBe('Renaming Sunday to “Evening”');
     expect(say('playlist.rename', { id: 'sunday', name: 'Evening' }, { result: { rows: [{ label: 'Name', before: 'Morning', after: 'Evening' }] } }))

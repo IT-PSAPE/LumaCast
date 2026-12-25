@@ -19,7 +19,7 @@ function model(id: string, supportsTools = true): AgentModelInfo {
   return { id, label: id, contextWindow: null, maxOutputTokens: null, supportsTools, isFree: false, vendor: null };
 }
 
-const agentRules = createAgentRules(['photo.list'], () => 'auto');
+const agentRules = createAgentRules(['photo.list'], () => 'auto', { areaOf: () => 'all', newToOldFiles: [] });
 
 function setup() {
   const configStore = new AgentConfigStore(directory, agentRules);

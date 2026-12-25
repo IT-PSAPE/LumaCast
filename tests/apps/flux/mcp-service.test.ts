@@ -60,8 +60,9 @@ const allow = (answer: string) => (): ElicitResult => ({ action: 'accept', conte
 it('gives an outside app the tools and pictures, and knows it by its own name', async () => {
   const { mcp, shoot } = await open();
   const { client, call } = await connect(mcp);
-  expect((await client.listTools()).tools).toHaveLength(15);
+  expect((await client.listTools()).tools).toHaveLength(16);
   expect(client.getInstructions()).toContain('LumaFlux');
+  expect(client.getInstructions()).toContain('These tools show you pictures: contact_sheet, check_photo, check_export.');
   const { content } = await call('contact_sheet', { shoot });
   expect(content.map(({ type }) => type)).toEqual(['image', 'text']);
   expect((await sharp(Buffer.from(content[0]!.data!, 'base64')).metadata()).format).toBe('jpeg');

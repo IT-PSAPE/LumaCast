@@ -68,6 +68,7 @@ export const castAgentApp: AgentApp = {
   copy: {
     welcomeTitle: 'Ask about your show',
     welcome: 'It can find, change and run things in LumaCast. It asks before anything goes live or is deleted.',
+    pictures: 'Slides and media the assistant looks at are sent to the provider you choose.',
     attachable: 'PDF, Word, text, Markdown, CSV or JSON',
     nothingChanged: 'Nothing in your show changed.',
     instructions: 'What the assistant should always know about your services.',

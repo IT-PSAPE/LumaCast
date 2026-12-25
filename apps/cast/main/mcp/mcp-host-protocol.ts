@@ -49,7 +49,7 @@ export type McpCallTarget = { kind: 'tool'; toolName: string; params: unknown } 
 // ---------------------------------------------------------------------------
 
 export type McpHostCommand =
-  | { type: 'start'; port: number | null; credentials: McpHostCredential[]; tools: McpToolSpec[]; resources: McpResourceSpec[] }
+  | { type: 'start'; port: number | null; credentials: McpHostCredential[]; tools: McpToolSpec[]; resources: McpResourceSpec[]; instructions: string }
   /** Replaces the accepted tokens. Sessions opened with one that is gone close at once. */
   | { type: 'set-credentials'; credentials: McpHostCredential[] }
   | { type: 'stop' }

@@ -58,7 +58,7 @@ interface ComposerProps {
 export function Composer({ attachFailures, ...props }: ComposerProps) {
   const { state, actions } = useAgentChat();
   const notSetUp = useNotSetUp();
-  const openSettings = useOpenAssistantSettings();
+  const openSettings = useOpenAssistantSettings('providers');
 
   return (
     <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">

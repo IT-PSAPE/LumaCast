@@ -11,6 +11,7 @@ import {
   type AgentMessagePart,
   type AgentModelInfo,
 } from '@lumacast/agent-model';
+import { FiberProvider, useContextMap } from 'its-fine';
 import { AgentChatProvider, useAgentChat, useAgentChatActions, useAgentChatOpen } from '@renderer/features/agent';
 import { useModelCatalogs } from '../../../packages/agent-chat/src/chat/agent-chat-model-catalog';
 import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
@@ -605,13 +606,17 @@ describe('agent chat session', () => {
     const seen: { open: boolean; actions: object }[] = [];
     const Chat = () => { chat = useAgentChat(); return null; };
     const Around = () => { seen.push({ open: useAgentChatOpen(), actions: useAgentChatActions() }); return null; };
-    render(<AgentChatProvider><Chat /><Around /></AgentChatProvider>);
+    // As every Konva stage does: it reads all contexts there are around it.
+    let stages = 0;
+    const Bridge = () => { useContextMap(); stages += 1; return null; };
+    render(<AgentChatProvider><Chat /><Around /><FiberProvider><Bridge /></FiberProvider></AgentChatProvider>);
     await act(async () => { await chat.actions.selectThread('a'); });
     emit({ type: 'run_started', threadId: 'a', runId: 'run', assistantMessageId: 'answer' });
     emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'Look' });
     act(() => chat.actions.setDraft('And then'));
     expect(chat.state).toMatchObject({ hasActiveRun: true, draft: { text: 'And then' } });
     expect(seen).toHaveLength(1);
+    expect(stages).toBe(1);
     act(() => chat.actions.toggle());
     await act(async () => {});
     expect(seen.map(({ open }) => open)).toEqual([false, true]);

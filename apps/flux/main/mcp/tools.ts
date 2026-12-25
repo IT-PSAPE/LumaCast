@@ -3,10 +3,11 @@
 // and outside apps get the same ones. Who may call what is in ./service.ts and
 // ../assistant/chat-tools.ts.
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import {
-  asArrived, autoSettingsSchema, cropAfter, cropShapeSchema, defaultAutoSettings, looks, outputSize,
+  asArrived, autoSettingsSchema, cropAfter, cropShapeSchema, defaultAutoSettings, exportNamingSchema, looks, outputSize,
   type AutoJob, type ExportJob, type Photo, type Recipe, type Shoot,
 } from '@lumacast/photo-model';
 import type { ProviderPicture } from '@lumacast/agent-host';
@@ -17,13 +18,14 @@ import type { Thumbnails } from '../thumbnails';
 import { compactCrop, compactEdit, compactPhoto, compactStats, facesInPicture } from './compact';
 import { agentEditSchema, toPatch } from './edit-schema';
 import guide from '../../skills/professional-photo-editing/SKILL.md?raw';
-import { contactSheet, sideBySide } from './pictures';
+import { contactSheet, fileFacts, shownFile, sideBySide } from './pictures';
 import { assertAllowed } from './roots';
 
 type ToolContext = { commands: Commands; thumbnails: Pick<Thumbnails, 'get'>; /** For tests. */ waitMs?: number };
 
 type ImportResult = Awaited<ReturnType<Commands['importer']['run']>>;
 
+const looksAt: ReadonlySet<AssistantTool> = new Set(['contact_sheet', 'check_photo', 'check_export']);
 const SHEET = 48;
 const FACES = 12;
 /** Clients give up on a call after a minute. */
@@ -37,6 +39,8 @@ type AskedToo = { copyTo?: string };
 interface ToolAnswer { value: unknown; pictures?: ProviderPicture[] }
 export interface FluxTool {
   name: AssistantTool;
+  /** Its pictures show the assistant what it did. */
+  looks?: true;
   description: string;
   schema: z.ZodObject;
   /** Throws what would make the call fail anyway, before a person is asked to allow it. What it gives back belongs in the question. */
@@ -95,7 +99,7 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
   const run = (name: string, args?: unknown) => commands.run(name, args, ME);
 
   function tool<Shape extends z.ZodRawShape>(name: AssistantTool, description: string, shape: Shape, run: (args: z.output<z.ZodObject<Shape>>, signal: AbortSignal, reply?: AbortSignal) => Promise<ToolAnswer>, check?: (args: z.output<z.ZodObject<Shape>>) => Promise<AskedToo>) {
-    tools.push({ name, description, schema: z.object(shape), run: run as FluxTool['run'], ...(check && { check: check as FluxTool['check'] }) });
+    tools.push({ name, ...(looksAt.has(name) && { looks: true }), description, schema: z.object(shape), run: run as FluxTool['run'], ...(check && { check: check as FluxTool['check'] }) });
   }
 
   const photoIds = () => new ShortIds(service.allPhotos().map(({ id }) => id), 'photo');
@@ -140,7 +144,7 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
     });
 
   let importing: { work: Promise<ImportResult>; result?: ImportResult; done: boolean } | undefined;
-  tool('import', 'Bring in files or folders. Without shoot, new photos make a new one, unless that folder was imported before or they clearly belong to a shoot that is here: joined then names it. Photos on a memory card are copied to the person\'s folder for copies, in a folder named after the shoot, and copiedTo says where; folders on a disk stay where they are. The card is needed as long as notCopied or otherFiles is above 0. An import is unfinished when its source goes away, or with diskFull when the person has to make room for the copies: then import the same paths again to go on. Photos already here are not added twice; returned counts missing ones whose original was found. Only folders the person opened to assistants work. Waits up to 45 s; if still running, use get_import.',
+  tool('import', 'Bring in files or folders. Without shoot, new photos make a new one, unless that folder was imported before or they clearly belong to a shoot that is here: joined then names it. Photos on a memory card are copied to the person\'s folder for copies, in a folder named after the shoot, and copiedTo says where; folders on a disk stay where they are. The card can be emptied only when the result has both notCopied and otherFiles and both are 0. If one is missing or above 0, never say so: say that some files may still be only on the card. COPY_FOLDER or COPY_FOLDER_ON_CARD: the person has to choose another folder for copies in LumaFlux. An import is unfinished when its source goes away, or with diskFull when the person has to make room for the copies: then import the same paths again to go on. Photos already here are not added twice; returned counts missing ones whose original was found. Only folders the person opened to assistants work. Waits up to 45 s; if still running, use get_import.',
     { paths: z.array(z.string()).min(1).max(500), shoot: z.string().optional(), name: z.string().max(120).optional().describe('Asks for a new shoot with this name; a new shoot has the folder\'s name by default') },
     async (a, signal, reply) => {
       const paths = await Promise.all(a.paths.map((file) => assertAllowed(file, roots())));
@@ -299,17 +303,18 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
     return answer(step ? { label: step.label, photos: step.ids.length } : { nothing: true });
   });
 
-  tool('export', 'Save finished pictures into a folder; nothing is overwritten. A shoot exports everything that is not rejected unless flag says otherwise. Only when the person asked for it.',
+  tool('export', 'Save finished pictures into a folder; nothing is overwritten, and files gives the names they really got. Look at them with check_export afterwards. A shoot exports everything that is not rejected unless flag says otherwise. Only when the person asked for it.',
     {
       shoot: z.string().optional(), photos: photosArg.optional(), flag: flagFilter.optional(),
       directory: z.string(), format: z.enum(['jpeg', 'png', 'webp']).default('jpeg'), quality: z.number().int().min(1).max(100).default(90),
-      longEdge: z.number().int().min(16).max(20000).optional().describe('In pixels; full size by default'), suffix: z.string().max(40).optional().describe('Added to each file name; none by default'),
+      longEdge: z.number().int().min(16).max(20000).optional().describe('In pixels; full size by default'),
+      naming: exportNamingSchema.optional().describe('How the files are called: prefix, base (the photo\'s own name, or custom for all) and suffix (number from start, date, or text). Own names by default. Several photos under one custom name need suffix number; otherwise they become Gala, Gala-1, Gala-2. Numbers follow shoot and time taken'),
     },
     async (a, signal, reply) => {
       const photos = chosen({ ...a, flag: a.flag ?? (a.photos ? undefined : 'not-rejected') });
       if (!photos.length) throw new Error('No photos to export');
       const { id } = await commands.exports.start({
-        ids: photos.map((photo) => photo.id), directory: await assertAllowed(a.directory, roots()), format: a.format, quality: a.quality, maxDimension: a.longEdge, ...(a.suffix !== undefined && { suffix: a.suffix }),
+        ids: photos.map((photo) => photo.id), directory: await assertAllowed(a.directory, roots()), format: a.format, quality: a.quality, maxDimension: a.longEdge, ...(a.naming && { naming: a.naming }),
       });
       // Old exports drop off the list once they are over.
       const status = () => service.jobs.find((job) => job.id === id)?.status;
@@ -323,6 +328,31 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
     await until(() => !going(commands.exports.get(a.job).status), signal);
     return exportResult(a.job);
   });
+  tool('check_export', `Look at exported files as they were written: up to ${SHEET} in a numbered grid, or one large with file. Says each one's real format, size in pixels and bytes. gone counts files moved or deleted since. While status is running, more files are still to come.`,
+    { job: z.string(), file: z.number().int().min(1).optional().describe('One file, by its number in the grid'), page: z.number().int().min(1).default(1) },
+    async (a) => {
+      const { status, done, total, outputs, errors } = commands.exports.get(a.job);
+      const progress = { status, done, total, failed: errors.length };
+      const from = a.file ? a.file - 1 : (a.page - 1) * SHEET, files = outputs.slice(from, a.file ? a.file : from + SHEET);
+      if (!files.length) throw new Error(outputs.length ? `There are ${outputs.length} files${going(status) ? ' so far' : ''}` : `This export ${going(status) ? 'has written no files yet' : 'wrote no files'}: ${status}, ${done} of ${total} done, ${errors.length} failed`);
+      // The folder may have been closed to assistants since.
+      await assertAllowed(path.dirname(files[0]!), roots());
+      const read = await Promise.all(files.map((file) => assertAllowed(file, roots()).then(fileFacts).catch(() => null)));
+      const names = (index: number) => path.basename(files[index]!);
+      if (a.file) {
+        const [facts] = read;
+        if (!facts) throw new Error(`${names(0)} is no longer there or cannot be read`);
+        return { pictures: [image(await shownFile(files[0]!, 1280))], value: { ...progress, file: files[0], ...facts } };
+      }
+      const cells = await Promise.all(files.map(async (file, i) => ({ flag: null, picture: read[i] ? await shownFile(file, 480).catch(() => null) : null })));
+      return {
+        pictures: [image(await contactSheet(cells, from + 1))],
+        value: {
+          ...progress, page: a.page, pages: Math.ceil(outputs.length / SHEET), folder: path.dirname(files[0]!), gone: read.filter((facts) => !facts).length || undefined,
+          files: Object.fromEntries(read.map((facts, i) => [from + i + 1, facts ? `${names(i)} ${facts.format} ${facts.width}x${facts.height} ${facts.bytes} bytes` : `${names(i)} is not there or cannot be read`])),
+        },
+      };
+    });
   function exportResult(id: string) {
     const { status, total, done, outputs, errors } = commands.exports.get(id);
     return answer({ job: id, status, total, done, files: outputs.slice(0, 50), errors: errors.slice(0, 20).map(({ message }) => message) });

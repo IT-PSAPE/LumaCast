@@ -166,7 +166,11 @@ export function createAgentHost(options: AgentHostOptions) {
     },
     agentSignInProviderApp: (_event, input) => connections.signInApp(decodeAgentProviderInput(input, codecContext('agentSignInProviderApp')).provider),
     agentListModels: (_event, input) => connections.listModels(decodeAgentListModelsInput(input, codecContext('agentListModels'))),
-    agentValidateModel: (_event, input) => connections.validateModel(decodeAgentValidateModelInput(input, codecContext('agentValidateModel'))),
+    agentValidateModel: async (_event, raw) => {
+      const input = decodeAgentValidateModelInput(raw, codecContext('agentValidateModel'));
+      const found = await connections.validateModel(input);
+      return found === 'not-found' || (await runtime.takesPictures(input)) ? found : 'no-pictures';
+    },
 
     // --- Folders -------------------------------------------------------------
     // An allowed folder is the standing equivalent of a file picker: it is what

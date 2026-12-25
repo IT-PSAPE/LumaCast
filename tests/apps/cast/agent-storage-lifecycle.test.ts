@@ -67,7 +67,7 @@ describe('agent configuration persistence', () => {
     const rename = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('Rename failed'); });
     expect(() => store.update({ instructions: 'New instructions' })).toThrow('Rename failed');
     rename.mockRestore();
-    expect(store.load()).toEqual(initial);
+    expect(store.load()).toEqual({ ...initial, seenTools: agentRules.ids });
   });
 
   it('fails closed and preserves invalid JSON and invalid permission data', () => {

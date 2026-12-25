@@ -30,6 +30,15 @@ export function ModelGoneNotice({ model, onChooseModel }: { model: string | null
   );
 }
 
+/** For a model that was chosen before, or that refused its first picture just now. */
+export function ModelBlindNotice({ model, onChooseModel }: { model: string | null; onChooseModel: () => void }) {
+  return (
+    <Notice title={`${model ? prettifyModelId(model) : 'This model'} can’t look at pictures.`} detail="The assistant can’t check its work with it. Pick another model.">
+      <Button size="md" onClick={onChooseModel}>Choose Model</Button>
+    </Notice>
+  );
+}
+
 const SETTINGS_ERRORS = new Set(['auth', 'no-credential', 'not-configured', 'agent-disabled']);
 
 /** Why a reply failed. Only the last one can still be acted on. */
@@ -42,7 +51,7 @@ export function RunErrorNotice({ error, changedSomething, isLast, onChooseModel 
 }) {
   const { state, actions } = useAgentChat();
   const { copy: appCopy } = useAgentApp();
-  const openSettings = useOpenAssistantSettings();
+  const openSettings = useOpenAssistantSettings('providers');
   const { provider, model } = state.model;
   const ownServer = provider === 'openai-compatible';
   const providerName = ownServer ? 'your server' : AGENT_PROVIDERS.find((info) => info.id === provider)?.label ?? 'the provider';
@@ -50,7 +59,7 @@ export function RunErrorNotice({ error, changedSomething, isLast, onChooseModel 
   const say = (...sentences: string[]) => [...sentences, ...(changedSomething ? [] : [appCopy.nothingChanged])].join(' ');
 
   // Another model has been picked since, so there is something to try again.
-  if (error.code === 'invalid-model' && !(isLast && state.modelValidation === 'valid')) {
+  if (error.code === 'invalid-model' && !(isLast && (state.modelValidation === 'valid' || state.modelValidation === 'no-pictures'))) {
     return <ModelGoneNotice model={isLast ? model : null} onChooseModel={isLast ? onChooseModel : null} />;
   }
 

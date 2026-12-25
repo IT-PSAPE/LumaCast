@@ -35,6 +35,7 @@ interface ActionDraft {
   title: string;
   description: string;
   risk: ActionRiskClass;
+  looks?: true;
 }
 
 /**

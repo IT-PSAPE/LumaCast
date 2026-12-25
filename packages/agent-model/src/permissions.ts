@@ -10,8 +10,9 @@ export const AGENT_RULE_SETS: readonly AgentRuleSet[] = ['chat', 'apps'];
 
 /**
  * The rules a person has changed, one per tool, by the app's own tool ids. A
- * tool that is missing follows the app's default, so a new tool or a revised
- * default applies without rewriting anyone's settings.
+ * tool that is missing follows the app's default, so a revised default applies
+ * without rewriting anyone's settings. A new tool takes the rule of an area
+ * the person changed as a whole (`AgentRules.meetNewTools`).
  */
 export type AgentPermissionRules = Partial<Record<string, AgentPermissionDecision>>;
 

@@ -1,7 +1,8 @@
-import { AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
+import { ACTION_METADATA, AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
 import { serialiseToolResult, type AgentAppInfo, type AgentConfigStore, type AgentTools } from '@lumacast/agent-host';
 import { actionIdFromToolName, agentRules, buildActionToolDefinitions, decodeActionParams, toolNameForAction } from '@lumacast/protocol';
 import type { AgentActionBroker } from './action-broker';
+import { takePicture } from './action-pictures';
 import { decideAction } from './permission-policy';
 
 const SYSTEM_PREAMBLE = [
@@ -13,6 +14,10 @@ const SYSTEM_PREAMBLE = [
   'Look before you act. Use project_search, the *_list tools, and the *_get tools to find the',
   'real ids of playlists, items, slides, elements, media, themes, overlays, and stages before you',
   'change anything. Never guess or invent an id.',
+  '',
+  'To check slides, look at the whole presentation or lyric in one grid, then at a slide alone.',
+  'Playlists, automations, timers and settings cannot be seen: list or get them again to check them.',
+  'Taking something live is only done when output_getLive says so.',
   '',
   'Refer to media by its assetId, never by a file path or a URL.',
   '',
@@ -37,7 +42,7 @@ export function createCastTools(broker: Pick<AgentActionBroker, 'request' | 'beg
     // the user changes rules, and the prompt cache stays valid. A blocked call
     // is refused when it is made.
     definitions: () => buildActionToolDefinitions((id) => !AGENT_WITHHELD_ACTION_IDS.has(id))
-      .map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+      .map(({ name, actionId, description, inputSchema }) => ({ name, description, inputSchema, ...(ACTION_METADATA[actionId].looks && { looks: true }) })),
     idOf: actionIdFromToolName,
     nameOf: (id) => toolNameForAction(id as ActionId),
     decode(id, args) {
@@ -45,7 +50,12 @@ export function createCastTools(broker: Pick<AgentActionBroker, 'request' | 'beg
       if (AGENT_WITHHELD_ACTION_IDS.has(id as ActionId)) throw new Error(`Unknown tool: ${toolNameForAction(id as ActionId)}`);
       return decodeActionParams(id as ActionId, args, { boundary: 'agent-tool', operation: id, path: '' });
     },
-    request: ({ actionId, ...input }, options) => broker.request({ ...input, actionId: actionId as ActionId }, options),
+    async request({ actionId, ...input }, options) {
+      const response = await broker.request({ ...input, actionId: actionId as ActionId }, options);
+      if (response.outcome !== 'succeeded') return response;
+      const { result, picture } = takePicture(response.result);
+      return picture ? { ...response, result, pictures: [picture] } : response;
+    },
     beginBatch: (principal) => broker.beginBatch(principal),
     endBatch: (batchId, principal) => broker.endBatch(batchId, principal),
     async describeContext(principal, signal) {

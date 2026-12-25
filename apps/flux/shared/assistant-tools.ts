@@ -13,6 +13,7 @@ const LOOK = {
   get_shoot: { risk: 'read', title: 'Read a shoot', description: 'Its settings, its photos, their flags and measurements.' },
   contact_sheet: { risk: 'read', title: 'Look at a contact sheet', description: 'Many photos at once.' },
   check_photo: { risk: 'read', title: 'Check a photo', description: 'One photo with its numbers.' },
+  check_export: { risk: 'read', title: 'Check exported files', description: 'The finished files as they were written.' },
   suggest: { risk: 'read', title: 'Measure starting values', description: 'Suggested light, crop, colour and lens.' },
 } as const satisfies Record<string, ToolFacts>;
 const EDIT = {
@@ -43,7 +44,10 @@ export function riskOf(tool: string): AgentToolRisk | null {
 }
 
 /** Edits can be undone, so they run. What reads or writes the person's files asks first. */
-export const agentRules = createAgentRules(Object.keys(TOOLS), (_ruleSet, tool) => (riskOf(tool) === 'filesystem' ? 'ask' : 'auto'));
+export const agentRules = createAgentRules(Object.keys(TOOLS), (_ruleSet, tool) => (riskOf(tool) === 'filesystem' ? 'ask' : 'auto'), {
+  areaOf: (tool) => PERMISSION_AREAS.find(({ tools }) => tools.some(({ id }) => id === tool))!.id,
+  newToOldFiles: ['check_export'],
+});
 
 type FlagFilter = 'pick' | 'reject' | 'none' | 'not-rejected';
 export const matchesFlag = (photo: Pick<Photo, 'flag'>, filter?: FlagFilter | undefined) =>

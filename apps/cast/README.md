@@ -94,6 +94,11 @@ refused.
 If the assistant can't confirm delivery, refresh the conversation before
 restoring the draft. Restoring a draft leaves it unsent.
 
+The assistant looks at what it makes: slides, overlays, themes, stage layouts,
+media and the live output. That needs a model that can see pictures, so the
+chat only offers those. The live picture is drawn from what LumaCast sends out
+and can't show whether a projector works.
+
 Slide review accepts up to 256 slides per contact sheet. Slide images and
 contact sheets are limited to 8192 pixels per axis and 16,777,216 pixels
 in total. Split large requests into smaller groups.

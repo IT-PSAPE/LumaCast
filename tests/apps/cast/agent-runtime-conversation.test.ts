@@ -6,7 +6,7 @@ import { createDefaultAgentConfig, type AgentThreadEvent } from '@lumacast/agent
 import { agentRules, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AgentRuntime, historyToProviderMessages, MAX_ITERATIONS, serialiseToolResult, type AgentRuntimeDeps,
+  AgentRuntime, historyToProviderMessages, MAX_ITERATIONS, type AgentRuntimeDeps,
 } from '../../../packages/agent-host/src/agent-runtime';
 import { AgentAttachmentStore } from '../../../packages/agent-host/src/attachment-store';
 import type { ProviderApp, ProviderAppChatRequest } from '../../../packages/agent-host/src/provider-apps';
@@ -369,12 +369,28 @@ describe('agent conversation lifecycle', () => {
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'run_error', code: 'internal', message: 'Provider crashed' }));
   });
 
-  it('serialises bounded tool results and handles non-JSON values', () => {
-    expect(serialiseToolResult(undefined)).toBe('null');
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    expect(serialiseToolResult(circular)).toBe('[object Object]');
-    expect(serialiseToolResult('a'.repeat(102401))).toBe('a'.repeat(102400) + '[truncated]');
+  it('shows the model what a look tool draws, and asks it to check its work by looking', async () => {
+    const f = setup();
+    f.request.mockResolvedValue({ requestId: 'request', outcome: 'succeeded', result: { slideId: 's1', dataUrl: 'data:image/jpeg;base64,YWJj', width: 1280 } });
+    const call = tool(toolNameForAction('slide.render'), 'look', { slideId: 's1' });
+    let turn = 0;
+    f.setStream(async function* () {
+      if (turn++ === 0) {
+        yield { ...call, type: 'tool_call_end' };
+        yield { type: 'done', stopReason: 'tool_use', assistant: [call] };
+      } else yield { type: 'done', stopReason: 'end_turn', assistant: [{ type: 'text', text: 'Fits' }] };
+    });
+    const thread = await f.run();
+    const [first, second] = f.chat.mock.calls;
+    expect(second![0].messages.at(-1)).toEqual({ role: 'tool_results', results: [{
+      toolCallId: 'look', content: '{"slideId":"s1","width":1280}', isError: false, pictures: [{ mimeType: 'image/jpeg', data: 'YWJj' }],
+    }] });
+    // The picture is a file beside the chat, so the chat itself stays small.
+    expect(JSON.stringify(thread.messages)).not.toContain('YWJj');
+    expect(thread.messages[1]?.parts[0]).toMatchObject({ result: { slideId: 's1' }, pictures: [{ mimeType: 'image/jpeg' }] });
+    const prompt = first![0].system;
+    expect(prompt).toContain('These tools show you pictures: slide_render, slide_renderContactSheet, preview_render, output_getLive.');
+    expect(prompt).toContain('look at it: first all of it in a grid');
   });
 });
 
@@ -492,6 +508,21 @@ describe('a reply from a provider’s own app', () => {
     return { ...f, appChat };
   }
   const done: ProviderStreamEvent = { type: 'done', stopReason: 'end_turn', assistant: [] };
+
+  it('looks at media only as far as the rule for reading media goes', async () => {
+    const look = (type: string) => ({ items: [{ type, id: 'x' }] });
+    const f = setupApp(async function* (_f) {
+      const media = await _f.callTool(toolNameForAction('preview.render'), look('media'));
+      const theme = await _f.callTool(toolNameForAction('preview.render'), look('theme'));
+      yield { type: 'text_delta', text: JSON.stringify([media.ok, theme.ok]) };
+      yield done;
+    });
+    f.config.permissions.chat['media.list'] = 'deny';
+    f.config.permissions.chat['theme.list'] = 'ask';
+    expect((await f.run()).messages[1]?.parts.at(-1)).toMatchObject({ text: '[false,true]' });
+    const looks = (f.request.mock.calls as unknown as [{ actionId: string }][]).map(([input]) => input).filter(({ actionId }) => actionId === 'preview.render');
+    expect(looks).toEqual([expect.objectContaining({ params: look('theme'), decision: 'ask' })]);
+  });
 
   it('runs its tool calls like any other: one undo batch, the same rules, events and history', async () => {
     const f = setupApp(async function* (_f, _request) {

@@ -18,7 +18,7 @@ import { buildRichBodyFromRuns, readVisualPayload, richBodyFromPlainText } from 
 import type { PresentationLayerKey } from '@lumacast/playback';
 import { CodecError, decodeActionParams, type RendererActionId, type RendererActionParams } from '@lumacast/protocol';
 import { admitLive, settleLive } from '../../contexts/session/session-store';
-import { SlideRenderError, renderContactSheet, renderSlideToImage } from '../../rendering/slide-render';
+import { listTimers, lookAtLive, lookAtPreviews, lookAtSlide, lookAtSlides } from './look-actions';
 import type { useCast } from '../../contexts/app-context';
 import type { useElements } from '../../contexts/canvas/canvas-context';
 import type { useNavigation } from '../../contexts/navigation-context';
@@ -27,9 +27,10 @@ import type { usePlaybackSchedules } from '../../contexts/playback-schedules-con
 import type { useSlides } from '../../contexts/slide-context';
 import type { useWorkbench } from '../../contexts/workbench-context';
 import type { usePanelRoute } from '../../components/layout/panel-split/split-panel';
-import type { useAutomation } from '../../features/automation';
+import type { useAutomation, useAutomationRunLookup } from '../../features/automation';
 import type { useCommandPalette } from '../../contexts/command-palette-context';
 import type { useLyricEditor } from '../../features/items';
+import type { useProjectContent } from '../../contexts/use-project-content';
 import type { useTimers } from '../../contexts/timers/timers-context';
 
 /** Thrown by a parameter guard. The dispatcher maps it to `denied: 'invalid-params'`. */
@@ -48,11 +49,14 @@ export class InvalidActionParamsError extends Error {
  */
 export interface RendererActionContexts {
   cast: ReturnType<typeof useCast>;
+  /** The project as it is saved, never an open editor's draft. */
+  content: ReturnType<typeof useProjectContent>;
   slides: ReturnType<typeof useSlides>;
   navigation: ReturnType<typeof useNavigation>;
   playback: ReturnType<typeof usePlayback>;
   schedules: ReturnType<typeof usePlaybackSchedules>;
   automation: ReturnType<typeof useAutomation>;
+  automationRun: ReturnType<typeof useAutomationRunLookup>;
   workbench: ReturnType<typeof useWorkbench>;
   elements: ReturnType<typeof useElements>;
   panelRoute: ReturnType<typeof usePanelRoute>;
@@ -100,13 +104,6 @@ function requireIndex(value: number, field: string): number {
 function requireSeconds(value: number, field: string): number {
   if (value < 0) throw new InvalidActionParamsError(`${field} must not be negative`);
   return value;
-}
-
-/** Turns a `SlideRenderError` into a message clear enough to hand back as the action's `failed` error. */
-function describeSlideRenderError(error: unknown): string {
-  if (!(error instanceof SlideRenderError)) return error instanceof Error ? error.message : String(error);
-  if (error.code === 'not-mounted') return 'Slide rendering is unavailable: no render surface is mounted.';
-  return error.message;
 }
 
 // ─── Shared resolution ──────────────────────────────────────────────
@@ -199,6 +196,8 @@ export async function executeRendererAction(
   actionId: RendererActionId,
   rawParams: unknown,
   contexts: RendererActionContexts,
+  /** Asked between the pictures of a long look, which ends once it is true. */
+  isStopped: () => boolean = () => false,
 ): Promise<unknown> {
   const params = decodeParams(actionId, rawParams);
   const { cast, slides, navigation, playback, schedules, automation, workbench, elements, panelRoute } = contexts;
@@ -247,23 +246,16 @@ export async function executeRendererAction(
       throw new Error('Slide range selection is local to each slide browser and is not agent-addressable.');
     }
     case 'slide.render': {
-      const { slideId, width, height, format } = params as Params<'slide.render'>;
-      requireId(slideId, 'slideId');
-      try {
-        return await renderSlideToImage(slideId, { width, height, format });
-      } catch (error) {
-        throw new Error(describeSlideRenderError(error), { cause: error });
-      }
+      requireId((params as Params<'slide.render'>).slideId, 'slideId');
+      return lookAtSlide(contexts, params as Params<'slide.render'>);
     }
-    case 'slide.renderContactSheet': {
-      const { slideIds, columns, thumbnailWidth } = params as Params<'slide.renderContactSheet'>;
-      requireIds(slideIds, 'slideIds');
-      try {
-        return await renderContactSheet(slideIds, { columns, thumbnailWidth });
-      } catch (error) {
-        throw new Error(describeSlideRenderError(error), { cause: error });
-      }
-    }
+    case 'slide.renderContactSheet':
+      requireIds((params as Params<'slide.renderContactSheet'>).slideIds ?? [], 'slideIds');
+      return lookAtSlides(contexts, params as Params<'slide.renderContactSheet'>, isStopped);
+    case 'preview.render':
+      return lookAtPreviews(contexts, params as Params<'preview.render'>, isStopped);
+    case 'output.getLive':
+      return lookAtLive(contexts, params as Params<'output.getLive'>);
 
     // --- Layers ---
     case 'overlay.activate': {
@@ -416,6 +408,8 @@ export async function executeRendererAction(
     }
 
     // --- Timers ---
+    case 'timer.list':
+      return listTimers(contexts);
     case 'timer.start': {
       const { timerId } = params as Params<'timer.start'>;
       requireId(timerId, 'timerId');

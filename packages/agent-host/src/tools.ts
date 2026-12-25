@@ -19,10 +19,13 @@ export type AgentToolResponse =
   /** Nothing went through, or not all of it. What did is never called cancelled. */
   | { outcome: 'cancelled'; alwaysAllow?: true };
 
+/** `looks`: the tool shows pictures of what is there, so the assistant can check its work with it. It changes nothing. */
+export type AgentToolDefinition = ProviderToolDefinition & { looks?: true };
+
 /** What the assistant can do in one app. */
 export interface AgentTools {
   rules: AgentRules;
-  definitions(): ProviderToolDefinition[];
+  definitions(): AgentToolDefinition[];
   /** The tool behind a name the model used, or `null` when there is none. */
   idOf(name: string): string | null;
   nameOf(id: string): string;

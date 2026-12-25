@@ -313,6 +313,7 @@ export interface RendererActionParams {
   'stage.clear': Record<string, never>;
 
   // --- Timers ---
+  'timer.list': Record<string, never>;
   'timer.start': { timerId: Id };
   'timer.stop': { timerId: Id };
   'timer.reset': { timerId: Id };
@@ -370,8 +371,10 @@ export interface RendererActionParams {
   // slide-render feature (`slide.render`/`renderContactSheet`).
   /** Renders a single slide to an image; `renderSlideToImage`'s own defaults apply when a field is omitted. */
   'slide.render': { slideId: Id; width?: number; height?: number; format?: 'png' | 'jpeg' };
-  /** Renders a contact sheet of thumbnails; `renderContactSheet`'s own defaults apply when a field is omitted. */
-  'slide.renderContactSheet': { slideIds: Id[]; columns?: number; thumbnailWidth?: number };
+  /** Exactly one of `itemRef`/`slideIds`; the executor rejects both or neither, and picks columns and sizes that fit when they are omitted. */
+  'slide.renderContactSheet': { itemRef?: ItemRef; slideIds?: Id[]; page?: number; columns?: number; thumbnailWidth?: number };
+  'preview.render': { items: { type: 'overlay' | 'theme' | 'stage' | 'media'; id: Id }[]; second?: number; includeElements?: boolean };
+  'output.getLive': { screen?: 'program' | 'stage' };
   /** Exactly one of `text`/`runs` is required; the executor rejects both or neither. */
   'element.setRichText': { elementId: Id; text?: string; runs?: RichRun[] };
   'element.group': { elementIds: Id[]; name?: string };

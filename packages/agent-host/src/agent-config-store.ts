@@ -44,8 +44,9 @@ export class AgentConfigStore {
       return this.disabledConfig();
     }
 
+    let config: AgentConfig;
     try {
-      return this.rules.decodeConfig(parsed, agentConfigContext('load'));
+      config = this.rules.decodeConfig(parsed, agentConfigContext('load'));
     } catch (error) {
       if (error instanceof CodecError) {
         console.warn('[AgentConfigStore] Invalid config file, disabling assistant:', error.message);
@@ -55,12 +56,20 @@ export class AgentConfigStore {
       this.backupBadFile(raw);
       return this.disabledConfig();
     }
+
+    // Once after an update that brings tools: from then on the file lists them.
+    const met = this.rules.meetNewTools(config);
+    if (met !== config) {
+      try { this.save(met); }
+      catch (error) { console.warn('[AgentConfigStore] Could not save the rules for new tools:', error); }
+    }
+    return met;
   }
 
   save(config: AgentConfig): void {
     this.ensureDir();
     const tempPath = `${this.filePath}.tmp`;
-    fs.writeFileSync(tempPath, JSON.stringify(config, null, 2), 'utf-8');
+    fs.writeFileSync(tempPath, JSON.stringify({ ...config, seenTools: this.rules.ids }, null, 2), 'utf-8');
     fs.renameSync(tempPath, this.filePath);
   }
 

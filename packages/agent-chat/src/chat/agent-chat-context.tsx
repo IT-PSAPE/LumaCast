@@ -2,7 +2,7 @@
 // and its button (`agent-chat-trigger.tsx`) need, and the streamed run feed.
 // What is remembered between calls, and how events change it, is in
 // `agent-chat-state.ts`.
-import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { createId, nowIso } from '@lumacast/kernel';
 import { agentProviderBaseUrl } from '@lumacast/agent-model';
@@ -99,16 +99,39 @@ export interface AgentChatContextValue {
 
 type AgentChatActions = AgentChatContextValue['actions'];
 
-const AgentChatContext = createContext<AgentChatContextValue | null>(null);
-// What the app around the chat needs has contexts of its own: the whole state
-// changes with every streamed word and every key pressed.
+/** The chat's whole state, kept outside React's contexts. */
+interface AgentChatStore {
+  current: AgentChatContextValue;
+  listeners: Set<() => void>;
+  subscribe: (listener: () => void) => () => void;
+}
+
+// The context holds the store, which never changes, and not the state, which
+// does with every streamed word and every key pressed. A Konva stage reads
+// every context around it, so a changing one would render each slide in the
+// app again while the assistant works, and take frames from what is on air.
+const AgentChatContext = createContext<AgentChatStore | null>(null);
+// What the app around the chat needs has contexts of its own.
 const AgentChatActionsContext = createContext<AgentChatActions | null>(null);
 const AgentChatOpenContext = createContext(false);
 
 export function useAgentChat(): AgentChatContextValue {
-  const ctx = useContext(AgentChatContext);
-  if (!ctx) throw new Error('useAgentChat must be used within AgentChatProvider');
-  return ctx;
+  const store = useContext(AgentChatContext);
+  if (!store) throw new Error('useAgentChat must be used within AgentChatProvider');
+  return useSyncExternalStore(store.subscribe, () => store.current);
+}
+
+/** Hands the latest state to everything that reads it, before the screen is painted. */
+function useStore(value: AgentChatContextValue): AgentChatStore {
+  const [store] = useState((): AgentChatStore => {
+    const listeners = new Set<() => void>();
+    return { current: value, listeners, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  });
+  useLayoutEffect(() => {
+    store.current = value;
+    for (const listener of store.listeners) listener();
+  });
+  return store;
 }
 
 /** The actions alone. They keep their identity, so using them never renders anything again. */
@@ -134,13 +157,13 @@ function useStable(actions: AgentChatActions): AgentChatActions {
 }
 
 /** Leaves the chat for the assistant's settings, at one of its parts if that is given. */
-export function useOpenAssistantSettings(part: SettingsPart | null = null): () => void {
+export function useOpenAssistantSettings(part?: SettingsPart): () => void {
   const actions = useAgentChatActions();
   const openSettings = useAgentApp().useOpenSettings();
   return () => {
     actions.close();
-    askForPart(part);
-    openSettings();
+    askForPart(part ?? null);
+    openSettings(part);
   };
 }
 
@@ -306,10 +329,9 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
   const isDefault = choice.provider === null && choice.model === null;
   const provider = choice.provider ?? state.config?.provider ?? null;
   const model = choice.model ?? state.config?.model ?? null;
-  const modelValidation = useModelValidation(state.open, provider, model,
-    state.config && provider ? agentProviderBaseUrl(state.config, provider) : null);
-
   const isRunning = (threadId: Id) => state.runs[threadId] !== undefined;
+  const modelValidation = useModelValidation(state.open, provider, model,
+    state.config && provider ? agentProviderBaseUrl(state.config, provider) : null, state.threadId !== null && isRunning(state.threadId));
 
   const draftKey = state.threadId ?? '';
   /** The drafts files are being read for, once for each time. */
@@ -565,11 +587,12 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     actions,
     isRunning,
   };
+  const store = useStore(value);
 
   return (
     <AgentChatActionsContext.Provider value={actions}>
       <AgentChatOpenContext.Provider value={state.open}>
-        <AgentChatContext.Provider value={value}>{children}</AgentChatContext.Provider>
+        <AgentChatContext.Provider value={store}>{children}</AgentChatContext.Provider>
       </AgentChatOpenContext.Provider>
     </AgentChatActionsContext.Provider>
   );

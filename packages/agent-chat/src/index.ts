@@ -7,6 +7,7 @@ export type { AgentPermissionAnswer, AgentPermissionPrompt } from './permission-
 export { AgentChatProvider, useAgentChat, useAgentChatActions, useAgentChatOpen } from './chat/agent-chat-context';
 export { AgentChatTrigger } from './chat/agent-chat-trigger';
 export { AssistantSettings } from './settings/assistant-settings';
+export type { SettingsPart } from './settings/settings-part';
 export { clip, conjugate, countPhrase, fields, firstText, isToolCallSettled, lowerFirst, say, sentenceText, summary, text, VERB_FORMS } from './chat/sentence';
 export type { NamedObject, Sentence, StepIcon, ToolCallPart, ToolCallSummary } from './chat/sentence';
 

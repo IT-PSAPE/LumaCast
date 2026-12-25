@@ -18,6 +18,8 @@ it('names shoots and photos in what it did', () => {
   expect(said('contact_sheet', { shoot, page: 2 })).toBe('Looked at Gala, page 2');
   expect(said('contact_sheet', { photos: [one, two] })).toBe('Looked at 2 photos');
   expect(said('check_photo', { photo: one })).toBe('Checked 1.jpg');
+  expect(said('check_export', { job: 'j' })).toBe('Looked at the exported files');
+  expect(said('check_export', { job: 'j', file: 1 }, { file: '/out/Gala-001.jpg' })).toBe('Looked at Gala-001.jpg');
   expect(said('suggest', { photos: [one] }, {}, 'running')).toBe('Measuring 1.jpg');
   expect(said('run_auto', { shoot })).toBe('Ran Auto on Gala');
   expect(said('undo', {}, { label: 'Edit' })).toBe('Undid “Edit”');
@@ -38,7 +40,7 @@ it('lists what an edit changed', () => {
 });
 
 it('has plain words for every tool, whatever arguments it gets', () => {
-  const tools = [...PERMISSION_AREAS.flatMap(({ tools: list }) => list.map((tool) => tool.id)), 'get_editing_guide', 'get_import', 'get_auto', 'get_export', 'gone'];
+  const tools = [...PERMISSION_AREAS.flatMap(({ tools: list }) => list.map((tool) => tool.id)), 'get_editing_guide', 'get_import', 'get_auto', 'get_export', 'check_export', 'gone'];
   for (const tool of tools) for (const args of [{}, null, 'text', { shoot: 'gone', photos: ['gone'], edits: 3, paths: 3, directory: 3 }]) {
     const sentence = said(tool, args, null, 'awaiting_permission');
     expect(VERB_FORMS, sentence).toHaveProperty(sentence.split(' ')[0]!);

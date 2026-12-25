@@ -17,6 +17,7 @@ vi.mock('../../../packages/agent-host/src/agent-runtime', () => ({
     stopAndSettle = vi.fn(async () => {});
     retryMessage = vi.fn(async () => 'retried');
     sendMessage = vi.fn(async () => 'sent');
+    takesPictures = vi.fn(async () => true);
     constructor(public deps: AgentRuntimeDeps) {}
   },
 }));
@@ -81,7 +82,7 @@ function setup() {
   const pathGrants = createPathGrantRegistry();
   const ctx = { getMainWindow: () => window, showOpenDialogForEvent, pathGrants, repo, mediaLibrary, mediaDerivatives } as unknown as IpcContext;
   const agent = createAgentHandlers(ctx);
-  const runtime = getAgentRuntime() as unknown as { deps: AgentRuntimeDeps; stopAll: ReturnType<typeof vi.fn>; stopGeneration: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn>; retryMessage: ReturnType<typeof vi.fn>; stopAndSettle: ReturnType<typeof vi.fn> };
+  const runtime = getAgentRuntime() as unknown as { deps: AgentRuntimeDeps; stopAll: ReturnType<typeof vi.fn>; stopGeneration: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn>; retryMessage: ReturnType<typeof vi.fn>; takesPictures: ReturnType<typeof vi.fn>; stopAndSettle: ReturnType<typeof vi.fn> };
   const mcp = getAgentMcpService() as unknown as {
     cancelProjectCalls: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; setEnabled: ReturnType<typeof vi.fn>;
@@ -241,7 +242,7 @@ describe('agent IPC', () => {
   });
 
   it('uses an explicit provider endpoint for model discovery and validation', async () => {
-    const { handlers } = setup();
+    const { handlers, runtime } = setup();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
     await handlers.agentUpdateConfig(event, { providerBaseUrls: { 'openai-compatible': 'https://example.test/v1' } });
     await handlers.agentSetCredential(event, { provider: 'openai-compatible', apiKey: 'fixture-compatible-key' });
@@ -250,6 +251,11 @@ describe('agent IPC', () => {
     await handlers.agentValidateModel(event, { provider: 'openai-compatible', model: 'model', baseUrl: null });
     expect(provider.create).toHaveBeenLastCalledWith('openai-compatible', { apiKey: 'fixture-compatible-key', appName: 'LumaCast', baseUrl: null });
     expect(provider.validateModel).toHaveBeenCalledWith('model');
+    // It is there, and has said that it takes no pictures.
+    runtime.takesPictures.mockResolvedValue(false);
+    expect(await handlers.agentValidateModel(event, { provider: 'openai-compatible', model: 'model', baseUrl: null })).toBe('no-pictures');
+    provider.validateModel.mockResolvedValueOnce('not-found');
+    expect(await handlers.agentValidateModel(event, { provider: 'openai-compatible', model: 'model', baseUrl: null })).toBe('not-found');
   });
 
   it('continues shutdown when stopping either producer fails', async () => {

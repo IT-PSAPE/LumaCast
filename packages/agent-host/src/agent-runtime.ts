@@ -18,12 +18,14 @@ import {
 } from '@lumacast/agent-model';
 import type { AgentConfigStore } from './agent-config-store';
 import type { AgentAttachmentStore } from './attachment-store';
+import { lookingRules } from './looking';
 import { ChatPictures, hasPictures, NO_PICTURES, NOT_SEEN, pictureList, promptName, type HeldMessage, type PictureReader } from './pictures';
 import type { ProviderApp } from './provider-apps/types';
 import type { ProviderConnection, ProviderConnections } from './provider-connections';
 import { createProviderAdapter } from './providers';
 import type { AssistantPart, ProviderErrorCode, ProviderPicture, ProviderToolResult } from './providers';
 import type { AgentThreadStore } from './thread-store';
+import { serialiseToolResult } from './tool-results';
 import type { AgentAppInfo, AgentToolResponse, AgentTools, McpCallResult, McpChatSession, McpChatToolHandler } from './tools';
 
 /**
@@ -50,11 +52,6 @@ export const MAX_ITERATIONS = 25;
 
 /** How often a still-streaming assistant message is flushed to disk. */
 const PERSIST_INTERVAL_MS = 250;
-
-/** Character cap on one tool result as the model sees it. The part stores the full value; only the model's copy is trimmed. */
-const MAX_TOOL_RESULT_CHARS = 100 * 1024;
-
-const TRUNCATION_SUFFIX = '[truncated]';
 
 const EMPTY_REPLY = 'The model returned an empty response. Try again or choose another model.';
 
@@ -142,22 +139,6 @@ interface RunOutcome {
 /** `undefined` is not JSON, and a thread file that contains it fails to decode on reload. */
 function toJsonValue(value: unknown): unknown {
   return value === undefined ? null : value;
-}
-
-/** Serialises one tool result for the model, capped so a large read cannot swallow the context window. */
-export function serialiseToolResult(value: unknown): string {
-  let text: string;
-  if (typeof value === 'string') {
-    text = value;
-  } else {
-    try {
-      text = JSON.stringify(value) ?? 'null';
-    } catch {
-      text = String(value);
-    }
-  }
-  if (text.length <= MAX_TOOL_RESULT_CHARS) return text;
-  return `${text.slice(0, MAX_TOOL_RESULT_CHARS)}${TRUNCATION_SUFFIX}`;
 }
 
 function runErrorCodeForProvider(code: ProviderErrorCode): AgentRunErrorCode {
@@ -714,7 +695,7 @@ export class AgentRuntime {
 
     // Loaded for every call, so a rule changed in Settings applies to the
     // next step of this run.
-    const decision = tools.rules.permissionFor(this.deps.configStore.load().permissions, 'chat', actionId);
+    const decision = tools.rules.permissionFor(this.deps.configStore.load().permissions, 'chat', actionId, params);
     if (decision === 'deny') {
       settle('denied', null, 'Blocked in Settings › Assistant.');
       return [];
@@ -732,7 +713,7 @@ export class AgentRuntime {
       return [];
     }
 
-    if (decision === 'ask' && 'alwaysAllow' in response && response.alwaysAllow) this.alwaysAllow(actionId);
+    if (decision === 'ask' && 'alwaysAllow' in response && response.alwaysAllow) this.alwaysAllow(actionId, params);
 
     // A stop that came too late changes nothing about what was done.
     if (response.outcome === 'cancelled') settle('cancelled', null, 'Cancelled');
@@ -760,19 +741,26 @@ export class AgentRuntime {
   }
 
   /** The action has already run by now, so a rule that could not be saved only means being asked again. */
-  private alwaysAllow(actionId: string): void {
+  private alwaysAllow(actionId: string, params: unknown): void {
     try {
-      this.deps.configStore.setPermissions('chat', { [actionId]: 'auto' });
+      const { configStore, tools } = this.deps;
+      configStore.setPermissions('chat', tools.rules.alwaysAllow(configStore.load().permissions, 'chat', actionId, params));
     } catch (error) {
       console.warn('[AgentRuntime] Could not save "Always Allow":', error);
     }
+  }
+
+  /** `false` for a model known not to, and for one that has said so since launch. */
+  takesPictures(model: { provider: AgentProviderId; model: string }): Promise<boolean> {
+    return this.pictures.takenBy(model);
   }
 
   // --- Prompt ------------------------------------------------------------
 
   /** The app's preamble, then the user's own instructions, then what is actually open in the app. */
   private async buildSystemPrompt(config: AgentConfig, principal: AgentPrincipal, signal: AbortSignal): Promise<string> {
-    const sections = [`${this.deps.app.preamble}\n\n${ATTACHED_FILE_NOTE}`];
+    const looking = lookingRules(this.deps.tools.definitions());
+    const sections = [[this.deps.app.preamble, ...(looking ? [looking] : []), ATTACHED_FILE_NOTE].join('\n\n')];
     const instructions = config.instructions.trim();
     if (instructions.length > 0) sections.push(`User instructions:\n${instructions}`);
 

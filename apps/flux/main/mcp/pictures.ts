@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import type { Photo } from '@lumacast/photo-model';
 
 // Pictures put together for the assistant to look at.
@@ -21,15 +22,15 @@ const SHEET_WIDTH = 1560;
 const GAP = 4;
 const columnsFor = (count: number) => (count <= 3 ? count : count <= 4 ? 2 : count <= 9 ? 3 : count <= 16 ? 4 : count <= 30 ? 6 : 8);
 
-/** A numbered grid. A green frame marks a pick, a red one a reject. */
-export async function contactSheet(cells: { picture: Uint8Array | null; flag: Photo['flag'] }[]): Promise<Buffer> {
+/** A grid, numbered from `first`. A green frame marks a pick, a red one a reject. */
+export async function contactSheet(cells: { picture: Uint8Array | null; flag: Photo['flag'] }[], first = 1): Promise<Buffer> {
   const { default: sharp } = await import('sharp');
   const columns = columnsFor(cells.length), rows = Math.ceil(cells.length / columns);
   const width = Math.floor((SHEET_WIDTH - GAP * (columns + 1)) / columns), height = Math.round(width * 0.75);
   const at = (index: number) => ({ left: GAP + (index % columns) * (width + GAP), top: GAP + Math.floor(index / columns) * (height + GAP) });
   const label = Math.max(14, Math.round(width * 0.075));
   const marks = cells.map(({ flag }, index) => {
-    const { left, top } = at(index), text = String(index + 1), pad = label * 0.4;
+    const { left, top } = at(index), text = String(first + index), pad = label * 0.4;
     const color = flag === 'pick' ? '#3ddc84' : flag === 'reject' ? '#ff5a4f' : null;
     return `<rect x="${left}" y="${top}" width="${pad * 2 + text.length * label * 0.5 + (text.length - 1) * label * 0.22}" height="${label + pad * 2}" fill="#000" fill-opacity="0.75"/>`
       + `<g fill="#fff">${digitPaths(text, left + pad, top + pad, label)}</g>`
@@ -45,6 +46,19 @@ export async function contactSheet(cells: { picture: Uint8Array | null; flag: Ph
   return sharp({ create: { ...size, channels: 3, background: '#26262a' } })
     .composite([...pictures.flat(), { input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}">${marks}</svg>`), left: 0, top: 0 }])
     .jpeg({ quality: 80 }).toBuffer();
+}
+
+/** What a picture file is, read from the file itself. */
+export async function fileFacts(file: string): Promise<{ format: string; width: number; height: number; bytes: number }> {
+  const { default: sharp } = await import('sharp');
+  const [{ format, width, height }, { size }] = await Promise.all([sharp(file).metadata(), stat(file)]);
+  return { format, width, height, bytes: size };
+}
+
+/** A picture file as it is, made small enough to look at. */
+export async function shownFile(file: string, edge: number): Promise<Buffer> {
+  const { default: sharp } = await import('sharp');
+  return sharp(file).rotate().resize(edge, edge, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#26262a' }).toColorspace('srgb').jpeg({ quality: 85 }).toBuffer();
 }
 
 /** Two pictures next to each other: before on the left, after on the right. */

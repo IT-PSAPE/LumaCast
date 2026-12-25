@@ -1,12 +1,16 @@
-import { useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, type ReactNode } from 'react';
 import { Body } from '@lumacast/ui';
+
+/** `false` where the page around a section already carries its title. */
+export const SectionTitles = createContext(true);
 
 export function SettingSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   const titleId = useId();
+  const titled = useContext(SectionTitles);
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+    <section {...(titled ? { 'aria-labelledby': titleId } : { 'aria-label': title })} className="flex flex-col gap-3">
       <header className="flex flex-col gap-1">
-        <h2 id={titleId} className="text-label-md font-semibold text-primary">{title}</h2>
+        {titled ? <h2 id={titleId} className="text-label-md font-semibold text-primary">{title}</h2> : null}
         <Body.sm tone="secondary">{description}</Body.sm>
       </header>
       {children}

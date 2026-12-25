@@ -135,6 +135,7 @@ export class AnthropicAdapter implements ProviderAdapter {
           contextWindow: model.max_input_tokens,
           maxOutputTokens: model.max_tokens,
           supportsTools: true,
+          ...(model.capabilities?.image_input ? { supportsPictures: model.capabilities.image_input.supported } : {}),
           isFree: false,
           vendor: 'anthropic',
         });

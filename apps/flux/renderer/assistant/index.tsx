@@ -1,4 +1,4 @@
-import { AgentAppProvider, AgentChatProvider, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, loadAgentChatPopup, loadAssistantSettings, requestAgentPermission, useAgentChatActions, useAgentChatOpen } from '@lumacast/agent-chat';
+import { AgentAppProvider, AgentChatProvider, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, loadAgentChatPopup, loadAssistantSettings, requestAgentPermission, useAgentChatActions, useAgentChatOpen, type SettingsPart } from '@lumacast/agent-chat';
 import { useToast } from '@lumacast/ui';
 import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { useFlux } from '../state/store';
@@ -57,6 +57,6 @@ class ChatBoundary extends Component<{ onError: () => void; children: ReactNode 
 }
 
 /** The assistant's part of Settings. */
-export function AssistantSettings() {
-  return <Suspense fallback={null}><Settings /></Suspense>;
+export function AssistantSettings(props: { part?: SettingsPart }) {
+  return <Suspense fallback={null}><Settings {...props} /></Suspense>;
 }

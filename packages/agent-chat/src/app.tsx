@@ -3,6 +3,7 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { AgentBridge, AgentMcpStatus, AgentRules, AgentToolRisk } from '@lumacast/agent-model';
 import type { ToolCallPart, ToolCallSummary } from './chat/sentence';
+import type { SettingsPart } from './settings/settings-part';
 
 export type Glyph = ComponentType<{ className?: string }>;
 
@@ -33,8 +34,8 @@ export interface AgentApp {
   useWords(): AgentWords;
   /** Things to ask in an empty chat. */
   useSuggestions(): readonly string[];
-  /** Goes to the assistant's settings. */
-  useOpenSettings(): () => void;
+  /** Goes to the assistant's settings, at `part` if the app gives each a page. */
+  useOpenSettings(): (part?: SettingsPart) => void;
   /** What is open in the app and can go with a message, by the app's own ids. */
   useAttachable?(): readonly { label: string; items: readonly string[] }[];
   copy: {

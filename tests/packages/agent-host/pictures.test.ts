@@ -153,7 +153,7 @@ const pictureFiles = () => filesUnder(directory).filter((file) => file.endsWith(
 
 /** An assistant with one tool that shows a picture. `chat` is the provider. */
 function assistant(chat: (messages: ProviderMessage[]) => 'look' | 'answer' | { error: string }, takesPictures: boolean | null = null, appChat?: (messages: ProviderMessage[], look: () => Promise<unknown>) => AsyncIterable<ProviderStreamEvent>) {
-  const rules = createAgentRules(['look'], () => 'auto');
+  const rules = createAgentRules(['look'], () => 'auto', { areaOf: () => 'all', newToOldFiles: [] });
   const config = { ...createDefaultAgentConfig(), provider: 'openai' as const, model: 'test-model' };
   const threadStore = new AgentThreadStore(directory);
   const attachments = new AgentAttachmentStore('LumaFlux', { extensions: ['jpg'], readFile: async () => attached, readItem: async (id) => ({ name: `${id}.jpg`, data: attached }) });

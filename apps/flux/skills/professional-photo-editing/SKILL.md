@@ -14,7 +14,7 @@ The aim: a small, honest set of pictures from an event, sharp, well framed, with
 3. **Groundwork.** `run_auto` with the shoot's settings, or with `settings` when the person asked for something else (`crop`, `cropShape`, `look`, or no `pick`). It works from measurements; it does not know what a picture is about.
 4. **Judge the result.** `contact_sheet` again, picks first. Decide on those left unflagged, with `set_flags`: the other good frames of a set, where the pick may not have the best expression, and sharp pictures with a soft face. Look for a wrong pick (closed eyes, someone turned away), a missed moment among the rejects, a bad crop, and pictures that are darker, brighter or of another color than their neighbours.
 5. **Correct.** `check_photo` (`compare`) for each doubtful picture, `edit_photos` with the fields to change in `patch`, `check_photo` again. Stop when it is right or when another change makes it no better; two rounds are usually enough. Pictures of one scene get the same white balance and look; light is set for each.
-6. **Finish.** One last `contact_sheet` of the picks: they should look like one set. `export` only when asked. Report what you chose, changed and could not fix.
+6. **Finish.** One last `contact_sheet` of the picks: they should look like one set. `export` only when asked, then `check_export`. Report what you chose, changed and could not fix.
 
 `undo` takes back the last step, one call to `edit_photos` or `run_auto` at a time.
 

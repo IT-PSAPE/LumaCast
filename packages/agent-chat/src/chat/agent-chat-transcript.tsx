@@ -9,7 +9,7 @@ import { AttachmentChip } from './agent-chat-attachments';
 import { useNotSetUp } from './agent-chat-composer';
 import { useAgentChat } from './agent-chat-context';
 import { Markdown } from './agent-chat-markdown';
-import { ModelGoneNotice, RunErrorNotice } from './agent-chat-notices';
+import { ModelBlindNotice, ModelGoneNotice, RunErrorNotice } from './agent-chat-notices';
 import { ChatPicture } from './agent-chat-picture';
 import { focusComposer } from './chat-focus';
 import type { ToolCallPart } from './sentence';
@@ -27,6 +27,9 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
   const saysModelIsGone = last?.parts.some((part) => part.type === 'error' && part.code === 'invalid-model') ?? false;
   const modelGone = state.modelValidation === 'not-found' && !saysModelIsGone && state.activeRunMessageId === null;
 
+  const saysNoPictures = last?.parts.some((part) => part.type === 'error' && part.code === 'no-pictures') ?? false;
+  const modelBlind = state.modelValidation === 'no-pictures' && !saysNoPictures && state.activeRunMessageId === null;
+
   // What the person just asked or is being asked is never left out of sight.
   // Before paint, so it cannot undo a scroll the person makes right after.
   const asked = messages.map((message) => message.role).lastIndexOf('user');
@@ -41,7 +44,7 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
     // The question stands above what the reply has said so far.
     if (prompt) container.querySelector('[data-agent-approval]')?.scrollIntoView?.({ block: 'nearest' });
     lastTopRef.current = container.scrollTop;
-  }, [messages, prompt, state.queued, state.activeRunMessageId, modelGone]);
+  }, [messages, prompt, state.queued, state.activeRunMessageId, modelGone, modelBlind]);
 
   function handleScroll() {
     const container = containerRef.current;
@@ -87,6 +90,7 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
         {state.queued ? <YouMessage waiting text={state.queued.text} files={state.queued.attachments.flatMap((file) => (file.picture ? [] : [file.name]))}
           pictures={state.queued.attachments.flatMap(({ id, name, picture }) => (picture ? [<img key={id} src={picture} alt={name} className="size-14 rounded-control border border-secondary object-cover" />] : []))} /> : null}
         {modelGone ? <ModelGoneNotice model={state.model.model} onChooseModel={onChooseModel} /> : null}
+        {modelBlind ? <ModelBlindNotice model={state.model.model} onChooseModel={onChooseModel} /> : null}
       </div>
     </div>
   );
