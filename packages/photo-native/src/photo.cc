@@ -5,6 +5,7 @@
 #include "detail.h"
 #include "guide.h"
 #include "heal.h"
+#include "parallel.h"
 #include "warp.h"
 
 namespace flux {
@@ -147,6 +148,7 @@ Point Photo::healSource(const RecipeDef& recipe, const SpotDef& spot) {
 LevelPtr Photo::healed(int level, const RecipeDef& recipe, const std::string& spotsKey) {
   if (recipe.spots.empty()) return levels[level];
   std::lock_guard<std::mutex> lock(mutex_);
+  const Hurry hurry;
   if (spotsKey != healKey_) {
     const LensMap lens = lensOf(*this, recipe);
     std::vector<SpotDef> spots;

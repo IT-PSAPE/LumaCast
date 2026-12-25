@@ -17,7 +17,7 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "node script/dev.mjs dev",
-    "prebuild": "node ../../packages/photo-native/build.mjs",
+    "prebuild": "node ../../packages/photo-native/build.mjs && node ../../tool/separate-glib.mjs",
     "build": "electron-vite build",
     "preview": "node script/dev.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",

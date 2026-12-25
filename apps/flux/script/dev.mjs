@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { separateGlib } from '../../../tool/separate-glib.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -48,6 +49,7 @@ if (!MODES.includes(mode)) {
 // Compiles the photo engine when it is missing or older than its sources.
 const engine = spawnSync(process.execPath, [path.resolve(appDir, '../../packages/photo-native/build.mjs')], { stdio: 'inherit' });
 if (engine.status !== 0) process.exit(1);
+separateGlib();
 
 const electronPath = resolveElectron();
 const vite = resolveElectronViteBin();

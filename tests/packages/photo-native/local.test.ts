@@ -79,6 +79,26 @@ describe("repairs", () => {
     for (let y = 176; y < 224; y += 8) for (let x = 272; x < 320; x += 8) expect(Math.abs(mean(after, x, y, x + 8, y + 8) - mean(clean, x, y, x + 8, y + 8))).toBeLessThan(2);
   });
 
+  it("does not keep the screen waiting while an export makes the same repairs", async () => {
+    const photo = await draw(1200, 800, (x, y) => wall(x / 2, y / 2));
+    let times = 0;
+    const view = async (exporting: boolean) => {
+      // Other places each time, so that nothing is ready from the last.
+      const shift = ++times * 0.01;
+      const spots = Array.from({ length: 10 }, (_, i) => ({ ...spot, points: [[0.1 + i * 0.08, 0.3 + shift]] as [number, number][], source: [0.02, 0.1] as [number, number] }));
+      const exported = exporting && native.render(photo, recipe({ spots }), { channels: 3 }, "background");
+      if (exporting) await new Promise((done) => setTimeout(done, 5)); // until it is under way
+      const start = performance.now();
+      await native.render(photo, recipe({ spots }), {}, "interactive");
+      const took = performance.now() - start;
+      await exported;
+      return took;
+    };
+    await view(false);
+    const alone = Math.max(await view(false), await view(false));
+    expect(Math.min(await view(true), await view(true), await view(true))).toBeLessThan(alone * 3);
+  });
+
   it("clones exactly what lies at the source", async () => {
     const photo = await draw(600, 400, wall);
     const cloned = { ...spot, mode: "clone" as const, feather: 0, source: [0.25, 0] as [number, number] };

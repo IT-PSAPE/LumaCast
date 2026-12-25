@@ -55,10 +55,11 @@ if (process.argv[2] === '--inside') {
   const result = spawnSync(program, [self, '--inside', resources], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60_000 });
   process.stdout.write(result.stdout ?? '');
   if (result.error) throw result.error;
-  if (result.status !== 0) {
-    // On Linux sharp and Electron bring a GLib each, which complain about one another at length and to no effect here.
-    process.stderr.write((result.stderr ?? '').split('\n').filter((line) => line && !line.includes('GLib-GObject-CRITICAL')).join('\n') + '\n');
-    process.stderr.write(`The packaged photo engine does not work (${result.signal ?? `exit ${result.status}`}).\n`);
+  // Sharp mixed up with the system's GLib (tool/separate-glib.mjs) may get this far, complaining.
+  const mixed = result.stderr?.includes('GLib-GObject-CRITICAL');
+  if (result.status !== 0 || mixed) {
+    process.stderr.write(result.stderr ?? '');
+    process.stderr.write(`The packaged photo engine does not work (${mixed ? 'sharp uses the GLib of the system' : result.signal ?? `exit ${result.status}`}).\n`);
     process.exitCode = 1;
   }
 }

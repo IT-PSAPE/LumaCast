@@ -12,4 +12,12 @@ struct UrgentWork {
   ~UrgentWork();
 };
 
+// For work done under a lock that urgent work may wait for: while one of these
+// exists, this thread gives way to nobody.
+struct Hurry {
+  const int was = renderPriority;
+  Hurry() { renderPriority = 2; }
+  ~Hurry() { renderPriority = was; }
+};
+
 }  // namespace flux

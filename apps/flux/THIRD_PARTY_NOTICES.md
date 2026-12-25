@@ -14,7 +14,7 @@ The photo engine contains LibRaw 0.21.4 (copyright LibRaw LLC, with code by Dave
 
 ## Runtime dependencies
 
-Electron, React, Base UI, Tailwind, Sharp/libvips, the MCP SDK, and other dependencies retain the license notices included with their distributed packages. libvips and LibRaw have licensing terms of their own; the application MIT license does not supersede them.
+Electron, React, Base UI, Tailwind, Sharp/libvips, the MCP SDK, and other dependencies retain the license notices included with their distributed packages. libvips and LibRaw have licensing terms of their own; the application MIT license does not supersede them. In the Linux package, GLib's functions inside libvips are renamed by `tool/separate-glib.mjs`, so that they stay apart from the system's GLib.
 
 ## Research
 
