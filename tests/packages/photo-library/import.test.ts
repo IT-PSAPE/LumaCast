@@ -1,6 +1,6 @@
-import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, unlink, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
-import { at, fakeEngine, Library, measures } from "./support";
+import { at, fakeEngine, Library, measures, move } from "./support";
 
 const names = (library: Library) => library.state.photos.map((photo) => photo.name);
 
@@ -63,11 +63,12 @@ it("finds a moved photo again with its edits, unless two could be it", async () 
   await library.shot("a/x/IMG_2.jpg", { taken: at(2) });
   await library.run("import_photos", { paths: [library.file("a")] });
   const [twin] = library.state.photos.filter((photo) => photo.name === "IMG_2.jpg");
-  await library.commands.service.add([{ ...twin!, id: "twin", path: library.file("a/y/IMG_2.jpg"), folder: library.file("a/y") }], library.state.shoots[0]!);
+  // An import would not add it twice; an old catalog may have it.
+  await library.commands.service["mutate"]({}, (draft) => draft.add({ ...twin!, id: "twin", path: library.file("a/y/IMG_2.jpg"), folder: library.file("a/y") }));
   await library.edit("IMG_1.jpg", { exposure: 1 });
   await mkdir(library.file("b"));
-  await rename(library.file("a/IMG_1.jpg"), library.file("b/IMG_1.jpg"));
-  await rename(library.file("a/x/IMG_2.jpg"), library.file("b/IMG_2.jpg"));
+  await move(library.file("a/IMG_1.jpg"), library.file("b/IMG_1.jpg"));
+  await move(library.file("a/x/IMG_2.jpg"), library.file("b/IMG_2.jpg"));
   await library.commands.originals.check();
   expect(library.state.photos.every((photo) => photo.missing)).toBe(true);
   const { found, imported } = await library.run("import_photos", { paths: [library.file("b")] });

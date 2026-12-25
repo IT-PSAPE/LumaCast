@@ -19,6 +19,7 @@ import type {
 } from '@lumacast/agent-model';
 import { useAgentApp } from '../app';
 import { waitingThreadId } from '../permission-queue';
+import { askForPart, type SettingsPart } from '../settings/settings-part';
 import { keepPicture } from './agent-chat-picture';
 import {
   agentChatReducer, EMPTY_DRAFT, initialState, isEmptyMessage, joinMessages, writeStoredThreadId,
@@ -132,12 +133,13 @@ function useStable(actions: AgentChatActions): AgentChatActions {
   return stable;
 }
 
-/** Leaves the chat for the assistant's settings. */
-export function useOpenAssistantSettings(): () => void {
+/** Leaves the chat for the assistant's settings, at one of its parts if that is given. */
+export function useOpenAssistantSettings(part: SettingsPart | null = null): () => void {
   const actions = useAgentChatActions();
   const openSettings = useAgentApp().useOpenSettings();
   return () => {
     actions.close();
+    askForPart(part);
     openSettings();
   };
 }

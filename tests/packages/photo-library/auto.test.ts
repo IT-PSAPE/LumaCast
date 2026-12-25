@@ -31,6 +31,17 @@ it("picks the best of each moment and rejects failed frames", () => {
   });
 });
 
+it("prefers the frame that needs less brightening, but never a blurred one", () => {
+  const frames = (...some: Partial<PhotoMeasures>[]) => some.map((one, i) => ({ id: ["dark", "normal", "blurred"][i]!, time: at(i), taken: true, flag: null, measures: measures(one) }));
+  // The flash did not fire: the frame is dark, and as sharp as can be.
+  expect(choosePicks(frames({ sharpness: 100, brightness: 0.14 }, { sharpness: 88, brightness: 0.4 }, { sharpness: 15, brightness: 0.42 })).get("normal")).toBe("pick");
+  expect(choosePicks(frames({ sharpness: 100, brightness: 0.06 }, { sharpness: 35, brightness: 0.4 }, { sharpness: 15, brightness: 0.42 })).get("dark")).toBe("pick");
+  const faces = (sharpness: number) => [{ ...face(0.4, 0.3), sharpness }];
+  expect(choosePicks(frames({ faces: faces(100), brightness: 0.1 }, { faces: faces(80), brightness: 0.35 }, { faces: faces(20), brightness: 0.4 })).get("normal")).toBe("pick");
+  // Brighter than needed is no better.
+  expect(choosePicks(frames({ sharpness: 90, brightness: 0.5 }, { sharpness: 80, brightness: 0.8, whiteShare: 0.1 }, { sharpness: 15 })).get("dark")).toBe("pick");
+});
+
 const image = { width: 6000, height: 4000 };
 const suggested = (shape: CropShape, faces: Face[]) => suggestCrop(image, neutralRecipe(), shape, faces);
 
@@ -95,6 +106,19 @@ it("runs Auto over a shoot as one undo step", async () => {
   expect((await library.run("undo"))?.label).toContain("Auto");
   expect(library.state.photos.map(({ flag, recipe }) => ({ flag, recipe }))).toEqual(before);
   expect(library.state.history.undo).toBe("Import");
+});
+
+it("says how far choosing the picks is before it edits", async () => {
+  const library = await Library.create();
+  await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) }), await library.shot("in/2.jpg", { taken: at(60) })] });
+  const seen: string[] = [];
+  library.commands.service.on("change", () => { const { auto } = library.state; if (auto) seen.push(`${auto.phase} ${auto.measured} ${auto.done}`); });
+  const ids = library.state.photos.map((photo) => photo.id), settings = { ...defaultAutoSettings(), pick: true, light: true };
+  expect(await library.run("start_auto", { ids, settings })).toMatchObject({ phase: "choosing", measured: 0, total: 2 });
+  await library.commands.auto.idle();
+  expect(seen).toEqual(expect.arrayContaining(["choosing 1 0", "choosing 2 0", "editing 2 1", "editing 2 2"]));
+  expect(await library.run("start_auto", { ids, settings: { ...settings, pick: false } })).toMatchObject({ phase: "editing" });
+  await library.commands.auto.idle();
 });
 
 it("leaves alone what a person set, unless asked to do it again", async () => {

@@ -1,8 +1,8 @@
 import { watch, type FSWatcher } from "node:fs";
 import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import type { Photo } from "@lumacast/photo-model";
 import type { PhotoEngine } from "@lumacast/photo-imaging";
+import { driveOf, systemDrive } from "./drives.js";
 import { each } from "./each.js";
 import { sameInPlace } from "./identity.js";
 import type { PhotoService } from "./service.js";
@@ -11,9 +11,6 @@ const CHECK_AT_ONCE = 32;
 const SETTLE_MS = 300;
 const MAX_FOLDERS = 400;
 const LOOK_AGAIN_MS = 4000;
-
-const driveOf = (path: string) => stat(path).then((info) => info.dev, () => undefined);
-const systemDrive = () => driveOf(homedir());
 
 /** Told to the photo as it is when its turn comes. */
 type Finding = (photo: Photo) => Partial<Photo>;

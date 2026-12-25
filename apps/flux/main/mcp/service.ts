@@ -199,10 +199,10 @@ export class McpService implements AgentMcpServer {
     const decision = decide();
     if (decision === 'deny') return blocked;
     if (decision === 'ask') {
-      await tool.check?.(args as never);
+      const asked = { ...args as object, ...await tool.check?.(args as never) };
       if (server.server.getClientCapabilities()?.elicitation?.form === undefined) return refuse(`This needs the person’s OK, and this app can’t ask them for it. ${ALLOW_IN_SETTINGS}`);
-      const { question, detail } = approvalQuestion(tool.name, args, library());
-      const answer = await ask(`LumaFlux: ${question}${detail ? ` (${plainText(detail, 200)})` : ''}`);
+      const { question, detail, row } = approvalQuestion(tool.name, asked, library());
+      const answer = await ask(`LumaFlux: ${question}${row ? ` ${row.label} ${plainText(row.after, 200)}.` : ''}${detail ? ` (${plainText(detail, 200)})` : ''}`);
       // Minutes can pass before the answer, so nothing from before it still counts.
       if (!this.servesApps()) return refuse('LumaFlux isn’t accepting other apps right now.');
       if (answer === 'no') return refuse('The person didn’t allow this, so LumaFlux didn’t do it.');

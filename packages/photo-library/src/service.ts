@@ -234,7 +234,9 @@ export class PhotoService extends EventEmitter {
       selection: [...this.selection],
       jobs: structuredClone(this.jobs),
       auto: this.auto && { ...this.auto },
-      imports: this.imports.map(({ id, shootId, folder, done, total }): ImportJob => ({ id, shootId, folder, done, total, running: this.importing.has(id), ...this.importing.get(id) })),
+      imports: this.imports.map(({ id, shootId, folder, done, total, cards, diskFull }): ImportJob => ({
+        id, shootId, folder, done, total, running: this.importing.has(id), ...(cards?.length && { copying: true }), ...(diskFull && { diskFull }), ...this.importing.get(id),
+      })),
       history: this.undoStack.state(),
       activity: [...this.activity],
     };
@@ -361,7 +363,7 @@ export class PhotoService extends EventEmitter {
       // The paths can be many, so they are written once.
       ...(imports !== this.imports && (listed(imports) !== listed(this.imports)
         ? { imports: [...imports] }
-        : { read: imports.filter((note, i) => note !== this.imports[i]).map(({ id, shootId, done, total }) => ({ id, shootId, done, total })) })),
+        : { read: imports.filter((note, i) => note !== this.imports[i]).map(({ id, shootId, done, total, diskFull }) => ({ id, shootId, done, total, diskFull })) })),
     });
     // Durable: commit to memory. Committed photos are frozen and replaced.
     const added = up.filter((photo) => !this.photos.has(photo.id));
@@ -560,13 +562,23 @@ export class PhotoService extends EventEmitter {
       return changed;
     });
   }
-  /** Photos of an import: one undo step for all of it. */
-  async add(photos: Photo[], shoot: Shoot, options: { source?: string; action?: string; import?: { id: string; done: number } } = {}) {
+  /**
+   * Photos of an import: one undo step for all of it. One that came back in the meantime, by Undo or from the removed
+   * ones, is not added again. Returns the ids they have in the library.
+   */
+  async add(photos: Photo[], shoot: Shoot, options: { source?: string; action?: string; import?: { id: string; done: number } } = {}): Promise<string[]> {
     const { import: from, ...rest } = options;
     return this.mutate({ ...rest, ...(from && { undo: { label: "Import", group: from.id } }) }, (draft) => {
-      if (from) draft.imports = draft.imports.map((note) => (note.id === from.id ? { ...note, shootId: shoot.id, done: from.done } : note));
-      if (!draft.shoots.some((s) => s.id === shoot.id)) draft.shoots = [...draft.shoots, shoot];
-      for (const photo of photos) draft.add(photo);
+      const coming = new Originals(photos), here = new Map<string, string>();
+      for (const photo of this.photos.values()) {
+        const twin = coming.at(photo.path).find((one) => sameInPlace(one, photo)) ?? (!photo.missing && coming.mayHave(photo.name) ? coming.match(photo) : null);
+        if (twin) here.set(twin.id, photo.id);
+      }
+      const fresh = photos.filter((photo) => !here.has(photo.id));
+      if (from) draft.imports = draft.imports.map((note) => (note.id === from.id ? { ...note, ...(fresh.length && { shootId: shoot.id }), done: from.done } : note));
+      if (fresh.length && !draft.shoots.some((s) => s.id === shoot.id)) draft.shoots = [...draft.shoots, shoot];
+      for (const photo of fresh) draft.add(photo);
+      return photos.map((photo) => here.get(photo.id) ?? photo.id);
     });
   }
 
@@ -582,7 +594,7 @@ export class PhotoService extends EventEmitter {
       draft.imports = [...draft.imports.filter(({ id }) => id !== note.id && !covered.includes(id)), note];
     });
   }
-  async importIsAt(id: string, news: Partial<Pick<ImportNote, "done" | "total">>) {
+  async importIsAt(id: string, news: Partial<Pick<ImportNote, "done" | "total" | "diskFull">>) {
     await this.mutate({}, (draft) => {
       if (draft.imports.some((note) => note.id === id)) draft.imports = draft.imports.map((note) => (note.id === id ? { ...note, ...news } : note));
     });

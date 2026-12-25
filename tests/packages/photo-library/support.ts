@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach } from "vitest";
@@ -37,6 +37,17 @@ export function fakeEngine(over: Partial<PhotoEngine> = {}): PhotoEngine {
   };
 }
 
+/** Moves a file or folder. Windows refuses while a file in it is still being read, so it gets a moment. */
+export async function move(from: string, to: string) {
+  for (const until = Date.now() + 2000; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      if (!["EPERM", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "") || Date.now() > until) throw error;
+    }
+  }
+}
+
 const open: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of open.splice(0).reverse()) await close();
@@ -57,7 +68,9 @@ export class Library {
     return library;
   }
   async start() {
-    this.commands = new Commands(await PhotoService.open(this.file("catalog.json")), this.engine, { lookAgainMs: 40 });
+    this.commands = new Commands(await PhotoService.open(this.file("catalog.json")), this.engine, {
+      lookAgainMs: 40, copies: { settingsFile: this.file("copy-folder.json"), folder: this.file("copies") },
+    });
     this.commands.originals.watchFolders();
   }
   async reopen() {

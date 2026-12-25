@@ -15,6 +15,8 @@ const BLUR_SHARE = 0.6;
 const PORTRAYED = 0.03;
 const BLACK_FRAME = 0.035;
 const LOST_SHARE = 0.5;
+/** A picture as bright as this needs no brightening. */
+const LIT = 0.45;
 /** Frames of one moment: taken within this time of each other and nearly the same picture. */
 const BURST_MS = 4000;
 const BURST_BITS = 20;
@@ -35,12 +37,16 @@ function faceFocus({ faces }: PhotoMeasures): number | null {
 }
 export const focusOf = (measures: PhotoMeasures) => faceFocus(measures) ?? measures.sharpness;
 /** Above SHARP the numbers do not rank photos, so there nothing counts as softer. */
+const clearlySofter = (focus: number, than: number) => focus < SHARP && focus < 0.7 * than;
 const faceClearlySofter = (measures: PhotoMeasures, than: PhotoMeasures) => {
   const face = faceFocus(measures);
-  return face !== null && face < SHARP && face < 0.7 * focusOf(than);
+  return face !== null && clearlySofter(face, focusOf(than));
 };
 const spoiled = (m: PhotoMeasures) => m.brightness < BLACK_FRAME || m.blackShare > 0.85 || m.whiteShare > LOST_SHARE;
-const quality = (m: PhotoMeasures) => focusOf(m) + 0.2 * m.sharpness - 60 * m.whiteShare - 30 * Math.max(0, m.blackShare - 0.1) + 4 * Math.min(3, m.faces.length);
+/** About how many stops too dark: a flash that did not fire leaves a frame sharp and noisy. */
+const stopsDark = (m: PhotoMeasures) => Math.max(0, 2.2 * Math.log2(LIT / Math.max(m.brightness, 0.01)));
+/** Between frames that are sharp enough to choose from, so the light decides sooner than the last bit of sharpness. */
+const quality = (m: PhotoMeasures) => focusOf(m) + 0.2 * m.sharpness - 20 * stopsDark(m) - 60 * m.whiteShare - 30 * Math.max(0, m.blackShare - 0.1) + 4 * Math.min(3, m.faces.length);
 
 /** Photos of one moment, in the order they were taken. */
 function moments(photos: Candidate[]): Candidate[][] {
@@ -72,7 +78,9 @@ export function choosePicks(photos: Candidate[]): Map<string, Flag> {
     let best = group.find((photo) => photo.flag === "pick");
     if (!best) {
       // A sharp picture with a soft face may be a mistake, or be about something else, so it is no pick.
-      best = open.filter((photo) => !failed(photo) && focusOf(photo.measures) >= enough).sort((a, b) => quality(b.measures) - quality(a.measures))[0];
+      const usable = open.filter((photo) => !failed(photo) && focusOf(photo.measures) >= enough);
+      const sharpest = Math.max(...usable.map((photo) => focusOf(photo.measures)));
+      best = usable.filter((photo) => !clearlySofter(focusOf(photo.measures), sharpest)).sort((a, b) => quality(b.measures) - quality(a.measures))[0];
       if (best) flags.set(best.id, "pick");
     }
     for (const photo of open)

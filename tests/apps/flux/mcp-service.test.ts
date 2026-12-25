@@ -15,6 +15,9 @@ import { Library } from '../../packages/photo-library/support';
 
 vi.mock('electron', () => ({ clipboard: {} }));
 
+// No drive is the system's here, so a camera's folder is on a memory card.
+vi.mock('../../../packages/photo-library/src/drives', async (original) => ({ ...await original<object>(), systemDrive: async () => -1 }));
+
 const BRIDGE = path.resolve(__dirname, '../../../apps/flux/main/mcp/stdio.ts');
 const picture = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#888' } }).jpeg().toBuffer();
 const closing: (() => Promise<void>)[] = [];
@@ -109,6 +112,18 @@ it('asks in the app itself, and remembers Always', async () => {
   expect((await call('export', args)).isError).toBe(false);
   expect(asked).toHaveLength(4);
   expect(agentRules.permissionFor(configStore.load().permissions, 'chat', 'export')).toBe('ask');
+});
+
+it('tells an app’s person that photos of a memory card are copied, and where', async () => {
+  const { library, mcp } = await open();
+  await library.shot('open/DCIM/1.jpg');
+  const asked: string[] = [];
+  const { call } = await connect(mcp, (message) => { asked.push(message); return allow('Block')(); });
+  for (const folder of ['open/DCIM', 'open/Gala']) await call('import', { paths: [library.file(folder)] });
+  expect(asked).toEqual([
+    `LumaFlux: Copy and import DCIM? Copies go to ${library.commands.copyFolder.get()}. (${library.file('open/DCIM')})`,
+    `LumaFlux: Import from Gala? (${library.file('open/Gala')})`,
+  ]);
 });
 
 it('does not ask about what would fail anyway, and never runs what is blocked', async () => {

@@ -58,7 +58,7 @@ export interface Away { count: number; folder: string }
 export const awayShoot = (state: State): Away | null => readAway(state.photos, state.shoot);
 
 /** How far the import at work is, whoever started it. */
-export const importProgress = ({ imports, importing }: State): Pick<ImportJob, 'done' | 'total'> | null => imports.find(({ running }) => running) ?? (importing ? NOT_YET : null);
+export const importProgress = ({ imports, importing }: State): Pick<ImportJob, 'done' | 'total' | 'copying'> | null => imports.find(({ running }) => running) ?? (importing ? NOT_YET : null);
 const NOT_YET = { done: 0, total: 0 };
 
 export interface ShootCount { here: number; missing: number }

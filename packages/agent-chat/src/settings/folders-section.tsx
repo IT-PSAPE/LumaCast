@@ -1,8 +1,10 @@
 import type { AgentConfig } from '@lumacast/agent-model';
 import { Body, Button, DotsThree, DropdownMenu } from '@lumacast/ui';
 import { Folder } from '@phosphor-icons/react';
+import { useEffect, useRef } from 'react';
 import { useAgentApp } from '../app';
 import { ErrorLine, SettingRow, SettingSection } from './setting-parts';
+import { takeAskedPart } from './settings-part';
 import { useTask, type ChangeConfig } from './use-assistant-settings';
 
 /** Shortens the home folder to `~`, as Finder and Terminal people know it. */
@@ -13,6 +15,12 @@ function displayPath(path: string): string {
 export function FoldersSection({ config, changeConfig }: { config: AgentConfig; changeConfig: ChangeConfig }) {
   const { bridge, copy } = useAgentApp();
   const { error, run } = useTask();
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!takeAskedPart('folders')) return;
+    add.current?.focus({ preventScroll: true });
+    add.current?.closest('section')?.scrollIntoView?.({ block: 'start' });
+  }, []);
   return (
     <SettingSection title="Folders" description={copy.folders}>
       {config.filesystem.allowedRoots.length > 0 ? (
@@ -32,7 +40,7 @@ export function FoldersSection({ config, changeConfig }: { config: AgentConfig; 
         </div>
       ) : null}
       <ErrorLine>{error}</ErrorLine>
-      <Button size="md" className="self-start" onClick={() => void run(() => changeConfig(() => bridge.agentGrantFilesystemRoot()))}>Add Folder…</Button>
+      <Button ref={add} size="md" className="self-start" onClick={() => void run(() => changeConfig(() => bridge.agentGrantFilesystemRoot()))}>Add Folder…</Button>
     </SettingSection>
   );
 }

@@ -1,6 +1,6 @@
-import { cp, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
-import { at, fakeEngine, Library } from "./support";
+import { at, fakeEngine, Library, move } from "./support";
 
 /** A library whose engine reads files only while the gate is open. */
 async function gated() {
@@ -92,14 +92,14 @@ it("opens a catalog whose list of imports is damaged", async () => {
 it("keeps an import whose source is away until it is continued or given up", async () => {
   const library = await cutShort();
   await mkdir(library.file("drawer"));
-  await rename(library.file("Gala"), library.file("drawer/Gala"));
+  await move(library.file("Gala"), library.file("drawer/Gala"));
   await library.start();
   library.commands.importer.resume();
   await library.commands.importer.idle();
   const { id } = library.state.imports[0]!;
   expect(library.state.imports[0]).toMatchObject({ running: false, total: 30 });
   await expect(library.run("continue_import", { id })).rejects.toThrow("SOURCE_AWAY");
-  await rename(library.file("drawer/Gala"), library.file("Gala"));
+  await move(library.file("drawer/Gala"), library.file("Gala"));
   const result = await library.run("continue_import", { id });
   expect(result.shootId).toBe(library.state.shoots[0]!.id);
   expect(names(library)).toHaveLength(30);
@@ -113,7 +113,7 @@ it("stops when the source goes away on the way, and can be given up", async () =
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
   await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
-  await rename(folder, library.file("away"));
+  await move(folder, library.file("away"));
   go();
   const result = await work;
   expect(result).toMatchObject({ unfinished: true, errors: [] });
@@ -165,7 +165,7 @@ it("knows the folder a shoot came from when its photos have left it, but not a c
   for (const [folder, first] of [["Gala", 1], ["DCIM", 21]] as const) {
     await photos(library, folder, first, first + 2);
     await library.run("import_photos", { paths: [library.file(folder)], name: folder });
-    await rename(library.file(folder), library.file(`${folder}-old`));
+    await move(library.file(folder), library.file(`${folder}-old`));
     await photos(library, folder, first + 10, first + 11);
     await library.run("import_photos", { paths: [library.file(folder)] });
   }
@@ -240,7 +240,7 @@ async function pulledCard(into?: string) {
   stopAfter(20);
   const work = library.run("import_photos", { paths: [card], ...(shootId ? { shootId } : { name: "Gala" }) });
   await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(before));
-  await rename(card, library.file("NIKON/old"));
+  await move(card, library.file("NIKON/old"));
   go();
   expect(await work).toMatchObject({ unfinished: true });
   await library.commands.close();
@@ -256,7 +256,7 @@ async function resumed(library: Library) {
 
 it("goes on with a card that was pulled, into its shoot", async () => {
   const library = await pulledCard();
-  await rename(library.file("NIKON/old"), library.file("NIKON/DCIM"));
+  await move(library.file("NIKON/old"), library.file("NIKON/DCIM"));
   // Its name today does not matter.
   await library.start();
   await library.run("rename_shoot", { id: library.state.shoots[0]!.id, name: "Spring gala" });
@@ -389,9 +389,9 @@ it("notices without being told when another drive goes and comes, and does not h
     expect(library.commands.originals["watchers"].size).toBe(0);
     const missing = (count: number) => vi.waitFor(() => expect(library.state.photos.filter((photo) => photo.missing)).toHaveLength(count), 2000);
     for (let i = 0; i < 2; i++) {
-      await rename(library.file("drive"), library.file("unplugged"));
+      await move(library.file("drive"), library.file("unplugged"));
       await missing(5);
-      await rename(library.file("unplugged"), library.file("drive"));
+      await move(library.file("unplugged"), library.file("drive"));
       await missing(0);
     }
   } finally {
@@ -403,9 +403,33 @@ it("looks for a shoot on the system's drive until it is back", async () => {
   const library = await Library.create();
   const folder = await photos(library, "Gala", 1, 5);
   await library.run("import_photos", { paths: [folder] });
-  await rename(folder, library.file("away"));
+  await move(folder, library.file("away"));
   await library.commands.originals.check();
   expect(library.state.photos.every((photo) => photo.missing)).toBe(true);
-  await rename(library.file("away"), folder);
+  await move(library.file("away"), folder);
   await vi.waitFor(() => expect(library.state.photos.some((photo) => photo.missing)).toBe(false), 2000);
+});
+
+it.each(["restore", "undo", "redo"] as const)("does not double photos that come back while their folder is imported again: %s", async (how) => {
+  const { library, stopAfter, go } = await gated();
+  const folder = await photos(library, "Gala", 1, 40);
+  await library.run("import_photos", { paths: [folder] });
+  const ids = library.state.photos.map((photo) => photo.id);
+  if (how === "redo") await library.run("undo");
+  else await library.run("remove_shoot", { id: library.state.shoots[0]!.id });
+  stopAfter(how === "restore" ? 20 : 0);
+  const work = library.run("import_photos", { paths: [folder] });
+  if (how === "restore") {
+    await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+    await library.run("restore_photos_to_library", { ids });
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await library.run(how);
+  }
+  go();
+  const { imported, already } = await work;
+  expect(names(library)).toHaveLength(40);
+  expect(new Set(names(library)).size).toBe(40);
+  expect(new Set([...imported, ...already]).size).toBe(40);
+  expect(library.state.photos.every((photo) => library.state.shoots.some((shoot) => shoot.id === photo.shootId))).toBe(true);
 });

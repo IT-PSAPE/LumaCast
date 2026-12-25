@@ -5,6 +5,12 @@ import { MAX_PHOTO_BATCH_SIZE, imageExtensions } from "@lumacast/photo-model";
 const extensions = new Set(imageExtensions.map((ext) => `.${ext}`));
 export const isImage = (file: string) => extensions.has(path.extname(file).toLowerCase());
 
+/** What cameras and editors write beside a photo: IMG_1.xmp or IMG_1.CR2.xmp. `photo`: its name, or that without the extension. */
+export const isSidecar = (file: string, photo: string) => {
+  const [name, stem] = [file.toLowerCase(), path.parse(photo).name.toLowerCase()];
+  return /\.(xmp|thm|wav|aae|dop|pp3)$/.test(name) && (name.startsWith(`${photo.toLowerCase()}.`) || name.slice(0, name.lastIndexOf(".")) === stem);
+};
+
 export type ImportError = { path: string; message: string };
 
 /**

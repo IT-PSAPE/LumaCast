@@ -1,5 +1,6 @@
 import type { AutoJob } from '@lumacast/photo-model';
 import { Button, Check, Progress, StatusBar as Bar, X } from '@lumacast/ui';
+import { Warning } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { AssistantButton } from '../assistant';
 import { useSession } from '../state/context';
@@ -13,22 +14,34 @@ export function StatusBar() {
   const stopped = useFlux((state) => (importProgress(state) ? undefined : state.imports[0]));
   const auto = useFlux((state) => state.auto);
   const job = useFlux((state) => state.jobs.find(({ status }) => status === 'queued' || status === 'running'));
+  const note = useFlux((state) => state.cardNote);
   const finished = useFinished(auto);
   const any = useFlux((state) => counts(state).all > 0);
   return (
     <Bar>
       <Bar.Start>
         <Position />
-        {any && (importing || auto?.status === 'running' || job || stopped || finished) ? <Bar.Divider /> : null}
+        {any && (importing || auto?.status === 'running' || job || stopped || note || finished) ? <Bar.Divider /> : null}
         {importing ? (
-          <Work label="Importing" {...importing} onCancel={session.cancelImport} />
+          <Work
+            label={importing.copying ? 'Copying' : 'Importing'}
+            done={importing.done}
+            total={importing.total}
+            onCancel={session.cancelImport}
+          />
         ) : auto?.status === 'running' ? (
-          <Work label="Auto" done={auto.done} total={auto.total} onCancel={session.cancelAuto} />
+          <Work
+            label={auto.phase === 'choosing' ? 'Choosing picks' : 'Auto'}
+            done={auto.phase === 'choosing' ? auto.measured : auto.done}
+            total={auto.total}
+            onCancel={session.cancelAuto}
+          />
         ) : job ? (
           <Work label="Exporting" done={job.done} total={job.total} onCancel={() => session.cancelExport(job.id)} />
         ) : stopped ? (
           <Bar.Item live className="tabular-nums" title={stopped.folder}>
-            Import stopped{stopped.total ? ` at ${stopped.done} of ${stopped.total}` : ''}
+            {stopped.diskFull ? 'Disk full, copying' : stopped.copying ? 'Copying' : 'Import'} stopped
+            {stopped.total ? ` at ${stopped.done} of ${stopped.total}` : ''}
             <Button size="sm" onClick={() => session.continueImport(stopped.id)}>
               Continue
             </Button>
@@ -39,6 +52,14 @@ export function StatusBar() {
               title="Leave the rest out"
               onClick={() => session.forgetImport(stopped.id)}
             >
+              <X />
+            </Button.Icon>
+          </Bar.Item>
+        ) : note ? (
+          <Bar.Item live className="tabular-nums">
+            {note.safe ? <Check className="size-icon-sm text-success" /> : <Warning className="size-icon-sm text-warning" />}
+            {note.text}
+            <Button.Icon size="sm" variant="ghost" label="Close" title="Close" onClick={session.closeCardNote}>
               <X />
             </Button.Icon>
           </Bar.Item>

@@ -39,6 +39,11 @@ is left out until the file returns. An import cut short by closing the app goes
 on at the next start. Removed photos can be put back under
 **File > Recently Removed**.
 
+Photos stay where they are, except those on a memory card (a camera's folder on
+another drive than the system's): they are copied to `Pictures/LumaFlux/<shoot>`
+or the folder a person chose (`copy-folder.json`), so the card can be emptied.
+Undoing such an import leaves the copies.
+
 A catalog from an earlier version is upgraded when it is opened. An untouched
 copy of the old files stays in `catalog.json.before-upgrade/`.
 

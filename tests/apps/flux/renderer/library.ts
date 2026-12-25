@@ -29,6 +29,7 @@ export async function openWindow(photos: Photo[], answers: Record<string, (args:
       }
     },
     update_photos_metadata: ({ ids, ...marks }: { ids: string[] } & Partial<Photo>) => { for (const id of ids) change(id, marks); },
+    look_at_import: () => ({ card: false, photos: 0, copyFolder: '/home/Pictures/LumaFlux' }),
     ...answers,
   };
   const command = vi.fn(async (name: string, args?: unknown) => {

@@ -19,7 +19,7 @@ it('names the photo that could not be exported', () => {
 });
 
 it('estimates an export from its samples', () => {
-  expect(totalBytes([{ bytes: 1000, pixels: 100 }], [100, 100])).toBeCloseTo(2000);
-  expect(totalBytes([{ bytes: 1000, pixels: 100 }], [400])).toBeLessThan(4000);
+  const samples = [{ bytes: 1000, pixels: 100 }, { bytes: 3000, pixels: 100 }];
+  expect(totalBytes(samples, [100, 400])).toBeCloseTo(10_000);
   expect([sizeWords(850_000), sizeWords(3_440_000), sizeWords(14_200_000), sizeWords(2e9)]).toEqual(['850 KB', '3.4 MB', '14 MB', '2 GB']);
 });

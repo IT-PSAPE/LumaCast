@@ -1,22 +1,25 @@
 // @vitest-environment jsdom
 // What the chat and its settings say in LumaFlux.
 import type {} from '../../../../apps/flux/renderer/env';
-import { createDefaultAgentConfig, type AgentMessagePart, type AgentThread } from '@lumacast/agent-model';
+import { createDefaultAgentConfig, type AgentMessagePart, type AgentThread, type AgentThreadEvent } from '@lumacast/agent-model';
 import { ConfirmProvider, OverlayStackProvider, TooltipProvider } from '@lumacast/ui';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
 import { SessionContext } from '../../../../apps/flux/renderer/state/context';
 import { StoreContext } from '../../../../apps/flux/renderer/state/store';
+import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../../packages/agent-chat/src/permission-queue';
 import { openWindow, photo } from './library';
 
 let thread: AgentThread | null = null, assistant: typeof import('../../../../apps/flux/renderer/assistant');
+let tell: (event: AgentThreadEvent) => void = () => { throw new Error('The chat does not listen'); };
 const openSettings = vi.fn();
 
 // The assistant takes its bridge when its file is read, so that comes after the bridge.
 beforeAll(async () => {
   const given: Record<string, unknown> = {
+    onAgentThreadEvent: (listener: typeof tell) => { tell = listener; return () => undefined; },
     platform: 'darwin', agentListThreads: async () => (thread ? [thread] : []), agentGetThread: async () => thread, agentGetCredentialStatus: async () => [],
     agentGetConfig: async () => createDefaultAgentConfig(), agentGetMcpStatus: async () => ({ enabled: false, running: false, endpoint: '', apps: [], lastError: null }),
   };
@@ -53,6 +56,19 @@ it('says where photos go before the first question, and in Settings', async () =
   expect(await screen.findByText(SENT)).toBeTruthy();
 });
 
+it('shows where copies of a memory card go before the person allows them', async () => {
+  localStorage.setItem('lumaflux.agent-chat.v1', JSON.stringify({ threadId: 't' }));
+  thread = { id: 't', title: 'Chat', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 0, provider: null, model: null, messages: [] };
+  await openChat();
+  await screen.findByRole('log');
+  act(() => tell({ type: 'run_started', threadId: 't', runId: 'r', assistantMessageId: 'm' }));
+  act(() => tell({ type: 'tool_call_updated', threadId: 't', messageId: 'm', part: { type: 'tool_call', callId: 'c', actionId: 'import', arguments: { paths: ['/Volumes/Card 3'] }, status: 'awaiting_permission', result: null, error: null, startedAt: null, finishedAt: null } }));
+  act(() => { void requestAgentPermission({ principal: { kind: 'in-app', threadId: 't' }, actionId: 'import', params: { paths: ['/Volumes/Card 3'], copyTo: '/Users/a/Pictures/LumaFlux' }, requestId: 'q' }); });
+  expect(await screen.findByRole('group', { name: 'Copy and import Card 3?' })).toBeTruthy();
+  expect(screen.getByText('Copies go to').parentElement?.textContent).toBe('Copies go to/Users/a/Pictures/LumaFlux');
+  act(() => denyAllAgentPermissionPrompts());
+});
+
 it('says that a folder is not allowed, with the way to allow it', async () => {
   const part = (error: string): AgentMessagePart => ({ type: 'tool_call', callId: error, actionId: 'export', arguments: { photos: ['a'], directory: '/Users/a/Client gallery' }, status: 'failed', result: null, error, startedAt: null, finishedAt: null });
   const answered = (error: string): AgentThread => ({ id: 't', title: 'Chat', createdAt: '2026-01-01', updatedAt: '2026-01-01', messageCount: 1, provider: null, model: null, messages: [{ id: 'm', role: 'assistant', createdAt: '2026-01-01', usage: null, parts: [part(error)] }] });
@@ -65,10 +81,24 @@ it('says that a folder is not allowed, with the way to allow it', async () => {
   expect(openSettings).toHaveBeenCalledOnce();
   cleanup();
 
-  // Any other failure stays folded, in its own words.
+  // Settings then open at the folders, once.
+  const scrolled = vi.fn(function (this: Element) { return this.querySelector('h2')?.textContent; });
+  Element.prototype.scrollIntoView = scrolled;
+  await show(<assistant.AssistantSettings />);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add Folder…' })));
+  expect(scrolled).toHaveReturnedWith('Folders');
+  cleanup();
+  await show(<assistant.AssistantSettings />);
+  expect(document.activeElement).not.toBe(await screen.findByRole('button', { name: 'Add Folder…' }));
+  cleanup();
+
+  // Any other failure stays folded, and one click shows its own words.
   localStorage.setItem('lumaflux.agent-chat.v1', JSON.stringify({ threadId: 't' }));
   thread = answered('The disk is full');
   await openChat();
   expect(await screen.findByText('1 step failed')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Allow in Settings' })).toBeNull();
+  expect(screen.queryByText('The disk is full')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '1 step failed' }));
+  expect(screen.getByText('The disk is full')).toBeTruthy();
 });

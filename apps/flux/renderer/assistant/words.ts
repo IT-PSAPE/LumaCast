@@ -87,6 +87,8 @@ export function summarizeToolCall(part: ToolCallPart, library: NamedLibrary): To
     get_auto: () => ['Check Auto'],
     get_export: () => ['Check the export'],
   };
+  /** For photos of a memory card. */
+  const copied = (): AgentChangeRow[] => [...(text(result.copiedTo) ? [{ label: 'Copied to', after: String(result.copiedTo) }] : []), ...count('notCopied', 'Not copied')];
   const autoRows = () => [...count('picked', 'Picks'), ...count('rejected', 'Rejects'), ...count('edited', 'Edited')];
   const rows: Partial<Record<AssistantTool, () => AgentChangeRow[]>> = {
     set_flags: () => [
@@ -100,8 +102,8 @@ export function summarizeToolCall(part: ToolCallPart, library: NamedLibrary): To
     })),
     run_auto: autoRows,
     get_auto: autoRows,
-    import: () => [...count('imported', 'Imported'), ...count('returned', 'Found again'), ...count('already', 'Already here')],
-    get_import: () => [...count('imported', 'Imported')],
+    import: () => [...count('imported', 'Imported'), ...count('returned', 'Found again'), ...count('already', 'Already here'), ...copied()],
+    get_import: () => [...count('imported', 'Imported'), ...copied()],
   };
 
   const known = riskOf(part.actionId) !== null;

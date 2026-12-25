@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { PhotoEngine } from '@lumacast/photo-imaging';
 import type { RenderStats } from '@lumacast/photo-model';
 import sharp from 'sharp';
@@ -101,4 +101,20 @@ it('keeps its instructions short enough to be read, in a form every provider tak
   expect(listed.length).toBeLessThan(30_000);
   expect(listed).not.toContain('prefixItems');
   expect(listed).toContain('"minItems":2,"maxItems":2');
+});
+
+it('says where photos of a memory card went, and what is only on the card', async () => {
+  const { library, call } = await assistant();
+  const result = { shootId: null, imported: ['a', 'b'], found: [], already: [], errors: [] };
+  const run = vi.spyOn(library.commands.importer, 'run');
+  const paths = [library.file('open/Gala')];
+  run.mockResolvedValueOnce({ ...result, copiedTo: '/Photos/Gala', copied: 2, notCopied: 0, otherFiles: 4 });
+  expect(await call('import', { paths })).toMatchObject({ status: 'completed', imported: 2, copiedTo: '/Photos/Gala', copied: 2, notCopied: 0, otherFiles: 4 });
+  run.mockResolvedValueOnce({ ...result, copiedTo: '/Photos/Gala', copied: 2, notCopied: 3, unfinished: true, diskFull: true });
+  expect(await call('import', { paths })).toMatchObject({ status: 'unfinished', diskFull: true, notCopied: 3 });
+  // Photos that stay where they are have none of it.
+  run.mockResolvedValueOnce({ ...result, joined: 'Gala' });
+  const plain = await call('import', { paths });
+  expect(plain).toMatchObject({ status: 'completed', joined: 'Gala' });
+  expect(Object.keys(plain)).not.toEqual(expect.arrayContaining(['copiedTo']));
 });

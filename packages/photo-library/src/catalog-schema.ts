@@ -35,6 +35,10 @@ const importNoteSchema = z.object({
   shootId: idSchema.nullable(),
   /** The person chose that shoot, so it holds whatever the files turn out to be. */
   chosen: z.boolean().optional(),
+  /** Those of the paths that are on a memory card: their photos are copied. */
+  cards: z.array(z.string()).optional(),
+  /** It stopped because there was no room for the copies. */
+  diskFull: z.boolean().optional(),
   startedAt: z.string(),
   done: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
@@ -72,7 +76,7 @@ export const journalEntrySchema = z.object({
   /** All unfinished imports, when one came or went. */
   imports: importNotesSchema.optional(),
   /** How far one of them is. */
-  read: z.array(importNoteSchema.pick({ id: true, shootId: true, done: true, total: true })).optional(),
+  read: z.array(importNoteSchema.pick({ id: true, shootId: true, done: true, total: true, diskFull: true })).optional(),
 });
 export type JournalEntry = z.output<typeof journalEntrySchema>;
 

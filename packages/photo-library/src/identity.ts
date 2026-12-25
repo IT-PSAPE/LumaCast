@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Photo } from "@lumacast/photo-model";
 
 // Whether a file is a photo the library already has. Its size and capture time
@@ -11,20 +12,37 @@ const timeOf = (o: Original) => o.capturedAt ?? `~${Math.round(Date.parse(o.modi
 export const sameInPlace = (a: Original, b: Original) =>
   a.capturedAt === b.capturedAt && (a.capturedAt !== null || a.size === b.size);
 
+/** A copy from a card may have got a number, as in IMG_1-2.jpg, because its name was taken. */
+const cardName = (name: string) => {
+  const { name: stem, ext } = path.parse(name);
+  return stem.replace(/-\d+$/, "") + ext;
+};
+
 export class Originals {
   private readonly byPath = new Map<string, Photo[]>();
   private readonly byName = new Map<string, Photo[]>();
+  /** By name on the card, size and modified time, which copies keep. */
+  private readonly byStamp = new Map<string, Photo[]>();
+  private readonly byCardName = new Map<string, Photo[]>();
   private readonly names = new Set<string>();
   constructor(photos: Iterable<Photo>) {
     for (const photo of photos) this.add(photo);
   }
-  private keyOf(photo: Original) {
-    return `${photo.name}\n${photo.size}\n${timeOf(photo)}`;
+  private keyOf(photo: Original, name = photo.name) {
+    return `${name}\n${photo.size}\n${timeOf(photo)}`;
+  }
+  private stampOf(photo: Omit<Original, "capturedAt">, name: string) {
+    return `${name}\n${photo.size}\n${photo.modifiedAt}`;
   }
   add(photo: Photo) {
     push(this.byPath, photo.path, photo);
     push(this.byName, this.keyOf(photo), photo);
-    this.names.add(photo.name);
+    const onCard = cardName(photo.name);
+    this.names.add(photo.name).add(onCard);
+    push(this.byStamp, this.stampOf(photo, photo.name), photo);
+    if (onCard === photo.name) return;
+    push(this.byStamp, this.stampOf(photo, onCard), photo);
+    push(this.byCardName, this.keyOf(photo, onCard), photo);
   }
   at(path: string): readonly Photo[] {
     return this.byPath.get(path) ?? [];
@@ -33,11 +51,16 @@ export class Originals {
   mayHave(name: string): boolean {
     return this.names.has(name);
   }
+  /** The photo this file is, if it has not changed since: it need not be read. `card`: the photo may be a copy of it. */
+  untouched(file: Omit<Original, "capturedAt">, card = false): Photo | undefined {
+    if (card) return this.byStamp.get(this.stampOf(file, file.name))?.[0];
+    return this.at(file.path).find((photo) => photo.size === file.size && photo.modifiedAt === file.modifiedAt);
+  }
   /** The photo this file is, or null. A missing one is reclaimed from elsewhere only when no other fits. */
-  match(file: Original): Photo | null {
+  match(file: Original, card = false): Photo | null {
     const here = this.at(file.path).find((photo) => sameInPlace(photo, file));
     if (here) return here;
-    const named = this.byName.get(this.keyOf(file)) ?? [];
+    const key = this.keyOf(file), named = this.byName.get(key) ?? (card ? this.byCardName.get(key) : undefined) ?? [];
     return named.find((photo) => !photo.missing) ?? (named.length === 1 ? named[0]! : null);
   }
 }

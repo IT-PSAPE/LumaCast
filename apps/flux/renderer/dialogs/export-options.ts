@@ -27,10 +27,10 @@ function pixels(photo: Photo, edge: number): number {
   const { width, height } = outputSize(photo, photo.recipe), scale = edge ? Math.min(1, edge / Math.max(width, height)) : 1;
   return width * height * scale * scale;
 }
-/** Bytes for all photos, from what a few of them came to when they were really compressed. Larger pictures need a little less for each pixel. */
+/** Bytes for all photos, from what each pixel of a few of them came to when they were really compressed. */
 export function totalBytes(samples: readonly { bytes: number; pixels: number }[], wanted: readonly number[]): number {
-  const rate = samples.reduce((sum, sample) => sum + sample.bytes / sample.pixels ** 0.9, 0) / samples.length;
-  return wanted.reduce((sum, count) => sum + rate * count ** 0.9, 0);
+  const rate = samples.reduce((sum, sample) => sum + sample.bytes / sample.pixels, 0) / samples.length;
+  return wanted.reduce((sum, count) => sum + count, 0) * rate;
 }
 export function sizeWords(bytes: number): string {
   const [value, unit] = bytes >= 1e9 ? [bytes / 1e9, 'GB'] : bytes >= 1e6 ? [bytes / 1e6, 'MB'] : [bytes / 1e3, 'KB'];

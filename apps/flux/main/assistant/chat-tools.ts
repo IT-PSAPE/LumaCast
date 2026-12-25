@@ -85,8 +85,8 @@ export function createChatTools({ commands, tools: all, questions, onScreen }: {
       let alwaysAllow = false;
       try {
         if (decision === 'ask') {
-          await tool.check?.(args);
-          const answer = await questions.ask({ principal, actionId, params }, signal);
+          const asked = { ...params as object, ...await tool.check?.(args) };
+          const answer = await questions.ask({ principal, actionId, params: asked }, signal);
           if (answer === 'cancelled') return { outcome: 'cancelled' };
           if (answer === 'no-window') return { outcome: 'failed', error: 'The LumaFlux window was closed before this was answered.' };
           if (answer === 'deny') return { outcome: 'denied', reason: 'user' };

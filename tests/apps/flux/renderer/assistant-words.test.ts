@@ -52,5 +52,10 @@ it('asks about an export and an import in one short line', () => {
   expect(approvalQuestion('export', { photos: [one, id(3)], directory: 'C:\\Out' }, library).question).toBe('Export 2 photos to Out?');
   expect(approvalQuestion('export', { shoot, flag: 'reject', directory: '/out' }, library).question).toBe('Export 1 photo to out?');
   expect(approvalQuestion('import', { paths: ['/Volumes/Card 3'] }, library).question).toBe('Import from Card 3?');
+  expect(approvalQuestion('import', { paths: ['/Volumes/Card 3'], copyTo: '/Users/a/Pictures/LumaFlux' }, library))
+    .toEqual({ question: 'Copy and import Card 3?', detail: '/Volumes/Card 3', row: { label: 'Copies go to', after: '/Users/a/Pictures/LumaFlux' } });
+  expect(approvalQuestion('import', { paths: ['/Volumes/Card 3', '/b'], copyTo: '/c' }, library).question).toBe('Copy and import from 2 places?');
+  expect(step('import', { paths: ['/Volumes/Card 3'] }, { imported: 2, copiedTo: '/Users/a/Pictures/LumaFlux/Gala', notCopied: 1 }).rows)
+    .toEqual([{ label: 'Imported', after: '2' }, { label: 'Copied to', after: '/Users/a/Pictures/LumaFlux/Gala' }, { label: 'Not copied', after: '1' }]);
   expect(approvalQuestion('import', {}, library)).toEqual({ question: 'Import photos?' });
 });

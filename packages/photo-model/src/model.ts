@@ -73,6 +73,10 @@ export type ExportOptions = {
 export type AutoJob = {
   id: string;
   status: "running" | "completed" | "cancelled";
+  /** First the picks are chosen, if at all: that takes the measures of every photo. */
+  phase: "choosing" | "editing";
+  /** Photos looked at for choosing the picks. */
+  measured: number;
   total: number;
   done: number;
   picked: number;
@@ -93,6 +97,10 @@ export type ImportJob = {
   /** 0 until the folders are read. */
   total: number;
   running: boolean;
+  /** Its photos come from a memory card and are copied; `done` counts the ones that are safe. */
+  copying?: true;
+  /** It stopped because there was no room for the copies. */
+  diskFull?: true;
 };
 /** What Undo or Redo would do next, or null. `step` names the one Undo would take back; it stays the same while a gesture is joined to it. */
 export type UndoState = { undo: string | null; redo: string | null; step: string | null };

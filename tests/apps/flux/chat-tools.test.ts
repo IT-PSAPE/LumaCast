@@ -8,6 +8,9 @@ import { autoLight, fakeEngine, Library } from '../../packages/photo-library/sup
 
 vi.mock('electron', () => ({ clipboard: {} }));
 
+// No drive is the system's here, so a camera's folder is on a memory card.
+vi.mock('../../../packages/photo-library/src/drives', async (original) => ({ ...await original<object>(), systemDrive: async () => -1 }));
+
 const principal = { kind: 'in-app', threadId: 'thread', runId: 'run' } as never;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,6 +56,16 @@ it('exports only after a yes', async () => {
   }
   const { library, request, shoot } = await open('always-allow');
   expect(await request('export', { shoot, directory: library.file('open/out') }, 'ask')).toMatchObject({ outcome: 'succeeded', alwaysAllow: true, result: { done: 3 } });
+});
+
+it('says in the question that photos of a memory card are copied, and where', async () => {
+  const { library, request, ask } = await open('deny');
+  const card = library.file('open/Card 3/DCIM'), copyTo = library.commands.copyFolder.get();
+  await library.shot('open/Card 3/DCIM/1.jpg');
+  await request('import', { paths: [card], copyTo: '/made/up' }, 'ask');
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ params: { paths: [card], copyTo } }), expect.anything());
+  await request('import', { paths: [library.file('open/Gala')], copyTo: '/made/up' }, 'ask');
+  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ params: { paths: [library.file('open/Gala')] } }), expect.anything());
 });
 
 it('does not ask about a folder it may not write to', async () => {

@@ -32,7 +32,7 @@ export class AutoRunner {
     const valid = autoSettingsSchema.parse(settings);
     // As they are now: a photo someone changes while this runs is left to them.
     const photos = this.service.photosByIds(ids).filter((photo) => !photo.missing);
-    const job: AutoJob = { id: randomUUID(), status: "running", total: photos.length, done: 0, picked: 0, rejected: 0, edited: 0, skipped: 0, failed: 0 };
+    const job: AutoJob = { id: randomUUID(), status: "running", phase: valid.pick ? "choosing" : "editing", measured: 0, total: photos.length, done: 0, picked: 0, rejected: 0, edited: 0, skipped: 0, failed: 0 };
     this.service.auto = job;
     this.cancelled = false;
     this.running = this.run(job, photos, valid, redo, source)
@@ -61,6 +61,7 @@ export class AutoRunner {
     const options = { source, group: job.id, label: photos.length === 1 ? "Auto" : `Auto, ${photos.length} photos` };
     const stopped = () => this.cancelled;
     const left = settings.pick ? await this.pick(job, photos, options, stopped) : photos;
+    job.phase = "editing";
     const edits = settings.light || settings.straighten || settings.crop || settings.look;
     await each(left, AT_ONCE, async (photo) => {
       try {
@@ -79,6 +80,8 @@ export class AutoRunner {
     await each(photos, AT_ONCE, async (photo) => {
       const measures = await this.measurer.get(photo).catch(() => null);
       if (measures) candidates.push({ id: photo.id, time: photo.capturedAt ?? photo.modifiedAt, taken: Boolean(photo.capturedAt), flag: photo.flag, measures });
+      job.measured++;
+      this.tell();
     }, stopped);
     if (stopped()) return [];
     const before = new Map(photos.map((photo) => [photo.id, photo]));

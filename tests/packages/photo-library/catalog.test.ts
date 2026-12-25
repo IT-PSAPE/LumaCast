@@ -1,8 +1,8 @@
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cropIsFilled } from "@lumacast/photo-model";
-import { at, Library, measures } from "./support";
+import { at, Library, measures, move } from "./support";
 
 async function event(count = 3) {
   const library = await Library.create();
@@ -298,7 +298,7 @@ describe("in another time zone", () => {
     // Once only: reading it again changes nothing.
     await library.reopen();
     expect(library.named("a.dng").capturedAt).toBe(shown);
-    await rename(library.file("in"), library.file("moved"));
+    await move(library.file("in"), library.file("moved"));
     await library.commands.originals.check();
     const result = await library.run("import_photos", { paths: [library.file("moved")] });
     expect(result.imported).toEqual([]);

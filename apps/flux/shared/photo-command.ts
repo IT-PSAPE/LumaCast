@@ -21,7 +21,7 @@ export type RevisionResult = Pick<Photo, 'id' | 'revision'>;
 /** Suggestions change nothing. Pass the recipe on screen when it is not saved yet. */
 type Unsaved = PhotoId & { recipe?: Recipe };
 export type LensChoice = { id: string; name: string; maker: string };
-/** `cancelled`: stopped by a person before every file was read. `unfinished`: the source went away on the way; the import waits among the `imports`. */
+/** `cancelled`: stopped by a person before every file was read. `unfinished`: the source went away on the way, or with `diskFull` there is no room for the copies; the import waits among the `imports`. */
 export type ImportAnswer = {
   shootId: string | null;
   imported: string[];
@@ -32,6 +32,14 @@ export type ImportAnswer = {
   joined?: string;
   cancelled?: true;
   unfinished?: true;
+  diskFull?: true;
+  /** The folder photos of a memory card were copied to. */
+  copiedTo?: string;
+  /** For a memory card: photos copied now, and photos on it that are not safely on a disk. */
+  copied?: number;
+  notCopied?: number;
+  /** Photos outside the chosen folders, videos and recordings, which are only on the card. Absent when it was not read to the end. */
+  otherFiles?: number;
 };
 type Contract<Args, Result> = { args: Args; result: Result };
 
@@ -49,12 +57,21 @@ export interface PhotoCommandMap {
    * A photo is the same photo when its size and capture time (else its modified time) match, along with its
    * path or its name; a used memory card brings new photos under old names.
    * One already here is not added twice. One whose original had gone missing is found again, with its edits.
+   *
+   * Photos on a memory card (a camera's folder on another drive than the system's) are copied to a folder named
+   * after the shoot in the copy folder, and the library has the copies. Everything else stays where it is.
+   * COPY_FOLDER when that folder cannot be written to.
    */
   import_photos: Contract<{ paths: string[]; shootId?: string; name?: string }, ImportAnswer>;
   /** Goes on with an import that stopped (see `imports` in the delta), into the same shoot unless a card holds other photos by now. SOURCE_AWAY when its source cannot be reached. */
   continue_import: Contract<PhotoId, ImportAnswer>;
   /** Gives up what is left of an import that stopped. */
   forget_import: Contract<PhotoId, void>;
+  /** Whether any of these are on a memory card, how many photos are there (also those in the library), and where they would be copied to. */
+  look_at_import: Contract<{ paths: string[] }, { card: boolean; photos: number; copyFolder: string }>;
+  get_copy_folder: Contract<undefined, string>;
+  /** Remembered for every later import of a card, whoever starts it. */
+  set_copy_folder: Contract<{ directory: string }, string>;
   import_progress: Contract<undefined, { done: number; total: number } | null>;
   /** Keeps what has arrived. */
   cancel_import: Contract<undefined, void>;

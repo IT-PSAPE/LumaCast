@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { realpath, stat, writeFile, link, unlink, copyFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { realpath, stat, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { PhotoService } from "./service.js";
@@ -8,6 +7,7 @@ import type { ExportJob, Photo } from "@lumacast/photo-model";
 import { MAX_PHOTO_BATCH_SIZE } from "@lumacast/photo-model";
 import type { PhotoEngine } from "@lumacast/photo-imaging";
 import { each } from "./each.js";
+import { placeWithoutOverwrite } from "./place-file.js";
 export const exportSchema = z
   .object({
     ids: z.array(z.string()).min(1).max(MAX_PHOTO_BATCH_SIZE),
@@ -39,28 +39,6 @@ type QueuedExport = {
   options: z.infer<typeof exportSchema>;
   directory: string;
 };
-
-/** Filesystems that cannot hard-link (exFAT/FAT drives, many network shares). */
-const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EINVAL"]);
-/**
- * Moves a finished temp file to `dest` without ever replacing an existing
- * file: a hard link where the volume supports one, otherwise an exclusive
- * copy. Throws EEXIST when `dest` is taken.
- */
-async function placeWithoutOverwrite(temp: string, dest: string) {
-  try {
-    await link(temp, dest);
-  } catch (e) {
-    if (!NO_HARD_LINKS.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
-    try {
-      await copyFile(temp, dest, constants.COPYFILE_EXCL);
-    } catch (copyError) {
-      // A partial copy must not be left under the final name.
-      if ((copyError as NodeJS.ErrnoException).code !== "EEXIST") await unlink(dest).catch(() => {});
-      throw copyError;
-    }
-  }
-}
 
 export class ExportManager {
   private queue: QueuedExport[] = [];

@@ -76,7 +76,7 @@ function ResultRow({ row }: { row: AgentChangeRow }) {
 }
 
 function AllowInSettings() {
-  return <Button size="sm" className="my-1" onClick={useOpenAssistantSettings()}>Allow in Settings</Button>;
+  return <Button size="sm" className="my-1" onClick={useOpenAssistantSettings('folders')}>Allow in Settings</Button>;
 }
 
 // ─── Step ────────────────────────────────────────────────────
@@ -199,7 +199,8 @@ export function SettledActivity({ steps, stopped }: { steps: ToolCallPart[]; sto
           : <Check aria-hidden="true" className="size-icon-md shrink-0 text-success" />}
         <span className="text-label-sm text-primary">{label}</span>
       </Line>
-      {open ? <Steps>{steps.map((part) => <Step key={part.callId} part={part} />)}</Steps> : null}
+      {/* Whoever opens a failed reply wants to know why, without a second click. */}
+      {open ? <Steps>{steps.map((part) => <Step key={part.callId} part={part} openByDefault={part.status === 'failed'} />)}</Steps> : null}
     </div>
   );
 }

@@ -125,6 +125,7 @@ if (!app.requestSingleInstanceLock()) {
       engine = engineClient;
       const thumbnails = new Thumbnails(path.join(dataDir, 'thumbnails'), engineClient.engine);
       const activeCommands = new Commands(service, engineClient.engine, {
+        copies: { settingsFile: path.join(dataDir, 'copy-folder.json'), folder: path.join(app.getPath('pictures'), 'LumaFlux') },
         // A RAW file is slow to read, so its picture is made in the same go.
         beforeMeasure: async (photo) => isRawFile(photo.path) && thumbnails.get(photo, 'background'),
       });

@@ -2,6 +2,7 @@ import type { AutoJob, ExportJob, Flag, Histogram, ImportJob, Photo, Point, Reci
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Shape } from '../stage/crop-frame';
 import type { Closeup } from '../stage/view';
+import type { CardNote, CardSource } from './card';
 import type { Prefs } from './prefs';
 
 /** Library is for choosing photos, Edit for working on the chosen ones. */
@@ -25,7 +26,7 @@ export interface Rail {
 export type Sort = 'time' | 'name' | 'rating';
 export type Tool = 'adjust' | 'crop' | 'retouch' | 'masks';
 /** `export-selected` is the same dialog, asked for from the photos themselves. */
-export type Dialog = 'export' | 'export-selected' | 'removed' | 'settings';
+export type Dialog = 'export' | 'export-selected' | 'removed' | 'settings' | 'card';
 
 /** What the next stroke looks like, for the retouch and mask brushes. */
 export const brushSize = { smallest: 0.002, largest: 0.3 };
@@ -45,6 +46,10 @@ export interface State {
   imports: readonly ImportJob[];
   /** This window has asked for one and waits for its answer. */
   importing: boolean;
+  /** The memory card its dialog asks about. */
+  card: CardSource | null;
+  /** How the last copy from a card went, until it is put away or the next import starts. */
+  cardNote: CardNote | null;
 
   view: View;
   shoot: string | null;
@@ -94,7 +99,7 @@ export const emptyRail: Rail = { chosen: [], selected: false, marks: ['picks', '
 
 export function firstState(prefs: Prefs): State {
   return {
-    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false,
+    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false, card: null, cardNote: null,
     view: 'library', shoot: null, filter: 'all', stars: null, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
     grid: true, gridAt: null, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
     brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, shape: null,

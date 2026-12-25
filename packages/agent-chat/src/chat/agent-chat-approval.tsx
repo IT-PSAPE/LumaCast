@@ -26,7 +26,7 @@ export function ApprovalRequest({ prompt }: { prompt: AgentPermissionPrompt }) {
   const buttonKeys = useAgentButtonKeys(prompt.requestId);
   const risk = riskOf(prompt.actionId) ?? 'write';
   const { Icon, surface, icon } = LOOKS[risk];
-  const { question, detail } = words.approval(prompt.actionId, prompt.params);
+  const { question, detail, row } = words.approval(prompt.actionId, prompt.params);
 
   function answer(event: React.MouseEvent<HTMLButtonElement>, value: AgentPermissionAnswer) {
     // The button goes away with its question; keep the keyboard in the chat.
@@ -35,15 +35,23 @@ export function ApprovalRequest({ prompt }: { prompt: AgentPermissionPrompt }) {
   }
 
   return (
-    <div role="group" aria-label={question} data-agent-approval="" {...buttonKeys} className={cn('my-1 flex items-center gap-2 rounded-container border py-0.5 pl-2 pr-0.5', surface)}>
-      <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', icon)} />
-      {/* A long name wraps: what is being allowed must be readable in full. */}
-      <span title={detail} className="min-w-0 flex-1 text-label-sm font-semibold text-primary wrap-anywhere">{question}</span>
-      <div className="flex shrink-0 gap-1">
-        <Button size="sm" variant="ghost" onClick={(event) => answer(event, 'deny')}>Block</Button>
-        <Button size="sm" onClick={(event) => answer(event, 'always-allow')}>Always Allow</Button>
-        <Button size="sm" variant={risk === 'destructive' ? 'default' : 'primary'} onClick={(event) => answer(event, 'allow-once')}>Allow Once</Button>
+    <>
+      {row ? (
+        <div className="flex min-w-0 gap-2 py-0.5 text-body-sm">
+          <span className="shrink-0 text-tertiary">{row.label}</span>
+          <span className="min-w-0 text-secondary wrap-anywhere">{row.after}</span>
+        </div>
+      ) : null}
+      <div role="group" aria-label={question} data-agent-approval="" {...buttonKeys} className={cn('my-1 flex items-center gap-2 rounded-container border py-0.5 pl-2 pr-0.5', surface)}>
+        <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', icon)} />
+        {/* A long name wraps: what is being allowed must be readable in full. */}
+        <span title={detail} className="min-w-0 flex-1 text-label-sm font-semibold text-primary wrap-anywhere">{question}</span>
+        <div className="flex shrink-0 gap-1">
+          <Button size="sm" variant="ghost" onClick={(event) => answer(event, 'deny')}>Block</Button>
+          <Button size="sm" onClick={(event) => answer(event, 'always-allow')}>Always Allow</Button>
+          <Button size="sm" variant={risk === 'destructive' ? 'default' : 'primary'} onClick={(event) => answer(event, 'allow-once')}>Allow Once</Button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

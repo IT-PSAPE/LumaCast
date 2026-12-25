@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import {
   autoSettingsSchema,
@@ -12,8 +15,11 @@ import {
 } from "@lumacast/photo-model";
 import { lensProfileById, listLenses, matchLensProfile, type PhotoEngine } from "@lumacast/photo-imaging";
 import { AutoRunner } from "./auto.js";
+import { onCard } from "./card.js";
+import { CopyFolder } from "./copy-folder.js";
 import { ExportManager, exportSchema } from "./export.js";
 import { Importer } from "./import.js";
+import { collectImportCandidates } from "./import-scan.js";
 import { Measurer } from "./measurer.js";
 import { OriginalsWatch } from "./originals.js";
 import { PhotoService } from "./service.js";
@@ -22,6 +28,7 @@ import { Suggestions } from "./suggest.js";
 const QUIT_WAIT_MS = 3000;
 const id = z.string().min(1).max(100);
 const ids = z.array(id).min(1).max(MAX_PHOTO_BATCH_SIZE);
+const paths = z.array(z.string().min(1)).min(1).max(MAX_PHOTO_BATCH_SIZE);
 const revisions = z.array(z.object({ id, expectedRevision: z.number().int().nonnegative() }).strict()).min(1).max(MAX_PHOTO_BATCH_SIZE);
 const byId = z.object({ id }).strict();
 const byIds = z.object({ ids }).strict();
@@ -32,6 +39,8 @@ const place = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
 export type CommandOptions = {
   /** Runs before a photo is measured in the background; the app makes its thumbnail. */
   beforeMeasure?: (photo: Photo) => Promise<unknown>;
+  /** Where photos of memory cards are copied to: the file that remembers a person's choice, and the folder until then. */
+  copies?: { settingsFile: string; folder: string };
   /** How often drives are looked at; for tests. */
   lookAgainMs?: number;
 };
@@ -43,6 +52,7 @@ export class Commands {
   readonly exports: ExportManager;
   readonly importer: Importer;
   readonly measurer: Measurer;
+  readonly copyFolder: CopyFolder;
   readonly suggest: Suggestions;
   readonly auto: AutoRunner;
   readonly originals: OriginalsWatch;
@@ -52,7 +62,8 @@ export class Commands {
     this.originals = new OriginalsWatch(service, engine, options.lookAgainMs);
     this.exports = new ExportManager(service, engine, (photo) => this.originals.holds(photo));
     this.measurer = new Measurer(service, engine, options.beforeMeasure, () => this.exports.idle());
-    this.importer = new Importer(service, engine, () => this.measurer.start());
+    this.copyFolder = new CopyFolder(options.copies?.settingsFile ?? null, options.copies?.folder ?? path.join(homedir(), "Pictures", "LumaFlux"));
+    this.importer = new Importer(service, engine, this.copyFolder, () => this.measurer.start());
     this.suggest = new Suggestions(engine, this.measurer);
     this.auto = new AutoRunner(service, this.measurer, this.suggest);
     this.table = this.commands();
@@ -75,9 +86,16 @@ export class Commands {
       set_selection: command(z.object({ ids: z.array(id).max(MAX_PHOTO_BATCH_SIZE) }).strict(), (a, source) => service.select(a.ids, source)),
 
       import_photos: command(
-        z.object({ paths: z.array(z.string().min(1)).min(1).max(MAX_PHOTO_BATCH_SIZE), shootId: id.optional(), name: z.string().max(120).optional() }).strict(),
+        z.object({ paths, shootId: id.optional(), name: z.string().max(120).optional() }).strict(),
         (a, source) => this.importer.run(a as Parameters<Importer["run"]>[0], source),
       ),
+      look_at_import: command(z.object({ paths }).strict(), async (a) => {
+        const cards = await onCard((await Promise.all(a.paths.map((file) => realpath(file).catch(() => [])))).flat());
+        const photos = cards.length ? (await collectImportCandidates(cards)).candidates.length : 0;
+        return { card: cards.length > 0, photos, copyFolder: this.copyFolder.get() };
+      }),
+      get_copy_folder: command(nothing, () => this.copyFolder.get()),
+      set_copy_folder: command(z.object({ directory: z.string().min(1) }).strict(), (a) => this.copyFolder.set(a.directory)),
       import_progress: command(nothing, () => this.importer.progress()),
       cancel_import: command(nothing, () => this.importer.cancel()),
       continue_import: command(byId, (a, source) => this.importer.continue(a.id, source)),

@@ -88,7 +88,7 @@ describe('activity once a reply has settled', () => {
       step('failed', { actionId: 'playlist.delete', error: 'Connection lost' }),
     ]} />, { wrapper });
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 6s · 1 step failed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Couldn’t delete playlist' }));
+    expect(screen.getByRole('button', { name: 'Couldn’t delete playlist' }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Connection lost')).toBeTruthy();
   });
 

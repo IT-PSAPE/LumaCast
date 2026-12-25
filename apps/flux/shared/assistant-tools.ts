@@ -91,15 +91,20 @@ export function exportedPhotos(library: NamedLibrary, value: unknown) {
   return shoot ? library.photos.filter((photo) => photo.shootId === shoot.id && matchesFlag(photo, flag ?? 'not-rejected')) : [];
 }
 
-/** What a request asks the person, in the chat or in their own app. `detail` is the whole path. */
-export function approvalQuestion(tool: string, value: unknown, library: NamedLibrary): { question: string; detail?: string } {
+/** What a request asks the person, in the chat or in their own app. `detail` is the whole path, `row` what must be seen before a yes. */
+export function approvalQuestion(tool: string, value: unknown, library: NamedLibrary): { question: string; detail?: string; row?: { label: string; after: string } } {
   const args = argsOf(value);
   if (tool === 'export' && typeof args.directory === 'string') {
     return { question: `Export ${plural(exportedPhotos(library, args).length, 'photo')} to ${folderName(args.directory)}?`, detail: args.directory };
   }
   if (tool === 'import') {
     const paths = listOf(args.paths);
-    if (paths.length) return { question: `Import from ${paths.length === 1 ? folderName(paths[0]!) : `${paths.length} places`}?`, detail: paths.join('\n') };
+    const from = paths.length === 1 ? folderName(paths[0]!) : `${paths.length} places`;
+    // Added by the app: photos of a memory card are copied.
+    if (paths.length && typeof args.copyTo === 'string') {
+      return { question: `Copy and import ${paths.length === 1 ? from : `from ${from}`}?`, detail: paths.join('\n'), row: { label: 'Copies go to', after: args.copyTo } };
+    }
+    if (paths.length) return { question: `Import from ${from}?`, detail: paths.join('\n') };
   }
   return { question: `${Object.hasOwn(TOOLS, tool) ? TOOLS[tool as RuledTool].title : 'Continue'}?` };
 }

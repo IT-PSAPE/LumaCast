@@ -9,8 +9,8 @@ export type Glyph = ComponentType<{ className?: string }>;
 /** Turns a tool call into words, with the names of the things now in the app. */
 export interface AgentWords {
   summarize(part: ToolCallPart): ToolCallSummary;
-  /** What a request asks, and what a pointer held over it adds. */
-  approval(toolId: string, params: unknown): { question: string; detail?: string };
+  /** What a request asks, what a pointer held over it adds, and a line above it that must be seen before a yes. */
+  approval(toolId: string, params: unknown): { question: string; detail?: string; row?: { label: string; after: string } };
 }
 
 export interface AgentPermissionArea {
