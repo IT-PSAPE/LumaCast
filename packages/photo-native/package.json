@@ -1,0 +1,26 @@
+{
+  "name": "@lumacast/photo-native",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "The photo engine: RAW reading, geometry, light and colour, repairs, masks and measurements, in C++.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "gypfile": false,
+  "scripts": {
+    "build": "node build.mjs --force",
+    "ensure": "node build.mjs"
+  },
+  "dependencies": {
+    "node-addon-api": "^8.3.1"
+  },
+  "devDependencies": {
+    "node-gyp": "^12.1.0"
+  }
+}

@@ -22,7 +22,7 @@ cannot import one another.
 | `commands`, `automation`, `playback` | Command registry, automation runtime and playback decisions |
 | `protocol`, `persistence-sqlite` | Cast IPC and validation contracts, SQLite storage and migrations |
 | `engine`, `ndi-native` | NDI service and native bridge |
-| `photo-imaging` | Photo processing and RAW workers |
+| `photo-imaging`, `photo-native` | Opening, rendering, measuring and exporting photos; the C++ engine underneath, with LibRaw |
 | `stream-model`, `stream-host`, `stream-studio` | Stream contracts, main-process services and renderer |
 | `ui`, `selection` | Shared controls and selection behavior |
 | `media-model`, `media-tools` | Rules for converting, compressing, cropping and trimming media (renderer-safe), and the FFmpeg and sharp work in Node; the app supplies the FFmpeg |

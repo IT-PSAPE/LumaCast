@@ -75,13 +75,14 @@ const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop', 'stream-host']);
 // Node-side packages. `photo-imaging` decodes, resizes and encodes image bytes
 // and `photo-library` owns the indexed, on-disk photo library; both are process
 // and filesystem code. A renderer in *any* app may depend on `photo-model` (and
-// on the shared `@lumacast/ui` primitives) but never on these two, whatever the
+// on the shared `@lumacast/ui` primitives) but never on these, whatever the
 // specifier or the file it resolves to. Image work happens in main and reaches
 // the renderer as data over the typed IPC contract.
 const PHOTO_RENDERER_SAFE_PACKAGES = new Set(["photo-model"]);
 const PHOTO_RENDERER_BANNED_PACKAGES = new Set([
   "photo-imaging",
   "photo-library",
+  "photo-native",
 ]);
 
 // Renderer imports must opt into a package only when its public API is safe to
@@ -148,7 +149,9 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // both for every package outside REACT_ALLOWED_PACKAGES/KONVA_ALLOWED_PACKAGES,
   // and none of these names is added to either set.
   "photo-model": ["kernel"],
-  "photo-imaging": ["kernel", "photo-model"],
+  // The C++ photo engine behind photo-imaging, the only package that loads it.
+  "photo-native": [],
+  "photo-imaging": ["kernel", "photo-model", "photo-native"],
   "photo-library": ["kernel", "photo-model", "photo-imaging"],
   // Converting, compressing, cropping and trimming media. The model holds the
   // rules and is renderer-safe; the tools run FFmpeg and sharp in Node. The
@@ -622,7 +625,8 @@ function packagePublicEntries(root, pkgName) {
       if (fs.existsSync(abs) && fs.statSync(abs).isFile()) entries.add(abs);
     }
   }
-  for (const rel of SOURCE_ENTRY_REL_PATHS) {
+  // The photo engine is C++: its loader is all there is to import.
+  for (const rel of pkgName === 'photo-native' ? ['index.js', 'index.d.ts'] : SOURCE_ENTRY_REL_PATHS) {
     const abs = path.join(pkgDir, rel);
     if (fs.existsSync(abs) && fs.statSync(abs).isFile()) entries.add(abs);
   }
@@ -740,10 +744,10 @@ function resolveSpecifier(specifier, fromAbs, root) {
 // Use CODE_EXTENSIONS for walking and resolution so a supported source form
 // cannot be checked as an importer but silently treated as an asset target.
 
-// The native addon is governed by the engine-session rule instead: its loader
-// is plain CommonJS that requires the built `.node` binary by a path computed
-// at runtime, which this checker cannot follow as a static specifier.
-const EXEMPT_SOURCE_FILES = new Set(['packages/ndi-native/index.js']);
+// The loaders of the native addons are plain CommonJS that requires the built
+// `.node` binary by a path computed at runtime, which this checker cannot follow
+// as a static specifier. The NDI addon is governed by the engine-session rule.
+const EXEMPT_SOURCE_FILES = new Set(['packages/ndi-native/index.js', 'packages/photo-native/index.js']);
 function isExemptSourceFile(rel) {
   return EXEMPT_SOURCE_FILES.has(rel);
 }

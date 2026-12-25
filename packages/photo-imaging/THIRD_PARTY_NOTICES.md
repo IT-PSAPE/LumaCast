@@ -11,6 +11,7 @@ implementations.
 
 ## Runtime dependencies
 
-Sharp/libvips, LibRaw through `libraw-wasm`, `exif-reader`, and Zod retain the
-license notices included with their distributed packages. Applications that
-redistribute these dependencies should include their notices as well.
+Sharp/libvips and `exif-reader` retain the license notices included with their
+distributed packages. LibRaw and libfacedetection are compiled into
+`@lumacast/photo-native`; their licenses are in its `vendor` folder.
+Applications that redistribute these should include their notices as well.

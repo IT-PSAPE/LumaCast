@@ -32,7 +32,8 @@
 //   coverage      with --coverage (or --only coverage): the whole suite under v8
 //                 coverage and per-area summary in coverage/
 //                 (shared, runs once)
-//   native        Cast only: the NDI native addon checks
+//   native        Cast: the NDI native addon checks; Flux: compiles the photo
+//                 engine, before the unit tests that use it
 //   build         electron-vite build for the app
 //   launch        with --e2e, every app: launch the built Electron app with a
 //                 throwaway profile and assert a first window paints with no
@@ -144,7 +145,7 @@ function coverageEnabled(options) {
 function stepEnabled(step, options, app) {
   if (options.skip.has(step)) return false;
   if (options.only && !options.only.has(step)) return false;
-  if (step === 'native' && app !== 'cast') return false;
+  if (step === 'native' && app !== 'cast' && app !== 'flux') return false;
   if (step === 'unit' && coverageEnabled(options)) return false;
   if (step === 'coverage') return false;
   if (step === 'launch' && !options.e2e) return false;
@@ -155,7 +156,7 @@ function stepEnabled(step, options, app) {
 function planFor(app, graph, options) {
   const plan = [];
   const add = (step, label, executable, args, env) => plan.push({ step, label, executable, args, env });
-  const requiresRuntime = stepEnabled('native', options, app) || stepEnabled('launch', options, app) || stepEnabled('e2e', options, app);
+  const requiresRuntime = (app === 'cast' && stepEnabled('native', options, app)) || stepEnabled('launch', options, app) || stepEnabled('e2e', options, app);
   if (requiresRuntime && options.skip.has('runtime')) {
     throw new Error(`${app}: runtime is required before native, launch or end-to-end tests.`);
   }
@@ -166,10 +167,13 @@ function planFor(app, graph, options) {
     add('typecheck', `${app}: root typecheck`, 'npx', ['tsc', '--noEmit']);
     add('typecheck', `${app}: workspace typecheck`, 'npm', ['run', 'typecheck', '--workspace', `apps/${app}`, '--if-present']);
   }
+  if (app === 'flux' && stepEnabled('native', options, app)) {
+    add('native', 'flux: photo engine', 'npm', ['run', 'build:photo-native']);
+  }
   if (stepEnabled('unit', options, app)) {
     add('unit', `${app}: unit tests`, 'npx', ['vitest', 'run', ...testPathsFor(app, graph)]);
   }
-  if (stepEnabled('native', options, app)) {
+  if (app === 'cast' && stepEnabled('native', options, app)) {
     add('native', `${app}: NDI native tests`, 'npm', ['run', 'test:ndi-native']);
   }
   if (stepEnabled('build', options, app)) {

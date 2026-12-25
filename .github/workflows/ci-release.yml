@@ -194,7 +194,7 @@ jobs:
           set -euo pipefail
           # Every app packages Windows, macOS, and Linux with the same formula.
           # Signing secrets are optional; unsigned artifacts are produced when
-          # they are absent. Only Cast builds the native NDI addon.
+          # they are absent. Cast builds the NDI addon and Flux the photo engine.
           MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win","bundle_prefix":"WINDOWS"},{"os":"macos-15","platform":"macos","builder_flag":"--mac","bundle_prefix":"MACOS"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux","bundle_prefix":"LINUX"}]}'
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
@@ -265,6 +265,10 @@ jobs:
       - name: Build native NDI addon
         if: inputs.app == 'cast'
         run: npm run build:ndi-native
+
+      - name: Build native photo engine
+        if: inputs.app == 'flux'
+        run: npm run build:photo-native
 
       - name: Prepare approved Cast Stream resources
         if: inputs.app == 'cast'
