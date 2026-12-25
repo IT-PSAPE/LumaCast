@@ -13,7 +13,7 @@ export function AutoPopover() {
   const shoot = useFlux((state) => state.shoot);
   return <Popover open={open} onOpenChange={(autoOpen) => store.set({ autoOpen })}>
     <Popover.Trigger render={<Button disabled={empty || busy} pressed={open}><MagicWand className="size-button-glyph" />Auto</Button>} />
-    <Popover.Content placement="top-end" className="max-h-none w-80 max-w-none p-4">{open && shoot ? <AutoForm key={shoot} shootId={shoot} /> : null}</Popover.Content>
+    <Popover.Content placement="bottom-end" className="max-h-none w-80 max-w-none p-4">{open && shoot ? <AutoForm key={shoot} shootId={shoot} /> : null}</Popover.Content>
   </Popover>;
 }
 

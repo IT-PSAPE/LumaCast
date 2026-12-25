@@ -20,7 +20,7 @@ const decode = async (bytes: Uint8Array): Promise<Pixels> => {
 const busy = recipe({
   exposure: 0.4, contrast: 20, highlights: -40, shadows: 35, temperature: 15, vibrance: 25, clarity: 30, dehaze: 15, texture: 20, vignette: -30,
   noiseLuminance: 20, straighten: 4, perspectiveY: 15, lensDistortion: 10,
-  masks: [{ id: "m", name: "Left", enabled: true, invert: false, parts: [{ op: "add", shape: { type: "radial", center: [0.3, 0.5], radiusX: 0.2, radiusY: 0.2, angle: 0, feather: 60 } }], adjustments: { ...neutralMaskAdjustments(), exposure: 0.8 } }],
+  masks: [{ id: "m", name: "Left", enabled: true, invert: false, parts: [{ op: "add", on: true, shape: { type: "radial", center: [0.3, 0.5], radiusX: 0.2, radiusY: 0.2, angle: 0, feather: 60 } }], adjustments: { ...neutralMaskAdjustments(), exposure: 0.8 } }],
 });
 
 it("leaves a photo without edits as it was, every time", async () => {

@@ -1,5 +1,5 @@
 import { Button, cn, Label, Spinner, TextBlock } from '@lumacast/ui';
-import { frameSize, outputSize, shownCrop, type Photo, type Recipe, type Size } from '@lumacast/photo-model';
+import { coversSomething, frameSize, outputSize, shownCrop, type Photo, type Recipe, type Size } from '@lumacast/photo-model';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { ViewRequest } from '../../shared/desktop-api';
 import { Thumb } from '../photos/Thumb';
@@ -13,32 +13,28 @@ import { MaskOverlay } from './MaskOverlay';
 import { Picture } from './Picture';
 import { placeOf, useDrag, type Place } from './place';
 import { RetouchOverlay } from './RetouchOverlay';
-import { StageHeader } from './StageHeader';
 import { boxOf, fitScale, seenRegion, settle, zoomAt, type Box } from './view';
 
 const MARGIN = 16, CROP_MARGIN = 44;
 
-export function Stage() {
+export function Stage({ onOpen }: { onOpen?: () => void }) {
   const photo = useFlux(activePhoto), recipe = useFlux(activeRecipe);
-  const room = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLElement>(null);
   const size = useSize(room);
-  return <section aria-label="Photo" className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <StageHeader />
-    <div ref={room} data-stage="" className="relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-primary">
-      {photo && recipe && size ? <View key={photo.id} photo={photo} recipe={recipe} room={size} /> : null}
-      {photo ? null : <Nothing />}
-    </div>
+  return <section ref={room} aria-label="Photo" data-stage="" className="relative min-h-0 min-w-0 flex-1 touch-none select-none overflow-hidden bg-primary">
+    {photo && recipe && size ? <View key={photo.id} photo={photo} recipe={recipe} room={size} onOpen={onOpen} /> : null}
+    {photo ? null : <Nothing />}
   </section>;
 }
 
 function Nothing() {
-  const filter = useFlux((state) => state.filter);
+  const filter = useFlux((state) => (state.view === 'edit' || state.stars ? null : state.filter));
   const missing = useFlux((state) => (state.shoot && shootCounts(state).get(state.shoot)?.missing) || 0);
   const words = { all: missing ? `The originals of ${plural(missing)} are not where they were` : 'No photos in this shoot', picks: 'No picks yet', unflagged: 'Every photo has a flag', rejects: 'No rejects' };
-  return <div className="flex size-full items-center justify-center"><Label.sm tone="muted">{words[filter]}</Label.sm></div>;
+  return <div className="flex size-full items-center justify-center"><Label.sm tone="muted">{filter ? words[filter] : 'No photos fit this filter'}</Label.sm></div>;
 }
 
-function View({ photo, recipe: edited, room }: { photo: Photo; recipe: Recipe; room: Size }) {
+function View({ photo, recipe: edited, room, onOpen }: { photo: Photo; recipe: Recipe; room: Size; onOpen?: () => void }) {
   const store = useStore(), session = useSession();
   const tool = useFlux((state) => state.tool), zoom = useFlux((state) => state.zoom), compare = useFlux((state) => state.compare);
   const clipping = useFlux((state) => state.clipping), picking = useFlux((state) => state.picking), mask = useFlux((state) => state.mask), showMask = useFlux((state) => state.showMask);
@@ -56,7 +52,7 @@ function View({ photo, recipe: edited, room }: { photo: Photo; recipe: Recipe; r
   const { shown: base, failed, retry } = useFrame(fitRequest(photo, recipe, room, ratio, cropping));
   const region = view === 'fit' ? null : seenRegion(room, box);
   const { shown: detail } = useFrame(region && view !== 'fit' ? { id: photo.id, recipe, region, lane: 'detail', ...(view.scale < 1 ? { maxEdge: Math.round(Math.max(picture.width, picture.height) * view.scale) } : {}) } : null);
-  const { shown: strength } = useFrame(mask && showMask && !compare && tool === 'masks' && recipe.masks.some(({ id }) => id === mask)
+  const { shown: strength } = useFrame(mask && showMask && !compare && tool === 'masks' && recipe.masks.some((one) => one.id === mask && coversSomething(one))
     ? { ...fitRequest(photo, recipe, room, ratio, false), histogram: false, maskId: mask, lane: 'mask' } : null);
   useEffect(() => { if (base?.frame.histogram && !compare) store.set({ histogram: { id: base.id, counts: base.frame.histogram } }); }, [base, compare, store]);
   useNeighbours(photo, room, ratio, base !== null && !cropping);
@@ -113,7 +109,7 @@ function View({ photo, recipe: edited, room }: { photo: Photo; recipe: Recipe; r
       </div>
     </div>
     {/* Zoom and pan also have keys and buttons. */}
-    {cropping ? null : <div className={cn('absolute inset-0', cursor)} onPointerDown={pan} />}
+    {cropping ? null : <div className={cn('absolute inset-0', cursor)} onPointerDown={pan} onDoubleClick={onOpen} />}
     {compare || hand ? null : <>
       {tool === 'crop' ? <CropOverlay {...shared} dim={base !== null} /> : null}
       {tool === 'retouch' ? <RetouchOverlay {...shared} /> : null}

@@ -1,0 +1,21 @@
+import { Field, Modal, Section, Switch } from '@lumacast/ui';
+import { useSession } from '../state/context';
+import { useFlux } from '../state/store';
+
+export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const session = useSession(), advance = useFlux((state) => state.prefs.advance);
+  return <Modal open onClose={onClose} size="lg" className="max-w-[43rem]">
+    <Modal.Header><Modal.Title>Settings</Modal.Title></Modal.Header>
+    <Modal.Body className="flex flex-col gap-6 overflow-y-auto px-6 py-5">
+      <Section>
+        <Section.Header>Library</Section.Header>
+        <Section.Body>
+          <Field labelPlacement="inline" className="justify-between gap-3">
+            <Field.Label>P and X go to the next photo</Field.Label>
+            <Switch checked={advance} onCheckedChange={(next) => session.setPrefs({ advance: next })} />
+          </Field>
+        </Section.Body>
+      </Section>
+    </Modal.Body>
+  </Modal>;
+}

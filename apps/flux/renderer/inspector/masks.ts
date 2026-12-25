@@ -1,4 +1,4 @@
-import { maskAdjustmentsSchema, type Mask, type MaskShape } from '@lumacast/photo-model';
+import { neutralMaskAdjustments, type Mask, type MaskShape } from '@lumacast/photo-model';
 
 export type Kind = MaskShape['type'];
 export const KINDS: readonly [Kind, string][] = [['linear', 'Linear'], ['radial', 'Radial'], ['brush', 'Brush'], ['luminance', 'Brightness']];
@@ -15,9 +15,10 @@ export function newShape(kind: Kind, at: readonly [number, number]): MaskShape {
   return { type: 'luminance', min: 0.6, max: 1, feather: 50 };
 }
 
-export function newMask(kind: Kind, at: readonly [number, number], masks: readonly Mask[]): Mask {
-  const names = new Set(masks.map(({ name }) => name)), base = kindName(kind);
-  let name = base;
-  for (let n = 2; names.has(name); n++) name = `${base} ${n}`;
-  return { id: crypto.randomUUID(), name, enabled: true, invert: false, parts: [{ op: 'add', shape: newShape(kind, at) }], adjustments: maskAdjustmentsSchema.parse({}) };
+/** Named by number: a mask can become a mix of shapes. */
+export function newMask(shape: MaskShape, masks: readonly Mask[]): Mask {
+  const names = new Set(masks.map(({ name }) => name));
+  let number = 1;
+  while (names.has(`Mask ${number}`)) number++;
+  return { id: crypto.randomUUID(), name: `Mask ${number}`, enabled: true, invert: false, parts: [{ op: 'add', on: true, shape }], adjustments: neutralMaskAdjustments() };
 }

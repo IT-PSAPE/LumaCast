@@ -8,8 +8,8 @@ import { aspectOf, withShape, type Shape } from '../stage/crop-frame';
 import { applyDelta } from './catalog';
 import { savePrefs, type Prefs } from './prefs';
 import { exportProblem, problemWords } from './problem';
-import type { Filter, Sort, State, Store, Tool } from './store';
-import { activePhoto, changed, shootCounts, shownPhotos, shownRecipe, targets } from './view';
+import { emptyRail, type Filter, type Rail, type Sort, type StarRule, type State, type Store, type Tool } from './store';
+import { activePhoto, changed, libraryPhotos, railFor, shootCounts, shownPhotos, shownRecipe, targets, withoutPart } from './view';
 
 export interface Notice { title: string; description?: string; tone?: 'info' | 'success' | 'warning' | 'error'; action?: { label: string; onClick: () => void } }
 export type Change = Partial<Recipe> | ((photo: Photo, recipe: Recipe) => Partial<Recipe> | null);
@@ -27,6 +27,8 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   let anchor: string | null = null;
   /** Nobody has chosen a photo in this shoot yet, so photos that arrive earlier in the order take the first place. */
   let untouched = false;
+  /** What was open and selected in Library when Edit opened, to find it again. */
+  let left: Pick<State, 'active' | 'selected'> = { active: null, selected: [] };
   const fail = (title: string) => (error: unknown) => notify({ title, description: problemWords(error), tone: 'error' });
 
   // Reading the library
@@ -55,7 +57,8 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     // A shoot on a disk that is not connected is no place to start.
     const newest = (byAge.find(({ id }) => found.get(id)?.here) ?? byAge[0])?.id ?? null;
     const shoot = state.shoots.some(({ id }) => id === state.shoot) ? state.shoot : newest;
-    const next = { ...state, shoot };
+    // What came along to Edit was of the shoot that was open.
+    const next = { ...state, shoot, ...(shoot === state.shoot ? {} : { view: 'library' as const, rail: emptyRail }) };
     const shown = shownPhotos(next), here = new Set(shown.map(({ id }) => id));
     if (next.importing && untouched && shown[0]) return { ...next, active: shown[0].id, selected: [shown[0].id] };
     if (next.active && here.has(next.active)) {
@@ -104,6 +107,30 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     const id = neighbour(by);
     if (id && id !== get().active) select(id, { shiftKey: extend });
     else if (id && !extend) open(id);
+  }
+
+  // Library and Edit
+
+  /** Opens Edit on this photo, or on the one that is open, with the chosen ones beside it. */
+  function showEdit(id = get().active) {
+    const state = get(), photo = id ? state.photos.get(id) : undefined;
+    if (state.view === 'edit') { if (photo) open(photo.id); return; }
+    untouched = false;
+    anchor = null;
+    left = { active: state.active, selected: state.selected };
+    const rail = { ...railFor(state), opened: photo ? { id: photo.id, flag: photo.flag } : null };
+    set(settled({ ...state, view: 'edit', rail, active: photo?.id ?? null, selected: photo ? [photo.id] : [] }, state));
+  }
+  /** Back to the same photos, with the one from Edit open when it is among them. */
+  function showLibrary() {
+    const state = get();
+    if (state.view === 'library') return;
+    anchor = null;
+    const here = new Set(libraryPhotos(state).map(({ id }) => id)), several = left.selected.filter((id) => here.has(id));
+    const fits = (id: string | null) => id !== null && (several.length > 1 ? several.includes(id) : here.has(id));
+    const active = [state.active, left.active, several[0] ?? null].find(fits) ?? null;
+    const next = { ...state, view: 'library' as const, tool: 'adjust' as const, mask: null, spot: null, picking: false, compare: false, active };
+    set(settled({ ...next, selected: several.length > 1 ? several : active ? [active] : [] }, state));
   }
 
   // Changing photos. The screen changes at once; the library is told in order, one change after another.
@@ -173,6 +200,14 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     });
   }
 
+  /** Takes a part out of a mask of the open photo; the one before it opens. */
+  function removePart(id: string, index: number) {
+    const { active, part } = get();
+    if (!active) return;
+    if (part?.mask === id && index <= part.index) set({ part: { mask: id, index: Math.max(0, part.index - 1) } });
+    void edit((_photo, recipe) => ({ masks: recipe.masks.map((mask) => (mask.id === id && mask.parts.length > 1 ? withoutPart(mask, index) : mask)) }), [active]);
+  }
+
   async function mark(marks: { flag?: Flag | null; rating?: number }, { advance = false } = {}) {
     untouched = false;
     const { selected, prefs, active } = get();
@@ -211,8 +246,11 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
       const photo = id ? get().photos.get(id) : undefined;
       if (!photo || photo.missing || result.ids.includes(get().active ?? '')) return true;
       // What was taken back should be seen.
-      if (!shownPhotos(get()).some((one) => one.id === id)) set((state) => settled({ ...state, shoot: photo.shootId, filter: photo.shootId === state.shoot ? 'all' : state.filter, active: photo.id }, state));
-      if (get().active !== photo.id) { set({ filter: 'all' }); open(photo.id); }
+      if (!shownPhotos(get()).some((one) => one.id === id)) set((state) => settled({
+        ...state, shoot: photo.shootId, active: photo.id, selected: [photo.id],
+        ...(state.view === 'edit' && photo.shootId === state.shoot ? { rail: { ...state.rail, opened: { id: photo.id, flag: photo.flag } } } : { filter: 'all' as const, stars: null }),
+      }, state));
+      else open(photo.id);
     } catch (error) { fail(way === 'undo' ? 'Could not undo' : 'Could not redo')(error); }
     return true;
   }
@@ -313,7 +351,7 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   function openShoot(id: string) {
     anchor = null;
     untouched = true;
-    set((state) => settled({ ...state, shoot: id, filter: 'all', active: null, selected: [], zoom: 'fit' }, { ...state, shoot: null }));
+    set((state) => settled({ ...state, view: 'library', rail: emptyRail, shoot: id, filter: 'all', stars: null, active: null, selected: [], zoom: 'fit' }, { ...state, shoot: null }));
   }
   /** Says what is gone. Its Undo brings back just that, also when other changes came after it. */
   function removed(title: string, ids: readonly string[]) {
@@ -356,16 +394,27 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
 
   // The window
 
+  const openSettings = () => set({ dialog: 'settings' });
   function setPrefs(change: Partial<Prefs>) {
     set((state) => ({ prefs: { ...state.prefs, ...change } }));
     savePrefs(get().prefs);
   }
   function setTool(tool: Tool) {
     untouched = false;
-    // A tool works on the photo, so it brings the stage back.
-    set((state) => ({ tool, picking: false, mask: null, spot: null, ...(tool === 'adjust' ? {} : { grid: false }), ...(tool === 'crop' ? { zoom: 'fit' as const } : {}), prefs: { ...state.prefs, inspector: true } }));
+    // The tools are in Edit, their settings in the property panel.
+    showEdit();
+    set({ tool, picking: false, mask: null, spot: null, ...(tool === 'crop' ? { zoom: 'fit' as const } : {}), ...(tool === 'adjust' ? {} : { prefs: { ...get().prefs, inspector: true } }) });
   }
   function setFilter(filter: Filter) { set((state) => settled({ ...state, filter }, state)); }
+  function setStars(stars: StarRule | null) { set((state) => settled({ ...state, stars }, state)); }
+  /** A filter set by hand is taken as it is: a photo that does not fit it leaves, also the one that was opened. */
+  function setRail(change: Partial<Pick<Rail, 'selected' | 'marks' | 'stars'>>) {
+    set((state) => {
+      const came = railFor({ ...state, selected: left.selected, rail: emptyRail }), rail = { ...state.rail, ...change, opened: null };
+      const words = ({ selected, marks, stars }: Rail) => JSON.stringify([selected || marks, stars]);
+      return settled({ ...state, rail: { ...rail, own: words(rail) !== words(came) } }, state);
+    });
+  }
   function setSort(sort: Sort) { set({ sort }); }
 
   function start() {
@@ -378,9 +427,9 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   }
 
   return {
-    start, refresh, select, go, open, draft, cancelDraft, edit, holdKey, mark, copy, paste, reset, travel,
+    start, refresh, select, go, open, showEdit, showLibrary, draft, cancelDraft, edit, holdKey, removePart, mark, copy, paste, reset, travel,
     autoLight, autoBalance, pickBalance, autoStraighten, framePeople, setShape, turn, mirror,
     importPaths, chooseImport, cancelImport, openShoot, renameShoot, removeShoot, remove, restore,
-    runAuto, saveAuto, saveNotes, cancelAuto, exportPhotos, cancelExport, setPrefs, setTool, setFilter, setSort, fail, notify,
+    runAuto, saveAuto, saveNotes, cancelAuto, exportPhotos, cancelExport, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
   };
 }

@@ -23,7 +23,7 @@ export function AdjustPanel() {
     <Section id="looks" title="Looks" keys={LOOK} actions={<MixedLooks />}><Looks /></Section>
     <Section id="light" title="Light" keys={LIGHT} actions={<Button size="sm" label="Auto light" loading={asking === 'light'} onClick={() => void session.autoLight()}>Auto</Button>}><Controls group="Light" /></Section>
     <Section id="color" title="Color" keys={COLOR} actions={<>
-      <Button.Icon size="sm" label="Pick something gray" title="Pick something gray" pressed={picking} onClick={() => store.set({ picking: !picking, grid: false })}><Eyedropper /></Button.Icon>
+      <Button.Icon size="sm" label="Pick something gray" title="Pick something gray" pressed={picking} onClick={() => store.set({ picking: !picking })}><Eyedropper /></Button.Icon>
       <Button size="sm" label="Auto color" loading={asking === 'color'} onClick={() => void session.autoBalance()}>Auto</Button>
     </>}>
       <Controls group="Color" />

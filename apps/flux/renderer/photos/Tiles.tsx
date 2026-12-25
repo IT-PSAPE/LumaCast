@@ -1,53 +1,19 @@
 import type { Photo } from '@lumacast/photo-model';
-import { Button, DropdownMenu, DotsThree, Panel, PointContextMenu, ScrollArea, Slider, Tabs, usePointContextMenu } from '@lumacast/ui';
-import { SquaresFour } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { PointContextMenu, ScrollArea, usePointContextMenu } from '@lumacast/ui';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { keepsKey } from '../shortcuts';
 import { useSession } from '../state/context';
-import { limits } from '../state/prefs';
-import { useFlux, useStore, type Filter, type Sort } from '../state/store';
+import { useFlux, useStore } from '../state/store';
 import { shownPhotos } from '../state/view';
 import { GAP, PAD, grid, strip } from './layout';
 import { photoMenu } from './menu';
 import { PhotoTile } from './PhotoTile';
 
-const FILTERS: readonly [Filter, string][] = [['all', 'All'], ['picks', 'Picks'], ['unflagged', 'Unflagged'], ['rejects', 'Rejects']];
-const SORTS: readonly [Sort, string][] = [['time', 'Time taken'], ['name', 'Name'], ['rating', 'Stars']];
-/** From here on the tray has room for a second row. */
-const TWO_ROWS = 220;
-
-/** The photos of the shoot: a strip under the stage, more rows when the tray is higher, or the whole centre as the grid. */
-export function PhotosPanel({ whole, actions }: { whole: boolean; actions: ReactNode }) {
-  const store = useStore(), session = useSession();
-  const filter = useFlux((state) => state.filter), sort = useFlux((state) => state.sort), prefs = useFlux((state) => state.prefs);
-  const rows = whole || prefs.photosHeight >= TWO_ROWS;
-  return <Panel aria-label="Photos">
-    <Panel.Subheader leadingTabs>
-      <Tabs value={filter} onValueChange={(value) => session.setFilter(value as Filter)} className="min-w-0 self-stretch">
-        <Tabs.List divided={false} aria-label="Show">
-          {FILTERS.map(([id, label]) => <Tabs.Tab key={id} value={id}>{label}</Tabs.Tab>)}
-        </Tabs.List>
-      </Tabs>
-      <div className="flex items-center gap-1">
-        {rows ? <Slider size="md" className="w-36" label="Size" min={limits.tileSize.min} max={limits.tileSize.max} step={1} value={prefs.tileSize} onValueChange={(tileSize) => session.setPrefs({ tileSize })} /> : null}
-        {actions}
-        <DropdownMenu align="end" label="Photo list options" trigger={<Button.Icon label="Photo list options" title="Order and options"><DotsThree weight="bold" /></Button.Icon>} entries={[
-          { heading: 'Order' },
-          ...SORTS.map(([id, label]) => ({ id, label, checked: sort === id, onSelect: () => session.setSort(id) })),
-          { separator: true },
-          { id: 'advance', label: 'P and X go to the next photo', checked: prefs.advance, onSelect: () => session.setPrefs({ advance: !prefs.advance }) },
-        ]} />
-        <Button.Icon label="Grid" title="Grid (G)" pressed={whole} onClick={() => store.set({ grid: !whole })}><SquaresFour /></Button.Icon>
-      </div>
-    </Panel.Subheader>
-    <Panel.Body><Tiles rows={rows} size={prefs.tileSize} list={`${filter}/${sort}`} /></Panel.Body>
-  </Panel>;
-}
-
-function Tiles({ rows, size, list }: { rows: boolean; size: number; list: string }) {
+/** The photos of this view: rows that run down in Library, one strip in Edit. Another `list` is looked at from the open photo again. */
+export function Tiles({ rows = false, list, onOpen }: { rows?: boolean; list: string; onOpen?: () => void }) {
   const store = useStore(), session = useSession();
   const photos = useFlux(shownPhotos), active = useFlux((state) => state.active), selected = useFlux((state) => state.selected);
-  const menu = usePointContextMenu();
+  const size = useFlux((state) => state.prefs.tileSize), menu = usePointContextMenu();
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ width: 0, height: 0 }), [scroll, setScroll] = useState(0);
   const chosen = new Set(selected);
@@ -74,7 +40,10 @@ function Tiles({ rows, size, list }: { rows: boolean; size: number; list: string
     const at = place(index), start = rows ? at.top : at.left, length = rows ? layout.tileHeight : layout.tileWidth;
     const side = rows ? 'scrollTop' : 'scrollLeft', space = rows ? room.height : room.width;
     // Another filter or order is another list: the open photo is looked up again.
-    const shape = `${rows}/${layout.tileWidth}/${list}`, before = seen.current;
+    const shape = `${rows}/${layout.tileWidth}/${list}`, { gridAt } = store.get();
+    let before = seen.current;
+    // Coming back to the grid starts where it was left.
+    if (rows && !before.shape && gridAt?.shape === shape) { element.scrollTop = gridAt.top; before = { id: null, at: 0, shape }; }
     if (before.id === active && before.shape === shape && before.at !== start) element[side] += start - before.at;
     else if (before.id !== active || before.shape !== shape) {
       if (before.shape !== shape) element[side] = start - (space - length) / 2;
@@ -85,11 +54,29 @@ function Tiles({ rows, size, list }: { rows: boolean; size: number; list: string
     seen.current = { id: active, at: start, shape };
   });
 
-  const click = useCallback((photo: Photo, event: MouseEvent) => session.select(photo.id, event), [session]);
-  const open = useCallback(() => store.set((state) => ({ grid: !state.grid && rows ? state.grid : false })), [store, rows]);
+  useLayoutEffect(() => {
+    const element = box.current!;
+    return () => { if (rows) store.set({ gridAt: { shape: seen.current.shape, top: element.scrollTop } }); };
+  }, [rows, store]);
+
+  // The first click of a double-click leaves only that photo selected. The ones selected before it still come along.
+  const before = useRef<readonly string[]>([]);
+  const click = useCallback((photo: Photo, event: MouseEvent) => {
+    if (event.detail <= 1) before.current = store.get().selected;
+    session.select(photo.id, event);
+  }, [session, store]);
+  const open = useCallback((photo: Photo) => {
+    if (!onOpen) return;
+    if (before.current.length > 1 && before.current.includes(photo.id)) session.open(photo.id, before.current);
+    onOpen();
+  }, [session, onOpen]);
   const flag = useCallback((photo: Photo, next: Photo['flag']) => {
     if (!store.get().selected.includes(photo.id)) session.select(photo.id);
     void session.mark({ flag: next });
+  }, [session, store]);
+  const rate = useCallback((photo: Photo, rating: number) => {
+    if (!store.get().selected.includes(photo.id)) session.select(photo.id);
+    void session.mark({ rating });
   }, [session, store]);
   const { show } = menu;
   const context = useCallback((photo: Photo, event: MouseEvent) => {
@@ -117,7 +104,7 @@ function Tiles({ rows, size, list }: { rows: boolean; size: number; list: string
     }}>
       <div className="relative" style={rows ? { height: layout.length } : { width: layout.length, height: room.height }}>
         {photos.slice(layout.first, layout.last).map((photo, offset) => <PhotoTile key={photo.id} photo={photo} active={photo.id === active} selected={chosen.has(photo.id)}
-          style={{ ...place(layout.first + offset), width: layout.tileWidth, height: layout.tileHeight }} onClick={click} onOpen={open} onMenu={context} onFlag={flag} />)}
+          style={{ ...place(layout.first + offset), width: layout.tileWidth, height: layout.tileHeight }} onClick={click} onOpen={open} onMenu={context} {...(rows ? { onFlag: flag, onRate: rate } : {})} />)}
       </div>
     </ScrollArea>
     <PointContextMenu open={menu.open} position={menu.position} onClose={menu.close} label="Photo" entries={menu.open ? photoMenu(store, session) : []} />

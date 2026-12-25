@@ -18,6 +18,8 @@ export type AppCommand =
   | `rate-${0 | 1 | 2 | 3 | 4 | 5}`
   | 'next'
   | 'previous'
+  | 'view-library'
+  | 'view-edit'
   | 'toggle-grid'
   | 'compare'
   | 'zoom-fit'
@@ -30,4 +32,5 @@ export type AppCommand =
   | 'toggle-shoots'
   | 'toggle-photos'
   | 'toggle-inspector'
-  | 'assistant';
+  | 'assistant'
+  | 'settings';

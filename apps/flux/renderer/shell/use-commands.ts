@@ -4,7 +4,7 @@ import { commandFor, keepsKey, letGo } from '../shortcuts';
 import { useSession } from '../state/context';
 import type { Session } from '../state/session';
 import { brushSize, useStore, type Store, type Tool } from '../state/store';
-import { shownPhotos } from '../state/view';
+import { activeRecipe, partOf, shownPhotos } from '../state/view';
 
 /** Keys that change a value again and again while they are held. */
 const MOVES = /^(Arrow|Page)/;
@@ -12,14 +12,14 @@ const TEXT: Partial<Record<AppCommand, string>> = { undo: 'undo', redo: 'redo', 
 
 /** One place for what the menu and the keyboard do. */
 function run(command: AppCommand, store: Store, session: Session, extend = false): void {
-  const { grid, zoom, clipping, compare, prefs, tool } = store.get();
+  const { view, grid, zoom, clipping, compare, prefs, tool } = store.get();
   if (command.startsWith('rate-')) { void session.mark({ rating: Number(command.at(-1)) }); return; }
-  if (command.startsWith('tool-')) { const next = command.slice(5) as Tool; session.setTool(next === tool ? 'adjust' : next); return; }
+  if (command.startsWith('tool-')) { const next = command.slice(5) as Tool; session.setTool(next === tool && view === 'edit' ? 'adjust' : next); return; }
   const actions: Partial<Record<AppCommand, () => void>> = {
     'import-photos': () => void session.chooseImport(false),
     'import-folder': () => void session.chooseImport(true),
     export: () => store.set({ dialog: 'export' }),
-    auto: () => { session.setPrefs({ photos: true }); store.set({ autoOpen: true }); },
+    auto: () => { session.showLibrary(); store.set({ autoOpen: true }); },
     undo: () => void session.travel('undo'),
     redo: () => void session.travel('redo'),
     'copy-edits': session.copy,
@@ -33,7 +33,10 @@ function run(command: AppCommand, store: Store, session: Session, extend = false
     unflag: () => void session.mark({ flag: null }),
     next: () => session.go(1, extend),
     previous: () => session.go(-1, extend),
-    'toggle-grid': () => store.set({ grid: !grid }),
+    'view-library': session.showLibrary,
+    // Pressed again in Edit it leaves the other tools.
+    'view-edit': () => session.setTool('adjust'),
+    'toggle-grid': () => { session.showLibrary(); store.set({ grid: view === 'edit' || !grid }); },
     compare: () => store.set({ compare: !compare }),
     'zoom-fit': () => store.set({ zoom: 'fit' }),
     'zoom-full': () => store.set({ zoom: zoom === 'fit' ? { scale: 1, x: 0.5, y: 0.5 } : 'fit' }),
@@ -42,6 +45,7 @@ function run(command: AppCommand, store: Store, session: Session, extend = false
     'toggle-photos': () => session.setPrefs({ photos: !prefs.photos }),
     'toggle-inspector': () => session.setPrefs({ inspector: !prefs.inspector }),
     assistant: () => store.set({ dialog: 'assistant' }),
+    settings: () => session.openSettings(),
   };
   actions[command]?.();
 }
@@ -57,7 +61,7 @@ export function useCommands(): void {
   useEffect(() => {
     function down(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || keepsKey(event.target, event.key)) return;
-      const { tool, mask, spot, brush, selected, active, grid, picking } = store.get();
+      const { view, tool, mask, spot, brush, selected, active, grid, picking } = store.get();
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
       if (event.key === '\\' && plain) { event.preventDefault(); store.set({ compare: true }); return; }
       if (event.key === 'Escape') {
@@ -65,7 +69,7 @@ export function useCommands(): void {
         else if (mask || spot) store.set({ mask: null, spot: null });
         else if (tool !== 'adjust') session.setTool('adjust');
         else if (selected.length > 1 && active) store.set({ selected: [active] });
-        else if (grid) store.set({ grid: false });
+        else if (view === 'library' && !grid) store.set({ grid: true });
         return;
       }
       if (event.key === 'Enter' && plain) {
@@ -73,7 +77,8 @@ export function useCommands(): void {
         if (event.target instanceof HTMLElement && event.target.closest('button:not([data-photo]), a, [role=button]') && !(tool === 'crop' && event.target.closest('[data-enter-is-done]'))) return;
         event.preventDefault();
         if (tool !== 'adjust') session.setTool('adjust');
-        else store.set({ grid: !grid });
+        else if (view === 'edit') session.showLibrary();
+        else session.showEdit();
         return;
       }
       if ((event.key === '[' || event.key === ']') && plain) {
@@ -87,13 +92,16 @@ export function useCommands(): void {
       // From here on the keys are about photos again.
       if (event.target instanceof HTMLElement && event.target.closest('[data-shoot]')) event.target.blur();
       // A mask or a repair that is open is what Delete means.
-      if (command === 'remove' && (mask || spot)) { removePart(); return; }
+      if (command === 'remove' && (mask || spot)) { removeOpen(); return; }
       if (event.repeat && !['next', 'previous', 'undo', 'redo'].includes(command)) return;
       run(command, store, session, event.shiftKey);
     }
-    function removePart() {
+    function removeOpen() {
       const { mask, spot, active } = store.get();
       if (!active) return;
+      const open = activeRecipe(store.get())?.masks.find(({ id }) => id === mask);
+      // Of a mask with several parts, the part that is open.
+      if (open && open.parts.length > 1) { session.removePart(open.id, partOf(store.get(), open)); return; }
       void session.edit((_photo, recipe) => (mask ? { masks: recipe.masks.filter(({ id }) => id !== mask) } : { spots: recipe.spots.filter(({ id }) => id !== spot) }), [active]);
       store.set({ mask: null, spot: null });
     }

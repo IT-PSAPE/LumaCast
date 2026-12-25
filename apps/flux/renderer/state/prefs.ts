@@ -1,10 +1,11 @@
 /** What the window looks like, kept between launches. */
 export interface Prefs {
   shoots: boolean;
+  /** The rail in Edit. */
   photos: boolean;
   inspector: boolean;
   shootsWidth: number;
-  photosHeight: number;
+  railHeight: number;
   tileSize: number;
   /** P and X go on to the next photo. */
   advance: boolean;
@@ -12,14 +13,14 @@ export interface Prefs {
 
 export const limits = {
   shootsWidth: { min: 160, max: 320, fallback: 200 },
-  photosHeight: { min: 112, max: 560, fallback: 148 },
+  railHeight: { min: 72, max: 240, fallback: 112 },
   tileSize: { min: 96, max: 320, fallback: 176 },
 } as const;
 const KEY = 'lumaflux.window';
 
 export const defaultPrefs: Prefs = {
   shoots: true, photos: true, inspector: true, advance: true,
-  shootsWidth: limits.shootsWidth.fallback, photosHeight: limits.photosHeight.fallback, tileSize: limits.tileSize.fallback,
+  shootsWidth: limits.shootsWidth.fallback, railHeight: limits.railHeight.fallback, tileSize: limits.tileSize.fallback,
 };
 
 export function within(key: keyof typeof limits, value: number): number {

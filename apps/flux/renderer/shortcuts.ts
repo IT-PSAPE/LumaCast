@@ -10,10 +10,10 @@ export function keys(combination: string): string {
 const PLAIN: Record<string, AppCommand> = {
   p: 'pick', x: 'reject', u: 'unflag', 0: 'rate-0', 1: 'rate-1', 2: 'rate-2', 3: 'rate-3', 4: 'rate-4', 5: 'rate-5',
   arrowright: 'next', arrowleft: 'previous', g: 'toggle-grid', z: 'zoom-full', j: 'toggle-clipping',
-  e: 'tool-adjust', c: 'tool-crop', r: 'tool-crop', q: 'tool-retouch', m: 'tool-masks', delete: 'remove', backspace: 'remove',
+  e: 'view-edit', c: 'tool-crop', r: 'tool-crop', q: 'tool-retouch', m: 'tool-masks', delete: 'remove', backspace: 'remove',
 };
 const WITH_MOD: Record<string, AppCommand> = {
-  z: 'undo', y: 'redo', a: 'select-all', 0: 'zoom-fit', 1: 'zoom-full', e: 'export', i: 'import-photos',
+  z: 'undo', y: 'redo', a: 'select-all', 0: 'zoom-fit', 1: 'zoom-full', e: 'export', i: 'import-photos', ',': 'settings',
 };
 const WITH_MOD_SHIFT: Record<string, AppCommand> = { z: 'redo', c: 'copy-edits', v: 'paste-edits', r: 'reset-edits', a: 'auto', i: 'import-folder' };
 

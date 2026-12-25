@@ -1,4 +1,4 @@
-import { mixerColors, neutralGrading, neutralMixer, type Curve, type Curves, type Grading, type Mixer, type Recipe } from "./recipe.js";
+import { mixerColors, neutralGrading, neutralMixer, type Curve, type Curves, type Grading, type Mask, type Mixer, type Recipe } from "./recipe.js";
 
 // A look is a set of adjustments laid under the person's own, at a chosen
 // amount. The engine never hears of looks: `flattenRecipe` adds them in.
@@ -32,21 +32,30 @@ export const looks: readonly Look[] = [
 export const findLook = (id: string): Look | undefined => looks.find((look) => look.id === id);
 
 /** What the engine renders: one set of numbers, and up to two curves per channel, the look's first. */
-export type FlatRecipe = Omit<Recipe, "look" | "curves" | "mixer" | "grading" | "monochrome"> & {
+export type FlatRecipe = Omit<Recipe, "look" | "curves" | "mixer" | "grading" | "monochrome" | "masks"> & {
   curves: Curves[];
   mixer: Mixer | null;
   grading: Grading | null;
   /** 0 is full colour, 1 is black and white: a look's amount can stop in between. */
   monochrome: number;
+  masks: FlatMask[];
 };
+type FlatMask = Omit<Mask, "parts"> & { parts: Omit<Mask["parts"][number], "on">[] };
 
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 const towards = (curve: Curve | null | undefined, amount: number): Curve | null =>
   curve ? curve.map(([x, y]) => [x, x + (y - x) * amount] as [number, number]) : null;
 
+/** Only what is on. A mask with nothing left that adds covers no area, inverted or not. */
+function flatMask({ parts, ...mask }: Mask): FlatMask[] {
+  const on = parts.filter((part) => part.on).map(({ op, shape }) => ({ op, shape }));
+  return coversSomething({ parts }) ? [{ ...mask, parts: on }] : [];
+}
+export const coversSomething = ({ parts }: Pick<Mask, "parts">): boolean => parts.some(({ on, op }) => on && op === "add");
+
 export function flattenRecipe(recipe: Recipe): FlatRecipe {
-  const { look: ref, curves, mixer, grading, monochrome, ...rest } = recipe;
-  const flat: FlatRecipe = { ...rest, curves: [], mixer, grading, monochrome: monochrome ? 1 : 0 };
+  const { look: ref, curves, mixer, grading, monochrome, masks, ...rest } = recipe;
+  const flat: FlatRecipe = { ...rest, curves: [], mixer, grading, monochrome: monochrome ? 1 : 0, masks: masks.flatMap(flatMask) };
   const look = ref ? findLook(ref.id) : undefined;
   const amount = ref ? ref.amount / 100 : 0;
   if (look && amount) {

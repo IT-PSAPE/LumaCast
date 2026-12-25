@@ -1,7 +1,7 @@
 import { asArrived, cropAfter, type Mask, type Photo, type Recipe, type Shoot } from '@lumacast/photo-model';
-import type { Filter, Sort, State } from './store';
+import { emptyRail, type Filter, type Mark, type Rail, type Sort, type StarRule, type State } from './store';
 
-/** Remembers the last answer. One is enough: the window shows one shoot, one filter and one order at a time. */
+/** Remembers the last answer. One is enough: a view shows one shoot, one filter and one order at a time. */
 function remembered<Args extends readonly unknown[], T>(read: (...args: Args) => T): (...args: Args) => T {
   let last: { args: Args; value: T } | null = null;
   return (...args) => {
@@ -32,7 +32,10 @@ const readShoot = remembered((photos: State['photos'], order: State['order'], sh
     const photo = photos.get(id);
     return photo && photo.shootId === shoot && !photo.missing ? [photo] : [];
   }).sort(sorts[sort]));
-const readShown = remembered((all: Photo[], filter: Filter) => (filter === 'all' ? all : all.filter(fits[filter])));
+const hasStars = (rule: StarRule | null, { rating }: Photo) => !rule || (rule.how === 'least' ? rating >= rule.stars : rule.how === 'most' ? rating <= rule.stars : rating === rule.stars);
+const readLibrary = remembered((all: Photo[], filter: Filter, stars: StarRule | null) => (filter === 'all' && !stars ? all : all.filter((photo) => fits[filter](photo) && hasStars(stars, photo))));
+const inRail = (rail: Rail, photo: Photo) => (rail.selected ? rail.chosen.includes(photo.id) : !rail.marks.length || rail.marks.some((mark) => fits[mark](photo))) && hasStars(rail.stars, photo);
+const readRail = remembered((all: Photo[], rail: Rail) => all.filter((photo) => inRail(rail, photo) || (photo.id === rail.opened?.id && photo.flag === rail.opened.flag)));
 const readCounts = remembered((all: Photo[]): Record<Filter, number> => ({
   all: all.length, picks: all.filter(fits.picks).length, unflagged: all.filter(fits.unflagged).length, rejects: all.filter(fits.rejects).length,
 }));
@@ -50,8 +53,25 @@ export interface ShootCount { here: number; missing: number }
 
 /** Every photo of the open shoot, in the chosen order. */
 export const shootPhotos = (state: State): Photo[] => readShoot(state.photos, state.order, state.shoot, state.sort);
-/** The ones the filter lets through. */
-export const shownPhotos = (state: State): Photo[] => readShown(shootPhotos(state), state.filter);
+export const libraryPhotos = (state: State): Photo[] => readLibrary(shootPhotos(state), state.filter, state.stars);
+/** The ones this view shows: in the grid, or in the rail. */
+export const shownPhotos = (state: State): Photo[] => (state.view === 'edit' ? readRail(shootPhotos(state), state.rail) : libraryPhotos(state));
+
+/** What comes along to Edit: the photos selected, else the picks, else everything but the rejects. A star filter comes along too. */
+export function railFor(state: State): Rail {
+  const chosen = state.selected.length > 1 ? state.selected : [], { stars } = state;
+  // A filter set by hand holds until something else is selected.
+  if (state.rail.own && sameIds(state.rail.chosen, chosen)) return state.rail;
+  if (chosen.length) return { ...emptyRail, chosen, selected: true };
+  const marks: Mark[] = shootPhotos(state).some((photo) => fits.picks(photo) && hasStars(stars, photo)) ? ['picks'] : ['picks', 'unflagged'];
+  return { ...emptyRail, marks, stars };
+}
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+/** The photos a job is most likely meant for when several were chosen: selected here, or brought along to Edit. */
+export function severalChosen(state: State): Photo[] {
+  if (state.selected.length > 1) return targets(state);
+  return state.view === 'edit' && state.rail.selected ? shownPhotos(state) : [];
+}
 export const counts = (state: State): Record<Filter, number> => readCounts(shootPhotos(state));
 export const shootCounts = (state: State): ReadonlyMap<string, ShootCount> => readShootCounts(state.photos);
 export const openShoot = (state: State): Shoot | undefined => state.shoots.find((shoot) => shoot.id === state.shoot);
@@ -86,6 +106,9 @@ export function activeRecipe(state: State): Recipe | undefined {
 
 /** Which part of a mask the panel and the stage work on. */
 export const partOf = ({ part }: State, mask: Mask): number => (part?.mask === mask.id ? Math.max(0, Math.min(mask.parts.length - 1, part.index)) : 0);
+
+/** A mask without one of its parts. The first one left adds. */
+export const withoutPart = (mask: Mask, index: number): Mask => ({ ...mask, parts: mask.parts.filter((_, at) => at !== index).map((part, at) => (at ? part : { ...part, op: 'add' })) });
 
 /** The photo before any edit, framed as it is now. */
 export function originalRecipe(photo: Photo, recipe: Recipe): Recipe {

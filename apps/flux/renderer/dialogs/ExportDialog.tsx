@@ -5,7 +5,7 @@ import { useSession } from '../state/context';
 import { folderProblem } from '../state/problem';
 import { plural } from '../state/session';
 import { useFlux, useStore } from '../state/store';
-import { counts } from '../state/view';
+import { counts, targets } from '../state/view';
 import { EDGES, optionsOf, readChoices, saveChoices, sizeWords, useEstimate, type Choices } from './export-options';
 import { FormRow } from './FormRow';
 import { likelyScope, scopePhotos, type Scope } from './scope';
@@ -17,7 +17,8 @@ export function ExportDialog({ selected, onClose }: { selected: boolean; onClose
   const picks = useFlux((state) => counts(state).picks), none = useFlux((state) => !state.selected.length), busy = useFlux((state) => state.jobs.some(({ status }) => status === 'queued' || status === 'running'));
   // Read at each change of the library; the lists are small enough.
   useFlux((state) => state.version);
-  const photos = scopePhotos(store.get(), scope), bytes = useEstimate(photos, choices);
+  // Asked for from the photos themselves, it means exactly those.
+  const photos = selected && scope === 'selected' ? targets(store.get()) : scopePhotos(store.get(), scope), bytes = useEstimate(photos, choices);
   const change = (next: Partial<Choices>) => { setChoices((old) => ({ ...old, ...next })); setError(null); };
   const folderName = choices.directory.split(/[\\/]/).filter(Boolean).pop();
 

@@ -52,7 +52,7 @@ export function ControlSlider({ label, min, max, step, value, mixed, start = 0, 
   const set = (next: number) => { if (next !== value) onSet(next); };
   return <div role="presentation" className="relative" onPointerDown={(event) => { held.current = { x: event.clientX, number: event.target instanceof Element && event.target.closest('output') !== null }; }} onPointerUp={letGo} onKeyDown={key}
     onDoubleClick={() => { setTyping(false); if (!disabled) set(start); }}>
-    <Slider size="sm" relative label={label} min={min} max={max} step={step} fillFrom={min < 0 ? Math.min(max, 0) : min} value={shown} valueText={words} disabled={disabled} interactionKey={`${subject}/${taken}`}
+    <Slider relative label={label} min={min} max={max} step={step} fillFrom={min < 0 ? Math.min(max, 0) : min} value={shown} valueText={words} disabled={disabled} interactionKey={`${subject}/${taken}`}
       onValueChange={onDraft} onCommit={onCommit} onCancel={onCancel}>
       <Slider.Value className={value === start ? 'text-tertiary' : undefined}>{words}</Slider.Value>
     </Slider>

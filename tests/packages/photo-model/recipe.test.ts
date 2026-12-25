@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cropIsFilled, cropSchema, upgradeCrop, curveSchema, flattenRecipe, neutralRecipe, patchSchema, recipeSchema } from "@lumacast/photo-model";
+import { cropIsFilled, cropSchema, upgradeCrop, curveSchema, flattenRecipe, neutralMaskAdjustments, neutralRecipe, patchSchema, recipeSchema } from "@lumacast/photo-model";
 
 it("keeps partial edits partial and rejects values outside their range", () => {
   expect(patchSchema.parse({ exposure: 1 })).toEqual({ exposure: 1 });
@@ -29,4 +29,16 @@ it("lays a look under the person's own adjustments", () => {
   expect(flat.curves).toHaveLength(1);
   expect(flat.grading?.shadows.saturation).toBe(5);
   expect(flattenRecipe({ ...neutralRecipe(), look: { id: "gone", amount: 100 } })).toEqual(flattenRecipe(neutralRecipe()));
+});
+
+it("hides from the engine what is off in a mask, and that it can be off", () => {
+  const shape = (at: number) => ({ type: "linear" as const, from: [0, 0] as [number, number], to: [0, at] as [number, number] });
+  const mask = (parts: unknown[]) => recipeSchema.parse({ masks: [{ id: "m", name: "Sky", enabled: true, invert: true, adjustments: neutralMaskAdjustments(), parts }] });
+  // Edits saved before parts had a switch are on.
+  const saved = mask([{ op: "add", shape: shape(0.5) }]);
+  expect(saved.masks[0]!.parts[0]!.on).toBe(true);
+  expect(flattenRecipe(saved).masks[0]!.parts).toEqual([{ op: "add", shape: shape(0.5) }]);
+  expect(flattenRecipe(mask([{ op: "add", shape: shape(0.5) }, { op: "subtract", on: false, shape: shape(0.2) }])).masks[0]!.parts).toEqual([{ op: "add", shape: shape(0.5) }]);
+  // Without a part that adds there is no area, so an inverted mask does not take the whole photo.
+  expect(flattenRecipe(mask([{ op: "add", on: false, shape: shape(0.5) }, { op: "subtract", shape: shape(0.2) }])).masks).toEqual([]);
 });

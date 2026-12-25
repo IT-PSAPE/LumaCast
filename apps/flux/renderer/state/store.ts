@@ -1,14 +1,31 @@
-import type { AutoJob, ExportJob, Histogram, Photo, Point, Recipe, Shoot, UndoState } from '@lumacast/photo-model';
+import type { AutoJob, ExportJob, Flag, Histogram, Photo, Point, Recipe, Shoot, UndoState } from '@lumacast/photo-model';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Shape } from '../stage/crop-frame';
 import type { Closeup } from '../stage/view';
 import type { Prefs } from './prefs';
 
+/** Library is for choosing photos, Edit for working on the chosen ones. */
+export type View = 'library' | 'edit';
 export type Filter = 'all' | 'picks' | 'unflagged' | 'rejects';
+export type Mark = Exclude<Filter, 'all'>;
+export interface StarRule { how: 'least' | 'exactly' | 'most'; stars: number }
+/** What the rail in Edit shows. */
+export interface Rail {
+  /** The photos that were selected in Library, or none. */
+  chosen: readonly string[];
+  /** Show those; otherwise the marks decide. */
+  selected: boolean;
+  marks: readonly Mark[];
+  stars: StarRule | null;
+  /** The photo that was opened stays in the rail while it keeps this flag, also when the rest does not let it through. */
+  opened: { id: string; flag: Flag | null } | null;
+  /** A person set another filter than the one it came with. It is still there after a visit to Library. */
+  own: boolean;
+}
 export type Sort = 'time' | 'name' | 'rating';
 export type Tool = 'adjust' | 'crop' | 'retouch' | 'masks';
 /** `export-selected` is the same dialog, asked for from the photos themselves. */
-export type Dialog = 'export' | 'export-selected' | 'assistant' | 'removed';
+export type Dialog = 'export' | 'export-selected' | 'assistant' | 'removed' | 'settings';
 
 /** What the next stroke looks like, for the retouch and mask brushes. */
 export const brushSize = { smallest: 0.002, largest: 0.3 };
@@ -26,8 +43,12 @@ export interface State {
   history: UndoState;
   importing: { done: number; total: number } | null;
 
+  view: View;
   shoot: string | null;
+  /** What Library shows. */
   filter: Filter;
+  stars: StarRule | null;
+  rail: Rail;
   sort: Sort;
   /** The photo on the stage. */
   active: string | null;
@@ -41,7 +62,10 @@ export interface State {
   /** A suggestion the engine is working out. */
   asking: 'light' | 'color' | 'straighten' | 'people' | null;
 
+  /** In Library: every photo, or one of them large. */
   grid: boolean;
+  /** How far the grid was scrolled when it was last on screen, and what it showed. */
+  gridAt: { shape: string; top: number } | null;
   tool: Tool;
   zoom: 'fit' | Closeup;
   compare: boolean;
@@ -63,11 +87,13 @@ export interface State {
   prefs: Prefs;
 }
 
+export const emptyRail: Rail = { chosen: [], selected: false, marks: ['picks', 'unflagged'], stars: null, opened: null, own: false };
+
 export function firstState(prefs: Prefs): State {
   return {
     ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, importing: null,
-    shoot: null, filter: 'all', sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
-    grid: false, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
+    view: 'library', shoot: null, filter: 'all', stars: null, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
+    grid: true, gridAt: null, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
     brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, shape: null,
     dialog: null, autoOpen: false, prefs,
   };

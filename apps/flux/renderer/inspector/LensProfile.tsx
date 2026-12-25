@@ -14,7 +14,7 @@ export function LensProfile() {
   return <>
     <Checkbox label="Lens profile" disabled={!profile} checked={profile !== null && on.value === true} indeterminate={on.value === null} onCheckedChange={on.onCommit} />
     <Popover open={open} onOpenChange={setOpen}>
-      <Popover.Trigger render={<Button size="md" fullWidth className="justify-between" title={profile?.name}><span className="min-w-0 truncate">{profile?.name ?? 'Choose a lens'}</span><CaretDown className="size-icon-sm shrink-0 text-tertiary" /></Button>} />
+      <Popover.Trigger render={<Button fullWidth className="justify-between" title={profile?.name}><span className="min-w-0 truncate">{profile?.name ?? 'Choose a lens'}</span><CaretDown className="size-icon-sm shrink-0 text-tertiary" /></Button>} />
       <Popover.Content placement="bottom-end" className="w-75 p-2">{open && id ? <Lenses photo={id} onDone={() => setOpen(false)} /> : null}</Popover.Content>
     </Popover>
   </>;
@@ -40,7 +40,7 @@ function Lenses({ photo, onDone }: { photo: string; onDone: () => void }) {
     } catch (error) { session.fail('Could not read the lens')(error); }
   }
   return <div className="flex flex-col gap-1">
-    <TextField size="sm" type="search" ref={field} aria-label="Find a lens" placeholder="Find a lens" value={query} commitOn="change" onValueChange={setQuery} />
+    <TextField type="search" ref={field} aria-label="Find a lens" placeholder="Find a lens" value={query} commitOn="change" onValueChange={setQuery} />
     <div className="max-h-60 overflow-y-auto">
       <ListRow density="compact" onClick={() => void use(api.command('get_lens_match', { id: photo }))}><ListRow.Content><Label.sm className="truncate">Match from the file</Label.sm></ListRow.Content></ListRow>
       {lenses?.map((lens) => <ListRow key={lens.id} density="compact" title={lens.name} onClick={() => void use(api.command('get_lens_profile', { id: photo, lensId: lens.id }))}><ListRow.Content><Label.sm className="truncate">{lens.name}</Label.sm></ListRow.Content></ListRow>)}

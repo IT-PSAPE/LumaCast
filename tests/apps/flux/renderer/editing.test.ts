@@ -1,5 +1,6 @@
-import type { Recipe } from '@lumacast/photo-model';
+import { startingRecipe, type Recipe } from '@lumacast/photo-model';
 import { expect, it } from 'vitest';
+import { newMask } from '../../../../apps/flux/renderer/inspector/masks';
 import { readNumber } from '../../../../apps/flux/renderer/inspector/number';
 import { shared, shiftBy, startShift } from '../../../../apps/flux/renderer/inspector/use-edits';
 import { activeRecipe, shownRecipe } from '../../../../apps/flux/renderer/state/view';
@@ -90,4 +91,19 @@ it('shifts photos that differ by the same amount, each as far as it goes, in one
 it('reads numbers the way people type them', () => {
   expect(['+0,5', '−3', ' 12% ', '1.5°', '.4'].map(readNumber)).toEqual([0.5, -3, 12, 1.5, 0.4]);
   expect(['', 'Mixed', '1-2', '-'].map(readNumber)).toEqual([null, null, null, null]);
+});
+
+it('takes one part out of a mask and never the last', async () => {
+  const shape = (at: number) => ({ type: 'linear' as const, from: [0, 0] as [number, number], to: [0, at] as [number, number] });
+  const first = newMask(shape(0.1), []), mask = { ...first, parts: [...first.parts, { op: 'subtract' as const, on: true, shape: shape(0.2) }] };
+  const { session, store, saved } = await openWindow([photo('a', { recipe: { ...startingRecipe(false), masks: [mask] } })]);
+  store.set({ mask: mask.id, part: { mask: mask.id, index: 1 } });
+  session.removePart(mask.id, 0);
+  await session.edit({});
+  // What is left adds, or there would be no area.
+  expect(saved('a').recipe.masks[0]!.parts).toEqual([{ op: 'add', on: true, shape: shape(0.2) }]);
+  expect(store.get().part?.index).toBe(0);
+  session.removePart(mask.id, 0);
+  await session.edit({});
+  expect(saved('a').recipe.masks[0]!.parts).toHaveLength(1);
 });

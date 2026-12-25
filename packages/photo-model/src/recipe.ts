@@ -106,8 +106,8 @@ export const maskSchema = z
     name: z.string().min(1).max(80),
     enabled: z.boolean(),
     invert: z.boolean(),
-    /** Parts apply in order: each adds to or takes from what came before. The first one adds. */
-    parts: z.array(z.object({ op: z.enum(["add", "subtract"]), shape: maskShapeSchema }).strict()).min(1).max(12),
+    /** Parts apply in order: each adds to or takes from what came before. The first one adds. One that is not `on` is skipped. */
+    parts: z.array(z.object({ op: z.enum(["add", "subtract"]), on: z.boolean().default(true), shape: maskShapeSchema }).strict()).min(1).max(12),
     adjustments: maskAdjustmentsSchema,
   })
   .strict();

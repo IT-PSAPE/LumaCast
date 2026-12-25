@@ -25,7 +25,7 @@ export function ShootsPanel() {
   return <Panel aria-label="Shoots">
     <Panel.Header>
       <Panel.HeaderContent><Label.sm tone="primary">Shoots</Label.sm></Panel.HeaderContent>
-      <Panel.HeaderActions iconSize="md">
+      <Panel.HeaderActions>
         <DropdownMenu align="end" label="Import" disabled={importing} trigger={<Button.Icon label="Import" title="Import"><Plus /></Button.Icon>} entries={[
           { id: 'photos', label: 'Photos…', onSelect: () => void session.chooseImport(false) },
           { id: 'folder', label: 'Folder…', onSelect: () => void session.chooseImport(true) },

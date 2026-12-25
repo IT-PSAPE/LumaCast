@@ -90,7 +90,7 @@ describe("repairs", () => {
 describe("masks", () => {
   const strength = async (shapes: { op: "add" | "subtract"; shape: MaskShape }[], options: native.RenderOptions = {}, invert = false) => {
     const photo = await draw(400, 200, (x) => [x * 0.6375, x * 0.6375, x * 0.6375]);
-    const masks = [{ id: "m", name: "Mask", enabled: true, invert, parts: shapes, adjustments: { ...neutralMaskAdjustments(), exposure: 1 } }];
+    const masks = [{ id: "m", name: "Mask", enabled: true, invert, parts: shapes.map((part) => ({ ...part, on: true })), adjustments: { ...neutralMaskAdjustments(), exposure: 1 } }];
     return native.render(photo, recipe({ masks }), { maskId: "m", ...options }, "interactive");
   };
   const at = (p: Picture, x: number, y: number) => p.data[(y * p.width + x) * 4]!;

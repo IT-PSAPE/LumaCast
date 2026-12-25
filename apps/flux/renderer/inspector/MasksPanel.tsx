@@ -1,7 +1,7 @@
-import { maskControls, outputToImage, type Mask, type MaskAdjustmentKey, type MaskShape } from '@lumacast/photo-model';
-import { Button, Checkbox, cn, DropdownMenu, InlineRenameInput, InspectorSections, Label, ListRow, Plus, RangeSlider, SegmentedControl } from '@lumacast/ui';
-import { Circle, Eye, EyeSlash, Gradient, PaintBrush, Sun, Trash, type Icon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { maskControls, neutralMaskAdjustments, outputToImage, type Mask, type MaskAdjustmentKey, type MaskShape } from '@lumacast/photo-model';
+import { Button, Checkbox, cn, DropdownMenu, InlineRenameInput, InspectorSections, Label, ListRow, Plus, RangeSlider, SegmentedControl, Toolbar } from '@lumacast/ui';
+import { Circle, Eye, EyeSlash, Gradient, PaintBrush, SelectionBackground, Sun, Trash, type Icon } from '@phosphor-icons/react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useSession } from '../state/context';
 import { useFlux, useStore } from '../state/store';
 import { activePhoto, activeRecipe, partOf } from '../state/view';
@@ -29,83 +29,86 @@ function useMask() {
 }
 
 export function MasksPanel() {
+  const open = useMask().mask;
   return <InspectorSections storageKey="lumaflux.sections">
     <MaskList />
-    <Area />
-    <Effect />
+    {open ? <OpenMask mask={open} /> : null}
   </InspectorSections>;
 }
 
+/** Every mask with its parts beneath it. What is chosen here is what the stage and the sliders are about. */
 function MaskList() {
-  const store = useStore(), session = useSession(), photo = useFlux(activePhoto), recipe = useFlux(activeRecipe);
-  const { ids, edit } = useMask(), chosen = useFlux((state) => state.mask), [renaming, setRenaming] = useState<string | null>(null);
+  const store = useStore(), session = useSession(), photo = useFlux(activePhoto), recipe = useFlux(activeRecipe), show = useFlux((state) => state.showMask);
+  const { mask: open, ids, edit } = useMask(), at = useFlux((state) => (open ? partOf(state, open) : 0)), [renaming, setRenaming] = useState<string | null>(null);
   const masks = recipe?.masks ?? NO_MASKS;
+  const shapeOf = (kind: Kind) => newShape(kind, outputToImage([0.5, 0.5], photo!, recipe!));
+  // Shows where a mask works when another one is opened; a second press on the same one leaves that alone.
+  const choose = (mask: Mask, index = 0) => store.set({ mask: mask.id, part: { mask: mask.id, index }, ...(mask.id === open?.id && index === at ? {} : { showMask: true }) });
   function add(kind: Kind) {
-    if (!photo || !recipe) return;
-    const mask = newMask(kind, outputToImage([0.5, 0.5], photo, recipe), masks);
-    store.set({ mask: mask.id, showMask: true });
+    const mask = newMask(shapeOf(kind), masks);
+    store.set({ mask: mask.id, part: null, showMask: true });
     void session.edit((_photo, now) => ({ masks: [...now.masks, mask] }), ids);
   }
-  function remove(id: string) {
-    if (id === chosen) store.set({ mask: null });
-    void session.edit((_photo, now) => ({ masks: now.masks.filter((mask) => mask.id !== id) }), ids);
+  function addPart(mask: Mask, kind: Kind, op: 'add' | 'subtract') {
+    const shape = shapeOf(kind);
+    store.set({ part: { mask: mask.id, index: mask.parts.length }, showMask: true });
+    edit((one) => ({ ...one, parts: [...one.parts, { op, on: true, shape }] }), mask.id);
   }
-  return <Section id="masks" title="Masks" keys={MASKS}>
-    <div role="group" aria-label="Add a mask" className="grid grid-cols-2 gap-1">
-      {KINDS.map(([kind, label]) => <Button key={kind} title={`Add ${label.toLowerCase()} mask`} className="justify-start" disabled={masks.length >= MOST_MASKS} onClick={() => add(kind)}><Plus className="size-button-glyph text-tertiary" />{label}</Button>)}
-    </div>
+  function remove(mask: Mask) {
+    if (mask.id === open?.id) store.set({ mask: null });
+    void session.edit((_photo, now) => ({ masks: now.masks.filter(({ id }) => id !== mask.id) }), ids);
+  }
+  const kinds = (mask: Mask, op: 'add' | 'subtract') => KINDS.map(([kind, label]) => ({ id: `${op}-${kind}`, label, onSelect: () => addPart(mask, kind, op) }));
+  const rename = (mask: Mask, name: string) => { setRenaming(null); if (name && name !== mask.name) edit((one) => ({ ...one, name }), mask.id); };
+  return <Section id="masks" title="Masks" keys={MASKS} actions={<Button.Icon size="sm" label="Show where the mask works" title="Show where it works (O)" disabled={!open} pressed={open !== undefined && show} onClick={() => store.set({ showMask: !show })}><SelectionBackground /></Button.Icon>}>
+    <Toolbar variant="segmented" label="Add a mask">
+      {KINDS.map(([kind, label]) => { const Shape = ICONS[kind]; return <Toolbar.Button key={kind} icon variant="ghost" label={`Add ${label.toLowerCase()} mask`} title={`${label} mask`} disabled={!photo || masks.length >= MOST_MASKS} onClick={() => add(kind)}><Shape className="size-icon-md" /></Toolbar.Button>; })}
+    </Toolbar>
     {masks.length ? <div className="-mx-2 flex flex-col">
-      {masks.map((mask) => { const Shape = ICONS[mask.parts[0]!.shape.type]; return <ListRow key={mask.id} density="compact" actions="always" selected={mask.id === chosen}
-        onClick={() => store.set({ mask: mask.id, ...(mask.id === chosen ? {} : { showMask: true }) })} surfaceProps={{ onDoubleClick: () => setRenaming(mask.id) }}>
-        <ListRow.Leading><Shape className={cn('size-icon-sm', !mask.enabled && 'opacity-50')} /></ListRow.Leading>
-        <ListRow.Content><Label.sm className={cn('truncate', !mask.enabled && 'text-tertiary')}>{renaming === mask.id
-          ? <InlineRenameInput value={mask.name} label="Mask name" maxLength={80} onCancel={() => setRenaming(null)} onCommit={(name) => { setRenaming(null); if (name && name !== mask.name) edit((one) => ({ ...one, name }), mask.id); }} />
-          : mask.name}</Label.sm></ListRow.Content>
-        <ListRow.Actions>
-          <Button.Icon size="sm" variant="ghost" label={mask.enabled ? `Turn ${mask.name} off` : `Turn ${mask.name} on`} title={mask.enabled ? 'Turn off' : 'Turn on'} onClick={() => edit((one) => ({ ...one, enabled: !one.enabled }), mask.id)}>{mask.enabled ? <Eye /> : <EyeSlash />}</Button.Icon>
-          <Button.Icon size="sm" variant="ghost" label={`Remove ${mask.name}`} title="Remove" onClick={() => remove(mask.id)}><Trash /></Button.Icon>
-        </ListRow.Actions>
-      </ListRow>; })}
+      {masks.map((mask) => {
+        const isOpen = mask.id === open?.id, several = mask.parts.length > 1;
+        return <Fragment key={mask.id}>
+          <Row icon={ICONS[mask.parts[0]!.shape.type]} name={mask.name} on={mask.enabled} selected={isOpen && !several} onClick={() => choose(mask)} onRename={() => setRenaming(mask.id)}
+            onToggle={() => edit((one) => ({ ...one, enabled: !one.enabled }), mask.id)} onRemove={() => remove(mask)}
+            field={renaming === mask.id ? <InlineRenameInput value={mask.name} label="Mask name" maxLength={80} onCancel={() => setRenaming(null)} onCommit={(name) => rename(mask, name)} /> : null}
+            more={isOpen ? <DropdownMenu label="Add to or take from this mask" align="end" disabled={mask.parts.length >= MOST_PARTS} trigger={<Button.Icon size="sm" variant="ghost" label="Add to or take from this mask" title="Add or subtract"><Plus /></Button.Icon>}
+              entries={[{ heading: 'Add' }, ...kinds(mask, 'add'), { heading: 'Subtract' }, ...kinds(mask, 'subtract')]} /> : null} />
+          {several ? mask.parts.map((part, index) => <Row key={index} inset icon={ICONS[part.shape.type]} name={part.op === 'subtract' ? `Subtract ${kindName(part.shape.type).toLowerCase()}` : kindName(part.shape.type)}
+            on={mask.enabled && part.on} toggled={part.on} selected={isOpen && index === at} onClick={() => choose(mask, index)}
+            onToggle={() => edit((one) => ({ ...one, parts: one.parts.map((old, i) => (i === index ? { ...old, on: !old.on } : old)) }), mask.id)} onRemove={() => session.removePart(mask.id, index)} />) : null}
+        </Fragment>;
+      })}
     </div> : null}
   </Section>;
 }
 
-/** What the open mask covers: its parts, in order. One of them is open, here and on the stage. */
-function Area() {
-  const store = useStore(), photo = useFlux(activePhoto), recipe = useFlux(activeRecipe), show = useFlux((state) => state.showMask);
-  const { mask, edit, draft, cancel } = useMask();
-  const at = useFlux((state) => (mask ? partOf(state, mask) : 0)), open = mask?.parts[at];
-  const choose = (index: number) => { if (mask) store.set({ part: { mask: mask.id, index: Math.max(0, index) }, showMask: true }); };
-  function add(kind: Kind, op: 'add' | 'subtract') {
-    if (!photo || !recipe) return;
-    const shape = newShape(kind, outputToImage([0.5, 0.5], photo, recipe));
-    choose(mask?.parts.length ?? 0);
-    edit((one) => ({ ...one, parts: [...one.parts, { op, shape }] }));
-  }
-  function remove(index: number) {
-    if (index <= at) choose(at - 1);
-    edit((one) => ({ ...one, parts: one.parts.filter((_, i) => i !== index).map((left, i) => (i ? left : { ...left, op: 'add' })) }));
-  }
-  const full = !mask || mask.parts.length >= MOST_PARTS;
-  const setShape = (index: number, shape: MaskShape): Update => (one) => ({ ...one, parts: one.parts.map((part, i) => (i === index ? { ...part, shape } : part)) });
-  const entries = (op: 'add' | 'subtract') => KINDS.map(([id, label]) => ({ id, label, onSelect: () => add(id, op) }));
-  return <Section id="mask-area" title="Area" own={{ changed: Boolean(mask?.invert), reset: () => edit((one) => ({ ...one, invert: false })) }}>
-    <div className="grid grid-cols-2 gap-1">
-      <DropdownMenu label="Add to the area" disabled={full} trigger={<Button fullWidth disabled={full}><Plus className="size-button-glyph" />Add</Button>} entries={entries('add')} />
-      <DropdownMenu label="Take from the area" align="end" disabled={full} trigger={<Button fullWidth disabled={full}>Subtract</Button>} entries={entries('subtract')} />
-    </div>
-    {mask && mask.parts.length > 1 ? <div className="-mx-2 flex flex-col">
-      {mask.parts.map((part, index) => { const name = kindName(part.shape.type), Shape = ICONS[part.shape.type]; return <ListRow key={index} density="compact" actions="always" selected={index === at} onClick={() => choose(index)}>
-        <ListRow.Leading><Shape className="size-icon-sm" /></ListRow.Leading>
-        <ListRow.Content><Label.sm className="truncate">{part.op === 'subtract' ? `Subtract ${name.toLowerCase()}` : name}</Label.sm></ListRow.Content>
-        <ListRow.Actions><Button.Icon size="sm" variant="ghost" label={`Remove ${name}`} title="Remove" onClick={() => remove(index)}><Trash /></Button.Icon></ListRow.Actions>
-      </ListRow>; })}
-    </div> : null}
-    {mask && open ? <ShapeControls key={`${mask.id}/${at}`} shape={open.shape} subject={`${mask.id}/${at}`} onDraft={(shape) => { store.set({ showMask: true }); draft(setShape(at, shape)); }} onCommit={(shape) => edit(setShape(at, shape))} onCancel={cancel} /> : null}
-    <div className="grid grid-cols-2 gap-1">
-      <Checkbox label="Invert" disabled={!mask} checked={mask?.invert ?? false} onCheckedChange={(invert) => { store.set({ showMask: true }); edit((one) => ({ ...one, invert })); }} />
-      <Checkbox label="Show (O)" disabled={!mask} checked={Boolean(mask) && show} onCheckedChange={(showMask) => store.set({ showMask })} />
-    </div>
+/** One line of the list: a mask, or a part of one. `on` is whether it has an effect, `toggled` what its own switch says. */
+function Row({ icon: Shape, name, on, toggled = on, selected, inset = false, field, more, onClick, onRename, onToggle, onRemove }: {
+  icon: Icon; name: string; on: boolean; toggled?: boolean; selected: boolean; inset?: boolean; field?: ReactNode; more?: ReactNode; onClick: () => void; onRename?: () => void; onToggle: () => void; onRemove: () => void;
+}) {
+  return <ListRow density="compact" actions="always" selected={selected} onClick={onClick} surfaceProps={{ onDoubleClick: onRename }} className={cn(inset && 'pl-5')}>
+    <ListRow.Leading><Shape className={cn('size-icon-sm', !on && 'opacity-50')} /></ListRow.Leading>
+    <ListRow.Content><Label.sm className={cn('truncate', !on && 'text-tertiary')}>{field ?? name}</Label.sm></ListRow.Content>
+    <ListRow.Actions>
+      <Button.Icon size="sm" variant="ghost" label={`Remove ${name}`} title="Remove" className={cn(!selected && 'opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100')} onClick={onRemove}><Trash /></Button.Icon>
+      {more}
+      <Button.Icon size="sm" variant="ghost" label={`${toggled ? 'Turn off' : 'Turn on'} ${name}`} title={toggled ? 'Turn off' : 'Turn on'} onClick={onToggle}>{toggled ? <Eye /> : <EyeSlash />}</Button.Icon>
+    </ListRow.Actions>
+  </ListRow>;
+}
+
+/** The shape that is open, then what happens inside the mask. */
+function OpenMask({ mask }: { mask: Mask }) {
+  const store = useStore(), { edit, draft, cancel } = useMask(), at = useFlux((state) => partOf(state, mask)), subject = `${mask.id}/${at}`;
+  const setShape = (shape: MaskShape): Update => (one) => ({ ...one, parts: one.parts.map((part, i) => (i === at ? { ...part, shape } : part)) });
+  const put = (key: MaskAdjustmentKey, value: number): Update => (one) => ({ ...one, adjustments: { ...one.adjustments, [key]: value } });
+  const reset = () => edit((one) => ({ ...one, invert: false, adjustments: neutralMaskAdjustments() }));
+  return <Section id="mask-open" title={mask.name} own={{ changed: mask.invert || Object.values(mask.adjustments).some(Boolean), reset }}>
+    <ShapeControls key={subject} shape={mask.parts[at]!.shape} subject={subject} onDraft={(shape) => { store.set({ showMask: true }); draft(setShape(shape)); }} onCommit={(shape) => edit(setShape(shape))} onCancel={cancel} />
+    <Checkbox label="Invert" checked={mask.invert} onCheckedChange={(invert) => { store.set({ showMask: true }); edit((one) => ({ ...one, invert })); }} />
+    {maskControls.map(([key, label, min, max, step]) => <ControlSlider key={key} label={label} min={min} max={max} step={step} subject={mask.id} value={mask.adjustments[key]}
+      // The red layer would hide what the slider does.
+      onDraft={(value) => { store.set({ showMask: false }); draft(put(key, value)); }} onCommit={(value) => { store.set({ showMask: false }); edit(put(key, value)); }} onCancel={cancel} />)}
   </Section>;
 }
 
@@ -124,22 +127,9 @@ function ShapeControls({ shape, subject, onDraft, onCommit, onCancel }: { shape:
   const range = [Math.round(shape.min * 100), Math.round(shape.max * 100)] as const;
   const put = ([min, max]: readonly [number, number]): MaskShape => ({ ...shape, min: min / 100, max: max / 100 });
   return <>
-    <RangeSlider size="sm" label="Brightness" value={range} min={0} max={100} startLabel="Darkest" endLabel="Brightest" onValueChange={(value) => onDraft(put(value))} onCommit={(value) => onCommit(put(value))} onCancel={onCancel}>
+    <RangeSlider label="Brightness" value={range} min={0} max={100} startLabel="Darkest" endLabel="Brightest" onValueChange={(value) => onDraft(put(value))} onCommit={(value) => onCommit(put(value))} onCancel={onCancel}>
       <RangeSlider.Value>{range[0]}–{range[1]}</RangeSlider.Value>
     </RangeSlider>
     {feather}
   </>;
-}
-
-/** What happens inside the open mask. */
-function Effect() {
-  const store = useStore(), { mask, edit, draft, cancel } = useMask();
-  const put = (key: MaskAdjustmentKey, value: number): Update => (one) => ({ ...one, adjustments: { ...one.adjustments, [key]: value } });
-  const changed = mask ? Object.values(mask.adjustments).some(Boolean) : false;
-  const reset = () => edit((one) => ({ ...one, adjustments: Object.fromEntries(maskControls.map(([key]) => [key, 0])) as Mask['adjustments'] }));
-  return <Section id="mask-effect" title="Effect" own={{ changed, reset }}>
-    {maskControls.map(([key, label, min, max, step]) => <ControlSlider key={key} label={label} min={min} max={max} step={step} disabled={!mask} subject={mask?.id ?? ''} value={mask?.adjustments[key] ?? 0}
-      // The red layer would hide what the slider does.
-      onDraft={(value) => { store.set({ showMask: false }); draft(put(key, value)); }} onCommit={(value) => { store.set({ showMask: false }); edit(put(key, value)); }} onCancel={cancel} />)}
-  </Section>;
 }

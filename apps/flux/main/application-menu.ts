@@ -20,13 +20,13 @@ export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: App
   // something else. The menu only shows them.
   const shown = (label: string, command: AppCommand, accelerator: string): Item => ({ ...item(label, command, accelerator), registerAccelerator: false });
   const about: Item = { label: `About ${APP_IDENTITY.name}`, click: () => app.showAboutPanel() };
-  const assistant = item('Assistant…', 'assistant', 'CmdOrCtrl+,');
+  const assistant = item('Assistant…', 'assistant'), settings = item('Settings…', 'settings', 'CmdOrCtrl+,');
 
   return [
     ...(mac
       ? [{
           label: APP_IDENTITY.name,
-          submenu: [about, LINE, assistant, LINE, { role: 'services' }, LINE, { role: 'hide', label: `Hide ${APP_IDENTITY.name}` }, { role: 'hideOthers' }, { role: 'unhide' }, LINE, { role: 'quit', label: `Quit ${APP_IDENTITY.name}` }],
+          submenu: [about, LINE, settings, assistant, LINE, { role: 'services' }, LINE, { role: 'hide', label: `Hide ${APP_IDENTITY.name}` }, { role: 'hideOthers' }, { role: 'unhide' }, LINE, { role: 'quit', label: `Quit ${APP_IDENTITY.name}` }],
         } satisfies Item]
       : []),
     {
@@ -38,7 +38,7 @@ export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: App
         item('Export…', 'export', 'CmdOrCtrl+E'),
         LINE,
         item('Recently Removed…', 'recently-removed'),
-        ...(mac ? [LINE, { role: 'close' } satisfies Item] : [LINE, assistant, LINE, { role: 'quit' } satisfies Item]),
+        ...(mac ? [LINE, { role: 'close' } satisfies Item] : [LINE, settings, assistant, LINE, { role: 'quit' } satisfies Item]),
       ],
     },
     {
@@ -73,7 +73,7 @@ export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: App
           ],
         },
         LINE,
-        shown('Adjust', 'tool-adjust', 'E'),
+        item('Adjust', 'tool-adjust'),
         shown('Crop', 'tool-crop', 'C'),
         shown('Retouch', 'tool-retouch', 'Q'),
         shown('Masks', 'tool-masks', 'M'),
@@ -84,7 +84,10 @@ export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: App
     {
       label: 'View',
       submenu: [
-        shown('Grid', 'toggle-grid', 'G'),
+        item('Library', 'view-library'),
+        shown('Edit', 'view-edit', 'E'),
+        LINE,
+        shown('Grid or One Photo', 'toggle-grid', 'G'),
         shown('Next Photo', 'next', 'Right'),
         shown('Previous Photo', 'previous', 'Left'),
         LINE,
