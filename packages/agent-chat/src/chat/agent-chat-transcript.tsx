@@ -1,5 +1,5 @@
 import { ChatCircleDots } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AgentMessage, AgentMessagePart } from '@lumacast/agent-model';
 import { Button, cn } from '@lumacast/ui';
 import { useAgentApp, useThisComputer } from '../app';
@@ -28,8 +28,9 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
   const modelGone = state.modelValidation === 'not-found' && !saysModelIsGone && state.activeRunMessageId === null;
 
   // What the person just asked or is being asked is never left out of sight.
+  // Before paint, so it cannot undo a scroll the person makes right after.
   const asked = messages.map((message) => message.role).lastIndexOf('user');
-  useEffect(() => { userScrolledRef.current = false; }, [asked, state.queued, prompt?.requestId]);
+  useLayoutEffect(() => { userScrolledRef.current = false; }, [asked, state.queued, prompt?.requestId]);
 
   // Follow new content unless the user scrolled away — same convention as
   // log-viewer-section.tsx.
