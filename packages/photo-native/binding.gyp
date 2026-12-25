@@ -8,6 +8,8 @@
     "configurations": {
       "Release": {
         "conditions": [["OS=='win'", {
+          # Makes the standard library end the process where it should throw.
+          "defines!": ["_HAS_EXCEPTIONS=0"],
           "msvs_settings": {
             "VCCLCompilerTool": {
               "AdditionalOptions!": ["-std:c++20"],
