@@ -33,6 +33,32 @@ it("names an export after the photo, whoever asks for it", async () => {
   expect((await readdir(library.file("out"))).sort()).toEqual(["1-1.jpg", "1.jpg"]);
 });
 
+it("decides all names before it starts, so a photo that fails leaves its number unused", async () => {
+  const library = await Library.create({ encode: (request) => (request.path.endsWith("2.jpg") ? Promise.reject(new Error("cannot be read")) : fakeEngine().encode(request)) });
+  for (const n of [1, 2, 3]) await library.shot(`in/${n}.jpg`, { taken: at(n) });
+  await library.run("import_photos", { paths: [library.file("in")] });
+  // As the person has them on screen, whatever the library's order.
+  const ids = library.state.photos.map((photo) => photo.id).reverse(), directory = library.file("out");
+  await mkdir(directory);
+  await writeFile(library.file("out/Gala-001.jpg"), "mine");
+  await library.run("export_photos", { ids, directory, naming: { base: "custom", custom: "Gala", suffix: "number" } });
+  // Waits behind the first, and sees what that wrote.
+  await library.run("export_photos", { ids: [ids[0]!], directory, naming: { base: "custom", custom: "Gala", suffix: "number", start: 3 } });
+  await library.commands.exports.idle();
+  expect((await readdir(directory)).sort()).toEqual(["Gala-001-1.jpg", "Gala-001.jpg", "Gala-003-1.jpg", "Gala-003.jpg"]);
+  expect(await readFile(library.file("out/Gala-001-1.jpg"), "utf8")).toBe("3.jpg jpeg");
+  expect(await readFile(library.file("out/Gala-001.jpg"), "utf8")).toBe("mine");
+});
+
+it("still takes the suffix of earlier versions", async () => {
+  const library = await Library.create();
+  await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
+  await mkdir(library.file("out"));
+  await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out"), suffix: "-web" });
+  await library.commands.exports.idle();
+  expect(await readdir(library.file("out"))).toEqual(["1-web.jpg"]);
+});
+
 it("measures photos only when no export is at work", async () => {
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));

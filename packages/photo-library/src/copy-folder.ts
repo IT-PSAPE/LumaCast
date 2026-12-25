@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { usableFolder } from "./copies.js";
 
 /** Where photos of memory cards are copied to. A person's choice is remembered in a small file. */
 export class CopyFolder {
@@ -17,9 +17,9 @@ export class CopyFolder {
   get(): string {
     return this.folder;
   }
+  /** Makes it if need be. COPY_FOLDER when it cannot be used; then the one before stays. */
   async set(directory: string): Promise<string> {
-    const folder = await realpath(directory);
-    if (!(await stat(folder)).isDirectory()) throw new Error("INVALID_DIRECTORY: Choose a folder");
+    const folder = await usableFolder(directory);
     if (this.file) {
       mkdirSync(path.dirname(this.file), { recursive: true });
       writeFileSync(`${this.file}.tmp`, JSON.stringify({ folder }));

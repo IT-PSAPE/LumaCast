@@ -193,8 +193,9 @@ it("says when the folder for the copies cannot be used, and remembers another", 
   await writeFile(library.file("copies"), "a file");
   await expect(library.run("import_photos", card(library))).rejects.toThrow("COPY_FOLDER");
   expect(library.state).toMatchObject({ photos: [], shoots: [], imports: [{ running: false }] });
-  await mkdir(library.file("elsewhere"));
+  await expect(library.run("set_copy_folder", { directory: library.file("copies") })).rejects.toThrow("COPY_FOLDER");
   await library.run("set_copy_folder", { directory: library.file("elsewhere") });
+  expect(await readdir(library.file("elsewhere"))).toEqual([]);
   await library.run("continue_import", { id: library.state.imports[0]!.id });
   expect(library.named("IMG_1.jpg").folder).toBe(library.file("elsewhere", DAY));
   await library.reopen();

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, chmod, copyFile, mkdir, open, readdir, realpath, stat, unlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileSafe } from "@lumacast/photo-model";
 import { CAMERA_FOLDER } from "./card.js";
 import { there } from "./drives.js";
 import { isImage, isSidecar } from "./import-scan.js";
@@ -10,15 +11,28 @@ import { placeWithoutOverwrite } from "./place-file.js";
 /** Hidden, so that no import takes a half copy for a photo. */
 const TEMP = ".lumaflux-copy-";
 const PROBE = 64 * 1024;
-/** Names Windows keeps for itself. */
-const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 
 export const isFull = (error: unknown) => ["ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException).code ?? "");
 
+/** Makes the folder if need be, and fails when nothing can be written into it. Returns its real path. */
+export async function usableFolder(folder: string): Promise<string> {
+  try {
+    await mkdir(folder, { recursive: true });
+    const real = await realpath(folder), test = path.join(real, TEMP + randomUUID());
+    // Asking for the permission alone says little on Windows.
+    await writeFile(test, "", { flag: "wx" });
+    await unlink(test);
+    return real;
+  } catch (error) {
+    if (isFull(error)) throw error;
+    throw new Error(`COPY_FOLDER: Photos cannot be copied to ${folder}. ${(error as Error).message}`, { cause: error });
+  }
+}
+
 /** A shoot's name as a folder that every system can have, and that is not taken for a camera's. */
 export function folderName(name: string): string {
-  const clean = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").slice(0, 80).replace(/^[. ]+|[. ]+$/g, "");
-  return RESERVED.test(clean) || CAMERA_FOLDER.test(clean) ? `${clean}-` : clean || "Photos";
+  const clean = fileSafe(name.slice(0, 80));
+  return CAMERA_FOLDER.test(clean) ? `${clean}-` : clean || "Photos";
 }
 
 /** Whether two files hold the same picture: same size, same beginning, same end. Times change on the way from a card. */
@@ -52,15 +66,7 @@ export class Copies {
   private constructor(readonly folder: string, private readonly stopped: () => boolean) {}
 
   static async into(folder: string, stopped: () => boolean): Promise<Copies> {
-    let real: string;
-    try {
-      await mkdir(folder, { recursive: true });
-      real = await realpath(folder);
-      await access(real, constants.W_OK);
-    } catch (error) {
-      if (isFull(error)) throw error;
-      throw new Error(`COPY_FOLDER: Photos cannot be copied to ${folder}. ${(error as Error).message}`, { cause: error });
-    }
+    const real = await usableFolder(folder);
     // Of an import that was cut short.
     for (const name of await readdir(real)) if (name.startsWith(TEMP)) await unlink(path.join(real, name)).catch(() => {});
     return new Copies(real, stopped);

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AutoSettings } from "./auto.js";
 import type { AutoLight, PhotoMeasures } from "./analysis.js";
+import type { ExportNaming } from "./export-names.js";
 import { isRawFile } from "./formats.js";
 import { startingRecipe, type Recipe } from "./recipe.js";
 
@@ -67,6 +68,9 @@ export type ExportOptions = {
   maxDimension?: number;
   /** A little sharpness for the finished size, for pictures made smaller. */
   sharpen: boolean;
+  /** The photo's own name, unless said otherwise. */
+  naming?: Partial<ExportNaming>;
+  /** From before there was `naming`. */
   suffix: string;
 };
 /** Auto at work on a batch of photos, or the last one that finished. */

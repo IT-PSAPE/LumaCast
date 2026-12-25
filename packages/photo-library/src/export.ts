@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { realpath, stat, writeFile, unlink } from "node:fs/promises";
+import { readdir, realpath, stat, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { PhotoService } from "./service.js";
 import type { ExportJob, Photo } from "@lumacast/photo-model";
-import { MAX_PHOTO_BATCH_SIZE } from "@lumacast/photo-model";
+import { exportNames, exportNamingSchema, MAX_PHOTO_BATCH_SIZE, readExportNaming } from "@lumacast/photo-model";
 import type { PhotoEngine } from "@lumacast/photo-imaging";
 import { each } from "./each.js";
 import { placeWithoutOverwrite } from "./place-file.js";
@@ -17,11 +17,9 @@ export const exportSchema = z
     maxDimension: z.number().int().min(16).max(20000).optional(),
     /** On when the picture is made smaller, unless said otherwise. */
     sharpen: z.boolean().optional(),
-    suffix: z
-      .string()
-      .max(80)
-      .regex(/^[\w .-]*$/)
-      .default(""),
+    naming: exportNamingSchema.optional(),
+    /** From before there was `naming`. */
+    suffix: z.string().max(80).optional(),
   })
   .strict();
 // Admission bounds include the current job until rendering and cleanup settle.
@@ -104,7 +102,10 @@ export class ExportManager {
     job.status = "running";
     this.service.emit("change", { kind: "jobs" });
     const cancelled = () => (job.status as string) === "cancelled";
-    await each(photos, EXPORT_AT_ONCE, async (photo) => {
+    // Decided for all of them at once, so that one that fails leaves its number unused.
+    const taken = await readdir(directory).catch(() => []);
+    const names = exportNames(photos, opts.naming ?? readExportNaming(opts.suffix), opts.format, taken);
+    await each(photos.entries(), EXPORT_AT_ONCE, async ([i, photo]) => {
       let temp: string | undefined;
       try {
         // The edits are those of the moment Export was pressed; the file may have moved since.
@@ -122,15 +123,12 @@ export class ExportManager {
         if (cancelled()) return;
         temp = path.join(directory, `.lumaflux-${randomUUID()}.tmp`);
         await writeFile(temp, data, { flag: "wx" });
-        const base = path.parse(photo.name).name + opts.suffix;
-        const ext = opts.format === "jpeg" ? "jpg" : opts.format;
+        // Only a file that came since makes another name necessary.
+        const { name, ext } = path.parse(names[i]!);
         let saved = false;
         for (let n = 0; n < 10000; n++) {
           if (cancelled()) return;
-          const dest = path.join(
-            directory,
-            `${base}${n ? `-${n}` : ""}.${ext}`,
-          );
+          const dest = path.join(directory, `${name}${n ? `-${n}` : ""}${ext}`);
           try {
             await placeWithoutOverwrite(temp, dest);
             job.outputs.push(dest);

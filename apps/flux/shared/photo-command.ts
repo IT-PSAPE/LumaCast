@@ -70,7 +70,7 @@ export interface PhotoCommandMap {
   /** Whether any of these are on a memory card, how many photos are there (also those in the library), and where they would be copied to. */
   look_at_import: Contract<{ paths: string[] }, { card: boolean; photos: number; copyFolder: string }>;
   get_copy_folder: Contract<undefined, string>;
-  /** Remembered for every later import of a card, whoever starts it. */
+  /** Remembered for every later import of a card, whoever starts it. Makes the folder if need be; COPY_FOLDER when it cannot be written to, and then the one before stays. */
   set_copy_folder: Contract<{ directory: string }, string>;
   import_progress: Contract<undefined, { done: number; total: number } | null>;
   /** Keeps what has arrived. */
@@ -116,6 +116,7 @@ export interface PhotoCommandMap {
   start_auto: Contract<{ ids: string[]; settings: AutoSettings; redo?: boolean }, AutoJob>;
   cancel_auto: Contract<undefined, void>;
 
+  /** Numbered in the order of `ids`. */
   export_photos: Contract<Pick<ExportOptions, 'ids' | 'directory'> & Partial<Omit<ExportOptions, 'ids' | 'directory'>>, ExportJob>;
   cancel_export_job: Contract<PhotoId, ExportJob>;
 }
