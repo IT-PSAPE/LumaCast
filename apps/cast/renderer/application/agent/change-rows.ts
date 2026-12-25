@@ -2,7 +2,8 @@
 import type { Id } from '@lumacast/kernel';
 import { getPlaylistEntryItemRef, slideElementsText } from '@lumacast/composition';
 import type { PlaylistRow, SlideElement } from '@lumacast/composition';
-import type { AgentChangeRow, AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
+import type { AgentChangeRow } from '@lumacast/agent-model';
+import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
 import { findObject, slideOwnerId } from '@lumacast/protocol';
 
 // The rows also travel back to the model, so they stay small.

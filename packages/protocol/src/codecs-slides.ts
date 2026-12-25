@@ -1,9 +1,22 @@
 // Slide element, background and overlay-animation codecs.
 
 import type { SlideBackground, SlideElement, SlideElementPayload, SlideElementType, OverlayAnimation, ThemeOwnerType } from '@lumacast/composition';
-import { child, describe, fail, isRecord, promoteValidated } from './codec-core';
-import type { CodecContext } from './codec-core';
-import { checkOptionalFields, decodeMediaCrop, decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString } from './codecs-primitives';
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, checkOptionalFields, decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString, type CodecContext } from '@lumacast/kernel';
+
+function decodeMediaCrop(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'must be an object');
+  rejectUnknownKeys(value, context, ['x', 'y', 'width', 'height']);
+  const x = expectFiniteNumber(value.x, context, 'x');
+  const y = expectFiniteNumber(value.y, context, 'y');
+  const width = expectFiniteNumber(value.width, context, 'width');
+  const height = expectFiniteNumber(value.height, context, 'height');
+  if (x < 0 || x > 1) fail(child(context, 'x'), 'must be within [0, 1]');
+  if (y < 0 || y > 1) fail(child(context, 'y'), 'must be within [0, 1]');
+  if (width <= 0) fail(child(context, 'width'), 'must be greater than 0');
+  if (height <= 0) fail(child(context, 'height'), 'must be greater than 0');
+  if (x + width > 1) fail(context, 'x + width must be <= 1');
+  if (y + height > 1) fail(context, 'y + height must be <= 1');
+}
 
 
 // ---------------------------------------------------------------------------

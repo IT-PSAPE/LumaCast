@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AgentAttachmentStore } from '../../../apps/cast/main/agent/attachment-store';
+import { AgentAttachmentStore } from '../../../packages/agent-host/src/attachment-store';
 import { createPathGrantRegistry } from '../../../apps/cast/main/path-grants';
 
 let directory: string;
@@ -17,7 +17,7 @@ function file(name: string, content: string | Buffer = 'Text'): string {
 
 describe('attached files', () => {
   it('reads what it can and says what is wrong with the rest', async () => {
-    const store = new AgentAttachmentStore();
+    const store = new AgentAttachmentStore('LumaCast');
     const result = await store.attach([
       file('song.txt', 'Amazing grace'), file('photo.png'), file('empty.md', ' \n '), file('broken.pdf', 'not a pdf'), path.join(directory, 'gone.txt'),
     ]);
@@ -35,7 +35,7 @@ describe('attached files', () => {
   });
 
   it('holds a limited number, dropping the oldest', async () => {
-    const store = new AgentAttachmentStore();
+    const store = new AgentAttachmentStore('LumaCast');
     const paths = Array.from({ length: 11 }, (_, index) => file(`${index}.txt`));
     const first = await store.attach(paths);
     expect(first.attachments).toHaveLength(10);

@@ -26,6 +26,7 @@ vi.mock('@lumacast/ui', async () => {
   const cn = (await import('../../../packages/ui/src/cn')).cn;
   const cv = (await import('../../../packages/ui/src/cv')).cv;
   const { InlineRenameInput } = await import('../../../packages/ui/src/inline-rename-input');
+  const { RenameField } = await import('../../../packages/ui/src/rename-field');
   const Pass = ({ children }: { children: ReactNode }) => <>{children}</>;
   const ContextMenu = {
     Root: Pass, Portal: Pass, Menu: Pass, Separator: () => <hr />,
@@ -35,7 +36,7 @@ vi.mock('@lumacast/ui', async () => {
       <button type="button" disabled={disabled} onClick={onSelect}>{children}</button>,
   };
   return {
-    cn, cv, ContextMenu, InlineRenameInput, List: () => <svg />, ArrowRight: () => <svg />, ClockCounterClockwise: () => <svg />,
+    cn, cv, ContextMenu, InlineRenameInput, RenameField, List: () => <svg />, ArrowRight: () => <svg />, ClockCounterClockwise: () => <svg />,
     useConfirm: () => fixture.confirm,
     useContextMenuTrigger: ({ onDelete }: { onDelete: () => void }) => ({
       ref: () => undefined,

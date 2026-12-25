@@ -64,12 +64,13 @@ const NDI_HOST_COMMAND_EXPORTS = new Set(['NdiHostCommand', 'NdiHostEvent']);
 // selection hooks and domain-agnostic selection primitives.
 // konva/react-konva stays exclusive to @lumacast/canvas, and Electron stays
 // banned for every package regardless of membership here.
-const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'selection', 'stream-studio', 'ui']);
+const REACT_ALLOWED_PACKAGES = new Set(['agent-chat', 'canvas', 'selection', 'stream-studio', 'ui']);
 const KONVA_ALLOWED_PACKAGES = new Set(['canvas']);
 // @lumacast/desktop is the main-process window helper package and
-// @lumacast/stream-host holds Stream's main-process services; these are the
-// packages that may import Electron.
-const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop', 'stream-host']);
+// @lumacast/stream-host holds Stream's main-process services, and
+// @lumacast/agent-host the assistant's; these are the packages that may import
+// Electron.
+const ELECTRON_ALLOWED_PACKAGES = new Set(['agent-host', 'desktop', 'stream-host']);
 
 // The Flux photo packages split into a renderer-safe domain model and two
 // Node-side packages. `photo-imaging` decodes, resizes and encodes image bytes
@@ -89,6 +90,8 @@ const PHOTO_RENDERER_BANNED_PACKAGES = new Set([
 // load in a Chromium process. Packages with Electron, Node, native, or
 // persistence capabilities stay on the main side and are reached over IPC.
 const RENDERER_ALLOWED_PACKAGES = new Set([
+  'agent-chat',
+  'agent-model',
   'automation',
   'canvas',
   'commands',
@@ -123,7 +126,7 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   commands: ['kernel'],
   automation: ['kernel', 'composition'],
   playback: ['kernel', 'composition', 'protocol'],
-  protocol: ['kernel', 'composition', 'automation', 'commands'],
+  protocol: ['kernel', 'agent-model', 'composition', 'automation', 'commands'],
   // Persistence never depends on renderer packages (enforced separately by
   // the persistence-purity rule below, which is not expressible as a
   // package-name allow list).
@@ -171,6 +174,12 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   'stream-model': [],
   'stream-studio': ['stream-model', 'ui', 'selection', 'playback'],
   'stream-host': ['stream-model', 'desktop', 'ndi-native'],
+  // The assistant, split the same way: the contract, the main-process host and
+  // the React side. None of them knows an app's own tools; the app hands those
+  // in.
+  'agent-model': ['kernel'],
+  'agent-host': ['agent-model', 'desktop', 'kernel'],
+  'agent-chat': ['agent-model', 'kernel', 'ui'],
 };
 
 // Packages whose `src/features/<name>` folders follow the renderer feature

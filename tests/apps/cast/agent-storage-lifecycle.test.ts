@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { blockedPermissions, createDefaultAgentConfig, type AgentModelInfo } from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentModelInfo } from '@lumacast/agent-model';
+import { agentRules } from '@lumacast/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AgentConfigStore } from '../../../apps/cast/main/agent/agent-config-store';
-import { AgentCredentialStore, type AgentSafeStorage } from '../../../apps/cast/main/agent/credential-store';
-import { ModelCatalogCache } from '../../../apps/cast/main/agent/model-catalog-cache';
-import { AgentThreadStore } from '../../../apps/cast/main/agent/thread-store';
-import { redactString, unregisterSecretForRedaction } from '../../../apps/cast/main/redaction';
+import { AgentConfigStore } from '../../../packages/agent-host/src/agent-config-store';
+import { AgentCredentialStore, type AgentSafeStorage } from '../../../packages/agent-host/src/credential-store';
+import { ModelCatalogCache } from '../../../packages/agent-host/src/model-catalog-cache';
+import { AgentThreadStore } from '../../../packages/agent-host/src/thread-store';
+import { redactString, unregisterSecretForRedaction } from '../../../packages/desktop/src/redaction';
 
 let directory: string;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cast-agent-storage-')); });
@@ -20,7 +21,7 @@ const model: AgentModelInfo = {
 
 describe('agent configuration persistence', () => {
   it('remembers provider URLs independently and merges MCP settings', () => {
-    const store = new AgentConfigStore(directory);
+    const store = new AgentConfigStore(directory, agentRules);
     store.save(createDefaultAgentConfig());
     store.update({ provider: 'openai-compatible', baseUrl: 'https://example.test/v1' });
     store.update({ provider: 'opencode', baseUrl: 'https://other.test/v1' });
@@ -29,12 +30,12 @@ describe('agent configuration persistence', () => {
     expect(switched.providerBaseUrls).toMatchObject({
       'openai-compatible': 'https://example.test/v1', opencode: 'https://other.test/v1',
     });
-    expect(new AgentConfigStore(directory).load()).toEqual(switched);
+    expect(new AgentConfigStore(directory, agentRules).load()).toEqual(switched);
     expect(fs.existsSync(path.join(directory, 'agent-config.json.tmp'))).toBe(false);
   });
 
   it('migrates a legacy provider URL before switching providers', () => {
-    const store = new AgentConfigStore(directory);
+    const store = new AgentConfigStore(directory, agentRules);
     const legacy = { ...createDefaultAgentConfig(), provider: 'opencode', baseUrl: 'https://legacy.test/v1' };
     const { providerBaseUrls: _urls, ...legacyFile } = legacy;
     fs.writeFileSync(path.join(directory, 'agent-config.json'), JSON.stringify(legacyFile));
@@ -47,20 +48,20 @@ describe('agent configuration persistence', () => {
   });
 
   it('fails closed on an unreadable file and tolerates a failed corruption backup', () => {
-    const store = new AgentConfigStore(directory);
+    const store = new AgentConfigStore(directory, agentRules);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw Object.assign(new Error('Access denied'), { code: 'EACCES' }); });
-    expect(store.load().permissions).toEqual(blockedPermissions());
+    expect(store.load().permissions).toEqual(agentRules.blocked());
     read.mockRestore();
     fs.writeFileSync(path.join(directory, 'agent-config.json'), '{broken');
     const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('Disk full'); });
-    expect(store.load().permissions).toEqual(blockedPermissions());
+    expect(store.load().permissions).toEqual(agentRules.blocked());
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Failed to back up'), expect.any(Error));
     write.mockRestore();
   });
 
   it('keeps the previous configuration when an atomic rename fails', () => {
-    const store = new AgentConfigStore(directory);
+    const store = new AgentConfigStore(directory, agentRules);
     const initial = createDefaultAgentConfig();
     store.save(initial);
     const rename = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('Rename failed'); });
@@ -70,13 +71,13 @@ describe('agent configuration persistence', () => {
   });
 
   it('fails closed and preserves invalid JSON and invalid permission data', () => {
-    const store = new AgentConfigStore(directory);
+    const store = new AgentConfigStore(directory, agentRules);
     const file = path.join(directory, 'agent-config.json');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(store.load().permissions).toEqual(createDefaultAgentConfig().permissions);
     for (const invalid of ['{broken', JSON.stringify({ ...createDefaultAgentConfig(), permissions: { chat: { 'slide.take': 'sometimes' }, apps: {} } })]) {
       fs.writeFileSync(file, invalid);
-      expect(store.load().permissions).toEqual(blockedPermissions());
+      expect(store.load().permissions).toEqual(agentRules.blocked());
       expect(fs.readFileSync(file + '.bak', 'utf8')).toBe(invalid);
     }
   });

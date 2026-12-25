@@ -1,10 +1,9 @@
-import {
-  CodecError, createDefaultAgentConfig, decodeAgentConfig, DEFAULT_MCP_PORT, permissionFor,
-} from '@lumacast/protocol';
+import { createDefaultAgentConfig, DEFAULT_MCP_PORT } from '@lumacast/agent-model';
+import { agentRules, CodecError } from '@lumacast/protocol';
 import { describe, expect, it } from 'vitest';
 
 const context = { boundary: 'agent-config', operation: 'load', path: '' };
-const decode = (value: unknown) => decodeAgentConfig(value, context);
+const decode = (value: unknown) => agentRules.decodeConfig(value, context);
 
 const matrix = (decision: string, overrides: Record<string, string> = {}) => ({
   read: decision, write: decision, destructive: decision, broadcast: decision, filesystem: decision, ...overrides,
@@ -47,20 +46,20 @@ describe('version 1 config', () => {
       version: 2, provider: 'anthropic', model: 'claude', instructions: 'We use the NIV.',
       permissions: { chat: {}, apps: {} }, filesystem: { allowedRoots: ['/shows'] },
     });
-    expect(permissionFor(config.permissions, 'chat', 'slide.take')).toBe('ask');
+    expect(agentRules.permissionFor(config.permissions, 'chat', 'slide.take')).toBe('ask');
   });
 
   it('carries changed permissions over action by action', () => {
     const config = decode(versionOne(matrix('ask', { read: 'auto', destructive: 'deny' })));
-    expect(permissionFor(config.permissions, 'chat', 'element.update')).toBe('ask');
-    expect(permissionFor(config.permissions, 'chat', 'playlist.delete')).toBe('deny');
-    expect(permissionFor(config.permissions, 'chat', 'playlist.list')).toBe('auto');
+    expect(agentRules.permissionFor(config.permissions, 'chat', 'element.update')).toBe('ask');
+    expect(agentRules.permissionFor(config.permissions, 'chat', 'playlist.delete')).toBe('deny');
+    expect(agentRules.permissionFor(config.permissions, 'chat', 'playlist.list')).toBe('auto');
   });
 
   it('keeps asking before going live when the old live-output prompt was on', () => {
     const live = matrix('auto', { filesystem: 'deny' });
-    expect(permissionFor(decode(versionOne(live)).permissions, 'chat', 'slide.take')).toBe('ask');
-    expect(permissionFor(decode(versionOne(live, false)).permissions, 'chat', 'slide.take')).toBe('auto');
+    expect(agentRules.permissionFor(decode(versionOne(live)).permissions, 'chat', 'slide.take')).toBe('ask');
+    expect(agentRules.permissionFor(decode(versionOne(live, false)).permissions, 'chat', 'slide.take')).toBe('auto');
   });
 
   it('keeps the server setting but not the old per-app tokens', () => {

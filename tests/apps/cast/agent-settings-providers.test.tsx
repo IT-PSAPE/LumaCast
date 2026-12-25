@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultAgentConfig, type AgentConfig, type AgentCredentialStatus, type AgentModelInfo, type AgentProviderId, type AgentSettingsUpdate } from '@lumacast/protocol';
-import { AgentSettingsPanel } from '@renderer/screens/settings/agent-settings-panel';
+import { createDefaultAgentConfig, type AgentConfig, type AgentCredentialStatus, type AgentModelInfo, type AgentProviderId, type AgentSettingsUpdate } from '@lumacast/agent-model';
+import { AgentAppProvider, AssistantSettings } from '@lumacast/agent-chat';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -13,7 +14,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: mocks.api }));
 vi.mock('@lumacast/ui', async (importOriginal) => ({ ...await importOriginal<typeof import('@lumacast/ui')>(), useConfirm: () => vi.fn() }));
-vi.mock('@renderer/features/agent', () => ({ ModelVendorLogo: () => null, ProviderLogo: () => null }));
+vi.mock('../../../packages/agent-chat/src/model-vendor-logo', () => ({ ModelVendorLogo: () => null }));
+vi.mock('../../../packages/agent-chat/src/provider-logo', () => ({ ProviderLogo: () => null }));
 
 let config: AgentConfig;
 const status = (provider: AgentProviderId, patch: Partial<AgentCredentialStatus> = {}): AgentCredentialStatus => ({
@@ -39,7 +41,7 @@ afterEach(cleanup);
 const flush = async () => { await act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); }); };
 async function mount(...statuses: AgentCredentialStatus[]) {
   mocks.api.agentGetCredentialStatus.mockResolvedValue(statuses);
-  render(<AgentSettingsPanel />);
+  render(<AgentAppProvider app={castAgentApp}><AssistantSettings /></AgentAppProvider>);
   await flush();
 }
 const chat = () => within(screen.getByRole('region', { name: 'Chat' }));

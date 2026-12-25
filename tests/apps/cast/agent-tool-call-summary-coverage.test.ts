@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { isToolCallSettled, sentenceText, VERB_FORMS, type ToolCallPart } from '@lumacast/agent-chat';
 import { ACTION_METADATA } from '@lumacast/commands';
-import type { AgentCredentialStatus, AgentToolCallStatus, AppSnapshot } from '@lumacast/protocol';
+import type { AgentCredentialStatus, AgentToolCallStatus } from '@lumacast/agent-model';
+import type { AppSnapshot } from '@lumacast/protocol';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
 import {
-  approvalQuestion, isChange, isToolCallSettled, sentenceText, summarizeToolCall, VERB_FORMS, type ToolCallPart,
-} from '@renderer/features/agent/chat/tool-call-summary';
+  approvalQuestion, summarizeToolCall,
+} from '@renderer/features/agent/tool-call-summary';
 import {
   formatCount, formatDuration, formatThreadTime, groupThreadsByDay, isConfigured, threadDay,
-} from '@renderer/features/agent/chat/agent-chat-format';
+} from '../../../packages/agent-chat/src/chat/agent-chat-format';
 
 const slide = (id: string, order: number, owner: object) => ({ id, order, presentationId: null, lyricId: null, ...owner });
 const snapshot = {
@@ -113,9 +116,9 @@ describe('step results', () => {
   it('tells steps that are over and steps that changed something apart', () => {
     expect(isToolCallSettled('awaiting_permission')).toBe(false);
     expect(isToolCallSettled('cancelled')).toBe(true);
-    expect(isChange(call('playlist.list'))).toBe(false);
-    expect(isChange(call('playlist.delete'))).toBe(true);
-    expect(isChange(call('future.action'))).toBe(true);
+    expect(castAgentApp.riskOf('playlist.list')).toBe('read');
+    expect(castAgentApp.riskOf('playlist.delete')).toBe('destructive');
+    expect(castAgentApp.riskOf('future.action')).toBeNull();
   });
 });
 

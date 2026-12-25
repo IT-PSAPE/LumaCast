@@ -31,7 +31,7 @@ afterEach(() => {
 describe('session logger', () => {
   it('redacts console output and log lines, initializes once, and survives write failures', async () => {
     const logger = await import('../../../apps/cast/main/logger');
-    const { registerSecretForRedaction, unregisterSecretForRedaction } = await import('../../../apps/cast/main/redaction');
+    const { registerSecretForRedaction, unregisterSecretForRedaction } = await import('../../../packages/desktop/src/redaction');
     const originalLog = console.log;
     expect(logger.getLogFilePath()).toBeNull();
     expect(logger.listLogSessions()).toEqual([]);

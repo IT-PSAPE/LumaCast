@@ -19,6 +19,7 @@ cannot import one another.
 | --- | --- |
 | `kernel`, `desktop` | Shared primitives and secure Electron main-process helpers |
 | `composition`, `canvas` | Visual document and scene model, Konva rendering and editing |
+| `agent-model`, `agent-host`, `agent-chat` | The assistant of Cast and Flux: contracts and permission rules (renderer-safe), models, keys and threads in the main process, and the button, chat and settings in the window |
 | `commands`, `automation`, `playback` | Command registry, automation runtime and playback decisions |
 | `protocol`, `persistence-sqlite` | Cast IPC and validation contracts, SQLite storage and migrations |
 | `engine`, `ndi-native` | NDI service and native bridge |
@@ -51,6 +52,18 @@ files takes exclusive access during the reference scan and deletion.
 Recording tracks carry a profile and process identity until the writer
 releases them. See
 [recording recovery](../packages/stream-host/README.md#recording-recovery).
+
+## Assistant
+
+Cast and Flux have the same assistant. Each app supplies two things. Its tools
+are `AgentTools` and `AgentRules` in the main process: what they are called,
+which permission they need and how they run. `AgentApp` in the window adds the
+words for them. Its bridge is `AgentBridge`: the calls and events between the
+window and `createAgentHost`. Slides, projects and the action registry stay in
+Cast, photos and the catalog in Flux.
+
+A tool can answer with pictures. They are kept as files beside the thread and
+go to the model in its provider's own format.
 
 ## Sessions
 

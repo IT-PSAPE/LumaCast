@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { blockedPermissions, createDefaultAgentConfig, toolNameForAction, type AgentThreadEvent, type AgentActionResponse } from '@lumacast/protocol';
+import type { ActionId } from '@lumacast/commands';
+import { createDefaultAgentConfig, type AgentThreadEvent } from '@lumacast/agent-model';
+import { agentRules, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentRuntime, historyToProviderMessages, MAX_ITERATIONS, serialiseToolResult, type AgentRuntimeDeps,
-} from '../../../apps/cast/main/agent/agent-runtime';
-import { AgentAttachmentStore } from '../../../apps/cast/main/agent/attachment-store';
-import type { ProviderApp, ProviderAppChatRequest } from '../../../apps/cast/main/agent/provider-apps';
-import type { ProviderConnection } from '../../../apps/cast/main/agent/provider-connections';
-import type { McpChatToolHandler } from '../../../apps/cast/main/mcp/mcp-service-proxy';
-import { AgentThreadStore } from '../../../apps/cast/main/agent/thread-store';
-import type { ProviderChatRequest, ProviderStreamEvent } from '../../../apps/cast/main/agent/providers/types';
+} from '../../../packages/agent-host/src/agent-runtime';
+import { AgentAttachmentStore } from '../../../packages/agent-host/src/attachment-store';
+import type { ProviderApp, ProviderAppChatRequest } from '../../../packages/agent-host/src/provider-apps';
+import type { ProviderConnection } from '../../../packages/agent-host/src/provider-connections';
+import type { McpChatToolHandler } from '../../../packages/agent-host/src/tools';
+import { CAST_ASSISTANT, createCastTools } from '../../../apps/cast/main/agent/cast-tools';
+import { AgentThreadStore } from '../../../packages/agent-host/src/thread-store';
+import type { ProviderChatRequest, ProviderStreamEvent } from '../../../packages/agent-host/src/providers/types';
 
 let directory: string;
 beforeEach(() => {
@@ -39,7 +42,7 @@ function setup() {
   const chat = vi.fn((input: ProviderChatRequest) => stream(input));
   const resolve = vi.fn(async (): Promise<ProviderConnection | null> => ({ kind: 'key', apiKey: 'fake-credential' }));
   const report = vi.fn();
-  const attachments = new AgentAttachmentStore();
+  const attachments = new AgentAttachmentStore('LumaCast');
   let callTool: McpChatToolHandler = async () => ({ ok: false, error: 'No session' });
   const closeSession = vi.fn();
   const openChatSession = vi.fn(async (handler: McpChatToolHandler) => {
@@ -47,9 +50,10 @@ function setup() {
     return { endpoint: 'http://127.0.0.1:1/mcp', token: 'session-token', close: closeSession };
   });
   const deps: AgentRuntimeDeps = {
-    configStore: { load: () => config, setPermissions: () => config }, connections: { resolve, report }, threadStore: threads,
+    configStore: { load: () => config, setPermissions: () => config }, connections: { resolve, report, takesPictures: async () => null }, threadStore: threads,
     attachments, openChatSession,
-    broker: { request, beginBatch, endBatch },
+    app: CAST_ASSISTANT,
+    tools: createCastTools({ request, beginBatch, endBatch }, { load: () => config }),
     createAdapter: () => ({ id: 'openai', listModels: async () => [], validateModel: async () => 'unknown', chat }),
     emit: (event) => { events.push(event); },
   };
@@ -88,7 +92,7 @@ describe('agent conversation lifecycle', () => {
   it('rejects unconfigured sends before writing messages or emitting run events', async () => {
     const f = setup();
     const send = () => f.runtime.sendMessage({ threadId: f.thread.id, text: 'Keep this draft' });
-    f.config.permissions = blockedPermissions();
+    f.config.permissions = agentRules.blocked();
     await expect(send()).rejects.toThrow('assistant is turned off');
     f.config.permissions = { chat: {}, apps: {} };
     f.config.model = null;
@@ -123,7 +127,7 @@ describe('agent conversation lifecycle', () => {
       role: 'tool_results', results: [{ toolCallId: 'call', content: '{"title":"Project"}', isError: false }],
     });
     expect(thread.messages[1]?.parts[0]).toMatchObject({ type: 'tool_call', status: 'succeeded', result: { title: 'Project' } });
-    expect(historyToProviderMessages(thread.messages)).toHaveLength(3);
+    expect(historyToProviderMessages(thread.messages, (id) => toolNameForAction(id as ActionId))).toHaveLength(3);
   });
 
   it('returns tool errors to the model and allows it to recover', async () => {
@@ -295,7 +299,7 @@ describe('agent conversation lifecycle', () => {
     const message = f.threads.appendMessage(f.thread.id, {
       role: 'assistant', parts: [{ type: 'error', code: 'provider', message: 'Unavailable' }], usage: null,
     });
-    expect(historyToProviderMessages([message])).toEqual([]);
+    expect(historyToProviderMessages([message], (id) => toolNameForAction(id as ActionId))).toEqual([]);
   });
 
   it('continues when persisting streamed replies fails', async () => {

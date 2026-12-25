@@ -2,22 +2,27 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createDefaultAgentConfig, type AgentCredentialStatus, type AgentMessagePart, type AgentModelInfo, type AgentThread, type AgentThreadEvent,
-} from '@lumacast/protocol';
-import { AgentChatProvider } from '@renderer/features/agent/chat/agent-chat-context';
-import { AgentChatPopupGate } from '@renderer/features/agent/chat/agent-chat-popup-gate';
-import { AgentChatTrigger } from '@renderer/features/agent/chat/agent-chat-trigger';
-import { denyAllAgentPermissionPrompts, getQueue, requestAgentPermission } from '@renderer/features/agent/permission-queue';
+  createDefaultAgentConfig,
+  type AgentCredentialStatus,
+  type AgentMessagePart,
+  type AgentModelInfo,
+  type AgentThread,
+  type AgentThreadEvent,
+} from '@lumacast/agent-model';
+import { AgentChatProvider } from '@renderer/features/agent';
+import { AgentChatPopupGate } from '@renderer/features/agent/agent-chat-popup-gate';
+import { AgentChatTrigger } from '../../../packages/agent-chat/src/chat/agent-chat-trigger';
+import { denyAllAgentPermissionPrompts, getQueue, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
 
 const gateway = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), restore: vi.fn(), setModel: vi.fn(),
+  list: vi.fn(), get: vi.fn(), picture: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), restore: vi.fn(), setModel: vi.fn(),
   send: vi.fn(), stop: vi.fn(), retry: vi.fn(), attach: vi.fn(), config: vi.fn(), credentials: vi.fn(), validate: vi.fn(), models: vi.fn(),
   listener: null as null | ((event: AgentThreadEvent) => void), settingsTab: vi.fn(), mode: vi.fn(),
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({
   castApi: {
     platform: 'darwin', getPathForFile: (file: File) => '/dropped/' + file.name,
-    agentListThreads: gateway.list, agentGetThread: gateway.get, agentCreateThread: gateway.create,
+    agentListThreads: gateway.list, agentGetThread: gateway.get, agentGetPicture: gateway.picture, agentCreateThread: gateway.create,
     agentRenameThread: gateway.rename, agentDeleteThread: gateway.remove, agentRestoreThread: gateway.restore,
     agentSetThreadModel: gateway.setModel, agentSendMessage: gateway.send, agentStopGeneration: gateway.stop,
     agentRetryMessage: gateway.retry, agentAttachFiles: gateway.attach, agentGetConfig: gateway.config,
@@ -305,8 +310,21 @@ describe('attached files', () => {
   }, 20000);
 });
 
+it('shows a picture from a tool small, and larger when it is opened', async () => {
+  gateway.picture.mockResolvedValue('data:image/jpeg;base64,eA==');
+  mount();
+  await openThread('a');
+  start();
+  emit({ type: 'tool_call_updated', threadId: 'a', messageId: 'answer', part: step({ pictures: [{ id: 'sheet', mimeType: 'image/jpeg' }] }) });
+  const [opener] = await screen.findAllByRole('button', { name: /^Open / });
+  expect(gateway.picture).toHaveBeenCalledExactlyOnceWith({ threadId: 'a', pictureId: 'sheet' });
+  fireEvent.click(opener!);
+  const larger = screen.getAllByRole('img').filter((image) => image.getAttribute('src') === 'data:image/jpeg;base64,eA==');
+  expect(larger).toHaveLength(2);
+}, 20000);
+
 describe('when something is wrong', () => {
-  async function fail(code: 'auth' | 'network' | 'invalid-model' | 'internal', message = 'Raw message', part?: ReturnType<typeof step>) {
+  async function fail(code: 'auth' | 'network' | 'invalid-model' | 'no-pictures' | 'internal', message = 'Raw message', part?: ReturnType<typeof step>) {
     mount();
     await openThread('a');
     start();
@@ -314,6 +332,14 @@ describe('when something is wrong', () => {
     emit({ type: 'run_error', threadId: 'a', code, message });
     finish('error');
   }
+
+  it('offers another model when this one can’t take pictures', async () => {
+    await fail('no-pictures', 'This model can’t look at pictures. Choose another model.');
+    expect(await screen.findByText('This model can’t look at pictures. Choose another model.')).toBeTruthy();
+    expect(button('Retry')).toBeTruthy();
+    fireEvent.click(button('Choose Model'));
+    expect(await screen.findByRole('menu')).toBeTruthy();
+  }, 20000);
 
   it('opens Settings when nothing is connected', async () => {
     gateway.credentials.mockResolvedValue([credential({ connection: null, hasKey: false, keyHint: null })]);

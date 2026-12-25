@@ -1,3 +1,5 @@
+import type { McpCallResult } from '@lumacast/agent-host';
+import type { McpAskAnswer } from '@lumacast/agent-model';
 import type { ActionToolDefinition } from '@lumacast/protocol';
 
 /**
@@ -39,19 +41,8 @@ export interface McpResourceSpec {
   mimeType?: string;
 }
 
-/** One piece of content in a tool result or resource read, before the host maps it into the MCP-shaped `TextContent`/`ImageContent`/`*ResourceContents`. */
-export type McpContent =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string /* base64 */; mimeType: string };
-
 /** What a client asked for: a tool call, or a resource read. */
 export type McpCallTarget = { kind: 'tool'; toolName: string; params: unknown } | { kind: 'resource'; uri: string };
-
-/** What a call is answered with; `error` is shown to the model/client verbatim, never a raw exception. */
-export type McpCallResult = { ok: true; content: McpContent[] } | { ok: false; error: string };
-
-/** What the person chose in the calling app. Anything but a clear yes, including no answer, is `no`. */
-export type McpAskAnswer = 'once' | 'always' | 'no';
 
 // ---------------------------------------------------------------------------
 // Main -> host

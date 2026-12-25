@@ -9,9 +9,7 @@
  * This file is the public barrel; the codecs live in `codecs-*.ts` by domain.
  */
 
-export { CodecError, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-export type { CodecContext } from './codec-core';
-export { expectString, expectEnum, decodePersisted } from './codecs-primitives';
+export { CodecError, decodePersisted, expectEnum, expectString, fail, isRecord, promoteValidated, rejectUnknownKeys, type CodecContext } from '@lumacast/kernel';
 export { decodeSlideElementPayload, decodeThemeOverrideKeys, decodeSlideElement, decodeSlideElementPayloadJson, decodeSlideBackground, decodeSlideBackgroundJson, decodeOverlayAnimation, decodeOverlayAnimationJson } from './codecs-slides';
 export { decodeCuePayload, decodeCuePayloadJson, decodeAutomationSteps, decodeAutomationStepsJson, decodeAutomationStepInputs, findDuplicateStepId, decodeCueCreateInput, decodeCueUpdateInput, decodeAutomationCreateInput, decodeAutomationUpdateInput, decodeTriggerBindingCreateInput, PLAYBACK_SCHEDULE_KINDS, MAX_PLAYBACK_SCHEDULE_DURATION_MS, buildSlideTimingScheduleId, buildAudioSyncScheduleId, decodePlaybackSchedule } from './codecs-automation';
 export { BUNDLE_FORMAT, BUNDLE_VERSION, normalizeBundleManifestV1, normalizeBundleManifestV2, decodeBundleManifest } from './codecs-bundles';

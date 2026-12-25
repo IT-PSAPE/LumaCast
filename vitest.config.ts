@@ -24,6 +24,9 @@ export default defineConfig({
       // Package subpaths must match before the package-root aliases below (alias keys match by prefix).
       '@lumacast/stream-studio/styles.css': path.resolve(__dirname, 'packages/stream-studio/src/styles.css'),
       // @generated-start lumacast-paths (tool/sync-tsconfig-paths.mjs; edit packages/, not this block)
+      '@lumacast/agent-chat': path.resolve(__dirname, 'packages/agent-chat/src/index.ts'),
+      '@lumacast/agent-host': path.resolve(__dirname, 'packages/agent-host/src/index.ts'),
+      '@lumacast/agent-model': path.resolve(__dirname, 'packages/agent-model/src/index.ts'),
       '@lumacast/automation': path.resolve(__dirname, 'packages/automation/src/index.ts'),
       '@lumacast/canvas': path.resolve(__dirname, 'packages/canvas/src/index.ts'),
       '@lumacast/commands': path.resolve(__dirname, 'packages/commands/src/index.ts'),

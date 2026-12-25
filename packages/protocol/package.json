@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "description": "Wire-level contracts: the IPC surface, snapshot patches, deck-bundle manifest/inspection shapes, NDI observability, project backup, and the runtime codecs that decode them at trust boundaries.",
   "dependencies": {
+    "@lumacast/agent-model": "file:../agent-model",
     "@lumacast/automation": "file:../automation",
     "@lumacast/commands": "file:../commands",
     "@lumacast/composition": "file:../composition",

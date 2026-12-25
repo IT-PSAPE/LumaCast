@@ -22,18 +22,17 @@ import {
   type TextContent,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
+import type { McpCallResult, McpContent } from '@lumacast/agent-host';
+import { MCP_ASK_SCHEMA, MCP_ASK_TIMEOUT_MS, readMcpAnswer, type McpAskAnswer } from '@lumacast/agent-model';
+import { plainText } from '@lumacast/kernel';
 import type {
-  McpAskAnswer,
-  McpCallResult,
   McpCallTarget,
-  McpContent,
   McpHostCommand,
   McpHostCredential,
   McpHostEvent,
   McpResourceSpec,
   McpToolSpec,
 } from './mcp-host-protocol';
-import { plainText } from './plain-text';
 
 /**
  * The MCP host: a utility process, forked by `McpService`
@@ -64,10 +63,6 @@ const CONNECTED_GRACE_MS = 2 * 60_000;
 /** After this long with no open connection the app is taken to be gone. One that returns is told to start a new session. */
 const SESSION_IDLE_MS = 60 * 60_000;
 const SESSION_SWEEP_MS = 15_000;
-
-/** How long a person has to answer in their app; the SDK's own default would give up after a minute. */
-const ASK_TIMEOUT_MS = 10 * 60_000;
-const ASK_ANSWERS: Readonly<Record<string, McpAskAnswer>> = { 'Allow once': 'once', 'Always allow': 'always', Block: 'no' };
 
 export const MCP_REQUEST_LIMITS = {
   maxBytes: 4 * 1024 * 1024, // SDK default; scene/tool payloads can exceed Flux's photo requests.
@@ -293,16 +288,10 @@ function createMcpServer(sessionId: () => string, calls: Map<RequestId, AbortCon
    */
   const askFor = (requestId: RequestId, signal: AbortSignal) => async (message: string): Promise<McpAskAnswer> => {
     try {
-      const { action, content } = await server.elicitInput({
-        message,
-        requestedSchema: {
-          type: 'object',
-          properties: { answer: { type: 'string', title: 'Answer', enum: Object.keys(ASK_ANSWERS) } },
-          required: ['answer'],
-        },
-      }, { relatedRequestId: requestId, signal, timeout: ASK_TIMEOUT_MS });
-      const answer = action === 'accept' ? content?.answer : undefined;
-      return typeof answer === 'string' && Object.hasOwn(ASK_ANSWERS, answer) ? ASK_ANSWERS[answer]! : 'no';
+      return readMcpAnswer(await server.elicitInput(
+        { message, requestedSchema: MCP_ASK_SCHEMA },
+        { relatedRequestId: requestId, signal, timeout: MCP_ASK_TIMEOUT_MS },
+      ));
     } catch {
       // Refused by the client, malformed, timed out or cancelled: not a yes.
       return 'no';

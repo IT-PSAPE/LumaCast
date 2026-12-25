@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { permissionFor, type AgentConfig, type AgentPermissionDecision, type AgentPrincipal, type AgentRuleSet } from '@lumacast/protocol';
+import type { AgentConfig, AgentPermissionDecision, AgentPrincipal, AgentRuleSet } from '@lumacast/agent-model';
+import { agentRules } from '@lumacast/protocol';
 import { AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
 
 /**
@@ -16,7 +17,7 @@ import { AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
  */
 export function decideAction(config: AgentConfig, principal: AgentPrincipal, actionId: ActionId): AgentPermissionDecision {
   if (AGENT_WITHHELD_ACTION_IDS.has(actionId)) return 'deny';
-  return permissionFor(config.permissions, ruleSetFor(principal), actionId);
+  return agentRules.permissionFor(config.permissions, ruleSetFor(principal), actionId);
 }
 
 export function ruleSetFor(principal: AgentPrincipal): AgentRuleSet {

@@ -1,6 +1,7 @@
 import type { BrowserWindow, WebContents } from 'electron';
 import { createId } from '@lumacast/kernel';
-import { AGENT_ACTION_EVENTS, type AgentActionRequest, type AgentActionResponse, type AgentPrincipal } from '@lumacast/protocol';
+import type { AgentPrincipal } from '@lumacast/agent-model';
+import { AGENT_ACTION_EVENTS, type AgentActionRequest, type AgentActionResponse } from '@lumacast/protocol';
 
 /**
  * Default ceiling for an `auto` request. Generous, because a single action can

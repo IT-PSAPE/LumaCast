@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blockedPermissions, CodecError, createDefaultAgentConfig, decodeAgentConfigUpdate } from '@lumacast/protocol';
-import { AgentConfigStore } from '../../../apps/cast/main/agent/agent-config-store';
-import { AgentRuntime } from '../../../apps/cast/main/agent/agent-runtime';
+import { createDefaultAgentConfig, decodeAgentConfigUpdate } from '@lumacast/agent-model';
+import { agentRules, CodecError } from '@lumacast/protocol';
+import { AgentConfigStore } from '../../../packages/agent-host/src/agent-config-store';
+import { AgentRuntime } from '../../../packages/agent-host/src/agent-runtime';
 import { createAgentHandlers } from '../../../apps/cast/main/ipc/agent';
 
 const state = vi.hoisted(() => ({ directory: '' }));
@@ -19,13 +20,13 @@ afterEach(() => {
 describe('agent settings boundary', () => {
   it('keeps first-run defaults but fails closed on a damaged permissions file', () => {
     state.directory = mkdtempSync(path.join(tmpdir(), 'cast-agent-test-'));
-    const store = new AgentConfigStore(state.directory);
+    const store = new AgentConfigStore(state.directory, agentRules);
     const configPath = path.join(state.directory, 'agent-config.json');
     expect(store.load().permissions).toEqual(createDefaultAgentConfig().permissions);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const contents of ['{', '{"version":1}']) {
       writeFileSync(configPath, contents);
-      expect(store.load().permissions).toEqual(blockedPermissions());
+      expect(store.load().permissions).toEqual(agentRules.blocked());
       expect(readFileSync(configPath + '.bak', 'utf8')).toBe(contents);
     }
   });

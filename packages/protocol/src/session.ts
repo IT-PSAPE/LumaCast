@@ -2,11 +2,9 @@
 // machines say to each other. Peer data is untrusted; every shape that crosses
 // the network has a decoder here. Stream payloads stay opaque in this package
 // and are decoded with `@lumacast/stream-model`'s remote-studio decoders.
-import type { Id } from '@lumacast/kernel';
+import { fail, type CodecContext, type Id } from '@lumacast/kernel';
 import type { AutomationRunView } from '@lumacast/automation';
 import type { ItemRef, TimerRunState } from '@lumacast/composition';
-import type { CodecContext } from './codec-core';
-import { fail } from './codec-core';
 import * as d from './decoder';
 import type { Decoder } from './decoder';
 import type { AppSnapshot } from './rpc-results';

@@ -19,7 +19,7 @@ import {
   sessionRoleOwnerName,
 } from '@lumacast/protocol';
 import { parseRemoteStudioCommand } from '@lumacast/stream-model';
-import { plainText } from '../mcp/plain-text';
+import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MEMBER_LIMITS, STRANGER_LIMITS, startTicking } from './link';

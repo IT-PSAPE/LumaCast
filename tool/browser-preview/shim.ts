@@ -12,8 +12,8 @@
 // getSnapshot, the NDI getters, updateAppMenuState, and the four subscription
 // methods — have real or well-shaped default implementations so the
 // workbench mounts and renders without throwing on first paint.
+import type { AgentMcpStatus } from '@lumacast/agent-model';
 import type {
-  AgentMcpStatus,
   AppSnapshot,
   ItemSummary,
   MainApi,
@@ -24,7 +24,8 @@ import type {
   ProjectOverview,
   StageSummary,
 } from '@lumacast/protocol';
-import { DEFAULT_MCP_PORT, SESSION_OFF, createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
+import { DEFAULT_MCP_PORT, createDefaultAgentConfig } from '@lumacast/agent-model';
+import { SESSION_OFF, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 
 declare global {
   interface Window {
@@ -295,6 +296,7 @@ const castApi = {
   agentSendMessage: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentRetryMessage: async () => { throw new Error('The assistant requires the desktop app.'); },
   agentAttachFiles: async () => { throw new Error('The assistant requires the desktop app.'); },
+  agentGetPicture: async () => null,
   agentStopGeneration: noop,
   agentGetConfig: async () => createDefaultAgentConfig(),
   agentUpdateConfig: async () => { throw new Error('The assistant requires the desktop app.'); },

@@ -1,29 +1,24 @@
 import crypto from 'node:crypto';
 import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron';
-import { nowIso } from '@lumacast/kernel';
+import { listApps, recordAppUse, serialiseToolResult, type AgentConfigStore, type McpCallResult, type McpChatSession, type McpChatToolHandler } from '@lumacast/agent-host';
+import { DEFAULT_MCP_PORT, type AgentMcpInstructionFormat, type AgentMcpStatus, type AgentPrincipal, type McpAskAnswer } from '@lumacast/agent-model';
+import { registerSecretForRedaction, unregisterSecretForRedaction } from '@lumacast/desktop';
+import { plainText } from '@lumacast/kernel';
 import {
   buildActionToolDefinitions,
   actionIdFromToolName,
   decodeActionParams,
   toolNameForAction,
-  DEFAULT_MCP_PORT,
   findObject,
   findSlideItem,
   type AgentActionResponse,
-  type AgentMcpInstructionFormat,
-  type AgentMcpStatus,
-  type AgentPrincipal,
   type AppSnapshot,
 } from '@lumacast/protocol';
 import { ACTION_METADATA, AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
 import type { AgentActionBroker } from '../agent/action-broker';
-import type { AgentConfigStore } from '../agent/agent-config-store';
-import { serialiseToolResult } from '../agent/agent-runtime';
 import { decideAction, hashMcpToken } from '../agent/permission-policy';
-import { registerSecretForRedaction, unregisterSecretForRedaction } from '../redaction';
-import type { McpAskAnswer, McpCallResult, McpCallTarget, McpHostCommand, McpHostCredential, McpHostEvent, McpResourceSpec, McpToolSpec } from './mcp-host-protocol';
+import type { McpCallTarget, McpHostCommand, McpHostCredential, McpHostEvent, McpResourceSpec, McpToolSpec } from './mcp-host-protocol';
 import type { McpKeyStore } from './mcp-key-store';
-import { plainText } from './plain-text';
 
 /**
  * The main-process half of the MCP transport: forks `mcp-host.js`
@@ -49,11 +44,6 @@ import { plainText } from './plain-text';
 
 const STOP_TIMEOUT_MS = 2_000;
 const START_TIMEOUT_MS = 30_000;
-
-/** How many apps are remembered; the least recently used one makes room for a new one. */
-const MAX_LISTED_APPS = 20;
-/** An app calling tools all day needs its last-used time on disk only this often. */
-const APP_USE_WRITE_INTERVAL_MS = 60_000;
 
 const ALLOW_IN_SETTINGS = `They can allow it in LumaCast under Settings › Assistant › Permissions › Apps on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}.`;
 const CANCELLED: McpCallResult = { ok: false, error: 'Cancelled' };
@@ -94,17 +84,6 @@ export interface McpServiceDeps {
   hostModulePath: string;
   /** Injectable `utilityProcess.fork` for tests; defaults to the real thing. */
   fork?: McpHostFork;
-}
-
-/** Runs one tool call from a chat's provider app. The chat does permissions, approval and dispatch itself. */
-export type McpChatToolHandler = (toolName: string, args: unknown, signal: AbortSignal) => Promise<McpCallResult>;
-
-/** A provider app's private way in to this server, for one chat. */
-export interface McpChatSession {
-  endpoint: string;
-  /** Bearer token, held only in memory. It stops working when the session closes. */
-  token: string;
-  close(): void;
 }
 
 interface ConnectedSession {
@@ -315,9 +294,7 @@ export class McpService {
       enabled: mcp.enabled,
       running: this.servingApps && this.port !== null,
       endpoint: this.endpoint(),
-      apps: mcp.apps
-        .map((app) => ({ name: app.name, connected: connected.has(app.name), lastUsedAt: app.lastUsedAt }))
-        .sort((a, b) => Number(b.connected) - Number(a.connected) || b.lastUsedAt.localeCompare(a.lastUsedAt)),
+      apps: listApps(mcp.apps, connected),
       lastError: this.servingApps ? this.lastError : null,
     };
   }
@@ -608,23 +585,13 @@ export class McpService {
     if (!chat && !this.acceptsApps(tokenHash)) return;
     this.sessions.set(sessionId, { tokenHash, appName, canAsk, connected: true, chat });
     if (chat) return;
-    this.recordAppUse(appName);
+    recordAppUse(this.configStore, appName);
     this.emitStatus();
   }
 
   private acceptsApps(tokenHash: string): boolean {
     const { mcp } = this.configStore.load();
     return this.servingApps && mcp.enabled && mcp.keyHash === tokenHash;
-  }
-
-  /** Returns whether the list on disk changed. */
-  private recordAppUse(name: string): boolean {
-    const { apps } = this.configStore.load().mcp;
-    const known = apps.find((app) => app.name === name);
-    if (known && Math.abs(Date.now() - Date.parse(known.lastUsedAt)) < APP_USE_WRITE_INTERVAL_MS) return false;
-    const others = apps.filter((app) => app.name !== name);
-    this.configStore.update({ mcp: { apps: [{ name, lastUsedAt: nowIso() }, ...others].slice(0, MAX_LISTED_APPS) } });
-    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -660,7 +627,7 @@ export class McpService {
   private async executeCall(session: ConnectedSession, target: McpCallTarget, requestId: string, call: PendingCall): Promise<McpCallResult> {
     const { signal } = call.controller;
     if (!this.acceptsApps(session.tokenHash)) return { ok: false, error: 'LumaCast isn’t accepting other apps right now.' };
-    if (this.recordAppUse(session.appName)) this.emitStatus();
+    if (recordAppUse(this.configStore, session.appName)) this.emitStatus();
 
     const resolved = resolveTarget(target);
     if ('error' in resolved) return { ok: false, error: resolved.error };

@@ -1,5 +1,4 @@
-import { child, describe, fail, isRecord, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
+import { child, describe, fail, isRecord, rejectUnknownKeys, type CodecContext } from '@lumacast/kernel';
 
 /**
  * Typed decoder combinators for fully-described trust-boundary shapes.

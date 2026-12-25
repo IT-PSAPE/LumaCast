@@ -6,7 +6,7 @@ import { InvalidActionParamsError } from '../../../apps/cast/renderer/applicatio
 import { useAgentActionDispatcher } from '../../../apps/cast/renderer/application/agent/use-agent-action-dispatcher';
 import {
   answerAgentPermission, denyAllAgentPermissionPrompts, getQueue,
-} from '../../../apps/cast/renderer/features/agent/permission-queue';
+} from '../../../packages/agent-chat/src/permission-queue';
 
 const fixture = vi.hoisted(() => ({
   mediaAssets: [] as Array<{ id: string; src: string }>,
@@ -76,7 +76,7 @@ vi.mock('../../../apps/cast/renderer/features/automation', () => ({ useAutomatio
 vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({ useLyricEditor: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/features/agent', async () =>
-  import('../../../apps/cast/renderer/features/agent/permission-queue'));
+  import('../../../packages/agent-chat/src/permission-queue'));
 vi.mock('../../../apps/cast/renderer/application/agent/renderer-action-executors', () => ({
   InvalidActionParamsError: class InvalidActionParamsError extends Error {},
   executeRendererAction: fixture.execute,

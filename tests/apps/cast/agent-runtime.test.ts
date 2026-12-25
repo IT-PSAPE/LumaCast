@@ -1,15 +1,21 @@
 import { AGENT_ACTION_IDS, type ActionId } from '@lumacast/commands';
 import type { Id } from '@lumacast/kernel';
 import {
-  createDefaultAgentConfig, toolNameForAction,
-  type AgentActionResponse, type AgentMessage, type AgentPermissionRules, type AgentThread, type AgentThreadEvent,
-} from '@lumacast/protocol';
+  createDefaultAgentConfig,
+  type AgentMessage,
+  type AgentPermissionRules,
+  type AgentThread,
+  type AgentThreadEvent,
+} from '@lumacast/agent-model';
+import { toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { AgentRuntime, type AgentRuntimeDeps } from '../../../apps/cast/main/agent/agent-runtime';
-import type { ProviderChatRequest, ProviderStreamEvent } from '../../../apps/cast/main/agent/providers/types';
+import { CAST_ASSISTANT, createCastTools } from '../../../apps/cast/main/agent/cast-tools';
+import { AgentRuntime } from '../../../packages/agent-host/src/agent-runtime';
+import type { ProviderChatRequest, ProviderStreamEvent } from '../../../packages/agent-host/src/providers/types';
 
-type BrokerRequest = Parameters<AgentRuntimeDeps['broker']['request']>[0];
-type BrokerOptions = Parameters<AgentRuntimeDeps['broker']['request']>[1];
+type CastBroker = Parameters<typeof createCastTools>[0];
+type BrokerRequest = Parameters<CastBroker['request']>[0];
+type BrokerOptions = NonNullable<Parameters<CastBroker['request']>[1]>;
 type BrokerReply = (request: BrokerRequest, options: BrokerOptions) => Promise<AgentActionResponse>;
 
 const threadId = 'thread' as Id;
@@ -31,7 +37,7 @@ function setup() {
   });
   let complete: (() => void) | undefined;
   let reply: BrokerReply = async () => ({ requestId: 'request', outcome: 'succeeded', result: { title: secret } });
-  const request = vi.fn((input: BrokerRequest, options: BrokerOptions) => reply(input, options));
+  const request = vi.fn((input: BrokerRequest, options: BrokerOptions = {}) => reply(input, options));
   let stream: () => AsyncIterable<ProviderStreamEvent> = async function* () {
     yield { type: 'text_delta', text: 'Done' };
     yield { type: 'done', stopReason: 'end_turn', assistant: [{ type: 'text', text: 'Done' }] };
@@ -44,7 +50,7 @@ function setup() {
   });
   const runtime = new AgentRuntime({
     configStore: { load: () => config, setPermissions },
-    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {} },
+    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {}, takesPictures: async () => null },
     attachments: { get: () => [], discard: () => {} },
     openChatSession: async () => { throw new Error('Not used with a key'); },
     threadStore: {
@@ -56,8 +62,10 @@ function setup() {
         return message;
       },
       removeMessagesAfter: () => {},
+      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null,
     },
-    broker: { request, beginBatch: () => 'batch', endBatch: () => {} },
+    app: CAST_ASSISTANT,
+    tools: createCastTools({ request, beginBatch: () => 'batch', endBatch: () => {} }, { load: () => config }),
     createAdapter: () => ({ id: 'openai', listModels: async () => [], validateModel: async () => 'unknown', chat }),
     emit: (event) => {
       events.push(event);

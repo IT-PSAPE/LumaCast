@@ -4,7 +4,7 @@ import { parseOutputWindowName } from '../../../apps/cast/main/bridge-channels';
 import { createRecoveryStateStore, decodeLiveRecoveryState } from '../../../apps/cast/main/recovery-state';
 import {
   redactString, redactValue, registerSecretForRedaction, unregisterSecretForRedaction,
-} from '../../../apps/cast/main/redaction';
+} from '../../../packages/desktop/src/redaction';
 
 describe('renderer recovery', () => {
   const live = { itemRef: { type: 'lyric', id: 'song' }, playlistEntryId: null, slideId: 'slide' };

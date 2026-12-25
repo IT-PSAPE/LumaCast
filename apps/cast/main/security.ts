@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, net, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { PROVIDER_KEY_ORIGINS } from '@lumacast/agent-model';
 import {
   createNavigationPolicy,
   describeUrlSchemeForLogging,
@@ -127,14 +128,8 @@ const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [
   // Renderer "Get NDI Tools" action shown when the NDI runtime cannot be loaded
   // (features/playback/ndi-outputs-gate.tsx).
   'https://ndi.video',
-  // "Get a key from…" in Settings › Assistant, one per provider
-  // (renderer/screens/settings/assistant/provider-copy.ts).
-  'https://platform.claude.com',
-  'https://platform.openai.com',
-  'https://aistudio.google.com',
-  'https://opencode.ai',
-  'https://console.groq.com',
-  'https://openrouter.ai',
+  // "Get a key from…" in Settings › Assistant.
+  ...PROVIDER_KEY_ORIGINS,
 ];
 
 // Matched by origin (scheme + host + port), not by full URL: approving an

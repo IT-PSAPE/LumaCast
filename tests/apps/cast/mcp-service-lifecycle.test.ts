@@ -1,17 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  AGENT_ACTION_EVENTS,
-  createDefaultAgentConfig,
-  toolNameForAction,
-  type AgentActionResponse,
-  type AgentConfig,
-  type AgentConfigUpdate,
-} from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentConfig, type AgentConfigUpdate } from '@lumacast/agent-model';
+import { AGENT_ACTION_EVENTS, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { McpService } from '../../../apps/cast/main/mcp/mcp-service-proxy';
 import { AgentActionBroker } from '../../../apps/cast/main/agent/action-broker';
 import { hashMcpToken } from '../../../apps/cast/main/agent/permission-policy';
-import type { McpCallResult, McpCallTarget, McpHostCommand, McpHostEvent } from '../../../apps/cast/main/mcp/mcp-host-protocol';
+import type { McpCallResult } from '@lumacast/agent-host';
+import type { McpCallTarget, McpHostCommand, McpHostEvent } from '../../../apps/cast/main/mcp/mcp-host-protocol';
 
 // How `McpService` drives its host and answers calls, with the host faked. What
 // an app sees end to end is covered in `mcp-connected-apps.test.ts`.

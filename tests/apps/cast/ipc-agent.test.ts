@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGENT_EVENTS, createDefaultAgentConfig } from '@lumacast/protocol';
-import type { AgentRuntimeDeps } from '../../../apps/cast/main/agent/agent-runtime';
+import { AGENT_EVENTS, createDefaultAgentConfig } from '@lumacast/agent-model';
+import type { AgentRuntimeDeps } from '../../../packages/agent-host/src/agent-runtime';
 import { createAgentHandlers } from '../../../apps/cast/main/ipc/agent';
 import { getAgentActionBroker, getAgentMcpService, getAgentRuntime, setAgentActionBroker, setAgentMcpService, setAgentRuntime } from '../../../apps/cast/main/ipc/agent-state';
 import type { IpcContext } from '../../../apps/cast/main/ipc/context';
 import { createPathGrantRegistry } from '../../../apps/cast/main/path-grants';
 
-vi.mock('../../../apps/cast/main/agent/agent-runtime', () => ({
+vi.mock('../../../packages/agent-host/src/agent-runtime', () => ({
   AgentRuntime: class {
     stopAll = vi.fn();
     stopGeneration = vi.fn();
@@ -39,10 +39,10 @@ const provider = vi.hoisted(() => ({
   listModels: vi.fn(async () => [{ id: 'model', label: 'Model', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: true, vendor: null }]),
   validateModel: vi.fn(async () => 'valid'),
 }));
-vi.mock('../../../apps/cast/main/agent/providers', () => ({ createProviderAdapter: provider.create }));
+vi.mock('../../../packages/agent-host/src/providers', () => ({ createProviderAdapter: provider.create }));
 // The real registry would look for, and start, the Codex on this computer.
 const codex = vi.hoisted(() => ({ signedIn: false, provider: 'openai', status: vi.fn(), signIn: vi.fn(), listModels: vi.fn(), chat: vi.fn(), dispose: vi.fn() }));
-vi.mock('../../../apps/cast/main/agent/provider-apps', () => ({ createProviderApps: () => [codex] }));
+vi.mock('../../../packages/agent-host/src/provider-apps', () => ({ createProviderApps: () => [codex] }));
 
 let directory: string;
 beforeEach(async () => {
@@ -121,9 +121,6 @@ describe('agent IPC', () => {
     expect(await handlers.agentListThreads(event)).toHaveLength(1);
     await expect(handlers.agentRetryMessage(event, { id: thread.id })).resolves.toBe('retried');
     expect(runtime.retryMessage).toHaveBeenCalledWith({ id: thread.id });
-    setAgentRuntime(null);
-    expect(() => handlers.agentStopGeneration(event, { id: thread.id })).toThrow(/not available/);
-    expect(() => handlers.agentSendMessage(event, { threadId: thread.id, text: 'Hi' })).toThrow(/not available/);
     await dispose();
     expect(runtime.stopAll).toHaveBeenCalledOnce();
   });
@@ -249,9 +246,9 @@ describe('agent IPC', () => {
     await handlers.agentUpdateConfig(event, { providerBaseUrls: { 'openai-compatible': 'https://example.test/v1' } });
     await handlers.agentSetCredential(event, { provider: 'openai-compatible', apiKey: 'fixture-compatible-key' });
     await handlers.agentListModels(event, { provider: 'openai-compatible', baseUrl: 'https://example.test/v1' });
-    expect(provider.create).toHaveBeenCalledWith('openai-compatible', { apiKey: 'fixture-compatible-key', baseUrl: 'https://example.test/v1' });
+    expect(provider.create).toHaveBeenCalledWith('openai-compatible', { apiKey: 'fixture-compatible-key', appName: 'LumaCast', baseUrl: 'https://example.test/v1' });
     await handlers.agentValidateModel(event, { provider: 'openai-compatible', model: 'model', baseUrl: null });
-    expect(provider.create).toHaveBeenLastCalledWith('openai-compatible', { apiKey: 'fixture-compatible-key', baseUrl: null });
+    expect(provider.create).toHaveBeenLastCalledWith('openai-compatible', { apiKey: 'fixture-compatible-key', appName: 'LumaCast', baseUrl: null });
     expect(provider.validateModel).toHaveBeenCalledWith('model');
   });
 

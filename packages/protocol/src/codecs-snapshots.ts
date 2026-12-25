@@ -1,9 +1,7 @@
 // App snapshot and snapshot patch shape checks.
 
 import type { AppSnapshot } from './rpc-results';
-import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
-import { expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectString } from './codecs-primitives';
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectString, type CodecContext } from '@lumacast/kernel';
 import { decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } from './codecs-slides';
 import { ITEM_TYPES } from './codecs-bundles';
 import { decodeAutomationSteps, decodeCuePayload, decodePlaybackSchedule } from './codecs-automation';

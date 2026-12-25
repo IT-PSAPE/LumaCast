@@ -3,11 +3,9 @@
 import { CUE_KINDS, MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, STREAM_OUTPUTS, TRIGGER_TYPES, isClockTime, mediaSyncScheduleId, triggerProblem } from '@lumacast/automation';
 import type { AutomationStep, CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule, TimeCondition } from '@lumacast/automation';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
-import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNonEmptyString, expectString, type CodecContext } from '@lumacast/kernel';
 import * as d from './decoder';
 import type { Decoder } from './decoder';
-import { decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNonEmptyString, expectString } from './codecs-primitives';
 
 
 // ---------------------------------------------------------------------------

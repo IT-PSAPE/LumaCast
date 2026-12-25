@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AGENT_WITHHELD_ACTION_IDS } from '@lumacast/commands';
-import { blockedPermissions, createDefaultAgentConfig, type AgentPrincipal } from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentPrincipal } from '@lumacast/agent-model';
+import { agentRules } from '@lumacast/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AgentConfigStore } from '../../../apps/cast/main/agent/agent-config-store';
+import { AgentConfigStore } from '../../../packages/agent-host/src/agent-config-store';
 import { decideAction, hashMcpToken } from '../../../apps/cast/main/agent/permission-policy';
 
 const chat: AgentPrincipal = { kind: 'in-app', threadId: 'thread' };
@@ -13,7 +14,7 @@ const outsideApp: AgentPrincipal = { kind: 'mcp', appName: 'Codex' };
 let directory = '';
 function openStore() {
   directory = mkdtempSync(path.join(tmpdir(), 'cast-agent-rules-'));
-  return new AgentConfigStore(directory);
+  return new AgentConfigStore(directory, agentRules);
 }
 
 afterEach(() => {
@@ -49,7 +50,7 @@ describe('agent permission rules', () => {
 
   it('keeps an Always Allow after a restart, for that action and rule set only', () => {
     openStore().setPermissions('chat', { 'slide.take': 'auto' });
-    const config = new AgentConfigStore(directory).load();
+    const config = new AgentConfigStore(directory, agentRules).load();
     expect(decideAction(config, chat, 'slide.take')).toBe('auto');
     expect(decideAction(config, chat, 'slide.next')).toBe('ask');
     expect(decideAction(config, outsideApp, 'slide.take')).toBe('ask');
@@ -69,7 +70,7 @@ describe('agent permission rules', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     writeFileSync(file, '{');
     const config = store.load();
-    expect(config.permissions).toEqual(blockedPermissions());
+    expect(config.permissions).toEqual(agentRules.blocked());
     expect(decideAction(config, chat, 'playlist.list')).toBe('deny');
     expect(readFileSync(`${file}.bak`, 'utf8')).toBe('{');
   });

@@ -12,7 +12,7 @@ import {
   SESSION_OFF,
   SESSION_PROTOCOL_VERSION,
 } from '@lumacast/protocol';
-import { plainText } from '../mcp/plain-text';
+import { plainText } from '@lumacast/kernel';
 import { ClientRole } from './client-role';
 import { NOTES, createDatagramDiscovery, decodeNote, encodeBeacon, encodeNote, localAddresses } from './discovery';
 import { RateLimiter } from './guards';

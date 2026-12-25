@@ -1,7 +1,4 @@
-/** Public API for the agent feature. */
-export { cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, requestAgentPermission } from './permission-queue';
-export { AgentChatProvider, useAgentChat } from './chat/agent-chat-context';
-export { AgentChatPopupGate } from './chat/agent-chat-popup-gate';
-export { AgentChatTrigger } from './chat/agent-chat-trigger';
-export { ModelVendorLogo } from './model-vendor-logo';
-export { ProviderLogo } from './provider-logo';
+/** Public API for the agent feature. The assistant itself is `@lumacast/agent-chat`. */
+export { cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, requestAgentPermission, AgentChatTrigger, AssistantSettings, useAgentChat } from '@lumacast/agent-chat';
+export { AgentChatPopupGate } from './agent-chat-popup-gate';
+export { AgentChatProvider } from './cast-agent-app';

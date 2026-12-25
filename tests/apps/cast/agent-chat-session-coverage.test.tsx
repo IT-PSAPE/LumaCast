@@ -2,10 +2,18 @@
 import type { ReactNode } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultAgentConfig, type AgentAttachment, type AgentCredentialStatus, type AgentThread, type AgentThreadEvent, type AgentMessagePart, type AgentModelInfo } from '@lumacast/protocol';
-import { AgentChatProvider, useAgentChat } from '@renderer/features/agent/chat/agent-chat-context';
-import { useModelCatalogs } from '@renderer/features/agent/chat/agent-chat-model-catalog';
-import { denyAllAgentPermissionPrompts, requestAgentPermission } from '@renderer/features/agent/permission-queue';
+import {
+  createDefaultAgentConfig,
+  type AgentAttachment,
+  type AgentCredentialStatus,
+  type AgentThread,
+  type AgentThreadEvent,
+  type AgentMessagePart,
+  type AgentModelInfo,
+} from '@lumacast/agent-model';
+import { AgentChatProvider, useAgentChat } from '@renderer/features/agent';
+import { useModelCatalogs } from '../../../packages/agent-chat/src/chat/agent-chat-model-catalog';
+import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
 
 const gateway = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(),
@@ -582,13 +590,27 @@ describe('agent chat session', () => {
     const failed = [{ name: 'photo.png', message: 'This kind of file can’t be read.' }];
     gateway.attach.mockResolvedValue({ attachments: [file('one'), file('two')], failed });
     const { result } = renderHook(useAgentChat, { wrapper });
-    await act(async () => { expect(await result.current.actions.attachFiles(['/one.pdf'])).toEqual(failed); });
+    await act(async () => { expect(await result.current.actions.attachFiles({ paths: ['/one.pdf'] })).toEqual(failed); });
     expect(gateway.attach).toHaveBeenCalledWith({ paths: ['/one.pdf'] });
     act(() => result.current.actions.removeAttachment('two'));
     await act(async () => { await result.current.actions.send(); });
     expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: '', attachmentIds: ['one'] });
     expect(result.current.state.activeThread?.messages[0].parts).toEqual([{ type: 'attachment', name: 'one.pdf', text: '', truncated: false }]);
     expect(result.current.state.draft.attachments).toEqual([]);
+  });
+
+  it('waits for the files being attached before it sends', async () => {
+    const reading = deferred<{ attachments: AgentAttachment[]; failed: [] }>();
+    gateway.attach.mockReturnValue(reading.promise);
+    const { result } = renderHook(useAgentChat, { wrapper });
+    act(() => { void result.current.actions.attachFiles({ paths: ['/one.pdf'] }); });
+    expect(result.current.state.attaching).toBe(true);
+    await sendText(result, 'Read this');
+    expect(gateway.send).not.toHaveBeenCalled();
+    await act(async () => { reading.resolve({ attachments: [{ id: 'one', name: 'one.pdf' }], failed: [] }); });
+    expect(result.current.state.attaching).toBe(false);
+    await act(async () => { await result.current.actions.send(); });
+    expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: 'Read this', attachmentIds: ['one'] });
   });
 
   it('retries without sending the message again, keeping the reply that already started', async () => {
