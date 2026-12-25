@@ -50,7 +50,7 @@ export default defineConfig([
     'packages/stream-host/native/**',
     'packages/ndi-native/build/**',
     'packages/ndi-native/vendor/**',
-    'tool/fixtures/photo-imaging-portable/**',
+    'packages/photo-native/vendor/**',
   ]),
 
   js.configs.recommended,
@@ -192,7 +192,7 @@ export default defineConfig([
 
   // CommonJS scripts.
   {
-    files: ['**/*.cjs', 'packages/ndi-native/index.js'],
+    files: ['**/*.cjs', 'packages/ndi-native/index.js', 'packages/photo-native/index.js'],
     languageOptions: { sourceType: 'commonjs', globals: { ...globals.node } },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

@@ -4,6 +4,7 @@ import path from 'node:path';
 export default defineConfig({
   test: {
     environment: 'node',
+    globalSetup: ['tests/packages/photo-native/setup.ts'],
     // Concurrent SQLite and file operations can stall for 10–15s on hosted Windows runners.
     ...(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' ? { testTimeout: 30_000 } : {}),
     include: ['tests/**/*.test.{ts,tsx}'],
