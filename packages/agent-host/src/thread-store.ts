@@ -206,8 +206,23 @@ export class AgentThreadStore {
     const picture: AgentPicture = { id: createId(), mimeType };
     const directory = this.picturesPath(threadId);
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(directory, pictureFile(picture)), Buffer.from(data, 'base64'), { flag: 'wx', mode: 0o600 });
+    try {
+      fs.writeFileSync(path.join(directory, pictureFile(picture)), Buffer.from(data, 'base64'), { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      this.removePicture(threadId, picture);
+      throw error;
+    }
     return picture;
+  }
+
+  /** Removes a picture no part refers to. */
+  removePicture(threadId: Id, picture: AgentPicture): void {
+    if (!isThreadId(picture.id)) return;
+    try {
+      fs.rmSync(path.join(this.picturesPath(threadId), pictureFile(picture)), { force: true });
+    } catch (error) {
+      console.warn('[AgentThreadStore] Could not remove a picture:', error);
+    }
   }
 
   /** A picture's bytes, or `null` when its file is gone. */

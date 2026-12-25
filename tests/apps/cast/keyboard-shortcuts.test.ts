@@ -48,7 +48,8 @@ vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   }),
 }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({
-  useAgentChat: () => ({ state: { open: fixture.assistantOpen }, actions: { toggle: fixture.toggleAssistant } }),
+  useAgentChatOpen: () => fixture.assistantOpen,
+  useAgentChatActions: () => ({ toggle: fixture.toggleAssistant }),
 }));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({
   useDeckBrowser: () => ({ setSlideBrowserMode: vi.fn() }),

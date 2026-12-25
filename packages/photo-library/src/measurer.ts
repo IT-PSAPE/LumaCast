@@ -19,6 +19,8 @@ export class Measurer {
     private readonly engine: Pick<PhotoEngine, "measure">,
     /** Runs before a photo is measured in the background: its thumbnail, while the file is open anyway. */
     private readonly before: (photo: Photo) => Promise<unknown> = async () => {},
+    /** Resolves when nothing more urgent is going on: an export. */
+    private readonly quiet: () => Promise<unknown> = async () => {},
   ) {}
 
   get(photo: Photo): Promise<PhotoMeasures> {
@@ -44,13 +46,15 @@ export class Measurer {
   private async work() {
     // Let the import or launch that started this get on with it first.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    for (let photo = this.next(); photo && !this.closed; photo = this.next()) {
+    for (;;) {
+      await this.quiet();
+      const photo = this.next();
+      if (!photo || this.closed) return;
       this.failed.add(photo.id);
-      const target = photo;
-      await this.before(target).catch(() => {});
+      await this.before(photo).catch(() => {});
       if (this.closed) return;
       // On success it is no longer without measures; on failure it is not tried again until the next launch.
-      await this.get(target).then(() => this.failed.delete(target.id), () => {});
+      await this.get(photo).then(() => this.failed.delete(photo.id), () => {});
     }
   }
   private next(): Photo | undefined {

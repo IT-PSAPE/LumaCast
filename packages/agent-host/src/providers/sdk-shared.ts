@@ -33,11 +33,16 @@ export function errorCodeFromBody(status: number | undefined, body: string, code
   return null;
 }
 
+/** Something is wrong with this picture, or with how many there are. Another one could be fine. */
+const BAD_PICTURE = /exceed|too (many|large|big)|m(ax|in)imum|up to|at most|(more|less) than|\b(one|\d+) (image|picture)|base64|\bmime\b|data url|\burls?\b|format|corrupt|dimension|resolution|pixel|\bsize\b|\b(png|jpe?g|gif|webp|tiff|heic)\b/i;
+
 /** Whether a provider refused a request because its model takes no pictures. Each says so in its own words, with no code for it. */
 export function refusesPictures(message: string): boolean {
   if (/unknown variant .?image_url|content (must be|should be|is not) a (valid )?string/i.test(message)) return true;
+  // Without the HTTP status in front: "400 image…" is not about 400 images.
+  if (BAD_PICTURE.test(message.replace(/^\d{3} /, ''))) return false;
   return /\b(image|vision|multi-?modal|image_url|input_image|inline_?data)/i.test(message)
-    && /(\b(not|only|no|cannot|unsupported|invalid)|n[’']t)\b.{0,80}\b(support|allow|accept|enabled?|endpoints?|content type|input|models?)|\bunsupported\b/i.test(message);
+    && /(\b(not|only|no|cannot)|n[’']t)\b.{0,80}\b(support|allow|accept|take|enabled?|endpoints?)|\bunsupported (content|input|message)\b/i.test(message);
 }
 
 export function pictureUrl({ mimeType, data }: ProviderPicture): string {

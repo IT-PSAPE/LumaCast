@@ -65,7 +65,8 @@ export function createPhotoEngine(): PhotoEngine {
       if (request.format === "webp" && Math.min(Math.max(full.width, full.height), request.maxEdge ?? Infinity) > WEBP_EDGE)
         throw new Error(`WebP pictures can be ${WEBP_EDGE} pixels wide or high at most. Choose a smaller size or another format.`);
       const [picture, profile] = await Promise.all([draw(request, 3), outputProfile()]);
-      let image = sharp(asTiff(picture.data, picture.width, picture.height, profile), { limitInputPixels: false }).keepIccProfile().withExif(exifForExport(info.metadata ?? {}));
+      let image = sharp(asTiff(picture.data, picture.width, picture.height, profile), { limitInputPixels: false }).keepIccProfile();
+      if (request.metadata !== false) image = image.withExif(exifForExport(info.metadata ?? {}));
       // Making a picture smaller softens it; at full size it needs less.
       if (request.sharpen) image = image.sharpen(request.maxEdge ? { sigma: 0.6, m1: 0.4, m2: 1.4 } : { sigma: 0.8, m1: 0.3, m2: 0.9 });
       if (request.format === "png") image = image.png({ compressionLevel: 6 });
@@ -80,10 +81,6 @@ export function createPhotoEngine(): PhotoEngine {
     async healSource(path, recipe, spot) {
       const { native, store } = await parts();
       return store.use(path, { priority: "interactive" }, (photo) => native.healSource(photo.handle, flattenRecipe(recipe), spot, "interactive"));
-    },
-    preload(path) {
-      // Nobody waits for this; the photo reports its own trouble when it is opened.
-      void parts().then(({ store }) => store.use(path, { priority: "visible" }, async () => undefined)).catch(() => undefined);
     },
     async close() {
       if (loading) (await loading).store.close();

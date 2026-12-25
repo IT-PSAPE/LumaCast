@@ -8,7 +8,7 @@ export type EngineHost = {
   on(event: 'exit', listener: (code: number) => void): unknown;
   kill(): boolean;
 };
-type Call = { host?: EngineHost; method: EngineMethod; args: unknown[]; resolve: (value: never) => void; reject: (error: Error) => void };
+type Call = { method: EngineMethod; args: unknown[]; resolve: (value: never) => void; reject: (error: Error) => void };
 
 /**
  * The engine as the main process sees it. When the host goes down with work
@@ -38,7 +38,6 @@ export class EngineClient {
     this.engine = {
       inspect: call('inspect'), embeddedPreview: call('embeddedPreview'), render: call('render'), encode: call('encode'), measure: call('measure'),
       stats: call('stats'), autoLight: call('autoLight'), whiteBalance: call('whiteBalance'), healSource: call('healSource'),
-      preload: (path) => void this.call('preload', [path]).catch(() => {}),
       close: async () => this.close(),
     };
     this.launch();
@@ -49,13 +48,10 @@ export class EngineClient {
     this.host = host;
     this.ready = false;
     host.on('message', (message) => {
-      if (message.type === 'ready') this.ready ||= this.host === host;
-      else if (message.type === 'answer') this.settle(message);
-      else if (this.host === host && !this.closed) this.launch();
-      // A replaced host leaves when its last work is done.
-      if (this.host !== host && !this.workOf(host).length) host.kill();
+      if (message.type === 'ready') this.ready = true;
+      else this.settle(message);
     });
-    host.on('exit', (code) => this.wentDown(host, code));
+    host.on('exit', (code) => this.wentDown(code));
     if (this.paths.size) host.postMessage({ type: 'paths', changes: [...this.paths] });
     this.onStart();
   }
@@ -70,7 +66,6 @@ export class EngineClient {
   private send(call: Call): number {
     if (!this.host) this.launch();
     const number = ++this.calls;
-    call.host = this.host;
     this.running.set(number, call);
     this.host!.postMessage({ type: 'call', call: number, method: call.method, args: call.args });
     return number;
@@ -88,19 +83,9 @@ export class EngineClient {
     this.suspect = next && this.send(next);
     if (!next) for (const call of this.held.splice(0)) this.send(call);
   }
-  private workOf(host: EngineHost) {
-    return [...this.running].filter(([, call]) => call.host === host);
-  }
-  private wentDown(host: EngineHost, code: number) {
-    const lost = this.workOf(host).map(([number, call]) => {
-      this.running.delete(number);
-      return call;
-    });
-    if (this.host !== host) {
-      // It had already been replaced; what it left goes to the new one.
-      for (const call of lost) this.send(call);
-      return;
-    }
+  private wentDown(code: number) {
+    const lost = [...this.running.values()];
+    this.running.clear();
     this.host = undefined;
     if (this.closed) return;
     if (!this.ready) {

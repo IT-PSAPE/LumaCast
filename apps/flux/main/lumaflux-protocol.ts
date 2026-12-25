@@ -7,18 +7,23 @@ export const LUMAFLUX_SCHEME_PRIVILEGES = { standard: true, secure: true, suppor
 export interface ProtocolDeps {
   photo(id: string): Photo;
   thumbnail(photo: Photo): Promise<Uint8Array>;
+  /** The camera's own picture, or null when the file has none. */
+  preview(photo: Photo): Promise<Uint8Array | null>;
   /** The library looks whether the original is still there. */
   onFailure(id: string): void;
 }
 
-/** `lumaflux://thumbnail/<photo id>?revision=N`. The id is looked up in the library; nothing in the address is used as a path. */
-export function createLumafluxProtocol({ photo, thumbnail, onFailure }: ProtocolDeps) {
+/** `lumaflux://thumbnail/<photo id>?revision=N` and `lumaflux://preview/<photo id>`. The id is looked up in the library; nothing in the address is used as a path. */
+export function createLumafluxProtocol({ photo, thumbnail, preview, onFailure }: ProtocolDeps) {
   return async (request: Pick<Request, 'url' | 'method'>): Promise<Response> => {
     const url = new URL(request.url);
-    if (request.method !== 'GET' || url.hostname !== 'thumbnail') return new Response(null, { status: 404 });
+    const picture = url.hostname === 'thumbnail' ? thumbnail : url.hostname === 'preview' ? preview : null;
+    if (request.method !== 'GET' || !picture) return new Response(null, { status: 404 });
     const id = decodeURIComponent(url.pathname.slice(1));
     try {
-      return new Response(new Uint8Array(await thumbnail(photo(id))), {
+      const bytes = await picture(photo(id));
+      if (!bytes) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(bytes), {
         headers: {
           'Content-Type': 'image/jpeg',
           // The address changes with every edit, so scrolling back need not ask again.

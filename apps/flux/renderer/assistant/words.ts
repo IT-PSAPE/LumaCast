@@ -4,7 +4,8 @@
 import { clip, conjugate, countPhrase, fields, say, summary, text, type NamedObject, type Sentence, type StepIcon, type ToolCallPart, type ToolCallSummary } from '@lumacast/agent-chat';
 import type { AgentChangeRow } from '@lumacast/agent-model';
 import { adjustmentControls, type Photo } from '@lumacast/photo-model';
-import { exportedPhotos, namedIn, riskOf, type AssistantTool, type NamedLibrary } from '../../shared/assistant-tools';
+import { exportedPhotos, FOLDER_NOT_ALLOWED, namedIn, riskOf, type AssistantTool, type NamedLibrary } from '../../shared/assistant-tools';
+import { lastPathPart } from '../../shared/text';
 
 const ICONS: Record<AssistantTool, StepIcon> = {
   list_shoots: 'search', get_shoot: 'search', contact_sheet: 'look', check_photo: 'look', suggest: 'look',
@@ -49,7 +50,7 @@ export function summarizeToolCall(part: ToolCallPart, library: NamedLibrary): To
     return ids.length === 1 && only ? chip(only) : countPhrase(ids.length, 'photos');
   };
   const chosen = () => (args.photos ? some(args.photos) : shootChip);
-  const folder = (path: unknown) => { const name = text(path)?.split(/[\\/]/).filter(Boolean).at(-1); return name ? clip(name) : null; };
+  const folder = (path: unknown) => { const name = lastPathPart(text(path) ?? ''); return name ? clip(name) : null; };
   const count = (key: string, label: string): AgentChangeRow[] => {
     const value = result[key] ?? args[key], size = Array.isArray(value) ? value.length : value;
     return typeof size === 'number' && size > 0 ? [{ label, after: size.toLocaleString('en') }] : [];
@@ -105,7 +106,8 @@ export function summarizeToolCall(part: ToolCallPart, library: NamedLibrary): To
 
   const known = riskOf(part.actionId) !== null;
   const sentence = (known ? sentences[tool]?.() : null) ?? [FALLBACK[tool] ?? 'Run a step'];
-  return summary(part, { icon: ICONS[tool] ?? 'edit', sentence: conjugate(sentence, part.status), rows: rows[tool]?.() ?? [] });
+  const said = summary(part, { icon: ICONS[tool] ?? 'edit', sentence: conjugate(sentence, part.status), rows: rows[tool]?.() ?? [] });
+  return said.error?.startsWith(FOLDER_NOT_ALLOWED) ? { ...said, error: 'The assistant isn’t allowed to use this folder.', needsSettings: true } : said;
 }
 
 /** For what is no longer in the library. */

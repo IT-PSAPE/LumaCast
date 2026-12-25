@@ -23,7 +23,22 @@ export const shootSchema: z.ZodType<Shoot> = z.object({
   name: z.string(),
   createdAt: z.string(),
   auto: z.preprocess(withoutNotes, autoSettingsSchema),
+  folder: z.string().optional(),
 });
+/** An import that is not over yet, so that it can go on after a restart. */
+const importNoteSchema = z.object({
+  id: idSchema,
+  /** The files and folders it was given. */
+  paths: z.array(z.string()).min(1),
+  folder: z.string(),
+  name: z.string().optional(),
+  shootId: idSchema.nullable(),
+  startedAt: z.string(),
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type ImportNote = z.output<typeof importNoteSchema>;
+export const importNotesSchema = z.array(importNoteSchema);
 export const storedPhotoSchema = z.unknown().transform((value, ctx): Photo => {
   try {
     return readPhoto(value);
@@ -52,6 +67,10 @@ export const journalEntrySchema = z.object({
   rm: z.array(idSchema),
   /** All shoots, when they changed. There are few. */
   shoots: z.array(shootSchema).optional(),
+  /** All unfinished imports, when one came or went. */
+  imports: importNotesSchema.optional(),
+  /** How far one of them is. */
+  read: z.array(importNoteSchema.pick({ id: true, shootId: true, done: true, total: true })).optional(),
 });
 export type JournalEntry = z.output<typeof journalEntrySchema>;
 

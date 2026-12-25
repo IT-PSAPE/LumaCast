@@ -35,7 +35,8 @@ once more, and only the photo at fault fails.
 The user-data directory holds `catalog.json`, its edit journal, a rolling
 backup, the removed photos and `thumbnails/`, which can be deleted at any time.
 Originals are never changed, moved or deleted. A photo whose original is gone
-is left out until the file returns. Removed photos can be put back under
+is left out until the file returns. An import cut short by closing the app goes
+on at the next start. Removed photos can be put back under
 **File > Recently Removed**.
 
 A catalog from an earlier version is upgraded when it is opened. An untouched

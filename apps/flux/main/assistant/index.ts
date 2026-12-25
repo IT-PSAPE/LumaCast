@@ -35,7 +35,7 @@ export function carryOverSettings(dataDir: string, store: Pick<AgentConfigStore,
   }
 }
 
-export interface AssistantOptions {
+interface AssistantOptions {
   dataDir: string;
   token: string;
   /** The program outside apps start. */
@@ -69,7 +69,7 @@ export function createAssistant({ dataDir, token, bridge, safeStorage, commands,
 
   const picture = async (file: string, recipe: Parameters<PhotoEngine['encode']>[0]['recipe']) => ({
     mimeType: 'image/jpeg' as const,
-    data: Buffer.from(await engine.encode({ path: file, recipe, format: 'jpeg', quality: 85, maxEdge: PICTURE_EDGE, priority: 'visible' })).toString('base64'),
+    data: Buffer.from(await engine.encode({ path: file, recipe, format: 'jpeg', quality: 85, maxEdge: PICTURE_EDGE, metadata: false, priority: 'visible' })).toString('base64'),
   });
   const pictures: AgentPictureSource = {
     extensions: imageExtensions,

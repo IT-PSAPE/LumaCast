@@ -14,6 +14,9 @@ it("reads the size and camera data of a photo that lies on its side", async () =
   const info = await engine.inspect(file);
   expect(info).toMatchObject({ width: 200, height: 300, format: "jpeg" });
   expect(JSON.stringify(info.metadata)).toMatch(/R6.*2026|2026.*R6/);
+  const exif = async (withMetadata?: boolean) => (await sharp(await engine.encode({ path: file, recipe: neutralRecipe(), format: "jpeg", ...(withMetadata !== undefined && { metadata: withMetadata }) })).metadata()).exif?.toString("latin1") ?? "";
+  expect(await exif()).toContain("R6");
+  expect(await exif(false)).toBe("");
   const upright = await engine.render({ path: file, recipe: neutralRecipe() });
   expect(upright).toMatchObject({ width: 200, height: 300 });
   // The dark left side of the scene is at the top once turned clockwise.

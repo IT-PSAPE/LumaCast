@@ -5,6 +5,7 @@ import { defaultAutoSettings, type Photo, type Shoot } from "@lumacast/photo-mod
 export const newShoot = (name: string, createdAt = new Date().toISOString()): Shoot => ({
   id: randomUUID(), name, createdAt, auto: defaultAutoSettings(),
 });
+export const takenAt = (photo: Pick<Photo, "capturedAt" | "modifiedAt">) => photo.capturedAt ?? photo.modifiedAt;
 
 /**
  * Gives photos whose shoot is unknown (from before there were shoots) one named
@@ -40,11 +41,10 @@ export const byCreation = (shoots: readonly Shoot[]) => [...shoots].sort((a, b) 
 /** The order photos are kept and shown in: by shoot, then as they were taken. */
 export function inOrder(photos: Iterable<Photo>, shoots: readonly Shoot[]): Map<string, Photo> {
   const place = new Map(shoots.map((shoot, i) => [shoot.id, i]));
-  const time = (photo: Photo) => photo.capturedAt ?? photo.modifiedAt;
   return new Map(
     [...photos]
       .sort((a, b) =>
-        (place.get(a.shootId) ?? 0) - (place.get(b.shootId) ?? 0) || compare(time(a), time(b)) || byName.compare(a.name, b.name) || compare(a.id, b.id))
+        (place.get(a.shootId) ?? 0) - (place.get(b.shootId) ?? 0) || compare(takenAt(a), takenAt(b)) || byName.compare(a.name, b.name) || compare(a.id, b.id))
       .map((photo) => [photo.id, photo]),
   );
 }

@@ -8,7 +8,7 @@ type Answer = { call: number; frame?: { width: number; height: number; data: Uin
  * being copied) through the preload script. The function is sent over as text:
  * it may use nothing from outside itself.
  */
-export function installDesktopAPI(rest: Omit<DesktopAPI, 'render' | 'preload'>, portMessage: string) {
+export function installDesktopAPI(rest: Omit<DesktopAPI, 'render'>, portMessage: string) {
   const pending = new Map<number, { request: ViewRequest; tried: number; resolve: (frame: ViewFrame | null) => void; reject: (error: Error) => void }>();
   let port: MessagePort | undefined;
   let calls = 0;
@@ -47,7 +47,6 @@ export function installDesktopAPI(rest: Omit<DesktopAPI, 'render' | 'preload'>, 
         pending.set(call, { request, tried: 0, resolve, reject });
         send(call);
       }),
-    preload: (id) => port?.postMessage({ preload: id }),
   };
   Object.defineProperty(window, 'lumaflux', { value: Object.freeze(api), enumerable: true });
 }

@@ -13,6 +13,8 @@ export interface NamedObject {
   kind: string;
   id: string;
   name: string;
+  /** The name as it reads in the middle of a sentence, when that differs from the label on its chip. */
+  inSentence?: string;
 }
 
 export type ToolCallPart = Extract<AgentMessagePart, { type: 'tool_call' }>;
@@ -31,6 +33,8 @@ export interface ToolCallSummary {
   /** How many more lines there were. */
   hiddenRows: number;
   error: string | null;
+  /** A rule in Settings stopped it, and `error` says which. It is shown at once, with the way there. */
+  needsSettings?: true;
 }
 
 const SETTLED_STATUSES: ReadonlySet<AgentToolCallStatus> = new Set(['succeeded', 'failed', 'denied', 'cancelled']);
@@ -149,8 +153,7 @@ export function conjugate(imperative: Sentence, status: AgentToolCallStatus): Se
 export function sentenceText(sentence: Sentence): string {
   return sentence.map((part, index) => {
     if (typeof part === 'string') return part;
-    // "Slide 9" is a label on its chip and a plain noun inside a sentence.
-    return part.kind === 'slide' && index > 0 ? lowerFirst(part.name) : part.name;
+    return index > 0 ? part.inSentence ?? part.name : part.name;
   }).join('');
 }
 

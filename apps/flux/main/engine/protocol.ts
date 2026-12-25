@@ -13,6 +13,4 @@ export type MainToHost =
   | { type: 'window' };
 export type HostToMain =
   | { type: 'ready' }
-  /** It holds too much memory and should be replaced once it has finished. */
-  | { type: 'full' }
   | { type: 'answer'; call: number; value?: unknown; error?: { message: string; code?: string } };

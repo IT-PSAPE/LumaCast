@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cn } from '@lumacast/ui';
@@ -61,10 +62,11 @@ function extractHastText(node: unknown): string {
   return '';
 }
 
-export function Markdown({ text }: { text: string }) {
+/** Parsed again only when its text changes. */
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
       {text}
     </ReactMarkdown>
   );
-}
+});

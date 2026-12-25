@@ -5,6 +5,7 @@ export const IPC_CHANNELS = {
   chooseDirectory: 'choose-directory',
   revealExport: 'reveal-export',
   recoveryNotice: 'recovery-notice',
+  revealDamagedLibrary: 'reveal-damaged-library',
   showApplicationMenu: 'show-application-menu',
 } as const;
 

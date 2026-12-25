@@ -4,7 +4,7 @@ import type { ViewFrame, ViewRequest } from '../../shared/desktop-api';
 
 export interface Shown { frame: ViewFrame; id: string; recipe: Recipe; request: ViewRequest }
 
-// Enough for the photo on the stage, its neighbours and their originals.
+// Enough for the photo on the stage, the ones made ahead and their originals.
 const KEPT = 8;
 const TRIES = 4;
 const kept = new Map<string, Shown>();
@@ -30,7 +30,8 @@ async function render(request: ViewRequest, key: string): Promise<Shown | null> 
  */
 export function useFrame(request: ViewRequest | null): { shown: Shown | null; /** Every try went wrong. */ failed: boolean; retry: () => void } {
   const [shown, setShown] = useState<Shown | null>(null);
-  const [tries, setTries] = useState(0), [failed, setFailed] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
   const turn = useRef({ asked: 0, shown: 0 });
   const key = request && keyOf(request);
   useEffect(() => {
@@ -61,10 +62,13 @@ export function useFrame(request: ViewRequest | null): { shown: Shown | null; /*
 /** Whether one may stand in for the other until it is there: another edit of the same photo, seen the same way. */
 const samePicture = (a: ViewRequest, b: ViewRequest) => a.id === b.id && a.maskId === b.maskId && Boolean(a.uncropped) === Boolean(b.uncropped);
 
-/** Renders pictures that will probably be wanted next. */
+let ahead = 0;
+/** Makes the pictures that will probably be wanted next, one after another. A newer list takes the place of this one. */
 export async function prepare(requests: readonly ViewRequest[]): Promise<void> {
+  const mine = ++ahead;
   for (const request of requests) {
     const key = keyOf(request);
-    if (!kept.has(key)) await render(request, key).catch(() => null);
+    if (!kept.has(key)) await render({ ...request, lane: 'ahead' }, key).catch(() => null);
+    if (mine !== ahead) return;
   }
 }

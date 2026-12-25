@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { FOLDER_NOT_ALLOWED } from '../../shared/assistant-tools';
 
 /** The real path of a file or folder, if it is inside one of the folders the person opened to the assistant. */
 export async function assertAllowed(file: string, roots: readonly string[]): Promise<string> {
@@ -11,5 +12,5 @@ export async function assertAllowed(file: string, roots: readonly string[]): Pro
     const inside = path.relative(open, canonical);
     if (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) return canonical;
   }
-  throw new Error('PATH_DENIED: This folder is not open to assistants. The person can add it in LumaFlux under Settings › Assistant › Folders.');
+  throw new Error(`${FOLDER_NOT_ALLOWED}: This folder is not open to assistants. The person can add it in LumaFlux under Settings › Assistant › Folders.`);
 }

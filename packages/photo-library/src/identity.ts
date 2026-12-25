@@ -14,6 +14,7 @@ export const sameInPlace = (a: Original, b: Original) =>
 export class Originals {
   private readonly byPath = new Map<string, Photo[]>();
   private readonly byName = new Map<string, Photo[]>();
+  private readonly names = new Set<string>();
   constructor(photos: Iterable<Photo>) {
     for (const photo of photos) this.add(photo);
   }
@@ -23,9 +24,14 @@ export class Originals {
   add(photo: Photo) {
     push(this.byPath, photo.path, photo);
     push(this.byName, this.keyOf(photo), photo);
+    this.names.add(photo.name);
   }
   at(path: string): readonly Photo[] {
     return this.byPath.get(path) ?? [];
+  }
+  /** Whether a file of this name could be one of the photos. */
+  mayHave(name: string): boolean {
+    return this.names.has(name);
   }
   /** The photo this file is, or null. A missing one is reclaimed from elsewhere only when no other fits. */
   match(file: Original): Photo | null {

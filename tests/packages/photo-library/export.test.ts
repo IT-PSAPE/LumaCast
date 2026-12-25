@@ -24,6 +24,29 @@ it("exports without overwriting, sharpens smaller pictures, and reports each fai
   expect(encode).toHaveBeenCalledWith(expect.objectContaining({ maxEdge: 2048, sharpen: true, format: "jpeg", quality: 90 }));
 });
 
+it("names an export after the photo, whoever asks for it", async () => {
+  const library = await Library.create();
+  await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
+  await mkdir(library.file("out"));
+  for (let i = 0; i < 2; i++) await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out") });
+  await library.commands.exports.idle();
+  expect((await readdir(library.file("out"))).sort()).toEqual(["1-1.jpg", "1.jpg"]);
+});
+
+it("measures photos only when no export is at work", async () => {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const measure = vi.fn(fakeEngine().measure);
+  const library = await Library.create({ measure, encode: async () => { await gate; return Buffer.from("x"); } });
+  await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
+  await mkdir(library.file("out"));
+  await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out") });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(measure).not.toHaveBeenCalled();
+  release();
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
+});
+
 it("never exports another picture under an old photo's edits", async () => {
   const library = await Library.create();
   const file = await library.shot("card/1.jpg", { taken: at(1) });

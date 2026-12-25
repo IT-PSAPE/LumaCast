@@ -24,7 +24,7 @@ vi.mock('../../../apps/cast/renderer/features/playback', () => ({ StageMessageBa
 vi.mock('../../../apps/cast/renderer/utils/lazy-ahead', () => ({ lazyAhead: () => () => null, loadPartsAhead: vi.fn() }));
 vi.mock('../../../apps/cast/renderer/features/agent', () => ({
   AgentChatTrigger: () => <button>Assistant</button>,
-  useAgentChat: () => ({ actions: { setDraft: () => {}, open: () => {} } }),
+  useAgentChatActions: () => ({ setDraft: () => {}, open: () => {} }),
 }));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({ BundleTransferHost: () => null }));
 vi.mock('../../../apps/cast/renderer/features/outputs', () => ({ OutputToggles: () => <span>Outputs</span> }));

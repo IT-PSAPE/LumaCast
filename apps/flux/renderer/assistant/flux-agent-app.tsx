@@ -3,7 +3,8 @@
 import type { AgentApp, AgentWords } from '@lumacast/agent-chat';
 import { Image, Images } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { agentRules, approvalQuestion, PERMISSION_AREAS, plural, riskOf } from '../../shared/assistant-tools';
+import { agentRules, approvalQuestion, connectInstruction, PERMISSION_AREAS, riskOf } from '../../shared/assistant-tools';
+import { plural } from '../../shared/text';
 import { useSession } from '../state/context';
 import { useFlux } from '../state/store';
 import { activePhoto, targets } from '../state/view';
@@ -37,12 +38,13 @@ export const fluxAgentApp: AgentApp = {
     const open = useFlux(activePhoto), selected = useFlux((state) => state.selected), count = useFlux((state) => targets(state).length);
     return [
       ...(open && !open.missing ? [{ label: 'Open Photo', items: [open.id] }] : []),
-      ...(count > 1 ? [{ label: `${plural(count, 'Selected Photo')}`, items: selected }] : []),
+      ...(count > 1 ? [{ label: plural(count, 'Selected Photo'), items: selected }] : []),
     ];
   },
   copy: {
     welcomeTitle: 'Ask about your photos',
     welcome: 'It can choose, edit and export photos. Every edit can be undone.',
+    pictures: 'Photos the assistant looks at are sent to the provider you choose.',
     attachable: 'Photos, PDF, Word, text, Markdown, CSV or JSON',
     nothingChanged: 'No photos changed.',
     instructions: 'What the assistant should always know about your photos.',
@@ -52,7 +54,7 @@ export const fluxAgentApp: AgentApp = {
   },
   outsideApps: {
     description: 'Let AI apps like Claude Code or Codex work in LumaFlux. They follow your rules under Permissions and ask you in their own window when something needs your OK.',
-    instruction: ({ command }) => `Add LumaFlux as an MCP server. It is started with the command: ${command}`,
-    command: ({ command }) => `claude mcp add lumaflux -- ${command}`,
+    instruction: ({ command = '' }) => connectInstruction('instruction', command),
+    command: ({ command = '' }) => connectInstruction('claude-code', command),
   },
 };

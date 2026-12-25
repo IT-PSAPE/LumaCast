@@ -3,14 +3,15 @@
 // and outside apps get the same ones. Who may call what is in ./service.ts and
 // ../assistant/chat-tools.ts.
 import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import {
   asArrived, autoSettingsSchema, cropAfter, cropShapeSchema, defaultAutoSettings, looks, outputSize,
-  type AutoJob, type Photo, type Recipe, type Shoot,
+  type AutoJob, type ExportJob, type Photo, type Recipe, type Shoot,
 } from '@lumacast/photo-model';
 import type { ProviderPicture } from '@lumacast/agent-host';
 import type { Commands } from '@lumacast/photo-library';
-import { matchesFlag as matches, riskOf, type AssistantTool } from '../../shared/assistant-tools';
+import { matchesFlag as matches, type AssistantTool } from '../../shared/assistant-tools';
 import { ShortIds } from '../../shared/short-ids';
 import type { Thumbnails } from '../thumbnails';
 import { compactCrop, compactEdit, compactPhoto, compactStats, facesInPicture } from './compact';
@@ -19,24 +20,32 @@ import guide from '../../skills/professional-photo-editing/SKILL.md?raw';
 import { contactSheet, sideBySide } from './pictures';
 import { assertAllowed } from './roots';
 
-export type ToolContext = { commands: Commands; thumbnails: Pick<Thumbnails, 'get'>; /** For tests. */ waitMs?: number };
+type ToolContext = { commands: Commands; thumbnails: Pick<Thumbnails, 'get'>; /** For tests. */ waitMs?: number };
+
+type ImportResult = Awaited<ReturnType<Commands['importer']['run']>>;
 
 const SHEET = 48;
 const FACES = 12;
 /** Clients give up on a call after a minute. */
 const WAIT_MS = 45_000;
+/** How long stopped work gets to finish the photos it is at. */
+const STOP_MS = 5000;
 const ME = 'Assistant';
 
-export interface ToolAnswer { value: unknown; pictures?: ProviderPicture[] }
+interface ToolAnswer { value: unknown; pictures?: ProviderPicture[] }
 export interface FluxTool {
   name: AssistantTool;
   description: string;
-  reads: boolean;
   schema: z.ZodObject;
   /** Throws what would make the call fail anyway, before a person is asked to allow it. */
   check?(args: never): Promise<unknown>;
-  /** Takes what `schema` made of the arguments. Once `signal` aborts, whatever it started stops. */
-  run(args: never, signal: AbortSignal): Promise<ToolAnswer>;
+  /**
+   * Takes what `schema` made of the arguments. An aborted `signal` ends the
+   * waiting, and the work this call started with it: then this throws the
+   * signal's reason, unless the work was done first. `reply` stops what this
+   * call started and left running. Work started elsewhere is never stopped.
+   */
+  run(args: never, signal: AbortSignal, reply?: AbortSignal): Promise<ToolAnswer>;
 }
 
 const photosArg = z.array(z.string()).min(1).max(1000).describe('Photo ids');
@@ -50,6 +59,7 @@ const counts = (photos: Photo[]) => ({
 });
 const image = (jpeg: Uint8Array): ProviderPicture => ({ mimeType: 'image/jpeg', data: Buffer.from(jpeg).toString('base64') });
 const answer = (value: unknown): ToolAnswer => ({ value });
+const going = (status: ExportJob['status'] | undefined) => status === 'queued' || status === 'running';
 const autoResult = ({ id: _id, ...job }: AutoJob) => job;
 
 /** What is wrong, in words the assistant can act on. */
@@ -59,19 +69,31 @@ export const problem = (error: unknown): string =>
 /** `roots`: the folders opened to assistants, as they are at each call. */
 export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolContext, roots: () => readonly string[]): FluxTool[] {
   const tools: FluxTool[] = [];
-  /** `stop` ends the work when the person stops the assistant. */
-  const until = async (done: () => boolean, signal: AbortSignal, stop: () => unknown) => {
-    const end = Date.now() + waitMs;
+  const until = async (done: () => boolean, signal?: AbortSignal, ms = waitMs) => {
+    const end = Date.now() + ms;
     while (!done() && Date.now() < end) {
-      if (signal.aborted) { await stop(); return; }
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      signal?.throwIfAborted();
+      await pause(100, undefined, signal && { signal }).catch(() => {});
     }
+  };
+  /** Waits for work this call started. A stop ends that work: during the call by `signal`, afterwards by `reply`. */
+  const finish = async (work: { done: () => boolean; stopped: () => boolean; stop: () => unknown }, signal: AbortSignal, reply?: AbortSignal) => {
+    const stop = () => { if (!work.done()) work.stop(); };
+    reply?.addEventListener('abort', stop, { once: true });
+    try {
+      signal.throwIfAborted();
+      await until(work.done, signal);
+    } catch {
+      stop();
+      await until(work.done, undefined, STOP_MS);
+    }
+    if (signal.aborted && (!work.done() || work.stopped())) throw signal.reason;
   };
   const { service, engine } = commands;
   const run = (name: string, args?: unknown) => commands.run(name, args, ME);
 
-  function tool<Shape extends z.ZodRawShape>(name: AssistantTool, description: string, shape: Shape, run: (args: z.output<z.ZodObject<Shape>>, signal: AbortSignal) => Promise<ToolAnswer>, check?: (args: z.output<z.ZodObject<Shape>>) => Promise<unknown>) {
-    tools.push({ name, description, reads: riskOf(name) === 'read', schema: z.object(shape), run: run as FluxTool['run'], ...(check && { check: check as FluxTool['check'] }) });
+  function tool<Shape extends z.ZodRawShape>(name: AssistantTool, description: string, shape: Shape, run: (args: z.output<z.ZodObject<Shape>>, signal: AbortSignal, reply?: AbortSignal) => Promise<ToolAnswer>, check?: (args: z.output<z.ZodObject<Shape>>) => Promise<unknown>) {
+    tools.push({ name, description, schema: z.object(shape), run: run as FluxTool['run'], ...(check && { check: check as FluxTool['check'] }) });
   }
 
   const photoIds = () => new ShortIds(service.allPhotos().map(({ id }) => id), 'photo');
@@ -115,29 +137,33 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
       });
     });
 
-  let importing: { work: ReturnType<Commands['importer']['run']>; done: boolean } | undefined;
-  tool('import', 'Bring in files or folders, as a new shoot unless one is given. Photos already here are not added twice; returned counts missing ones whose original was found. Only folders the person opened to assistants work. Waits up to 45 s; if still running, use get_import.',
-    { paths: z.array(z.string()).min(1).max(500), shoot: z.string().optional(), name: z.string().max(120).optional().describe('Name for the new shoot; the folder\'s name by default') },
-    async (a, signal) => {
+  let importing: { work: Promise<ImportResult>; result?: ImportResult; done: boolean } | undefined;
+  tool('import', 'Bring in files or folders. Without shoot, new photos make a new one, unless that folder was imported before or they clearly belong to a shoot that is here: joined then names it. If the source goes away on the way, the import is unfinished: import the same paths again to go on. Photos already here are not added twice; returned counts missing ones whose original was found. Only folders the person opened to assistants work. Waits up to 45 s; if still running, use get_import.',
+    { paths: z.array(z.string()).min(1).max(500), shoot: z.string().optional(), name: z.string().max(120).optional().describe('Asks for a new shoot with this name; a new shoot has the folder\'s name by default') },
+    async (a, signal, reply) => {
       const paths = await Promise.all(a.paths.map((file) => assertAllowed(file, roots())));
-      const work = run('import_photos', { paths, name: a.name, shootId: a.shoot && theShoot(a.shoot).id }) as ReturnType<Commands['importer']['run']>;
-      const mine = { work, done: false };
+      const stop = new AbortController();
+      const work = commands.importer.run({ paths, ...(a.name !== undefined && { name: a.name }), ...(a.shoot && { shootId: theShoot(a.shoot).id }) }, ME, stop.signal);
+      const mine: NonNullable<typeof importing> = { work, done: false };
       importing = mine;
-      void work.catch(() => {}).finally(() => (mine.done = true));
-      return importResult(signal);
+      void work.then((result) => { mine.result = result; }, () => {}).finally(() => { mine.done = true; });
+      await finish({ done: () => mine.done, stopped: () => mine.result?.cancelled === true, stop: () => stop.abort() }, signal, reply);
+      return importResult(mine);
     }, (a) => Promise.all(a.paths.map((file) => assertAllowed(file, roots()))));
-  async function importResult(signal: AbortSignal) {
-    const current = importing;
-    if (!current) return answer({ status: 'none' });
-    await until(() => current.done, signal, () => commands.importer.cancel());
+  async function importResult(current: NonNullable<typeof importing>) {
     if (!current.done) return answer({ status: 'running', ...commands.importer.progress() });
     const done = await current.work;
     return answer({
-      status: 'completed', shoot: done.shootId && shootIds().short(done.shootId), imported: done.imported.length, returned: done.found.length || undefined, already: done.already.length,
+      status: done.cancelled ? 'cancelled' : done.unfinished ? 'unfinished' : 'completed', shoot: done.shootId && shootIds().short(done.shootId), joined: done.joined, imported: done.imported.length, returned: done.found.length || undefined, already: done.already.length,
       errors: done.errors.slice(0, 20),
     });
   }
-  tool('get_import', 'How your last import is going; waits up to 45 s for it to finish. Photos can be looked at while the rest arrive.', {}, (_a, signal) => importResult(signal));
+  tool('get_import', 'How your last import is going; waits up to 45 s for it to finish. Photos can be looked at while the rest arrive.', {}, async (_a, signal) => {
+    const current = importing;
+    if (!current) return answer({ status: 'none' });
+    await until(() => current.done, signal);
+    return importResult(current);
+  });
 
   tool('contact_sheet', `Look at up to ${SHEET} photos at once in a numbered grid; green frame = pick, red = reject. The list gives the photo for each number.`,
     { shoot: z.string().optional(), photos: photosArg.optional(), flag: flagFilter.optional(), page: z.number().int().min(1).default(1), view: z.enum(['after', 'before']).default('after').describe('before: without any edits') },
@@ -188,19 +214,19 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
       return answer({ photos: [...next.keys()].map((id) => ({ id: known.short(id), edit: compactEdit(service.photo(id)) })) });
     });
 
-  const autoDone = (signal: AbortSignal) => until(() => service.auto?.status !== 'running', signal, () => commands.auto.cancel());
   tool('run_auto',
     'Let LumaFlux do the groundwork on a shoot or photos: pick (flags one frame of each near-identical set, rejects blurred and badly exposed ones, and leaves unflagged the other good frames of a set and sharp pictures with a soft face: look at those on a contact sheet and decide), straighten, crop (frames the people; skipped counts photos left whole, without clear people or room for them all), light, look. Uses the shoot\'s settings unless given. Leaves alone what a person has set. Waits up to 45 s; if still running, use get_auto.',
     { shoot: z.string().optional(), photos: photosArg.optional(), settings: autoSettingsSchema.partial().optional(), redo: z.boolean().optional().describe('Also replace crops, straightening and light that are already set') },
-    async (a, signal) => {
+    async (a, signal, reply) => {
       const photos = chosen(a), shoot = a.shoot ? theShoot(a.shoot) : photos[0] && service.shoot(photos[0].shootId);
       const settings = { ...(shoot?.auto ?? defaultAutoSettings()), ...a.settings };
-      await run('start_auto', { ids: photos.map(({ id }) => id), settings, redo: a.redo });
-      await autoDone(signal);
-      return answer(autoResult(service.auto!));
+      commands.auto.start(photos.map(({ id }) => id), settings, a.redo, ME);
+      const job = service.auto!;
+      await finish({ done: () => job.status !== 'running', stopped: () => job.status === 'cancelled', stop: () => commands.auto.cancel(job.id) }, signal, reply);
+      return answer(autoResult(job));
     });
   tool('get_auto', 'How the current or last run of Auto is going; waits up to 45 s for it to finish.', {}, async (_a, signal) => {
-    await autoDone(signal);
+    await until(() => service.auto?.status !== 'running', signal);
     return answer(service.auto ? autoResult(service.auto) : { status: 'none' });
   });
 
@@ -244,7 +270,7 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
       const photo = { ...found, measures: await commands.measurer.get(found) };
       const { path, recipe } = photo, before = asArrived(photo), faces = facesInPicture(photo).sort((one, two) => two.box[2]! * two.box[3]! - one.box[2]! * one.box[3]!).slice(0, FACES);
       const encode = (which: Recipe, maxEdge?: number, region?: { x: number; y: number; width: number; height: number }) =>
-        engine.encode({ path, recipe: which, format: 'jpeg', quality: 85, maxEdge, region, priority: 'visible' });
+        engine.encode({ path, recipe: which, format: 'jpeg', quality: 85, maxEdge, region, metadata: false, priority: 'visible' });
       const compare = a.view === 'compare';
       const [stats, statsBefore] = await Promise.all([engine.stats(path, recipe), compare ? engine.stats(path, before) : null]);
       let picture: Uint8Array;
@@ -262,7 +288,7 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
       };
     });
 
-  tool('undo', 'Take back the last change made in LumaFlux, whoever made it, or do it again with redo. Says what it was.', { redo: z.boolean().optional() }, async (a) => {
+  tool('undo', 'Take back the last change made in LumaFlux, whoever made it, or do it again with redo. Says what it was. A whole import is one change.', { redo: z.boolean().optional() }, async (a) => {
     const step = (await run(a.redo ? 'redo' : 'undo')) as { ids: string[]; label: string } | null;
     return answer(step ? { label: step.label, photos: step.ids.length } : { nothing: true });
   });
@@ -271,19 +297,24 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
     {
       shoot: z.string().optional(), photos: photosArg.optional(), flag: flagFilter.optional(),
       directory: z.string(), format: z.enum(['jpeg', 'png', 'webp']).default('jpeg'), quality: z.number().int().min(1).max(100).default(90),
-      longEdge: z.number().int().min(16).max(20000).optional().describe('In pixels; full size by default'), suffix: z.string().max(40).optional(),
+      longEdge: z.number().int().min(16).max(20000).optional().describe('In pixels; full size by default'), suffix: z.string().max(40).optional().describe('Added to each file name; none by default'),
     },
-    async (a, signal) => {
+    async (a, signal, reply) => {
       const photos = chosen({ ...a, flag: a.flag ?? (a.photos ? undefined : 'not-rejected') });
       if (!photos.length) throw new Error('No photos to export');
       const { id } = await commands.exports.start({
         ids: photos.map((photo) => photo.id), directory: await assertAllowed(a.directory, roots()), format: a.format, quality: a.quality, maxDimension: a.longEdge, ...(a.suffix !== undefined && { suffix: a.suffix }),
       });
-      return exportResult(id, signal);
+      // Old exports drop off the list once they are over.
+      const status = () => service.jobs.find((job) => job.id === id)?.status;
+      await finish({ done: () => !going(status()), stopped: () => status() === 'cancelled', stop: () => commands.exports.cancel(id) }, signal, reply);
+      return exportResult(id);
     }, (a) => assertAllowed(a.directory, roots()));
-  tool('get_export', 'How an export is going; waits up to 45 s for it to finish.', { job: z.string() }, async (a, signal) => exportResult(a.job, signal));
-  async function exportResult(id: string, signal: AbortSignal) {
-    await until(() => !['queued', 'running'].includes(commands.exports.get(id).status), signal, () => commands.exports.cancel(id));
+  tool('get_export', 'How an export is going; waits up to 45 s for it to finish.', { job: z.string() }, async (a, signal) => {
+    await until(() => !going(commands.exports.get(a.job).status), signal);
+    return exportResult(a.job);
+  });
+  function exportResult(id: string) {
     const { status, total, done, outputs, errors } = commands.exports.get(id);
     return answer({ job: id, status, total, done, files: outputs.slice(0, 50), errors: errors.slice(0, 20).map(({ message }) => message) });
   }

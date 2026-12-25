@@ -1,10 +1,10 @@
-import { AgentAppProvider, AgentChatProvider, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, loadAgentChatPopup, requestAgentPermission, useAgentChat } from '@lumacast/agent-chat';
+import { AgentAppProvider, AgentChatProvider, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, loadAgentChatPopup, loadAssistantSettings, requestAgentPermission, useAgentChatActions, useAgentChatOpen } from '@lumacast/agent-chat';
 import { useToast } from '@lumacast/ui';
 import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { useFlux } from '../state/store';
 import { fluxAgentApp } from './flux-agent-app';
 
-export { AgentChatTrigger as AssistantButton, useAgentChat as useAssistant } from '@lumacast/agent-chat';
+export { AgentChatTrigger as AssistantButton, useAgentChat as useAssistant, useAgentChatActions as useAssistantActions, useAgentChatOpen as useAssistantOpen } from '@lumacast/agent-chat';
 
 /** Around everything that shows or opens the assistant. */
 export function AssistantProvider({ children }: { children: ReactNode }) {
@@ -33,12 +33,12 @@ function useOnScreen() {
   useEffect(() => { void window.lumaflux.assistant.setOnScreen({ view, shoot, photo, selected }); }, [view, shoot, photo, selected]);
 }
 
-const Settings = lazy(() => import('./settings'));
+const Settings = lazy(() => loadAssistantSettings().then((Settings) => ({ default: Settings })));
 const Popup = lazy(() => loadAgentChatPopup().then((Root) => ({ default: Root })));
 
 /** The chat itself, over the window's bottom right corner. */
 export function AssistantChat() {
-  const { state: { open }, actions } = useAgentChat(), { toast } = useToast();
+  const open = useAgentChatOpen(), actions = useAgentChatActions(), { toast } = useToast();
   if (!open) return null;
   return <ChatBoundary onError={() => { actions.close(); toast({ tone: 'error', title: 'The chat stopped. Open it again to go on.' }); }}>
     <Suspense fallback={null}><Popup /></Suspense>

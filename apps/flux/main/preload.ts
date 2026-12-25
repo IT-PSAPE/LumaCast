@@ -30,10 +30,11 @@ const assistant: AssistantBridge = {
 
 // All the window can reach: a fixed set of channels, each checked again in
 // main, and a port to the engine that knows photos by id only.
-const api: Omit<DesktopAPI, 'render' | 'preload'> = {
+const api: Omit<DesktopAPI, 'render'> = {
   platform: process.platform,
   command: (...request) => ipcRenderer.invoke(IPC_CHANNELS.command, request[0], request[1]),
   thumbnailUrl: (id, revision, measured) => `lumaflux://thumbnail/${encodeURIComponent(id)}?revision=${revision}${measured ? '&measured' : ''}`,
+  previewUrl: (id) => `lumaflux://preview/${encodeURIComponent(id)}`,
   chooseImport: (folder) => ipcRenderer.invoke(IPC_CHANNELS.chooseImport, folder),
   chooseDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.chooseDirectory),
   revealExport: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.revealExport, jobId),
@@ -44,6 +45,7 @@ const api: Omit<DesktopAPI, 'render' | 'preload'> = {
   showApplicationMenu: (x, y) => ipcRenderer.invoke(IPC_CHANNELS.showApplicationMenu, x, y),
   assistant,
   takeRecoveryNotice: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryNotice),
+  revealDamagedLibrary: () => ipcRenderer.invoke(IPC_CHANNELS.revealDamagedLibrary),
 };
 
 contextBridge.executeInMainWorld({ func: installDesktopAPI, args: [api, ENGINE_PORT_CHANNEL] });

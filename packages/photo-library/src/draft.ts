@@ -1,10 +1,11 @@
 import type { Photo, Shoot } from "@lumacast/photo-model";
+import type { ImportNote } from "./catalog-schema.js";
 
 /** A mutation's private view: committed photos and shoots are replaced, never changed in place. */
 export class Draft {
   readonly changed = new Map<string, Photo | null>();
   private readonly owned = new Set<string>();
-  constructor(private readonly base: ReadonlyMap<string, Photo>, public shoots: readonly Shoot[]) {}
+  constructor(private readonly base: ReadonlyMap<string, Photo>, public shoots: readonly Shoot[], public imports: readonly ImportNote[]) {}
   get(id: string): Photo | undefined {
     return this.changed.has(id) ? (this.changed.get(id) ?? undefined) : this.base.get(id);
   }

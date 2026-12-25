@@ -3,6 +3,7 @@ import type { ExportJob } from '@lumacast/photo-model';
 /** What the library, the engine and the system say when something goes wrong, and what the person reads. The first match counts. */
 const SAYINGS: readonly [RegExp, string][] = [
   [/INVALID_DIRECTORY/, 'This folder is gone. Choose another.'],
+  [/SOURCE_AWAY/, 'The photos can’t be reached. Connect the drive and try again.'],
   [/ENOSPC/, 'The disk is full.'],
   [/EACCES|EPERM|EROFS/, 'LumaFlux may not write in this folder.'],
   [/ENOENT|original is not where it was/, 'The original is not where it was.'],

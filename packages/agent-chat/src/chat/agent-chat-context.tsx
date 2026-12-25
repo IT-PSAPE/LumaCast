@@ -22,7 +22,7 @@ import { waitingThreadId } from '../permission-queue';
 import { keepPicture } from './agent-chat-picture';
 import {
   agentChatReducer, EMPTY_DRAFT, initialState, isEmptyMessage, joinMessages, writeStoredThreadId,
-  type AgentChatView, type ModelChoice, type OutgoingMessage, type SendFailure,
+  type AgentChatAction, type AgentChatView, type ModelChoice, type OutgoingMessage, type SendFailure,
 } from './agent-chat-state';
 import { useModelValidation } from './use-model-validation';
 
@@ -96,7 +96,13 @@ export interface AgentChatContextValue {
   isRunning: (threadId: Id) => boolean;
 }
 
+type AgentChatActions = AgentChatContextValue['actions'];
+
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
+// What the app around the chat needs has contexts of its own: the whole state
+// changes with every streamed word and every key pressed.
+const AgentChatActionsContext = createContext<AgentChatActions | null>(null);
+const AgentChatOpenContext = createContext(false);
 
 export function useAgentChat(): AgentChatContextValue {
   const ctx = useContext(AgentChatContext);
@@ -104,9 +110,31 @@ export function useAgentChat(): AgentChatContextValue {
   return ctx;
 }
 
+/** The actions alone. They keep their identity, so using them never renders anything again. */
+export function useAgentChatActions(): AgentChatActions {
+  const actions = useContext(AgentChatActionsContext);
+  if (!actions) throw new Error('useAgentChatActions must be used within AgentChatProvider');
+  return actions;
+}
+
+/** Whether the chat is open, without the rest of its state. */
+export function useAgentChatOpen(): boolean {
+  return useContext(AgentChatOpenContext);
+}
+
+/** The same functions for as long as the component lives, each doing what the latest render's would. */
+function useStable(actions: AgentChatActions): AgentChatActions {
+  const latest = useRef(actions);
+  latest.current = actions;
+  const [stable] = useState(() => Object.fromEntries(Object.keys(actions).map((name) => [
+    name, (...args: unknown[]) => (latest.current[name as keyof AgentChatActions] as (...given: unknown[]) => unknown)(...args),
+  ])) as unknown as AgentChatActions);
+  return stable;
+}
+
 /** Leaves the chat for the assistant's settings. */
 export function useOpenAssistantSettings(): () => void {
-  const { actions } = useAgentChat();
+  const actions = useAgentChatActions();
   const openSettings = useAgentApp().useOpenSettings();
   return () => {
     actions.close();
@@ -114,9 +142,55 @@ export function useOpenAssistantSettings(): () => void {
   };
 }
 
+/** How long streamed text is collected before it is shown. Each time, the whole reply is parsed again. */
+const TEXT_EVERY_MS = 100;
+
+/**
+ * The chat's state. A reply's first words show at once and the rest about ten
+ * times a second. Anything else that happens shows the collected text first,
+ * so the order stays and nothing is missing once a reply ends.
+ */
+function useChatState(storageKey: string) {
+  const [state, apply] = useReducer(agentChatReducer, storageKey, initialState);
+  const held = useRef<Extract<AgentChatAction, { type: 'text-delta' }> | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => { clearTimeout(timer.current); timer.current = undefined; }, []);
+
+  const dispatch = useCallback((action: AgentChatAction) => {
+    const show = () => {
+      if (!held.current) return false;
+      apply(held.current);
+      held.current = null;
+      return true;
+    };
+    const wait = () => {
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        if (show()) wait();
+      }, TEXT_EVERY_MS);
+    };
+    if (action.type !== 'text-delta') {
+      show();
+      apply(action);
+      return;
+    }
+    if (held.current?.messageId === action.messageId) {
+      held.current = { ...held.current, text: held.current.text + action.text };
+      return;
+    }
+    show();
+    held.current = action;
+    if (timer.current === undefined) {
+      show();
+      wait();
+    }
+  }, []);
+  return [state, dispatch] as const;
+}
+
 export function AgentChatProvider({ children }: { children: ReactNode }) {
   const { bridge, storageKey } = useAgentApp();
-  const [state, dispatch] = useReducer(agentChatReducer, storageKey, initialState);
+  const [state, dispatch] = useChatState(storageKey);
   const [configAttempt, setConfigAttempt] = useState(0);
   const requests = useRef({ list: 0, listPending: false, thread: 0 });
   const sendingThreads = useRef(new Set<Id | null>());
@@ -134,7 +208,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     } finally {
       if (request === requests.current.list) requests.current.listPending = false;
     }
-  }, [bridge]);
+  }, [bridge, dispatch]);
 
   const refreshPendingThreads = useCallback(() => {
     // A list started before a successful mutation may contain an older
@@ -152,7 +226,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (request === requests.current.thread) dispatch({ type: 'thread-load-failed', id, message: errorMessage(error) });
     }
-  }, [bridge]);
+  }, [bridge, dispatch]);
 
   useEffect(() => { writeStoredThreadId(storageKey, state.threadId); }, [storageKey, state.threadId]);
 
@@ -205,7 +279,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       }
     });
     return unsubscribe;
-  }, [bridge, reloadThreads]);
+  }, [bridge, reloadThreads, dispatch]);
 
   // Config/credentials are refreshed each time the popup opens, so a change
   // made in Settings while it was closed is reflected immediately.
@@ -221,7 +295,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       if (!cancelled) dispatch({ type: 'config-failed', message: errorMessage(error) });
     });
     return () => { cancelled = true; };
-  }, [bridge, state.open, configAttempt]);
+  }, [bridge, state.open, configAttempt, dispatch]);
 
   const activeThread = state.threadId ? state.threadsById[state.threadId] ?? null : null;
 
@@ -297,9 +371,9 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'queue-taken', threadId });
       void deliverRef.current(threadId, { text: waiting.text, attachments: waiting.attachments });
     }
-  }, [state.queued, state.pendingSends, state.refreshingThreads]);
+  }, [state.queued, state.pendingSends, state.refreshingThreads, dispatch]);
 
-  const actions: AgentChatContextValue['actions'] = {
+  const actions = useStable({
     open: () => dispatch({ type: 'set-open', open: true }),
     close: () => dispatch({ type: 'set-open', open: false }),
     toggle() {
@@ -453,7 +527,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
       type: 'draft-changed', key: draftKey,
       change: (current) => ({ ...current, attachments: current.attachments.filter((attachment) => attachment.id !== id) }),
     }),
-  };
+  });
 
   const value: AgentChatContextValue = {
     state: {
@@ -490,5 +564,11 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     isRunning,
   };
 
-  return <AgentChatContext.Provider value={value}>{children}</AgentChatContext.Provider>;
+  return (
+    <AgentChatActionsContext.Provider value={actions}>
+      <AgentChatOpenContext.Provider value={state.open}>
+        <AgentChatContext.Provider value={value}>{children}</AgentChatContext.Provider>
+      </AgentChatOpenContext.Provider>
+    </AgentChatActionsContext.Provider>
+  );
 }

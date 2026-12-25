@@ -49,6 +49,10 @@ export class RemovedTrash {
   find(ids: ReadonlySet<string>): Map<string, Photo> {
     return new Map(this.batches.flatMap((batch) => batch.entries).filter(({ photo }) => ids.has(photo.id)).map(({ photo }) => [photo.id, photo]));
   }
+  /** Where the photos were that have been removed since. */
+  pathsSince(time: string): Set<string> {
+    return new Set(this.batches.filter((batch) => batch.removedAt >= time).flatMap((batch) => batch.entries).map(({ photo }) => photo.path));
+  }
   /** A shoot as it was when its photos were removed, newest first. */
   shoot(id: string): Shoot | undefined {
     return this.batches.flatMap((batch) => batch.shoots).reverse().find((shoot) => shoot.id === id);

@@ -21,6 +21,17 @@ export type RevisionResult = Pick<Photo, 'id' | 'revision'>;
 /** Suggestions change nothing. Pass the recipe on screen when it is not saved yet. */
 type Unsaved = PhotoId & { recipe?: Recipe };
 export type LensChoice = { id: string; name: string; maker: string };
+/** `unfinished`: the source went away on the way; the import waits among the `imports`. */
+export type ImportAnswer = {
+  shootId: string | null;
+  imported: string[];
+  found: string[];
+  already: string[];
+  errors: { path: string; message: string }[];
+  /** The name of the shoot that was here before and that the new photos went to, when the request named none. */
+  joined?: string;
+  unfinished?: true;
+};
 type Contract<Args, Result> = { args: Args; result: Result };
 
 /** The desktop command contract. Runtime validation remains in Commands.run. */
@@ -30,18 +41,19 @@ export interface PhotoCommandMap {
   set_selection: Contract<{ ids: string[] }, void>;
 
   /**
-   * Files and folders. Without `shootId` a new shoot is made at once, named after the folder, and photos
-   * appear in it as they are read. A photo is the same photo when its size and capture time (else its
-   * modified time) match, along with its path or its name; a used memory card brings new photos under old names.
+   * Files and folders. Without `shootId` they go to the shoot that came from this folder or one around it, or, if
+   * all were taken within 12 hours of it, to the only shoot that photos of this import are in already; else to a
+   * new one, named after the folder. A given `name` is for a new shoot. Photos appear as they are read, or at
+   * the end when only all of them tell which shoot it is; all of them are one undo step.
+   * A photo is the same photo when its size and capture time (else its modified time) match, along with its
+   * path or its name; a used memory card brings new photos under old names.
    * One already here is not added twice. One whose original had gone missing is found again, with its edits.
    */
-  import_photos: Contract<{ paths: string[]; shootId?: string; name?: string }, {
-    shootId: string | null;
-    imported: string[];
-    found: string[];
-    already: string[];
-    errors: { path: string; message: string }[];
-  }>;
+  import_photos: Contract<{ paths: string[]; shootId?: string; name?: string }, ImportAnswer>;
+  /** Goes on with an import that stopped (see `imports` in the delta), into the same shoot. SOURCE_AWAY when its source cannot be reached. */
+  continue_import: Contract<PhotoId, ImportAnswer>;
+  /** Gives up what is left of an import that stopped. */
+  forget_import: Contract<PhotoId, void>;
   import_progress: Contract<undefined, { done: number; total: number } | null>;
   /** Keeps what has arrived. */
   cancel_import: Contract<undefined, void>;

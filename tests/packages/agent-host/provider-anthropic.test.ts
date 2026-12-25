@@ -34,7 +34,7 @@ function anthropicStream(reason: string) {
 describe('Anthropic provider', () => {
   it('maps parallel history and streams text, tool arguments and usage', async () => {
     fetcher.mockImplementation(() => anthropicStream('tool_use'));
-    const adapter = createProviderAdapter('anthropic', { apiKey: 'test-key', baseUrl: 'https://example.test' });
+    const adapter = createProviderAdapter('anthropic', { apiKey: 'test-key', appName: 'LumaCast', baseUrl: 'https://example.test' });
     const events = await collectProviderEvents(adapter.chat(providerRequest({
       messages: providerHistory, tools: [providerTool], maxOutputTokens: 40,
     })));
@@ -72,7 +72,7 @@ describe('Anthropic provider', () => {
     ['end_turn', 'end_turn'], ['max_tokens', 'max_tokens'], ['refusal', 'refusal'], ['pause_turn', 'other'],
   ])('maps %s stop reasons', async (reason, expected) => {
     fetcher.mockImplementation(() => anthropicStream(reason));
-    const adapter = new AnthropicAdapter({ apiKey: 'test', baseUrl: null });
+    const adapter = new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     expect((await collectProviderEvents(adapter.chat(providerRequest()))).at(-1)).toMatchObject({ type: 'done', stopReason: expected });
     const body = JSON.parse(String(fetcher.mock.calls[0]![1]?.body)) as Record<string, unknown>;
     expect(body.max_tokens).toBe(8192);
@@ -89,7 +89,7 @@ describe('Anthropic provider', () => {
       { type: 'message_delta', delta: { stop_reason: 'refusal', stop_details: { explanation: 'Cannot help' } }, usage: { output_tokens: 2 } },
       { type: 'message_stop' },
     ], true));
-    expect(await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()))).toEqual([
+    expect(await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()))).toEqual([
       { type: 'usage', inputTokens: null, outputTokens: 2 },
       { type: 'text_delta', text: 'Cannot help' },
       { type: 'done', stopReason: 'refusal', assistant: [] },
@@ -104,7 +104,7 @@ describe('Anthropic provider', () => {
         : String(url).includes('/models/denied')
           ? providerJsonResponse({ error: { message: 'Unauthorized' } }, 401)
           : providerJsonResponse({ data: [{ id: 'test', display_name: 'Test', max_input_tokens: 100, max_tokens: 20 }], has_more: false }));
-    const adapter = new AnthropicAdapter({ apiKey: 'test', baseUrl: null });
+    const adapter = new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     expect(await adapter.listModels()).toEqual([{
       id: 'test', label: 'Test', contextWindow: 100, maxOutputTokens: 20, supportsTools: true, isFree: false, vendor: 'anthropic',
     }]);
@@ -122,7 +122,7 @@ describe('Anthropic provider', () => {
     const controller = new AbortController();
     controller.abort();
     fetcher.mockImplementation(() => { throw new Error('Unexpected fetch'); });
-    const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest({ signal: controller.signal })));
+    const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest({ signal: controller.signal })));
     expect(events).toEqual([{ type: 'error', code: 'aborted', message: expect.any(String) }]);
   });
 });
@@ -136,7 +136,7 @@ it('rejects a tool block without its stop event', async () => {
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 1 } },
     { type: 'message_stop' },
   ], true));
-  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.at(-1)).toEqual({ type: 'error', code: 'provider', message: expect.stringContaining('incomplete tool') });
 });
 
@@ -150,7 +150,7 @@ it('rejects an entire turn when a later tool block never stops', async () => {
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 1 } },
     { type: 'message_stop' },
   ], true));
-  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.some((event) => event.type === 'tool_call_end')).toBe(true);
   expect(events.at(-1)).toMatchObject({ type: 'error', code: 'provider', message: expect.stringContaining('incomplete tool') });
   expect(events.some((event) => event.type === 'done')).toBe(false);
@@ -159,7 +159,7 @@ it('rejects an entire turn when a later tool block never stops', async () => {
 it.each([['max_tokens', 'max_tokens'], ['refusal', 'refusal'], ['pause_turn', 'other']])(
   'does not request execution for a tool followed by %s', async (reason, expected) => {
     fetcher.mockImplementation(() => anthropicStream(reason));
-    const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.some((event) => event.type === 'tool_call_end')).toBe(true);
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: expected });
   },
@@ -174,6 +174,6 @@ it('does not authorize a turn with malformed tool JSON', async () => {
     { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 1 } },
     { type: 'message_stop' },
   ], true));
-  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new AnthropicAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
 });

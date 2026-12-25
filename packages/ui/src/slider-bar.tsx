@@ -35,7 +35,7 @@ const textStyles = cv({
 const WORDS = 'relative z-1 -mx-0.5 bg-tertiary px-0.5';
 
 /** The see-through fill, drawn over the text so the text stays readable on both sides of its edge. */
-export const FILL_STYLES = 'absolute inset-y-0 z-2 rounded-control bg-(--text-color-primary)/10';
+export const FILL_STYLES = 'pointer-events-none absolute inset-y-0 z-2 rounded-control bg-(--text-color-primary)/10';
 
 export const HANDLE_STYLES = 'h-3 w-0.5 rounded-hairline bg-(--text-color-tertiary) outline-none group-hover:bg-(--text-color-primary) data-dragging:bg-(--text-color-primary)';
 
@@ -50,7 +50,10 @@ export function BarLabel({ id, size, children, className }: { id?: string; size:
   return <span id={id} className={cn(textStyles({ part: 'label', size }), className)}><span className={WORDS}>{children}</span></span>;
 }
 
+// A press anywhere at the end of the bar is on the number, whatever lies over it: the fill, the track and the handle.
+const VALUE_HIT = 'flex items-center self-stretch before:absolute before:inset-0 before:z-3 before:content-[""]';
+
 /** The current value, shown inside the bar on the right. */
 export function BarValue({ children, className }: { children: ReactNode; className?: string }) {
-  return <output className={cn(textStyles({ part: 'value', size: useContext(SizeContext) }), className)}><span className={WORDS}>{children}</span></output>;
+  return <output className={cn(textStyles({ part: 'value', size: useContext(SizeContext) }), VALUE_HIT, className)}><span className={WORDS}>{children}</span></output>;
 }

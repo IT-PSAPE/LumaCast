@@ -47,8 +47,10 @@ export class UndoStack {
   private undone: Step[] = [];
 
   record(step: Omit<Step, "id">) {
-    this.undone = [];
-    if (step.group && this.merge(step)) return;
+    const joined = step.group !== undefined && this.merge(step);
+    // Photos still arriving take nothing away from Redo.
+    if (!joined || [...step.changes.values()].some((change) => !("added" in change))) this.undone = [];
+    if (joined) return;
     this.done.push({ ...step, id: randomUUID() });
     if (this.done.length > MAX_STEPS) this.done.shift();
   }
@@ -66,6 +68,7 @@ export class UndoStack {
               }
             : change);
         }
+        earlier.came.push(...step.came.filter((shoot) => !earlier.came.some(({ id }) => id === shoot.id)));
         earlier.label = step.label;
         return true;
       }

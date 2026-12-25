@@ -1,9 +1,11 @@
 import type { AgentAppInfo, AgentTools } from '@lumacast/agent-host';
+import { plainText } from '@lumacast/kernel';
 import type { Commands } from '@lumacast/photo-library';
 import { z } from 'zod';
-import { agentRules, plural } from '../../shared/assistant-tools';
+import { agentRules } from '../../shared/assistant-tools';
 import type { OnScreen } from '../../shared/assistant-bridge';
 import { ShortIds } from '../../shared/short-ids';
+import { plural } from '../../shared/text';
 import guide from '../../skills/professional-photo-editing/SKILL.md?raw';
 import { chatTools } from '../mcp/service';
 import { problem, type FluxTool } from '../mcp/tools';
@@ -35,6 +37,8 @@ export function inputSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 const MOST_NAMED = 100;
+/** Names come from files and people: one line each, and never more than a name. */
+const quoted = (name: string | undefined) => `"${plainText(name, 200).replace(/"/g, '\'')}"`;
 
 /** What the window shows, with the ids the tools take. */
 export function describeScreen({ service }: Pick<Commands, 'service'>, { view, shoot, photo, selected }: OnScreen): string | null {
@@ -42,10 +46,10 @@ export function describeScreen({ service }: Pick<Commands, 'service'>, { view, s
   const open = shoots.find(({ id }) => id === shoot);
   if (!open) return shoots.length ? null : 'On screen: an empty library.';
   const names = new Map(photos.map(({ id, name }) => [id, name])), ids = new ShortIds(names.keys(), 'photo');
-  const named = (id: string) => `${ids.short(id)} ${names.get(id)}`;
+  const named = (id: string) => `${ids.short(id)} ${quoted(names.get(id))}`;
   const chosen = selected.filter((id) => names.has(id));
   return [
-    `On screen: ${view === 'edit' ? 'Edit' : 'Library'}, shoot ${new ShortIds(shoots.map(({ id }) => id), 'shoot').short(open.id)} "${open.name}" with ${plural(photos.filter(({ shootId }) => shootId === open.id).length, 'photo')}.`,
+    `On screen: ${view === 'edit' ? 'Edit' : 'Library'}, shoot ${new ShortIds(shoots.map(({ id }) => id), 'shoot').short(open.id)} ${quoted(open.name)} with ${plural(photos.filter(({ shootId }) => shootId === open.id).length, 'photo')}.`,
     ...(photo && names.has(photo) ? [`Open photo: ${named(photo)}`] : []),
     ...(chosen.length > 1 ? [`Selected: ${chosen.slice(0, MOST_NAMED).map(named).join(', ')}${chosen.length > MOST_NAMED ? ` and ${chosen.length - MOST_NAMED} more` : ''}`] : []),
     'Without a shoot or photos named, the user means these.',
@@ -76,7 +80,7 @@ export function createChatTools({ commands, tools: all, questions, onScreen }: {
       if (!checked.success) throw new Error(problem(checked.error));
       return checked.data;
     },
-    async request({ principal, actionId, params, decision }, { signal, onAllowed }) {
+    async request({ principal, actionId, params, decision }, { signal, replySignal = signal, onAllowed }) {
       const tool = find(actionId), args = params as never;
       let alwaysAllow = false;
       try {
@@ -89,15 +93,14 @@ export function createChatTools({ commands, tools: all, questions, onScreen }: {
           alwaysAllow = answer === 'always-allow';
           onAllowed?.();
         }
-        const { value, pictures } = await tool.run(args, signal);
-        if (signal.aborted) return { outcome: 'cancelled' };
+        signal.throwIfAborted();
+        const { value, pictures } = await tool.run(args, signal, replySignal);
         return { outcome: 'succeeded', result: value, ...(pictures && { pictures }), ...(alwaysAllow && { alwaysAllow }) };
       } catch (error) {
+        if (signal.aborted && error === signal.reason) return { outcome: 'cancelled', ...(alwaysAllow && { alwaysAllow }) };
         return { outcome: 'failed', error: problem(error), ...(alwaysAllow && { alwaysAllow }) };
       }
     },
-    beginBatch: () => '',
-    endBatch: () => {},
     describeContext: async () => {
       const screen = onScreen();
       return screen && describeScreen(commands, screen);

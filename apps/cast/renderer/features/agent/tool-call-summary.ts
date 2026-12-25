@@ -237,7 +237,12 @@ function imperative(part: ToolCallPart, names: ProjectNames): Sentence {
   const metadata = ACTION_METADATA[part.actionId as ActionId] as ActionMetadata | undefined;
   if (!metadata) return [`Run ${part.actionId}`];
   const r = reader(part, names);
-  return SENTENCES[metadata.id]?.(r) ?? titleSentence(r, part.actionId, metadata.title);
+  return withPlainSlides(SENTENCES[metadata.id]?.(r) ?? titleSentence(r, part.actionId, metadata.title));
+}
+
+/** "Slide 9" is a label on its chip and a plain noun inside a sentence. */
+function withPlainSlides(sentence: Sentence): Sentence {
+  return sentence.map((word) => (typeof word !== 'string' && word.kind === 'slide' ? { ...word, inSentence: lowerFirst(word.name) } : word));
 }
 
 /** The plain question a request asks: "Take slide 9 live?" */
@@ -288,7 +293,8 @@ function foundSentence(part: ToolCallPart, title: string, names: ProjectNames): 
   const match = fields(part.result[0]);
   const found = findObject(names.snapshot, match.slideId ?? match.id);
   const item = findSlideItem(names.snapshot, match.slideId ?? match.id);
-  return item ? say`Found ${found} in ${item.name}` : say`Found ${found}`;
+  const sentence = item ? say`Found ${found} in ${item.name}` : say`Found ${found}`;
+  return sentence && withPlainSlides(sentence);
 }
 
 const INPUT_LABELS = { text: 'Text', notes: 'Notes', query: 'Search', name: 'Name', title: 'Title', label: 'Label', path: 'File' } as const;

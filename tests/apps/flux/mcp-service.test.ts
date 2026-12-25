@@ -5,6 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ElicitRequestSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { AgentConfigStore } from '@lumacast/agent-host';
+import { redactString } from '@lumacast/desktop';
 import sharp from 'sharp';
 import { afterEach, expect, it, vi } from 'vitest';
 import { McpService } from '../../../apps/flux/main/mcp/service';
@@ -139,4 +140,24 @@ it('lets a chat’s own provider app in while other apps are not, by the chat’
   await expect(stat(mcp.connectionFile)).rejects.toThrow('ENOENT');
   session.close();
   await vi.waitFor(() => expect(fetch(session.endpoint)).rejects.toThrow());
+});
+
+it('keeps a place for the chat however many sessions outside apps hold', async () => {
+  const { mcp } = await open();
+  const { url } = JSON.parse(await readFile(mcp.connectionFile, 'utf8'));
+  const start = (token: string) => fetch(url, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'one', version: '1' } } }),
+  }).then(async (response) => { await response.text(); return response.status; });
+  for (let n = 0; n < 16; n++) expect(await start('secret-token')).toBe(200);
+  expect(await start('secret-token')).toBe(429);
+  const chat = await mcp.openChatSession(async () => ({ ok: false, error: 'not used' }));
+  expect(await start(chat.token)).toBe(200);
+});
+
+it('keeps what outside apps connect with out of the logs', async () => {
+  const { mcp } = await open();
+  expect(redactString('sent secret-token')).not.toContain('secret-token');
+  await mcp.close();
+  expect(redactString('sent secret-token')).toContain('secret-token');
 });

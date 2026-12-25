@@ -25,7 +25,7 @@ const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 60_000;
 const GOOGLE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/';
 const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-const openRouterHeaders = (appName = 'LumaCast'): Record<string, string> => ({
+const openRouterHeaders = (appName: string): Record<string, string> => ({
   'HTTP-Referer': 'https://github.com/IT-PSAPE/LumaCast',
   'X-OpenRouter-Title': appName,
   'X-Title': appName,

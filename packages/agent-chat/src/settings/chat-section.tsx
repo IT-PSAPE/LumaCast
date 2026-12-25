@@ -13,7 +13,7 @@ export function ChatSection({ config, statuses, changeConfig, onStatuses }: {
   changeConfig: ChangeConfig;
   onStatuses: (statuses: AgentCredentialStatus[]) => void;
 }) {
-  const { bridge, name } = useAgentApp();
+  const { bridge, name, copy } = useAgentApp();
   const thisComputer = useThisComputer();
   const { error, run } = useTask();
 
@@ -27,7 +27,7 @@ export function ChatSection({ config, statuses, changeConfig, onStatuses }: {
   return (
     <SettingSection
       title="Chat"
-      description={`Connect the providers you use. If a provider’s app is already on ${thisComputer}, ${name} offers it first, so you can use your own plan instead of an API key.`}
+      description={`Connect the providers you use. If a provider’s app is already on ${thisComputer}, ${name} offers it first, so you can use your own plan instead of an API key.${copy.pictures ? ` ${copy.pictures}` : ''}`}
     >
       <SettingGroup title="Providers">
         {PROVIDER_COPY.map((provider) => (

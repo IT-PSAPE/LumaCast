@@ -25,7 +25,8 @@ async function assistant({ waitMs, ...engine }: Partial<PhotoEngine> & { waitMs?
 }
 
 it('takes an event from folder to export', async () => {
-  const { library, call } = await assistant();
+  const encoded: { path: string; metadata?: boolean }[] = [];
+  const { library, call } = await assistant({ encode: async (request) => { encoded.push(request); return picture; } });
   const { shoot } = await call('import', { paths: [library.file('open/Gala')] });
   expect(await call('run_auto', { shoot, settings: { pick: true, crop: true } })).toMatchObject({ status: 'completed', picked: 2, rejected: 1 });
   const { list } = await call('get_shoot', { shoot, flag: 'pick' });
@@ -41,6 +42,8 @@ it('takes an event from folder to export', async () => {
   expect(checked.faces).toHaveLength(1);
   expect(checked.image).toBeTruthy();
   await call('check_photo', { photo: list[0].id, view: 'zoom' });
+  // Camera data, a place among it, does not go to a provider.
+  expect(encoded.map(({ metadata }) => metadata)).toEqual([false, false, false]);
 
   await call('edit_photos', {
     edits: [
@@ -86,7 +89,7 @@ it('stops an import when the person stops the assistant', async () => {
   const stop = new AbortController();
   const importing = call('import', { paths: [library.file('open/Gala')] }, stop.signal);
   stop.abort();
-  await importing;
+  await expect(importing).rejects.toBe(stop.signal.reason);
   await library.commands.importer.idle();
   expect(library.state.photos.length).toBeLessThan(3);
 });

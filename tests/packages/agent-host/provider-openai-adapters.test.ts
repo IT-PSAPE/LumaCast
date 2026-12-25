@@ -36,7 +36,7 @@ describe('OpenAI-compatible provider', () => {
       { choices: [{ delta: { content: 'world', tool_calls: [{ index: 1, function: { arguments: '"b"}' } }] }, finish_reason: 'tool_calls' }] },
       { choices: [], usage: { prompt_tokens: 14, completion_tokens: 6 } }, '[DONE]',
     ]));
-    const adapter = new OpenAiCompatibleAdapter('openrouter', { apiKey: 'test-key', baseUrl: null });
+    const adapter = new OpenAiCompatibleAdapter('openrouter', { apiKey: 'test-key', appName: 'LumaCast', baseUrl: null });
     const events = await collectProviderEvents(adapter.chat(providerRequest({
       messages: providerHistory, tools: [providerTool], maxOutputTokens: 64,
     })));
@@ -83,7 +83,7 @@ describe('OpenAI-compatible provider', () => {
       { choices: [{ delta: { tool_calls: [{ index: 0, id: 'late', function: { name: 'inspect' } }] }, finish_reason: 'tool_calls' }] },
       '[DONE]',
     ]));
-    const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events[0]).toMatchObject({ type: 'tool_call_end', id: 'late', name: 'inspect', arguments: null, rawArguments: '{bad', parseError: expect.any(String) });
     expect(events[1]).toEqual({ type: 'tool_call_end', id: 'call_1', name: '', arguments: {}, rawArguments: '', parseError: null });
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
@@ -93,7 +93,7 @@ describe('OpenAI-compatible provider', () => {
     ['stop', 'end_turn'], ['length', 'max_tokens'], ['content_filter', 'refusal'], ['unrecognized', 'other'],
   ])('maps finish reason %s', async (reason, expected) => {
     mockFetch(() => providerSseResponse([{ choices: [{ delta: { content: 'Text' }, finish_reason: reason }] }, '[DONE]']));
-    const events = await collectProviderEvents(createProviderAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(createProviderAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toEqual({ type: 'done', stopReason: expected, assistant: [{ type: 'text', text: 'Text' }] });
   });
 
@@ -103,14 +103,14 @@ describe('OpenAI-compatible provider', () => {
     [[{ choices: [{ delta: {}, finish_reason: 'error' }] }], 'Provider failed during streaming'],
   ])('reports an incomplete or failed stream', async (chunks, message) => {
     mockFetch(() => providerSseResponse(chunks as unknown[]));
-    const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toEqual({ type: 'error', code: 'provider', message });
     expect(events.some((event) => event.type === 'done')).toBe(false);
   });
 
   it('classifies rate limits, authentication, and pre-cancelled requests', async () => {
     const fetcher = mockFetch(() => providerJsonResponse({ error: { message: 'Invalid key', type: 'auth' } }, 401));
-    const adapter = new OpenAiCompatibleAdapter('groq', { apiKey: 'test', baseUrl: null });
+    const adapter = new OpenAiCompatibleAdapter('groq', { apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     expect(await collectProviderEvents(adapter.chat(providerRequest()))).toEqual([
       { type: 'error', code: 'auth', message: expect.stringContaining('Invalid key') },
     ]);
@@ -136,7 +136,7 @@ describe('OpenAI-compatible provider', () => {
         init?.signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')), { once: true });
       },
     }), { headers: { 'content-type': 'text/event-stream' } }));
-    const adapter = new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }, { streamIdleTimeoutMs: 25 });
+    const adapter = new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }, { streamIdleTimeoutMs: 25 });
     expect(await collectProviderEvents(adapter.chat(providerRequest()))).toEqual([
       { type: 'text_delta', text: 'partial' },
       { type: 'error', code: 'network', message: 'Stream stalled: no data received for 25ms' },
@@ -149,7 +149,7 @@ describe('OpenAI-compatible provider', () => {
       { id: 'vendor/zero', name: 'Vendor: Zero', supported_parameters: [], pricing: { prompt: '0', completion: '0' } },
       { id: 'unrecognized' },
     ] }));
-    const adapter = createProviderAdapter('openrouter', { apiKey: 'test', baseUrl: null });
+    const adapter = createProviderAdapter('openrouter', { apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     const models = await adapter.listModels();
     expect(models[0]).toMatchObject({ id: 'anthropic/claude-sonnet:free', label: 'Claude Sonnet', contextWindow: 1000, supportsTools: true, isFree: true, vendor: 'anthropic' });
     expect(models[1]).toMatchObject({ supportsTools: false, isFree: true });
@@ -163,7 +163,7 @@ describe('OpenAI-compatible provider', () => {
     mockFetch((url) => url.endsWith('/models')
       ? providerJsonResponse({ data: [{ id: 'unrecognized' }, { id: 'gpt-test' }] })
       : providerJsonResponse({ error: { message: 'No retrieve endpoint' } }, 404));
-    const adapter = createProviderAdapter('openai-compatible', { apiKey: 'test', baseUrl: 'https://example.test/v1' });
+    const adapter = createProviderAdapter('openai-compatible', { apiKey: 'test', appName: 'LumaCast', baseUrl: 'https://example.test/v1' });
     expect(await adapter.validateModel('unrecognized')).toBe('valid');
     expect(await adapter.validateModel('missing')).toBe('not-found');
     expect(await adapter.listModels()).toEqual([
@@ -173,17 +173,17 @@ describe('OpenAI-compatible provider', () => {
     mockFetch(() => providerJsonResponse({ error: { message: 'Bad key' } }, 401));
     expect(await adapter.validateModel('missing')).toBe('unknown');
     await expect(adapter.listModels()).rejects.toMatchObject({ code: 'auth', message: expect.stringContaining('Bad key') });
-    expect(() => createProviderAdapter('openai-compatible', { apiKey: 'test', baseUrl: null })).toThrow(ProviderError);
+    expect(() => createProviderAdapter('openai-compatible', { apiKey: 'test', appName: 'LumaCast', baseUrl: null })).toThrow(ProviderError);
   });
 
   it('uses provider-specific base URLs and validates direct model retrieval', async () => {
     const fetcher = mockFetch(() => providerJsonResponse({ id: 'test-model' }));
-    const google = createProviderAdapter('google', { apiKey: 'test', baseUrl: 'https://ignored.test' });
+    const google = createProviderAdapter('google', { apiKey: 'test', appName: 'LumaCast', baseUrl: 'https://ignored.test' });
     expect(await google.validateModel('test-model')).toBe('valid');
     expect(fetcher.mock.calls[0]![0]).toBe('https://generativelanguage.googleapis.com/v1beta/openai/models/test-model');
     mockFetch(() => providerJsonResponse({ data: [{ id: 'unrecognized' }] }));
     expect((await google.listModels())[0]).toMatchObject({ vendor: 'google' });
-    const openai = createProviderAdapter('openai', { apiKey: 'test', baseUrl: null });
+    const openai = createProviderAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     expect((await openai.listModels())[0]).toMatchObject({ vendor: 'openai' });
   });
 });
@@ -198,7 +198,7 @@ describe('OpenAI Responses provider', () => {
       { type: 'response.output_item.done', item: { type: 'function_call', id: 'item', call_id: 'call', name: 'inspect', arguments: '' } },
       { type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', call_id: 'call', name: 'inspect', arguments: '{"id":"a"}' }], usage: { input_tokens: 8, output_tokens: 3 } } },
     ]));
-    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: 'https://example.test/v1' });
+    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: 'https://example.test/v1' });
     const events = await collectProviderEvents(adapter.chat(providerRequest({ messages: providerHistory, tools: [providerTool], maxOutputTokens: 100 })));
     expect(events).toEqual([
       { type: 'text_delta', text: 'Checking' },
@@ -228,13 +228,13 @@ describe('OpenAI Responses provider', () => {
     ['max_output_tokens', 'max_tokens'], ['content_filter', 'refusal'], ['other', 'other'],
   ])('maps incomplete responses with reason %s', async (reason, expected) => {
     mockFetch(() => providerSseResponse([{ type: 'response.incomplete', response: { status: 'incomplete', output: [], incomplete_details: { reason } } }]));
-    expect(await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()))).toEqual([
+    expect(await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()))).toEqual([
       { type: 'done', stopReason: expected, assistant: [] },
     ]);
   });
 
   it('handles failed, truncated, and unauthorized response streams', async () => {
-    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null });
+    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     mockFetch(() => providerSseResponse([{ type: 'response.failed', response: { error: { message: 'Failure' } } }]));
     expect(await collectProviderEvents(adapter.chat(providerRequest()))).toEqual([{ type: 'error', code: 'provider', message: 'Failure' }]);
     mockFetch(() => providerSseResponse([]));
@@ -253,13 +253,13 @@ describe('OpenAI Responses edge cases', () => {
       { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'orphan', name: 'inspect', arguments: '{bad' } },
       { type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', call_id: 'call' }] } },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events[0]).toMatchObject({ type: 'tool_call_end', id: 'orphan', arguments: null, rawArguments: '{bad', parseError: expect.any(String) });
     expect(events[1]).toMatchObject({ type: 'done', stopReason: 'other' });
   });
 
   it('reports error events and failures without a message', async () => {
-    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null });
+    const adapter = new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     mockFetch(() => providerSseResponse([{ type: 'error', message: 'Stream failed' }]));
     expect(await collectProviderEvents(adapter.chat(providerRequest()))).toEqual([{ type: 'error', code: 'provider', message: 'Stream failed' }]);
     mockFetch(() => providerSseResponse([{ type: 'response.failed', response: { error: null } }]));
@@ -273,7 +273,7 @@ describe('OpenAI Responses edge cases', () => {
       { type: 'response.output_item.done', item: { type: 'function_call', id: 'item', call_id: 'call', name: 'inspect', arguments: '{"final":true}' } },
       { type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', call_id: 'call', name: 'inspect', arguments: '{"final":true}' }] } },
     ]));
-    expect(await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()))).toEqual([
+    expect(await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()))).toEqual([
       { type: 'tool_call_end', id: 'call', name: 'inspect', arguments: { final: true }, rawArguments: '{"final":true}', parseError: null },
       { type: 'done', stopReason: 'tool_use', assistant: [
         { type: 'tool_call', id: 'call', name: 'inspect', arguments: { final: true }, rawArguments: '{"final":true}', parseError: null },
@@ -290,7 +290,7 @@ it('maps Responses calls with call IDs when item IDs are absent', async () => {
     { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'call', name: 'inspect', arguments: '' } },
     { type: 'response.completed', response: { status: 'completed', output: [{ type: 'function_call', call_id: 'call', name: 'inspect', arguments: '{"id":"a"}' }] } },
   ]));
-  const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events[0]).toEqual({ type: 'tool_call_end', id: 'call', name: 'inspect', arguments: { id: 'a' }, rawArguments: '{"id":"a"}', parseError: null });
   expect(events[1]).toMatchObject({ type: 'done', stopReason: 'tool_use' });
 });
@@ -300,7 +300,7 @@ it('sends null assistant content for a tool-only history turn', async () => {
   const messages = providerHistory.map((message) => message.role === 'assistant'
     ? { ...message, parts: message.parts.filter((part) => part.type === 'tool_call') }
     : message);
-  await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest({ messages })));
+  await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest({ messages })));
   expect(requestBody(fetcher.mock.calls[0]![1])).toMatchObject({
     messages: [
       { role: 'system', content: 'System instructions' }, { role: 'user', content: 'Inspect both' },
@@ -324,7 +324,7 @@ describe('Responses tool calls with unsuccessful finishes', () => {
       { type: 'response.output_item.done', item: call },
       { type, response: { status, output: [call], incomplete_details: { reason } } },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: expected });
   });
 
@@ -334,7 +334,7 @@ describe('Responses tool calls with unsuccessful finishes', () => {
       { type: 'response.output_item.done', item: incomplete },
       { type: 'response.completed', response: { status: 'completed', output: [incomplete] } },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
   });
 
@@ -346,7 +346,7 @@ describe('Responses tool calls with unsuccessful finishes', () => {
         { type: 'message', status: 'completed', content: [{ type: 'refusal', refusal: 'Cannot help' }] }, call,
       ] } },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'refusal' });
   });
 
@@ -357,7 +357,7 @@ describe('Responses tool calls with unsuccessful finishes', () => {
       { type: 'response.output_item.added', item: second },
       { type: 'response.completed', response: { status: 'completed', output: [call, second] } },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
   });
 });
@@ -369,7 +369,7 @@ it('does not authorize a turn with malformed JSON alongside a valid call', async
       { index: 1, id: 'broken', function: { name: 'inspect', arguments: '{bad' } },
     ] }, finish_reason: 'tool_calls' }] },
   ]));
-  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
 });
 
@@ -383,7 +383,7 @@ it('rejects inconsistent completed Responses metadata', async () => {
     mockFetch(() => providerSseResponse([
       { type: 'response.output_item.done', item: call }, { type: 'response.completed', response },
     ]));
-    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+    const events = await collectProviderEvents(new OpenAiResponsesAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
     expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
   }
 });
@@ -393,7 +393,7 @@ it('does not let a later tool finish override a token limit', async () => {
     { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call', function: { name: 'inspect', arguments: '{}' } }] }, finish_reason: 'length' }] },
     { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
   ]));
-  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'other' });
 });
 
@@ -402,6 +402,6 @@ it('does not authorize tool calls alongside a streamed refusal', async () => {
     { choices: [{ delta: { refusal: 'Cannot help' }, finish_reason: null }] },
     { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call', function: { name: 'inspect', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] },
   ]));
-  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', baseUrl: null }).chat(providerRequest()));
+  const events = await collectProviderEvents(new OpenAiCompatibleAdapter('openai', { apiKey: 'test', appName: 'LumaCast', baseUrl: null }).chat(providerRequest()));
   expect(events.at(-1)).toMatchObject({ type: 'done', stopReason: 'refusal' });
 });

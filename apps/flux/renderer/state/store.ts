@@ -1,4 +1,4 @@
-import type { AutoJob, ExportJob, Flag, Histogram, Photo, Point, Recipe, Shoot, UndoState } from '@lumacast/photo-model';
+import type { AutoJob, ExportJob, Flag, Histogram, ImportJob, Photo, Point, Recipe, Shoot, UndoState } from '@lumacast/photo-model';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Shape } from '../stage/crop-frame';
 import type { Closeup } from '../stage/view';
@@ -41,7 +41,10 @@ export interface State {
   jobs: readonly ExportJob[];
   auto: AutoJob | null;
   history: UndoState;
-  importing: { done: number; total: number } | null;
+  /** The library's imports: at work, or stopped before their end. */
+  imports: readonly ImportJob[];
+  /** This window has asked for one and waits for its answer. */
+  importing: boolean;
 
   view: View;
   shoot: string | null;
@@ -91,7 +94,7 @@ export const emptyRail: Rail = { chosen: [], selected: false, marks: ['picks', '
 
 export function firstState(prefs: Prefs): State {
   return {
-    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, importing: null,
+    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false,
     view: 'library', shoot: null, filter: 'all', stars: null, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
     grid: true, gridAt: null, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
     brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, shape: null,

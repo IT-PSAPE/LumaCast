@@ -16,7 +16,8 @@ export type AgentToolResponse =
   | { outcome: 'failed'; error: string; alwaysAllow?: true }
   /** `user` when the person said no; anything else is why the app refused. */
   | { outcome: 'denied'; reason: string }
-  | { outcome: 'cancelled' };
+  /** Nothing went through, or not all of it. What did is never called cancelled. */
+  | { outcome: 'cancelled'; alwaysAllow?: true };
 
 /** What the assistant can do in one app. */
 export interface AgentTools {
@@ -30,11 +31,13 @@ export interface AgentTools {
   /**
    * Asks first when the decision says so, and says when that is over if the
    * work after it can take a while. Failures come back as an outcome.
+   * `signal` ends the call; `replySignal` also reaches what the call leaves
+   * running, for as long as the reply lasts.
    */
-  request(input: AgentToolRequest, options: { signal: AbortSignal; onAllowed?: () => void }): Promise<AgentToolResponse>;
-  /** Calls between these two belong together, so they undo together. */
-  beginBatch(principal: AgentPrincipal): string;
-  endBatch(batchId: string, principal: AgentPrincipal): void;
+  request(input: AgentToolRequest, options: { signal: AbortSignal; replySignal?: AbortSignal; onAllowed?: () => void }): Promise<AgentToolResponse>;
+  /** Calls between these two belong together, so they undo together. An app without them makes each call a step of its own. */
+  beginBatch?(principal: AgentPrincipal): string;
+  endBatch?(batchId: string, principal: AgentPrincipal): void;
   /** What is open now, for the start of a reply; `null` when there is nothing to say. */
   describeContext(principal: AgentPrincipal, signal: AbortSignal): Promise<string | null>;
 }

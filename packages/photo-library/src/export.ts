@@ -21,7 +21,7 @@ export const exportSchema = z
       .string()
       .max(80)
       .regex(/^[\w .-]*$/)
-      .default("-edited"),
+      .default(""),
   })
   .strict();
 // Admission bounds include the current job until rendering and cleanup settle.

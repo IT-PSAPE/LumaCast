@@ -40,6 +40,8 @@ export interface AgentApp {
   copy: {
     welcomeTitle: string;
     welcome: string;
+    /** For an app that shows the model pictures: that they leave this computer. */
+    pictures?: string;
     /** Under "Drop to attach". */
     attachable: string;
     /** Ends a failed reply that changed nothing. */

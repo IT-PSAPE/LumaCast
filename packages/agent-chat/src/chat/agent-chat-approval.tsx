@@ -35,7 +35,7 @@ export function ApprovalRequest({ prompt }: { prompt: AgentPermissionPrompt }) {
   }
 
   return (
-    <div role="group" aria-label={question} {...buttonKeys} className={cn('my-1 flex items-center gap-2 rounded-container border py-0.5 pl-2 pr-0.5', surface)}>
+    <div role="group" aria-label={question} data-agent-approval="" {...buttonKeys} className={cn('my-1 flex items-center gap-2 rounded-container border py-0.5 pl-2 pr-0.5', surface)}>
       <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', icon)} />
       {/* A long name wraps: what is being allowed must be readable in full. */}
       <span title={detail} className="min-w-0 flex-1 text-label-sm font-semibold text-primary wrap-anywhere">{question}</span>

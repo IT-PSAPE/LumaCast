@@ -28,6 +28,8 @@ protocol.registerSchemesAsPrivileged([{ scheme: LUMAFLUX_SCHEME, privileges: { .
 app.setName(APP_IDENTITY.name);
 app.setPath('userData', resolveUserData({ packaged: app.isPackaged, appData: app.getPath('appData'), override: process.env.LUMAFLUX_DATA_DIR }));
 
+/** Longest side of a camera's own picture on the stage. */
+const PREVIEW_EDGE = 2048;
 /** Re-check originals on focus no more often than this. */
 const FOCUS_RECHECK_INTERVAL_MS = 5_000;
 
@@ -82,7 +84,8 @@ if (!app.requestSingleInstanceLock()) {
 
       // The native dialog is the blocking acknowledgement; this keeps what was
       // lost visible in the window afterwards (taken once by the renderer).
-      let restoredNotice: { damagedPath: string } | null = null;
+      let damagedLibrary: string | null = null;
+      let sayRestored = false;
       const service = await openCatalogWithRecovery(path.join(dataDir, 'catalog.json'), {
         confirmStartFresh: async (detail, catalogPath) => {
           const { response } = await dialog.showMessageBox({
@@ -97,7 +100,10 @@ if (!app.requestSingleInstanceLock()) {
           return response === 0;
         },
         notifyRestored: (restoredPath, reason) => {
-          if (reason === 'damaged') restoredNotice = { damagedPath: restoredPath };
+          if (reason === 'damaged') {
+            damagedLibrary = restoredPath;
+            sayRestored = true;
+          }
           void dialog.showMessageBox({
             type: 'info',
             title: 'Library restored',
@@ -147,6 +153,7 @@ if (!app.requestSingleInstanceLock()) {
       const lumaflux = createLumafluxProtocol({
         photo: (id) => service.photo(id),
         thumbnail: (photo) => thumbnails.show(photo),
+        preview: async (photo) => (isRawFile(photo.path) ? engineClient.engine.embeddedPreview(photo.path, PREVIEW_EDGE) : null),
         onFailure: (id) => void activeCommands.originals.check([id]).catch(() => {}),
       });
       protocol.handle(LUMAFLUX_SCHEME, lumaflux);
@@ -157,9 +164,12 @@ if (!app.requestSingleInstanceLock()) {
         isTrustedUrl,
         commands: activeCommands,
         takeRecoveryNotice: () => {
-          const notice = restoredNotice;
-          restoredNotice = null;
-          return notice;
+          const say = sayRestored;
+          sayRestored = false;
+          return say;
+        },
+        revealDamagedLibrary: () => {
+          if (damagedLibrary) shell.showItemInFolder(damagedLibrary);
         },
         showApplicationMenu: async (x, y) => {
           if (window) await popupApplicationMenu(window, x, y);
@@ -201,6 +211,7 @@ if (!app.requestSingleInstanceLock()) {
       recheckAll();
       activeCommands.originals.watchFolders();
       activeCommands.measurer.start();
+      activeCommands.importer.resume();
       void thumbnails.tidy();
 
       app.on('activate', () => {

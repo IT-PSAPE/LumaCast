@@ -3,8 +3,9 @@ import { cropAfter, defaultAutoSettings, startingRecipe, type AppDelta, type Edi
 import { vi } from 'vitest';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
 import { defaultPrefs } from '../../../../apps/flux/renderer/state/prefs';
-import { createSession, type Notice } from '../../../../apps/flux/renderer/state/session';
+import { createSession } from '../../../../apps/flux/renderer/state/session';
 import { createStore, firstState } from '../../../../apps/flux/renderer/state/store';
+import type { Notice } from '../../../../apps/flux/renderer/state/work';
 
 export function photo(id: string, change: Partial<Photo> = {}): Photo {
   const day = '2026-05-01T10:00:00.000Z';
@@ -19,7 +20,7 @@ export async function openWindow(photos: Photo[], answers: Record<string, (args:
   const history: UndoState = { undo: null, redo: null, step: null };
   const change = (id: string, next: Partial<Photo>) => { library.set(id, { ...library.get(id)!, ...next }); version++; };
   const commands: Record<string, (args: never) => unknown> = {
-    get_app_delta: (): AppDelta => ({ version, full: { photos: [...library.values()] } as AppDelta['full'], upserts: [], removed: [], order: null, shoots, selection: [], jobs: [], auto: null, history, activity: [] }),
+    get_app_delta: (): AppDelta => ({ version, full: { photos: [...library.values()] } as AppDelta['full'], upserts: [], removed: [], order: null, shoots, selection: [], jobs: [], auto: null, imports: [], history, activity: [] }),
     apply_batch_edits: ({ edits }: { edits: EditRequest[] }) => {
       for (const { id, expectedRevision } of edits) if (library.get(id)!.revision !== expectedRevision) throw new Error(`CONFLICT: ${id}`);
       for (const { id, patch } of edits) {

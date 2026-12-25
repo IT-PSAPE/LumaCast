@@ -11,7 +11,7 @@ import { OpenAiResponsesAdapter } from '../../../packages/agent-host/src/provide
 import { providerSseResponse } from '../../packages/agent-host/fixtures/provider-stream-fixture';
 
 const name = toolNameForAction('project.getOverview');
-const options = { apiKey: 'test-key', baseUrl: null };
+const options = { apiKey: 'test-key', appName: 'LumaCast', baseUrl: null };
 
 type ChatAdapter = Pick<OpenAiResponsesAdapter, 'chat'>;
 
@@ -87,7 +87,7 @@ async function runTurn(kind: string, success: boolean) {
         return message;
       },
       removeMessagesAfter: () => {},
-      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null,
+      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null, removePicture: () => {},
     },
     app: CAST_ASSISTANT,
     tools: createCastTools({ request, beginBatch, endBatch: () => {} }, { load: () => config }),

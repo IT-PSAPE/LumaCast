@@ -31,8 +31,9 @@ export interface FluxIpcDeps {
   assistant: Pick<Assistant, 'handlers' | 'answer' | 'setOnScreen' | 'dropped'>;
   /** Pops up the application menu at a point given in CSS pixels. */
   showApplicationMenu(x: number, y: number): Promise<void>;
-  /** The restored-from-backup notice, once, or null. */
-  takeRecoveryNotice(): { damagedPath: string } | null;
+  /** Whether the library came from a backup at this start. True once. */
+  takeRecoveryNotice(): boolean;
+  revealDamagedLibrary(): void;
 }
 
 /**
@@ -58,6 +59,7 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
     [ASSISTANT_CHANNELS.answer]: (requestId, answer) => deps.assistant.answer(z.string().parse(requestId), answerSchema.parse(answer)),
     [ASSISTANT_CHANNELS.onScreen]: (onScreen) => deps.assistant.setOnScreen(onScreenSchema.parse(onScreen)),
     [IPC_CHANNELS.recoveryNotice]: () => deps.takeRecoveryNotice(),
+    [IPC_CHANNELS.revealDamagedLibrary]: () => deps.revealDamagedLibrary(),
     [IPC_CHANNELS.showApplicationMenu]: (x, y) => deps.showApplicationMenu(menuCoordinateSchema.parse(x), menuCoordinateSchema.parse(y)),
   };
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => isTrustedInvocation(event, deps.getContents(), deps.isTrustedUrl);

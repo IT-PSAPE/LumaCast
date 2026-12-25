@@ -3,6 +3,7 @@ import path from "node:path";
 import { MAX_PHOTO_BATCH_SIZE, imageExtensions } from "@lumacast/photo-model";
 
 const extensions = new Set(imageExtensions.map((ext) => `.${ext}`));
+export const isImage = (file: string) => extensions.has(path.extname(file).toLowerCase());
 
 export type ImportError = { path: string; message: string };
 
@@ -12,14 +13,15 @@ export type ImportError = { path: string; message: string };
  * unsupported type is reported rather than ignored.
  */
 export async function collectImportCandidates(
-  inputs: string[],
+  inputs: readonly string[],
+  stopped: () => boolean = () => false,
 ): Promise<{ candidates: string[]; errors: ImportError[] }> {
   const candidates: string[] = [];
   const visited = new Set<string>();
   const errors: ImportError[] = [];
   let limitReached = false;
   const walk = async (input: string, explicit = false): Promise<void> => {
-    if (limitReached) return;
+    if (limitReached || stopped()) return;
     try {
       const canonical = await realpath(input);
       if (visited.has(canonical)) return;
@@ -32,7 +34,7 @@ export async function collectImportCandidates(
           if (item.isSymbolicLink() || item.name.startsWith(".")) continue;
           await walk(path.join(canonical, item.name));
         }
-      } else if (extensions.has(path.extname(canonical).toLowerCase())) {
+      } else if (isImage(canonical)) {
         if (candidates.length >= MAX_PHOTO_BATCH_SIZE) {
           limitReached = true;
           errors.push({

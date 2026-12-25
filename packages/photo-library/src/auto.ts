@@ -45,8 +45,9 @@ export class AutoRunner {
     this.tell();
     return { ...job };
   }
-  cancel() {
-    this.cancelled = true;
+  /** `id`: only if that run is the one going on. */
+  cancel(id?: string) {
+    if (id === undefined || id === this.service.auto?.id) this.cancelled = true;
   }
   /** Resolves when no run is going on. */
   async idle() {

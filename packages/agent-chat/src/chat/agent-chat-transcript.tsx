@@ -18,6 +18,7 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
   const { state } = useAgentChat();
   const containerRef = useRef<HTMLDivElement>(null);
   const userScrolledRef = useRef(false);
+  const lastTopRef = useRef(0);
   const activeThreadMessages = state.activeThread?.messages;
   const messages = useMemo(() => activeThreadMessages ?? [], [activeThreadMessages]);
   const queue = useSyncExternalStore(subscribe, getQueue);
@@ -26,19 +27,30 @@ export function Transcript({ onChooseModel }: { onChooseModel: () => void }) {
   const saysModelIsGone = last?.parts.some((part) => part.type === 'error' && part.code === 'invalid-model') ?? false;
   const modelGone = state.modelValidation === 'not-found' && !saysModelIsGone && state.activeRunMessageId === null;
 
+  // What the person just asked or is being asked is never left out of sight.
+  const asked = messages.map((message) => message.role).lastIndexOf('user');
+  useEffect(() => { userScrolledRef.current = false; }, [asked, state.queued, prompt?.requestId]);
+
   // Follow new content unless the user scrolled away — same convention as
   // log-viewer-section.tsx.
   useEffect(() => {
     const container = containerRef.current;
     if (!container || userScrolledRef.current) return;
     container.scrollTop = container.scrollHeight;
-  }, [messages, prompt, state.queued, modelGone]);
+    // The question stands above what the reply has said so far.
+    if (prompt) container.querySelector('[data-agent-approval]')?.scrollIntoView?.({ block: 'nearest' });
+    lastTopRef.current = container.scrollTop;
+  }, [messages, prompt, state.queued, state.activeRunMessageId, modelGone]);
 
   function handleScroll() {
     const container = containerRef.current;
     if (!container) return;
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 24;
-    userScrolledRef.current = !atBottom;
+    // Only moving up is leaving the end. The chat's own scroll is reported a
+    // frame later, when the reply may have grown past it already.
+    if (atBottom) userScrolledRef.current = false;
+    else if (container.scrollTop < lastTopRef.current) userScrolledRef.current = true;
+    lastTopRef.current = container.scrollTop;
   }
 
   return (
@@ -157,6 +169,7 @@ function Welcome() {
           ? `Use Claude, ChatGPT, Gemini or another model, from an app on ${thisComputer} or with your own key.`
           : copy.welcome}
       </p>
+      {copy.pictures ? <p className="max-w-empty-state-copy text-body-sm text-tertiary">{copy.pictures}</p> : null}
       {state.config && !notSetUp ? (
         <div className="mt-2 flex max-w-full flex-col items-center gap-2">
           {suggestions.map((text) => (

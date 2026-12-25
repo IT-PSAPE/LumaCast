@@ -1,6 +1,7 @@
-import { createAgentRules, type AgentToolRisk } from '@lumacast/agent-model';
+import { createAgentRules, type AgentMcpInstructionFormat, type AgentToolRisk } from '@lumacast/agent-model';
 import type { Photo, Shoot } from '@lumacast/photo-model';
 import { ShortIds } from './short-ids';
+import { lastPathPart, plural } from './text';
 
 // What main and the window both know about the assistant's tools. What each
 // does is in main/mcp/tools.ts.
@@ -44,7 +45,7 @@ export function riskOf(tool: string): AgentToolRisk | null {
 /** Edits can be undone, so they run. What reads or writes the person's files asks first. */
 export const agentRules = createAgentRules(Object.keys(TOOLS), (_ruleSet, tool) => (riskOf(tool) === 'filesystem' ? 'ask' : 'auto'));
 
-export type FlagFilter = 'pick' | 'reject' | 'none' | 'not-rejected';
+type FlagFilter = 'pick' | 'reject' | 'none' | 'not-rejected';
 export const matchesFlag = (photo: Pick<Photo, 'flag'>, filter?: FlagFilter | undefined) =>
   !filter || (filter === 'none' ? !photo.flag : filter === 'not-rejected' ? photo.flag !== 'reject' : photo.flag === filter);
 
@@ -64,8 +65,10 @@ function idsOf(items: readonly { id: string }[]): ShortIds {
 type Args = Record<string, unknown>;
 const argsOf = (value: unknown): Args => (typeof value === 'object' && value !== null ? value as Args : {});
 const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
-const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
-export const plural = (count: number, noun: string) => `${count.toLocaleString('en')} ${noun}${count === 1 ? '' : 's'}`;
+const folderName = (path: string) => lastPathPart(path) ?? path;
+
+/** Starts the error of a call that names a folder the person has not opened to assistants. */
+export const FOLDER_NOT_ALLOWED = 'PATH_DENIED';
 
 /** What an argument that names a shoot or photos leads to; what is gone is left out. */
 export function namedIn(library: NamedLibrary, value: unknown) {
@@ -100,3 +103,7 @@ export function approvalQuestion(tool: string, value: unknown, library: NamedLib
   }
   return { question: `${Object.hasOwn(TOOLS, tool) ? TOOLS[tool as RuledTool].title : 'Continue'}?` };
 }
+
+/** What a person pastes into another app. `command` starts the program that app talks to. */
+export const connectInstruction = (format: AgentMcpInstructionFormat, command: string): string =>
+  format === 'claude-code' ? `claude mcp add lumaflux -- ${command}` : `Add LumaFlux as an MCP server. It is started with the command: ${command}`;

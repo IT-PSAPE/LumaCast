@@ -82,6 +82,7 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
   readonly id = 'opencode' as const;
 
   private readonly apiKey: string;
+  private readonly appName: string;
   private readonly baseUrl: string;
   private readonly fetcher: typeof fetch;
   private readonly createDelegate: OpenCodeZenDependencies['createDelegate'];
@@ -93,6 +94,7 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
 
   constructor(options: ProviderAdapterOptions, dependencies?: Partial<OpenCodeZenDependencies>) {
     this.apiKey = options.apiKey;
+    this.appName = options.appName;
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.fetcher = dependencies?.fetch ?? globalThis.fetch;
     this.requestTimeoutMs = dependencies?.requestTimeoutMs ?? CATALOG_TIMEOUT_MS;
@@ -207,7 +209,7 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
     try {
       await this.loadMetadata(request.signal);
       const protocol = protocolFor(request.model, this.metadataByModel.get(request.model));
-      const delegate = this.createDelegate(protocol, { apiKey: this.apiKey, baseUrl: this.baseUrl });
+      const delegate = this.createDelegate(protocol, { apiKey: this.apiKey, baseUrl: this.baseUrl, appName: this.appName });
       yield* delegate.chat(request);
     } catch (error) {
       const code = request.signal.aborted ? 'aborted' : error instanceof ProviderError ? error.code : 'provider';

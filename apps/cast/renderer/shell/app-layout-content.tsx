@@ -1,9 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useCast } from '../contexts/app-context';
 import { useAppMenu } from '../application/use-app-menu';
-import { useAgentChat } from '../features/agent';
+import { useAgentChatActions } from '../features/agent';
 import { AskAssistantProvider } from '../contexts/ask-assistant-context';
-import { useStableActions } from '../contexts/use-stable-actions';
 import { OutputToggles } from '../features/outputs';
 import { SessionPopover } from '../features/session';
 import { AppToolbar } from '../features/workbench';
@@ -24,14 +23,11 @@ export function AppLayoutContent() {
   // The first screen is up, so there is time to get the next ones ready.
   const opened = snapshot !== null;
   useEffect(() => (opened ? loadPartsAhead() : undefined), [opened]);
-  const { actions: assistant } = useAgentChat();
-  // Stable, so screens below don't re-render each time the assistant does.
-  const { askAssistant } = useStableActions({
-    askAssistant: (prompt: string) => {
-      assistant.setDraft(prompt);
-      assistant.open();
-    },
-  });
+  const assistant = useAgentChatActions();
+  const askAssistant = useCallback((prompt: string) => {
+    assistant.setDraft(prompt);
+    assistant.open();
+  }, [assistant]);
 
   return (
     <div className="relative flex h-screen flex-col">

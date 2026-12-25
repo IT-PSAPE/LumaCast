@@ -1,5 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import type { Photo } from "@lumacast/photo-model";
 import type { PhotoEngine } from "@lumacast/photo-imaging";
 import { each } from "./each.js";
@@ -9,6 +10,7 @@ import type { PhotoService } from "./service.js";
 const CHECK_AT_ONCE = 32;
 const SETTLE_MS = 300;
 const MAX_FOLDERS = 400;
+const LOOK_AGAIN_MS = 4000;
 
 /** Told to the photo as it is when its turn comes. */
 type Finding = (photo: Photo) => Partial<Photo>;
@@ -17,18 +19,25 @@ const here: Finding = () => ({ missing: undefined });
 
 /**
  * Notices originals that go and come back. Folders of the photos are watched,
- * and everything is checked again when the window gets the focus, because
- * watching is not reliable everywhere (network drives, removed cards).
+ * and everything is checked again when the window gets the focus. Watching does
+ * not tell when a drive goes or comes, so one photo of each shoot on another
+ * drive is looked at every few seconds, and a few of one that is missing.
  */
 export class OriginalsWatch {
   private readonly watchers = new Map<string, FSWatcher>();
   private readonly touched = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private again: ReturnType<typeof setTimeout> | undefined;
+  /** Shoots on the drive of the system, which does not go away. */
+  private readonly fixed = new Set<string>();
+  /** Files at the place of a missing photo that were not it, by path; they need no second look. */
+  private readonly strangers = new Map<string, string>();
   private closed = false;
   private readonly sync = () => this.watchFolders();
   constructor(
     private readonly service: PhotoService,
     private readonly engine: Pick<PhotoEngine, "inspect">,
+    private readonly lookAgainMs = LOOK_AGAIN_MS,
   ) {
     service.on("change", this.sync);
   }
@@ -58,17 +67,62 @@ export class OriginalsWatch {
   private async look(photo: Photo): Promise<Finding | null> {
     const file = await stat(photo.path).catch(() => null);
     const lost = photo.missing ? null : gone;
+    this.strangers.delete(photo.path);
     if (!file?.isFile()) return lost;
     const now = { path: photo.path, name: photo.name, size: file.size, modifiedAt: file.mtime.toISOString() };
     if (now.size === photo.size && now.modifiedAt === photo.modifiedAt) return photo.missing ? here : null;
     // Changed: saved again by another program, or another photo under a name the camera used before.
     const capturedAt = await this.engine.inspect(photo.path).then((info) => info.metadata?.Captured ?? null, () => undefined);
-    if (capturedAt === undefined || !sameInPlace(photo, { ...now, capturedAt })) return lost;
+    if (capturedAt === undefined || !sameInPlace(photo, { ...now, capturedAt })) {
+      this.strangers.set(photo.path, now.size + now.modifiedAt);
+      return lost;
+    }
     return ({ revision }) => ({ missing: undefined, size: now.size, modifiedAt: now.modifiedAt, measures: undefined, revision: revision + 1 });
+  }
+
+  /** One look at the drives; again later while there is one to look at. */
+  private async lookAgain() {
+    const shoots = new Map<string, Photo[]>();
+    for (const photo of this.service.allPhotos()) {
+      const known = shoots.get(photo.shootId);
+      if (known) known.push(photo);
+      else shoots.set(photo.shootId, [photo]);
+    }
+    const home = await stat(homedir()).then((info) => info.dev, () => undefined);
+    const news: string[] = [];
+    let more = false;
+    for (const [id, photos] of shoots) {
+      const here = photos.find((photo) => !photo.missing);
+      if (here && this.fixed.has(id)) continue;
+      const samples = here ? [here] : new Set([photos[0]!, photos[photos.length >> 1]!, photos.at(-1)!]);
+      let found = false;
+      for (const { path } of samples) {
+        const file = await stat(path).catch(() => null);
+        if (!file || (!here && this.strangers.get(path) === file.size + file.mtime.toISOString())) continue;
+        found = true;
+        if (here && file.dev === home) this.fixed.add(id);
+        break;
+      }
+      if (found !== Boolean(here)) news.push(...photos.map((photo) => photo.id));
+      if (!this.fixed.has(id) || !here) more = true;
+    }
+    if (news.length) await this.check(news);
+    return more;
+  }
+  private lookAgainLater() {
+    if (this.closed || this.again) return;
+    this.again = setTimeout(() => {
+      void this.lookAgain().catch(() => true).then((more) => {
+        this.again = undefined;
+        if (more) this.lookAgainLater();
+      });
+    }, this.lookAgainMs);
+    this.again.unref?.();
   }
 
   watchFolders() {
     if (this.closed) return;
+    this.lookAgainLater();
     const folders = new Set<string>();
     for (const photo of this.service.allPhotos().reverse()) {
       if (folders.size >= MAX_FOLDERS) break;
@@ -116,6 +170,7 @@ export class OriginalsWatch {
   close() {
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.again);
     this.service.off("change", this.sync);
     for (const watcher of this.watchers.values()) watcher.close();
     this.watchers.clear();

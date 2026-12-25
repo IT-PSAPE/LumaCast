@@ -1,5 +1,5 @@
-import { asArrived, cropAfter, type Mask, type Photo, type Recipe, type Shoot } from '@lumacast/photo-model';
-import { emptyRail, type Filter, type Mark, type Rail, type Sort, type StarRule, type State } from './store';
+import { asArrived, cropAfter, sharedFolder, type ImportJob, type Mask, type Photo, type Recipe, type Shoot } from '@lumacast/photo-model';
+import { emptyRail, type Filter, type Mark, type Rail, type Sort, type StarRule, type State, type Tool } from './store';
 
 /** Remembers the last answer. One is enough: a view shows one shoot, one filter and one order at a time. */
 function remembered<Args extends readonly unknown[], T>(read: (...args: Args) => T): (...args: Args) => T {
@@ -49,6 +49,18 @@ const readShootCounts = remembered((photos: State['photos']): ReadonlyMap<string
   }
   return found;
 });
+const readAway = remembered((photos: State['photos'], shoot: string | null): Away | null => {
+  const all = [...photos.values()].filter(({ shootId }) => shootId === shoot);
+  return all.length && all.every(({ missing }) => missing) ? { count: all.length, folder: sharedFolder(all.map(({ folder }) => folder)) } : null;
+});
+export interface Away { count: number; folder: string }
+/** The open shoot when none of its originals can be found, as with a drive that is not connected. */
+export const awayShoot = (state: State): Away | null => readAway(state.photos, state.shoot);
+
+/** How far the import at work is, whoever started it. */
+export const importProgress = ({ imports, importing }: State): Pick<ImportJob, 'done' | 'total'> | null => imports.find(({ running }) => running) ?? (importing ? NOT_YET : null);
+const NOT_YET = { done: 0, total: 0 };
+
 export interface ShootCount { here: number; missing: number }
 
 /** Every photo of the open shoot, in the chosen order. */
@@ -109,6 +121,24 @@ export const partOf = ({ part }: State, mask: Mask): number => (part?.mask === m
 
 /** A mask without one of its parts. The first one left adds. */
 export const withoutPart = (mask: Mask, index: number): Mask => ({ ...mask, parts: mask.parts.filter((_, at) => at !== index).map((part, at) => (at ? part : { ...part, op: 'add' })) });
+
+/** Opens the repair or mask that a step brought back, so the next key is about it. */
+export function openRestored(tool: Tool, before: Recipe | undefined, after: Recipe | undefined): Partial<Pick<State, 'mask' | 'part' | 'spot'>> {
+  if (!before || !after || before === after) return {};
+  if (tool === 'retouch') {
+    const spot = after.spots.find(({ id }) => !before.spots.some((one) => one.id === id));
+    return spot ? { spot: spot.id } : {};
+  }
+  if (tool !== 'masks') return {};
+  for (const mask of after.masks) {
+    const old = before.masks.find(({ id }) => id === mask.id);
+    if (!old) return { mask: mask.id };
+    if (mask.parts.length <= old.parts.length) continue;
+    const index = mask.parts.findIndex(({ shape }) => !old.parts.some((part) => JSON.stringify(part.shape) === JSON.stringify(shape)));
+    return { mask: mask.id, part: { mask: mask.id, index: Math.max(0, index) } };
+  }
+  return {};
+}
 
 /** The photo before any edit, framed as it is now. */
 export function originalRecipe(photo: Photo, recipe: Recipe): Recipe {

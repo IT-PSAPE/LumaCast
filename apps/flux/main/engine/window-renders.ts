@@ -14,10 +14,7 @@ export class WindowRenders {
   private readonly awaited = new Set<() => void>();
   /** Busy lanes, with the newest request still waiting on each. */
   private readonly lanes = new Map<string, Waiting | null>();
-  constructor(
-    private readonly draw: (request: RenderRequest) => Promise<RenderedPixels>,
-    private readonly warm: (path: string) => void,
-  ) {}
+  constructor(private readonly draw: (request: RenderRequest) => Promise<RenderedPixels>) {}
 
   know(changes: PathChanges) {
     for (const [id, path] of changes) {
@@ -25,10 +22,6 @@ export class WindowRenders {
       else this.paths.set(id, path);
     }
     for (const wake of this.awaited) wake();
-  }
-  preload(id: string) {
-    const path = this.paths.get(id);
-    if (path) this.warm(path);
   }
   /** Null when a newer request on the same lane took its place. */
   render(request: ViewRequest): Promise<RenderedPixels | null> {

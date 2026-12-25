@@ -19,6 +19,7 @@ import { OriginalsWatch } from "./originals.js";
 import { PhotoService } from "./service.js";
 import { Suggestions } from "./suggest.js";
 
+const QUIT_WAIT_MS = 3000;
 const id = z.string().min(1).max(100);
 const ids = z.array(id).min(1).max(MAX_PHOTO_BATCH_SIZE);
 const revisions = z.array(z.object({ id, expectedRevision: z.number().int().nonnegative() }).strict()).min(1).max(MAX_PHOTO_BATCH_SIZE);
@@ -31,6 +32,8 @@ const place = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]);
 export type CommandOptions = {
   /** Runs before a photo is measured in the background; the app makes its thumbnail. */
   beforeMeasure?: (photo: Photo) => Promise<unknown>;
+  /** How often drives are looked at; for tests. */
+  lookAgainMs?: number;
 };
 type Handler = (args: never, source: string) => unknown;
 const command = <Schema extends z.ZodType>(schema: Schema, run: (args: z.output<Schema>, source: string) => unknown) => ({ schema, run: run as Handler });
@@ -46,9 +49,9 @@ export class Commands {
   private readonly table: Record<string, { schema: z.ZodType; run: Handler }>;
 
   constructor(readonly service: PhotoService, readonly engine: PhotoEngine, options: CommandOptions = {}) {
-    this.originals = new OriginalsWatch(service, engine);
+    this.originals = new OriginalsWatch(service, engine, options.lookAgainMs);
     this.exports = new ExportManager(service, engine, (photo) => this.originals.holds(photo));
-    this.measurer = new Measurer(service, engine, options.beforeMeasure);
+    this.measurer = new Measurer(service, engine, options.beforeMeasure, () => this.exports.idle());
     this.importer = new Importer(service, engine, () => this.measurer.start());
     this.suggest = new Suggestions(engine, this.measurer);
     this.auto = new AutoRunner(service, this.measurer, this.suggest);
@@ -77,6 +80,8 @@ export class Commands {
       ),
       import_progress: command(nothing, () => this.importer.progress()),
       cancel_import: command(nothing, () => this.importer.cancel()),
+      continue_import: command(byId, (a, source) => this.importer.continue(a.id, source)),
+      forget_import: command(byId, (a) => service.forgetImport(a.id)),
       rename_shoot: command(z.object({ id, name: z.string() }).strict(), (a, source) => service.renameShoot(a.id, a.name, source)),
       set_shoot_auto: command(z.object({ id, auto: autoSettingsSchema }).strict(), (a, source) => service.setShootAuto(a.id, a.auto, source)),
       remove_shoot: command(byId, (a, source) => service.removeShoot(a.id, source)),
@@ -124,6 +129,11 @@ export class Commands {
       this.auto.cancel();
       await this.auto.idle();
     }
+    const group = this.service.undoGroup;
+    if (direction === "undo" && group && this.service.importing.has(group) && (!only || only === this.service.state().history.step)) {
+      this.importer.cancel(group);
+      await this.importer.idle();
+    }
     const step = await this.service.step(direction, source, only);
     if (step) await this.returned(step.ids);
     return step;
@@ -145,10 +155,13 @@ export class Commands {
   }
 
   async close() {
-    this.importer.cancel();
     this.auto.cancel();
     this.exports.cancelAll();
     this.originals.close();
+    // A drive that does not answer must not keep the app open; the import is noted and goes on next time.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.importer.close(), new Promise((resolve) => (timer = setTimeout(resolve, QUIT_WAIT_MS)))]);
+    clearTimeout(timer);
     await Promise.all([this.auto.idle(), this.exports.idle(), this.measurer.close()]);
     await this.service.close();
   }

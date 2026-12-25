@@ -15,13 +15,14 @@ import {
   type AutoLight,
   type EditRequest,
   type ExportJob,
+  type ImportJob,
   type MetadataPatch,
   type Photo,
   type Recipe,
   type RemovedBatch,
   type Shoot,
 } from "@lumacast/photo-model";
-import { editSchema, idSchema, shootNameSchema, type JournalEntry } from "./catalog-schema.js";
+import { editSchema, idSchema, shootNameSchema, type ImportNote, type JournalEntry } from "./catalog-schema.js";
 import { CatalogFiles, type Snapshot } from "./catalog-files.js";
 import { ChangeLog } from "./change-log.js";
 import { Draft } from "./draft.js";
@@ -63,6 +64,8 @@ export type EditOptions = {
   /** Auto's own light, noted so that a later run knows it is not a person's. */
   autoLight?: AutoLight | undefined;
 };
+/** The same list when nothing goes. */
+const without = <T>(list: readonly T[], goes: (item: T) => boolean): readonly T[] => (list.some(goes) ? list.filter((item) => !goes(item)) : list);
 const idsSchema = z.array(idSchema).min(1).max(MAX_PHOTO_BATCH_SIZE).transform((ids) => [...new Set(ids)]);
 
 /** The catalog is unreadable and no usable backup exists; `PhotoService.startFresh` resolves it. */
@@ -86,6 +89,10 @@ export class PhotoService extends EventEmitter {
   /** Committed photos in display order; entries are frozen and replaced, never mutated. */
   private photos = new Map<string, Photo>();
   private shoots: readonly Shoot[] = [];
+  /** Imports that are not over, across restarts. */
+  private imports: readonly ImportNote[] = [];
+  /** How far the ones of this session are that run or wait for their turn. */
+  readonly importing = new Map<string, Pick<ImportJob, "done" | "total">>();
   private activity: AppState["activity"] = [];
   private epoch: string = randomUUID();
   private journalEntries = 0;
@@ -178,6 +185,7 @@ export class PhotoService extends EventEmitter {
     for (const photo of moved) snapshot.photos.set(photo.id, photo);
     this.shoots = byCreation([...snapshot.shoots, ...added]);
     this.photos = inOrder(snapshot.photos.values(), this.shoots);
+    this.imports = snapshot.imports;
     this.activity = snapshot.activity;
     this.epoch = snapshot.epoch;
     const selection = (await this.files.readSelection()) ?? snapshot.selection;
@@ -226,6 +234,7 @@ export class PhotoService extends EventEmitter {
       selection: [...this.selection],
       jobs: structuredClone(this.jobs),
       auto: this.auto && { ...this.auto },
+      imports: this.imports.map(({ id, shootId, folder, done, total }): ImportJob => ({ id, shootId, folder, done, total, running: this.importing.has(id), ...this.importing.get(id) })),
       history: this.undoStack.state(),
       activity: [...this.activity],
     };
@@ -314,7 +323,7 @@ export class PhotoService extends EventEmitter {
   }
   /** Only from within the queue. */
   private async commit<T>(options: Mutation, fn: (draft: Draft) => T): Promise<T> {
-    const draft = new Draft(this.photos, this.shoots);
+    const draft = new Draft(this.photos, this.shoots, this.imports);
     const result = fn(draft);
     const up: Photo[] = [], removed: Photo[] = [];
     const lines: JournalEntry["up"] = [];
@@ -333,7 +342,9 @@ export class PhotoService extends EventEmitter {
       }
     }
     const shootsChanged = draft.shoots !== this.shoots;
-    if (!up.length && !removed.length && !shootsChanged) {
+    const listed = (notes: readonly ImportNote[]) => notes.map(({ id }) => id).join();
+    const imports = draft.imports;
+    if (!up.length && !removed.length && !shootsChanged && imports === this.imports) {
       options.afterCommit?.();
       return result;
     }
@@ -347,6 +358,10 @@ export class PhotoService extends EventEmitter {
       up: lines,
       rm: removed.map((photo) => photo.id),
       ...(shootsChanged && { shoots }),
+      // The paths can be many, so they are written once.
+      ...(imports !== this.imports && (listed(imports) !== listed(this.imports)
+        ? { imports: [...imports] }
+        : { read: imports.filter((note, i) => note !== this.imports[i]).map(({ id, shootId, done, total }) => ({ id, shootId, done, total })) })),
     });
     // Durable: commit to memory. Committed photos are frozen and replaced.
     const added = up.filter((photo) => !this.photos.has(photo.id));
@@ -359,6 +374,7 @@ export class PhotoService extends EventEmitter {
     for (const photo of removed) this.photos.delete(photo.id);
     for (const photo of up) this.photos.set(photo.id, Object.freeze(photo));
     this.shoots = shoots;
+    this.imports = imports;
     if (added.length || came.length) this.photos = inOrder(this.photos.values(), shoots);
     this.changes.record(up.map((photo) => photo.id), removed.map((photo) => photo.id), added.length > 0 || removed.length > 0);
     if (entry) this.activity = [entry, ...this.activity].slice(0, 200);
@@ -401,7 +417,7 @@ export class PhotoService extends EventEmitter {
   /** Writes catalog.json under a new epoch and discards the journal. */
   private async writeSnapshot(keepBackup: boolean) {
     this.epoch = await this.files.writeSnapshot(
-      { photos: this.photos.values(), shoots: this.shoots, selection: this.selection, activity: this.activity },
+      { photos: this.photos.values(), shoots: this.shoots, imports: this.imports, selection: this.selection, activity: this.activity },
       keepBackup,
     );
     this.journalEntries = 0;
@@ -485,6 +501,7 @@ export class PhotoService extends EventEmitter {
             if (now) notes.push(() => (going[i] = now));
           }
           this.dropEmpty(draft, going);
+          if (back) draft.imports = without(draft.imports, (note) => note.id === step.group);
           if (step.renamed.size) draft.shoots = draft.shoots.map((shoot) => {
             const names = step.renamed.get(shoot.id);
             return names ? { ...shoot, name: names[back ? 0 : 1] } : shoot;
@@ -543,11 +560,42 @@ export class PhotoService extends EventEmitter {
       return changed;
     });
   }
-  async add(photos: Photo[], shoot: Shoot, options: { source?: string; action?: string } = {}) {
-    return this.mutate(options, (draft) => {
+  /** Photos of an import: one undo step for all of it. */
+  async add(photos: Photo[], shoot: Shoot, options: { source?: string; action?: string; import?: { id: string; done: number } } = {}) {
+    const { import: from, ...rest } = options;
+    return this.mutate({ ...rest, ...(from && { undo: { label: "Import", group: from.id } }) }, (draft) => {
+      if (from) draft.imports = draft.imports.map((note) => (note.id === from.id ? { ...note, shootId: shoot.id, done: from.done } : note));
       if (!draft.shoots.some((s) => s.id === shoot.id)) draft.shoots = [...draft.shoots, shoot];
       for (const photo of photos) draft.add(photo);
     });
+  }
+
+  unfinishedImports(): readonly ImportNote[] {
+    return this.imports;
+  }
+  /** Where the photos were that have been removed since. */
+  removedSince(time: string): Set<string> {
+    return this.trash.pathsSince(time);
+  }
+  /** Notes an import, in place of the ones it covers. */
+  async noteImport(note: ImportNote, covered: readonly string[] = []) {
+    await this.mutate({}, (draft) => {
+      draft.imports = [...draft.imports.filter(({ id }) => id !== note.id && !covered.includes(id)), note];
+    });
+  }
+  async importIsAt(id: string, news: Partial<Pick<ImportNote, "done" | "total">>) {
+    await this.mutate({}, (draft) => {
+      if (draft.imports.some((note) => note.id === id)) draft.imports = draft.imports.map((note) => (note.id === id ? { ...note, ...news } : note));
+    });
+  }
+  async forgetImport(id: string) {
+    await this.mutate({}, (draft) => {
+      draft.imports = without(draft.imports, (note) => note.id === id);
+    });
+  }
+  /** The group of the step Undo would take back: for an import, its id. */
+  get undoGroup(): string | undefined {
+    return this.undoStack.top("undo")?.group;
   }
 
   async renameShoot(id: string, name: string, source = "UI") {
@@ -595,6 +643,7 @@ export class PhotoService extends EventEmitter {
       const ids = this.allPhotos().filter((photo) => photo.shootId === id).map((photo) => photo.id);
       for (const photo of ids) draft.remove(photo);
       draft.shoots = draft.shoots.filter((shoot) => shoot.id !== id);
+      draft.imports = without(draft.imports, (note) => note.shootId === id);
       return ids;
     });
   }

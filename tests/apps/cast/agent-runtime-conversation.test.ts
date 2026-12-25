@@ -294,6 +294,27 @@ describe('agent conversation lifecycle', () => {
     expect(f.endBatch).toHaveBeenCalledOnce();
   });
 
+  it('keeps what an action did when a stop lands while it runs', async () => {
+    const f = setup();
+    const calls = [tool(toolNameForAction('slide.take'), 'done'), tool(toolNameForAction('slide.take'), 'wrong')];
+    let turn = 0;
+    f.setStream(async function* () {
+      const call = calls[turn++]!;
+      yield { ...call, type: 'tool_call_end' };
+      yield { type: 'done', stopReason: 'tool_use', assistant: [call] };
+    });
+    const stopAnd = (response: AgentActionResponse) => {
+      f.request.mockResolvedValueOnce({ requestId: 'overview', outcome: 'succeeded', result: {} });
+      f.request.mockImplementationOnce(async () => { f.runtime.stopGeneration(f.thread.id); return response; });
+      return f.run();
+    };
+    let thread = await stopAnd({ requestId: 'request', outcome: 'succeeded', result: 'taken' });
+    expect(thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'succeeded', result: 'taken' });
+    thread = await stopAnd({ requestId: 'request', outcome: 'failed', error: 'Window closed' });
+    expect(thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'failed', error: 'Window closed' });
+    expect(f.events.at(-1)).toMatchObject({ type: 'run_finished', reason: 'stopped' });
+  });
+
   it('omits messages containing only errors when replaying history', async () => {
     const f = setup();
     const message = f.threads.appendMessage(f.thread.id, {

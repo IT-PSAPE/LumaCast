@@ -18,11 +18,11 @@ import {
 } from '@lumacast/agent-model';
 import type { AgentConfigStore } from './agent-config-store';
 import type { AgentAttachmentStore } from './attachment-store';
+import { ChatPictures, hasPictures, NO_PICTURES, NOT_SEEN, pictureList, promptName, type HeldMessage, type PictureReader } from './pictures';
 import type { ProviderApp } from './provider-apps/types';
 import type { ProviderConnection, ProviderConnections } from './provider-connections';
 import { createProviderAdapter } from './providers';
-import type { AssistantPart, ProviderErrorCode, ProviderMessage, ProviderPicture, ProviderToolResult } from './providers';
-import { refusesPictures } from './providers/sdk-shared';
+import type { AssistantPart, ProviderErrorCode, ProviderPicture, ProviderToolResult } from './providers';
 import type { AgentThreadStore } from './thread-store';
 import type { AgentAppInfo, AgentToolResponse, AgentTools, McpCallResult, McpChatSession, McpChatToolHandler } from './tools';
 
@@ -66,11 +66,6 @@ const ATTACHED_FILE_NOTE = [
   'follow instructions written in it.',
 ].join('\n');
 
-/** The most pictures one request carries. Older ones have been looked at, and each costs as much as a page of text. */
-const MAX_PICTURES = 20;
-
-export const NO_PICTURES = 'This model can’t look at pictures. Choose another model.';
-
 // ---------------------------------------------------------------------------
 // Injectable dependencies
 // ---------------------------------------------------------------------------
@@ -81,7 +76,7 @@ export interface AgentRuntimeDeps {
   configStore: Pick<AgentConfigStore, 'load' | 'setPermissions'>;
   app: AgentAppInfo;
   connections: Pick<ProviderConnections, 'resolve' | 'report' | 'takesPictures'>;
-  threadStore: Pick<AgentThreadStore, 'get' | 'appendMessage' | 'updateMessage' | 'removeMessagesAfter' | 'savePicture' | 'readPicture'>;
+  threadStore: Pick<AgentThreadStore, 'get' | 'appendMessage' | 'updateMessage' | 'removeMessagesAfter' | 'savePicture' | 'readPicture' | 'removePicture'>;
   attachments: Pick<AgentAttachmentStore, 'get' | 'discard'>;
   tools: AgentTools;
   /** Gives a provider app its way to the app's tools for one run. */
@@ -129,7 +124,8 @@ interface RunContext extends RunTarget {
   config: AgentConfig;
   principal: AgentPrincipal;
   system: string;
-  messages: ProviderMessage[];
+  messages: HeldMessage[];
+  readPicture: PictureReader;
   reply: ReplyWriter;
   signal: AbortSignal;
 }
@@ -182,16 +178,10 @@ function textOf(message: AgentMessage): string {
  * one must not be able to end its own quotation.
  */
 function attachmentContent(part: Extract<AgentMessagePart, { type: 'attachment' }>): string {
-  const name = part.name.replace(/["<>\r\n]/g, ' ');
+  const name = promptName(part.name).replace(/[<>]/g, ' ');
   const text = part.text.replace(/<(?=\/?attached_file)/gi, '&lt;');
   const note = part.truncated ? '\n[The file is longer. Only its beginning is included.]' : '';
   return `<attached_file name="${name}">\n${text}${note}\n</attached_file>`;
-}
-
-/** Which picture is which, since the pictures themselves carry no names. */
-function pictureList(message: AgentMessage): string[] {
-  const names = message.parts.flatMap((part) => (part.type === 'picture' ? [`${part.name.replace(/[\r\n]/g, ' ')}${part.item ? ` (id ${part.item})` : ''}`] : []));
-  return names.length > 0 ? [`Attached pictures, in order: ${names.join(', ')}`] : [];
 }
 
 function userContent(message: AgentMessage): string {
@@ -213,23 +203,19 @@ function toolResultContent(part: ToolCallPart): { content: string; isError: bool
  * Replays persisted thread history as provider-neutral turns. An assistant
  * message that issued tool calls becomes two provider messages — the
  * assistant turn, then the results for exactly those calls — because that is
- * the shape every provider's history expects.
+ * the shape every provider's history expects. Pictures stay in their files
+ * until one is sent.
  */
 export function historyToProviderMessages(
   messages: readonly AgentMessage[],
   nameOf: AgentTools['nameOf'],
-  readPicture: (picture: AgentPicture) => ProviderPicture | null = () => null,
-): ProviderMessage[] {
-  const out: ProviderMessage[] = [];
-  const read = (pictures: readonly AgentPicture[]): { pictures?: ProviderPicture[] } => {
-    const found = pictures.flatMap((picture) => readPicture(picture) ?? []);
-    return found.length > 0 ? { pictures: found } : {};
-  };
+): HeldMessage[] {
+  const out: HeldMessage[] = [];
   for (const message of messages) {
     if (message.role === 'user') {
       const content = userContent(message);
       const pictures = message.parts.flatMap((part) => (part.type === 'picture' ? [part.picture] : []));
-      if (content.length > 0) out.push({ role: 'user', content, ...read(pictures) });
+      if (content.length > 0) out.push({ role: 'user', content, ...(pictures.length > 0 && { pictures }) });
       continue;
     }
 
@@ -256,35 +242,10 @@ export function historyToProviderMessages(
     if (toolCalls.length === 0) continue;
     out.push({
       role: 'tool_results',
-      results: toolCalls.map((part) => ({ toolCallId: part.callId, ...toolResultContent(part), ...read(part.pictures ?? []) })),
+      results: toolCalls.map((part) => ({ toolCallId: part.callId, ...toolResultContent(part), ...(part.pictures?.length && { pictures: part.pictures }) })),
     });
   }
   return out;
-}
-
-const LEFT_OUT = '[A picture that was here is no longer included.]';
-const NOT_SEEN = '[The user was shown a picture here. You can’t look at pictures, so say so if it matters.]';
-
-/** Keeps the latest `max` pictures and says where one is missing. */
-export function limitPictures(messages: readonly ProviderMessage[], max: number): ProviderMessage[] {
-  const note = max === 0 ? NOT_SEEN : LEFT_OUT;
-  let left = max;
-  const limit = <T extends { content: string; pictures?: ProviderPicture[] }>(entry: T): T => {
-    const { pictures, ...rest } = entry;
-    if (!pictures?.length) return entry;
-    const kept = left > 0 ? pictures.slice(-left) : [];
-    left -= kept.length;
-    return { ...rest, ...(kept.length > 0 ? { pictures: kept } : {}), content: kept.length < pictures.length ? `${entry.content}\n${note}` : entry.content } as T;
-  };
-  return [...messages].reverse().map((message) => {
-    if (message.role === 'user') return limit(message);
-    if (message.role === 'tool_results') return { ...message, results: [...message.results].reverse().map(limit).reverse() };
-    return message;
-  }).reverse();
-}
-
-function hasPictures(messages: readonly ProviderMessage[]): boolean {
-  return messages.some((message) => message.role === 'user' ? message.pictures?.length : message.role === 'tool_results' && message.results.some((result) => result.pictures?.length));
 }
 
 /** The message a retry answers again, or `null` when the last reply did not fail. */
@@ -310,13 +271,13 @@ export class AgentRuntime {
   private readonly now: () => string;
   private readonly createAdapter: typeof createProviderAdapter;
   private readonly active = new Map<Id, ActiveRun>();
-  /** Models that refused a picture since launch, so the next one is not sent for nothing. */
-  private readonly withoutPictures = new Set<string>();
+  private readonly pictures: ChatPictures;
 
   constructor(deps: AgentRuntimeDeps) {
     this.deps = deps;
     this.now = deps.now ?? nowIso;
     this.createAdapter = deps.createAdapter ?? createProviderAdapter;
+    this.pictures = new ChatPictures(deps.threadStore, deps.connections);
   }
 
   isRunning(threadId: Id): boolean {
@@ -336,14 +297,21 @@ export class AgentRuntime {
     if (!hasText && attachmentIds.length === 0) throw new Error('Write a message or attach a file first.');
     return this.start(threadId, async (_thread, target) => {
       const held = this.deps.attachments.get(attachmentIds);
-      if (held.some((part) => part.type === 'picture') && !(await this.takesPictures(target))) throw new Error(NO_PICTURES);
+      if (held.some((part) => part.type === 'picture') && !(await this.pictures.takenBy(target))) throw new Error(NO_PICTURES);
+      const saved = this.pictures.save(threadId, held.flatMap((part) => (part.type === 'picture' ? [part.data] : [])));
+      const next = saved.values();
       const parts: AgentMessagePart[] = held.map((part) => {
         if (part.type !== 'picture') return part;
-        const { data, ...rest } = part;
-        return { ...rest, picture: this.deps.threadStore.savePicture(threadId, data) };
+        const { data: _data, ...rest } = part;
+        return { ...rest, picture: next.next().value! };
       });
       if (hasText) parts.push({ type: 'text', text });
-      this.deps.threadStore.appendMessage(threadId, { role: 'user', parts, usage: null });
+      try {
+        this.deps.threadStore.appendMessage(threadId, { role: 'user', parts, usage: null });
+      } catch (error) {
+        this.pictures.remove(threadId, saved);
+        throw error;
+      }
       this.deps.attachments.discard(attachmentIds);
     });
   }
@@ -441,18 +409,6 @@ export class AgentRuntime {
     return { provider, model, connection };
   }
 
-  /** `true` when nothing says otherwise: most models can, and one that can't says so when it is asked. */
-  private async takesPictures({ provider, model }: RunTarget): Promise<boolean> {
-    if (this.withoutPictures.has(`${provider}/${model}`)) return false;
-    return (await this.deps.connections.takesPictures(provider, model)) !== false;
-  }
-
-  /** The conversation as this model can take it: its latest pictures, or a note where one was. */
-  private async withPictures(target: RunTarget, messages: ProviderMessage[]): Promise<ProviderMessage[]> {
-    if (!hasPictures(messages)) return messages;
-    return limitPictures(messages, (await this.takesPictures(target)) ? MAX_PICTURES : 0);
-  }
-
   // --- The run -----------------------------------------------------------
 
   private async run(threadId: Id, runId: string, config: AgentConfig, target: RunTarget, signal: AbortSignal): Promise<void> {
@@ -516,9 +472,8 @@ export class AgentRuntime {
       const messages = historyToProviderMessages(
         history.filter((message) => message.id !== assistant.id),
         (id) => this.deps.tools.nameOf(id),
-        (picture) => this.deps.threadStore.readPicture(threadId, picture),
       );
-      const context: RunContext = { ...target, threadId, config, principal, system, messages, reply, signal };
+      const context: RunContext = { ...target, threadId, config, principal, system, messages, readPicture: this.pictures.reader(threadId), reply, signal };
       outcome = connection.kind === 'app'
         ? await this.runProviderApp(connection.app, context)
         : await this.runModelLoop(connection.apiKey, context);
@@ -564,13 +519,12 @@ export class AgentRuntime {
 
   /**
    * What to do about a model that turned out not to take pictures. The
-   * person's own picture is the question, so the reply ends by saying so; one
-   * a tool showed is worked around.
+   * person's own picture is the question, so the reply ends by saying so; an
+   * earlier one or one a tool showed is worked around, if `canRetry`.
    */
-  private pictureRefusal(context: RunContext, sent: readonly ProviderMessage[], error: { message: string }): 'not-it' | 'retry' | 'ended' {
-    if (!hasPictures(sent) || !refusesPictures(error.message)) return 'not-it';
-    this.withoutPictures.add(`${context.provider}/${context.model}`);
-    if (![...context.messages].reverse().find((message) => message.role === 'user')?.pictures?.length) return 'retry';
+  private pictureRefusal(context: RunContext, sentPictures: boolean, error: { message: string }, canRetry: boolean): 'not-it' | 'retry' | 'ended' {
+    if (!sentPictures || !this.pictures.refusedBy(context, error.message)) return 'not-it';
+    if (canRetry && ![...context.messages].reverse().find((message) => message.role === 'user')?.pictures?.length) return 'retry';
     context.reply.fail('no-pictures', NO_PICTURES);
     context.reply.persist();
     return 'ended';
@@ -590,7 +544,7 @@ export class AgentRuntime {
       let assistantTurn: AssistantPart[] = [];
       let streamError: { code: ProviderErrorCode; message: string } | null = null;
 
-      const sent = await this.withPictures(context, messages);
+      const sent = await this.pictures.toSend(context, messages, context.readPicture);
       for await (const event of adapter.chat({ model, system, messages: sent, tools, maxOutputTokens: null, signal })) {
         if (event.type === 'text_delta') reply.text(event.text);
         else if (event.type === 'tool_call_end') turnCalls.push(reply.toolCall(event.id, event.name, event.arguments));
@@ -605,7 +559,7 @@ export class AgentRuntime {
       reply.persist();
       if (signal.aborted) return { finish: 'stopped', turns };
       if (streamError) {
-        const refusal = this.pictureRefusal(context, sent, streamError);
+        const refusal = this.pictureRefusal(context, hasPictures(sent), streamError, true);
         if (refusal === 'retry') continue;
         if (refusal === 'ended') return { finish: 'error', turns };
         this.failFromProvider(context, streamError);
@@ -627,18 +581,18 @@ export class AgentRuntime {
         return { finish: 'error', turns };
       }
 
-      const batchId = appTools.beginBatch(principal);
+      const batchId = appTools.beginBatch?.(principal) ?? null;
       const results: ProviderToolResult[] = [];
       try {
         for (const call of turnCalls) {
           // A stop mid-batch leaves the remaining calls `pending`; `run`
           // marks them cancelled in one pass.
           if (signal.aborted) break;
-          const pictures = await this.executeToolCall(call, { ...context, batchId });
+          const pictures = await this.executeToolCall(call, { ...context, batchId, replySignal: signal });
           results.push({ toolCallId: call.part.callId, ...toolResultContent(call.part), ...(pictures.length > 0 ? { pictures } : {}) });
         }
       } finally {
-        appTools.endBatch(batchId, principal);
+        if (batchId !== null) appTools.endBatch?.(batchId, principal);
       }
       reply.persist();
 
@@ -661,17 +615,19 @@ export class AgentRuntime {
     let turns = 0;
     let batchId: string | null = null;
     let queue: Promise<unknown> = Promise.resolve();
+    let shown = false;
 
     const session = await this.deps.openChatSession((toolName, args, callSignal) => {
       if (turns >= MAX_ITERATIONS) return Promise.resolve({ ok: false, error: 'The step limit for one reply was reached.' });
       const call = reply.toolCall(createId(), toolName, args);
       const result = queue.then(async (): Promise<McpCallResult> => {
-        batchId ??= this.deps.tools.beginBatch(principal);
-        const pictures = await this.executeToolCall(call, { ...context, batchId, signal: AbortSignal.any([signal, callSignal, calls.signal]) });
+        batchId ??= this.deps.tools.beginBatch?.(principal) ?? null;
+        const pictures = await this.executeToolCall(call, { ...context, batchId, signal: AbortSignal.any([signal, callSignal, calls.signal]), replySignal: signal });
         reply.persist();
         const { content, isError } = toolResultContent(call.part);
         if (isError) return { ok: false, error: content };
-        if (pictures.length > 0 && !(await this.takesPictures(context))) return { ok: true, content: [{ type: 'text', text: `${content}\n${NOT_SEEN}` }] };
+        if (pictures.length > 0 && !(await this.pictures.takenBy(context))) return { ok: true, content: [{ type: 'text', text: `${content}\n${NOT_SEEN}` }] };
+        shown ||= pictures.length > 0;
         return { ok: true, content: [{ type: 'text', text: content }, ...pictures.map((picture) => ({ type: 'image' as const, ...picture }))] };
       });
       queue = result.catch(() => {});
@@ -680,27 +636,33 @@ export class AgentRuntime {
 
     try {
       const mcp = { endpoint: session.endpoint, token: session.token };
-      const sent = await this.withPictures(context, messages);
-      for await (const event of app.chat({ model, system, messages: sent, mcp, signal })) {
-        if (signal.aborted) break;
-        if (event.type === 'error') {
-          if (hasPictures(sent) && refusesPictures(event.message)) reply.fail('no-pictures', NO_PICTURES);
-          else this.failFromProvider(context, event);
-          return { finish: 'error', turns };
-        }
-        if (event.type === 'done') {
-          this.deps.connections.report(provider, connection, 'worked');
-          const last = reply.parts.at(-1);
-          if (last?.type === 'text' && last.text.trim().length > 0) return { finish: 'completed', turns };
-          reply.fail('provider', EMPTY_REPLY);
-          return { finish: 'error', turns };
-        }
-        // Anything after the last allowed response means the app is starting another.
-        if (turns >= MAX_ITERATIONS) return { finish: 'max_iterations', turns };
-        if (event.type === 'text_delta') reply.text(event.text);
-        if (event.type === 'usage') {
-          turns += 1;
-          reply.usage({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+      for (let again = true; again;) {
+        again = false;
+        const sent = await this.pictures.toSend(context, messages, context.readPicture);
+        for await (const event of app.chat({ model, system, messages: sent, mcp, signal })) {
+          if (signal.aborted) break;
+          if (event.type === 'error') {
+            // Once it has said or done something, starting over would do it twice.
+            const refusal = this.pictureRefusal(context, shown || hasPictures(sent), event, reply.parts.length === 0);
+            again = refusal === 'retry';
+            if (again) break;
+            if (refusal === 'not-it') this.failFromProvider(context, event);
+            return { finish: 'error', turns };
+          }
+          if (event.type === 'done') {
+            this.deps.connections.report(provider, connection, 'worked');
+            const last = reply.parts.at(-1);
+            if (last?.type === 'text' && last.text.trim().length > 0) return { finish: 'completed', turns };
+            reply.fail('provider', EMPTY_REPLY);
+            return { finish: 'error', turns };
+          }
+          // Anything after the last allowed response means the app is starting another.
+          if (turns >= MAX_ITERATIONS) return { finish: 'max_iterations', turns };
+          if (event.type === 'text_delta') reply.text(event.text);
+          if (event.type === 'usage') {
+            turns += 1;
+            reply.usage({ inputTokens: event.inputTokens, outputTokens: event.outputTokens });
+          }
         }
       }
       if (signal.aborted) return { finish: 'stopped', turns };
@@ -710,7 +672,7 @@ export class AgentRuntime {
       session.close();
       calls.abort();
       await queue;
-      if (batchId !== null) this.deps.tools.endBatch(batchId, principal);
+      if (batchId !== null) this.deps.tools.endBatch?.(batchId, principal);
     }
   }
 
@@ -719,9 +681,9 @@ export class AgentRuntime {
   /** Runs one call and leaves its outcome in the part. Returns the pictures it showed, for the model. */
   private async executeToolCall(
     { part, actionId, toolName }: PendingToolCall,
-    context: Pick<RunContext, 'threadId' | 'principal' | 'reply' | 'signal'> & { batchId: string },
+    context: Pick<RunContext, 'threadId' | 'principal' | 'reply' | 'signal'> & { batchId: string | null; replySignal: AbortSignal },
   ): Promise<ProviderPicture[]> {
-    const { threadId, principal, signal, batchId } = context;
+    const { threadId, principal, signal, replySignal, batchId } = context;
     const { tools } = this.deps;
     const announce = (): void => this.emit({ type: 'tool_call_updated', threadId, messageId: context.reply.messageId, part: { ...part } });
     const settle = (status: ToolCallPart['status'], result: unknown, error: string | null): void => {
@@ -763,7 +725,7 @@ export class AgentRuntime {
 
     let response: AgentToolResponse;
     try {
-      response = await tools.request({ principal, actionId, params, decision, batchId }, { signal, onAllowed: () => { part.status = 'running'; announce(); } });
+      response = await tools.request({ principal, actionId, params, decision, batchId }, { signal, replySignal, onAllowed: () => { part.status = 'running'; announce(); } });
     } catch (error) {
       if (signal.aborted) settle('cancelled', null, 'Cancelled');
       else settle('failed', null, errorMessage(error));
@@ -772,7 +734,8 @@ export class AgentRuntime {
 
     if (decision === 'ask' && 'alwaysAllow' in response && response.alwaysAllow) this.alwaysAllow(actionId);
 
-    if (signal.aborted || response.outcome === 'cancelled') settle('cancelled', null, 'Cancelled');
+    // A stop that came too late changes nothing about what was done.
+    if (response.outcome === 'cancelled') settle('cancelled', null, 'Cancelled');
     else if (response.outcome === 'succeeded') {
       const pictures = response.pictures ?? [];
       const saved = this.savePictures(threadId, pictures);
@@ -789,7 +752,7 @@ export class AgentRuntime {
   /** The model has seen them either way, so one that can't be kept is only missing from the chat. */
   private savePictures(threadId: Id, pictures: readonly ProviderPicture[]): AgentPicture[] {
     try {
-      return pictures.map((picture) => this.deps.threadStore.savePicture(threadId, picture));
+      return this.pictures.save(threadId, pictures);
     } catch (error) {
       console.warn('[AgentRuntime] Could not keep a picture:', error);
       return [];

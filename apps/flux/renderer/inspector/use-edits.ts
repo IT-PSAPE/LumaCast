@@ -48,9 +48,12 @@ export const shiftBy = ({ from }: Shift, by: number, write: (recipe: Recipe, val
 
 /** A number of every selected photo. While they agree it is set; when they differ, dragging shifts each of them and `onSet` makes them equal. */
 export function useNumber(read: (recipe: Recipe) => number, write: (recipe: Recipe, value: number) => Partial<Recipe>, range: Range) {
-  const session = useSession(), store = useStore(), single = useValue(read, write);
+  const session = useSession();
+  const store = useStore();
+  const single = useValue(read, write);
   // Held until the end: values that meet at a limit on the way are still being shifted.
-  const held = useRef<Shift | null>(null), [by, setBy] = useState<number | null>(null);
+  const held = useRef<Shift | null>(null);
+  const [by, setBy] = useState<number | null>(null);
   const at = useFlux((state) => (single.value === null || by !== null ? held.current?.at ?? startShift(state, read, range).at : null));
   const hold = () => (held.current ??= single.value === null ? startShift(store.get(), read, range) : null);
   const end = () => { held.current = null; setBy(null); };

@@ -62,7 +62,7 @@ function setup() {
         return message;
       },
       removeMessagesAfter: () => {},
-      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null,
+      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null, removePicture: () => {},
     },
     app: CAST_ASSISTANT,
     tools: createCastTools({ request, beginBatch: () => 'batch', endBatch: () => {} }, { load: () => config }),

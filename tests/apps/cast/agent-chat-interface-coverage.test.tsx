@@ -212,6 +212,69 @@ describe('writing and sending', () => {
     expect(screen.getByText('And slide 9')).toBeTruthy();
   }, 20000);
 
+  it('shows streamed text a few times a second, in order, and all of it at the end', async () => {
+    mount();
+    await openThread('a');
+    const log = screen.getByRole('log');
+    const say = (text: string) => emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text });
+    vi.useFakeTimers();
+    try {
+      start();
+      say('One');
+      expect(log.textContent).toContain('One');
+      let changes = 0;
+      const observer = new MutationObserver(() => { changes++; });
+      observer.observe(log, { subtree: true, childList: true, characterData: true });
+      for (let count = 0; count < 50; count++) { say(' more'); await act(() => vi.advanceTimersByTimeAsync(10)); }
+      observer.disconnect();
+      expect(changes).toBeGreaterThan(3);
+      expect(changes).toBeLessThanOrEqual(6);
+      // What happens next comes after what was said before it.
+      say(' before');
+      emit({ type: 'tool_call_updated', threadId: 'a', messageId: 'answer', part: step({ status: 'running' }) });
+      expect(log.textContent).toContain('more before');
+      say('Last');
+      say(' words');
+      finish();
+      expect(log.textContent).toContain('Last words');
+      expect(log.textContent?.match(/ more/g)).toHaveLength(50);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes to the end for a message sent and a question asked, wherever the person had scrolled', async () => {
+    mount();
+    await openThread('a');
+    const log = screen.getByRole('log');
+    Object.defineProperties(log, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
+    const scrollAway = () => { for (const top of [800, 100]) { log.scrollTop = top; fireEvent.scroll(log); } };
+    scrollAway();
+    start();
+    emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'More' });
+    expect(log.scrollTop).toBe(100);
+    act(() => { void requestAgentPermission({ principal: { kind: 'in-app', threadId: 'a' }, actionId: 'playlist.delete', params: {}, requestId: 'ours' }); });
+    expect(log.scrollTop).toBe(1000);
+    act(() => denyAllAgentPermissionPrompts());
+    scrollAway();
+    finish();
+    expect(log.scrollTop).toBe(100);
+    type('Next');
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(gateway.send).toHaveBeenCalled());
+    await waitFor(() => expect(log.scrollTop).toBe(1000));
+    // The steps of a finished reply fold together, which changes its height.
+    start();
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1200 });
+    finish();
+    expect(log.scrollTop).toBe(1200);
+    // Its own scroll is reported late, when there is more below already.
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1600 });
+    fireEvent.scroll(log);
+    start();
+    expect(log.scrollTop).toBe(1600);
+  });
+
   it('puts a suggestion in the text field instead of sending it', async () => {
     mount();
     await openChat();
@@ -546,12 +609,12 @@ it('keeps the transcript still while scrolled up and follows again at the bottom
     scrollHeight: { configurable: true, value: 500 },
     clientHeight: { configurable: true, value: 100 },
   });
-  log.scrollTop = 20;
-  fireEvent.scroll(log);
+  // From the end, up.
+  for (const top of [400, 20]) { log.scrollTop = top; fireEvent.scroll(log); }
   emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'First' });
   expect(log.scrollTop).toBe(20);
   log.scrollTop = 400;
   fireEvent.scroll(log);
   emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: ' second' });
-  expect(log.scrollTop).toBe(500);
+  await waitFor(() => expect(log.scrollTop).toBe(500));
 }, 20000);

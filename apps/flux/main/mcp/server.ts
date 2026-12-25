@@ -79,7 +79,8 @@ export async function startMcp(accessFor: (token: string) => McpAccess | null, p
           deny(400, "Initialize a session first");
           return;
         }
-        if (sessions.size >= 16) {
+        // Counted apart, so one way in cannot shut another out.
+        if ([...sessions.values()].filter((one) => one.access === access).length >= 16) {
           deny(429, "Too many agent sessions");
           return;
         }

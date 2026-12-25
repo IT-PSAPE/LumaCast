@@ -46,7 +46,7 @@ it("takes changes back in order, a batch or a gesture at a time", async () => {
   expect(library.named("1.jpg").recipe).toMatchObject({ exposure: 0, contrast: 10 });
   expect((await library.run("undo"))?.ids).toHaveLength(3);
   expect(library.state.photos.map((photo) => photo.recipe.contrast)).toEqual([0, 0, 0]);
-  expect(await library.run("undo")).toBeNull();
+  expect(library.state.history.undo).toBe("Import");
 
   await library.run("redo");
   await library.run("redo");
@@ -69,7 +69,7 @@ it("undoes a step only while it is the last one, when asked for by name", async 
   await library.run("undo");
   expect(library.state.shoots[0]!.name).toBe("event");
   expect(await library.run("undo", { step: step! })).toMatchObject({ label: "Exposure" });
-  expect(library.state.history).toMatchObject({ undo: null, step: null });
+  expect(library.state.history).toMatchObject({ undo: "Import" });
   await library.run("redo");
   await library.run("redo");
   expect(library.state.shoots[0]!.name).toBe("Gala");
@@ -125,13 +125,15 @@ it("brings back removed photos and shoots, by Undo or after a restart", async ()
 
 it("keeps a shoot that gained photos when its removal is done again", async () => {
   const library = await event(1);
-  const { id } = library.state.shoots[0]!;
-  await library.run("remove_shoot", { id });
+  const shoot = library.state.shoots[0]!, [photo] = library.state.photos;
+  const arrives = (id: string) => library.commands.service.add([{ ...photo!, id, name: `${id}.jpg`, path: library.file(`${id}.jpg`), shootId: shoot.id }], shoot, { import: { id: "i", done: 1 } });
+  await arrives("early");
+  await library.run("remove_shoot", { id: shoot.id });
   await library.run("undo");
-  await library.run("import_photos", { paths: [await library.shot("more/new.jpg", { taken: at(50) })], shootId: id });
+  await arrives("new");
   await library.run("redo");
   expect(names(library)).toEqual(["new.jpg"]);
-  expect(library.state.shoots.map((shoot) => shoot.id)).toEqual([id]);
+  expect(library.state.shoots.map(({ id }) => id)).toEqual([shoot.id]);
 });
 
 it("puts back the photos that are not here already", async () => {
@@ -140,11 +142,13 @@ it("puts back the photos that are not here already", async () => {
   const ids = library.state.photos.map((photo) => photo.id);
   await library.run("remove_photos_from_library", { ids });
   await library.run("import_photos", { paths: [library.file("event/1.jpg")] });
-  expect((await library.run("undo"))?.ids).toEqual([ids[1]]);
+  expect(await library.run("restore_photos_to_library", { ids })).toEqual([ids[1]]);
   expect(names(library).sort()).toEqual(["1.jpg", "2.jpg"]);
-  expect(library.named("2.jpg").recipe.exposure).toBe(1);
-  await library.run("redo");
+  await library.run("undo");
   expect(names(library)).toEqual(["1.jpg"]);
+  await library.run("redo");
+  expect(library.named("2.jpg").recipe.exposure).toBe(1);
+  await library.run("undo");
   expect(await library.run("restore_photos_to_library", { ids })).toEqual([ids[1]]);
   await expect(library.run("restore_photos_to_library", { ids })).rejects.toThrow("ALREADY_IMPORTED");
 });

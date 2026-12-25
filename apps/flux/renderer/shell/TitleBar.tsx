@@ -19,23 +19,53 @@ const PANELS: Record<View, readonly { id: Panel; label: string; icon: ReactNode 
 };
 
 export function TitleBar() {
-  const store = useStore(), session = useSession(), api = window.lumaflux;
-  const view = useFlux((state) => state.view), prefs = useFlux((state) => state.prefs), any = useFlux(shootPhotos).length > 0;
+  const store = useStore();
+  const session = useSession();
+  const api = window.lumaflux;
+  const view = useFlux((state) => state.view);
+  const prefs = useFlux((state) => state.prefs);
+  const any = useFlux(shootPhotos).length > 0;
   const panels = PANELS[view];
-  return <WindowChrome platform={api.platform === 'darwin' ? 'darwin' : api.platform === 'win32' ? 'win32' : 'linux'}>
-    <WindowChrome.Start>
-      {api.platform === 'darwin' ? null : <ApplicationMenuButton onOpen={(x, y) => api.showApplicationMenu(x, y)} />}
-      <SegmentedControl label="Views" value={view} onValueChange={(next) => (next === 'edit' ? session.showEdit() : session.showLibrary())}>
-        {VIEWS.map(({ id, label, title, Icon }) => <SegmentedControl.Label key={id} value={id} title={title} disabled={id === 'edit' && !any} className="gap-1.5"><Icon className="size-icon-md" aria-hidden="true" />{label}</SegmentedControl.Label>)}
-      </SegmentedControl>
-    </WindowChrome.Start>
-    <WindowChrome.Center />
-    <WindowChrome.End>
-      <ToggleGroup aria-label="Panels" value={panels.filter(({ id }) => prefs[id]).map(({ id }) => id)} onValueChange={(open) => session.setPrefs(Object.fromEntries(panels.map(({ id }) => [id, open.includes(id)])))}>
-        {panels.map(({ id, label, icon }) => { const words = `${prefs[id] ? 'Hide' : 'Show'} ${label}`; return <ToggleGroup.Icon key={id} value={id} label={words} title={words}>{icon}</ToggleGroup.Icon>; })}
-      </ToggleGroup>
-      <Button variant="primary" disabled={!any} onClick={() => store.set({ dialog: 'export' })}>Export</Button>
-      <Button.Icon label="Settings" title="Settings" onClick={() => session.openSettings()}><Gear /></Button.Icon>
-    </WindowChrome.End>
-  </WindowChrome>;
+  return (
+    <WindowChrome platform={api.platform === 'darwin' ? 'darwin' : api.platform === 'win32' ? 'win32' : 'linux'}>
+      <WindowChrome.Start>
+        {api.platform === 'darwin' ? null : <ApplicationMenuButton onOpen={(x, y) => api.showApplicationMenu(x, y)} />}
+        <SegmentedControl
+          label="Views"
+          value={view}
+          onValueChange={(next) => (next === 'edit' ? session.showEdit() : session.showLibrary())}
+        >
+          {VIEWS.map(({ id, label, title, Icon }) => (
+            <SegmentedControl.Label key={id} value={id} title={title} disabled={id === 'edit' && !any} className="gap-1.5">
+              <Icon className="size-icon-md" aria-hidden="true" />
+              {label}
+            </SegmentedControl.Label>
+          ))}
+        </SegmentedControl>
+      </WindowChrome.Start>
+      <WindowChrome.Center />
+      <WindowChrome.End>
+        <ToggleGroup
+          aria-label="Panels"
+          value={panels.filter(({ id }) => prefs[id]).map(({ id }) => id)}
+          onValueChange={(open) => session.setPrefs(Object.fromEntries(panels.map(({ id }) => [id, open.includes(id)])))}
+        >
+          {panels.map(({ id, label, icon }) => {
+            const words = `${prefs[id] ? 'Hide' : 'Show'} ${label}`;
+            return (
+              <ToggleGroup.Icon key={id} value={id} label={words} title={words}>
+                {icon}
+              </ToggleGroup.Icon>
+            );
+          })}
+        </ToggleGroup>
+        <Button variant="primary" disabled={!any} onClick={() => store.set({ dialog: 'export' })}>
+          Export
+        </Button>
+        <Button.Icon label="Settings" title="Settings" onClick={() => session.openSettings()}>
+          <Gear />
+        </Button.Icon>
+      </WindowChrome.End>
+    </WindowChrome>
+  );
 }

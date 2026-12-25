@@ -1,23 +1,16 @@
-import {
-  cropShapes, largestCrop, mirrorPatch, recipeGroups, shownCrop, turnPatch,
-  type AutoSettings, type ExportOptions, type Flag, type Photo, type Recipe, type RecipeGroup,
-} from '@lumacast/photo-model';
+import { largestCrop, mirrorPatch, recipeGroups, turnPatch, type Flag, type Photo, type Recipe, type RecipeGroup } from '@lumacast/photo-model';
 import { resolveSelection, type SelectionModifiers } from '@lumacast/selection';
 import type { DesktopAPI } from '../../shared/desktop-api';
-import { aspectOf, withShape, type Shape } from '../stage/crop-frame';
+import { aspectOf, type Shape } from '../stage/crop-frame';
+import { createAuto } from './auto';
 import { applyDelta } from './catalog';
 import { savePrefs, type Prefs } from './prefs';
-import { exportProblem, problemWords } from './problem';
+import { problemWords } from './problem';
+import { createShoots } from './shoots';
 import { emptyRail, type Filter, type Rail, type Sort, type StarRule, type State, type Store, type Tool } from './store';
-import { activePhoto, changed, libraryPhotos, railFor, shootCounts, shownPhotos, shownRecipe, targets, withoutPart } from './view';
-
-export interface Notice { title: string; description?: string; tone?: 'info' | 'success' | 'warning' | 'error'; action?: { label: string; onClick: () => void } }
-export type Change = Partial<Recipe> | ((photo: Photo, recipe: Recipe) => Partial<Recipe> | null);
-
-export const plural = (count: number, one = 'photo', many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
-
-/** Photos the engine is asked about at the same time. */
-const AT_ONCE = 4;
+import { createTransfer } from './transfer';
+import { activePhoto, activeRecipe, changed, importProgress, libraryPhotos, openRestored, railFor, shootCounts, shownPhotos, shownRecipe, targets, withoutPart } from './view';
+import type { Change, Notice, Work } from './work';
 
 export type Session = ReturnType<typeof createSession>;
 
@@ -26,7 +19,7 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   const { get, set } = store;
   let anchor: string | null = null;
   /** Nobody has chosen a photo in this shoot yet, so photos that arrive earlier in the order take the first place. */
-  let untouched = false;
+  let untouched = true;
   /** What was open and selected in Library when Edit opened, to find it again. */
   let left: Pick<State, 'active' | 'selected'> = { active: null, selected: [] };
   const fail = (title: string) => (error: unknown) => notify({ title, description: problemWords(error), tone: 'error' });
@@ -60,7 +53,7 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     // What came along to Edit was of the shoot that was open.
     const next = { ...state, shoot, ...(shoot === state.shoot ? {} : { view: 'library' as const, rail: emptyRail }) };
     const shown = shownPhotos(next), here = new Set(shown.map(({ id }) => id));
-    if (next.importing && untouched && shown[0]) return { ...next, active: shown[0].id, selected: [shown[0].id] };
+    if (importProgress(next) && untouched && shown[0]) return { ...next, active: shown[0].id, selected: [shown[0].id] };
     if (next.active && here.has(next.active)) {
       const selected = next.selected.filter((id) => here.has(id));
       return { ...next, selected: selected.length === next.selected.length ? next.selected : selected };
@@ -69,19 +62,6 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     const at = old.findIndex(({ id }) => id === next.active);
     const active = (at < 0 ? undefined : old.slice(at + 1).find(({ id }) => here.has(id)) ?? old.slice(0, at).reverse().find(({ id }) => here.has(id)))?.id ?? shown[0]?.id ?? null;
     return { ...next, active, selected: active ? [active] : [], mask: null, spot: null };
-  }
-
-  const announced = new Set<string>();
-  function announceExports(before: State, after: State) {
-    for (const job of after.jobs) {
-      const old = before.jobs.find(({ id }) => id === job.id);
-      if (!old || announced.has(job.id) || job.status === 'queued' || job.status === 'running') continue;
-      if (old.status !== 'queued' && old.status !== 'running') continue;
-      announced.add(job.id);
-      const show = { label: 'Show', onClick: () => void api.revealExport(job.id).catch(fail('Could not open the folder')) };
-      if (job.errors.length) notify({ title: `${plural(job.errors.length)} could not be exported`, description: exportProblem(job), tone: 'error', ...(job.outputs.length ? { action: show } : {}) });
-      else if (job.outputs.length) notify({ title: `${plural(job.outputs.length)} exported`, tone: 'success', action: show });
-    }
   }
 
   // Which photo
@@ -237,8 +217,10 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   async function travel(way: 'undo' | 'redo', step?: string): Promise<boolean> {
     try {
       const result = await inTurn(async () => {
+        const { active } = get(), before = activeRecipe(get());
         const done = way === 'undo' ? await api.command('undo', step ? { step } : undefined) : await api.command('redo');
         await refresh();
+        if (get().active === active) set((state) => openRestored(state.tool, before, activeRecipe(state)));
         return done;
       });
       if (!result) return false;
@@ -255,59 +237,6 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     return true;
   }
 
-  // What the engine suggests
-
-  /** Asks about each photo, then makes one change of the answers. Says whether there were any, or null when every photo failed. */
-  async function suggest(kind: NonNullable<State['asking']>, title: string, ask: (photo: Photo, recipe: Recipe) => Promise<Partial<Recipe> | null>, ids: readonly string[] = get().selected) {
-    set({ asking: kind });
-    const found = new Map<string, Partial<Recipe> | null>(), failures: unknown[] = [], waiting = [...ids];
-    async function askNext() {
-      for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
-        const photo = get().photos.get(id);
-        try { if (photo) found.set(id, await ask(photo, shownRecipe(get(), photo))); } catch (error) { failures.push(error); }
-      }
-    }
-    await Promise.all(Array.from({ length: AT_ONCE }, askNext));
-    set({ asking: null });
-    // One photo that cannot be read does not cost the others their answer.
-    if (failures.length) fail(ids.length > 1 ? `${title} of ${plural(failures.length)}` : title)(failures[0]);
-    await edit((photo) => found.get(photo.id) ?? null, ids);
-    return found.size ? [...found.values()].some(Boolean) : null;
-  }
-  const autoLight = () => suggest('light', 'Could not set the light', (photo, recipe) => api.command('suggest_light', { id: photo.id, recipe }));
-  async function autoBalance() {
-    let sure = false;
-    const answered = await suggest('color', 'Could not set the color', async (photo, recipe) => {
-      const found = await api.command('suggest_white_balance', { id: photo.id, recipe });
-      // Nothing to correct also means nothing white was found to go by.
-      if (found.temperature || found.tint) sure = true;
-      return found.temperature || found.tint ? found : null;
-    });
-    if (!sure && answered !== null) notify({ title: 'No clear white found, use the picker' });
-  }
-  async function pickBalance(at: [number, number]) {
-    const { active } = get();
-    set({ picking: false });
-    if (active) await suggest('color', 'Could not set the color', (photo, recipe) => api.command('suggest_white_balance', { id: photo.id, recipe, at }), [active]);
-  }
-  async function autoStraighten() {
-    const found = await suggest('straighten', 'Could not find the tilt', (photo, recipe) => api.command('suggest_straighten', { id: photo.id, recipe }));
-    if (found === false) notify({ title: 'No clear line found' });
-  }
-  async function framePeople(shape: Shape) {
-    let framed = false;
-    const found = await suggest('people', 'Could not find the crop', async (photo, recipe) => {
-      const aspect = aspectOf(shape, photo, recipe), known = cropShapes.find(([, , value]) => value !== null && aspect !== null && Math.abs(value - aspect) < 0.001);
-      const answer = await api.command('suggest_crop', { id: photo.id, recipe, shape: known?.[0] ?? 'original' });
-      if (!answer) return null;
-      const crop = aspect === null || known ? answer.crop : withShape(answer.crop, aspect, photo, recipe), now = shownCrop(photo, recipe);
-      if ((['x', 'y', 'width', 'height'] as const).some((side) => Math.abs(crop[side] - now[side]) > 0.001)) return { crop };
-      framed = true;
-      return null;
-    });
-    if (found === false) notify({ title: framed ? 'Already framed' : 'No clear people found' });
-  }
-
   /** Worked out for each photo, over the middle of the picture. */
   const setShape = (shape: Shape) => {
     set({ shape });
@@ -317,76 +246,16 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   const turn = (direction: 1 | -1) => edit((_photo, recipe) => turnPatch(recipe, direction));
   const mirror = (axis: 'x' | 'y') => edit((_photo, recipe) => mirrorPatch(recipe, axis));
 
-  // Shoots
-
-  async function importPaths(paths: readonly string[], shootId?: string) {
-    if (!paths.length) return;
-    const known = new Set(get().shoots.map(({ id }) => id));
-    set({ importing: { done: 0, total: 0 } });
-    let opened = false;
-    // The new shoot opens as soon as it is there, so culling can start while photos arrive.
-    const stop = store.subscribe(() => {
-      const fresh = opened || shootId ? undefined : get().shoots.find(({ id }) => !known.has(id));
-      if (fresh) { opened = true; openShoot(fresh.id); }
-    });
-    const timer = window.setInterval(() => void api.command('import_progress').then((progress) => { if (progress && get().importing) set({ importing: progress }); }).catch(() => undefined), 250);
-    try {
-      const result = await api.command('import_photos', { paths: [...paths], ...(shootId ? { shootId } : {}) });
-      await refresh();
-      const target = result.shootId ?? get().photos.get(result.already[0] ?? '')?.shootId;
-      if (target && target !== get().shoot && (!opened || !result.imported.length)) openShoot(target);
-      if (result.errors.length) notify({ title: `${plural(result.errors.length, 'file')} could not be read`, description: result.errors[0]!.path.split(/[\\/]/).pop(), tone: 'warning' });
-      else if (!result.imported.length && !result.found.length) notify({ title: result.already.length ? 'These photos are already here' : 'No photos found' });
-      else if (result.already.length) notify({ title: `${plural(result.already.length)} already here` });
-    } catch (error) { fail('Could not import')(error); } finally {
-      stop();
-      window.clearInterval(timer);
-      set({ importing: null });
-    }
-  }
-  async function chooseImport(folder: boolean, shootId?: string) {
-    if (!get().importing) await api.chooseImport(folder).then((paths) => importPaths(paths, shootId)).catch(fail('Could not import'));
-  }
-  const cancelImport = () => void api.command('cancel_import').catch(fail('Could not stop the import'));
   function openShoot(id: string) {
     anchor = null;
     untouched = true;
     set((state) => settled({ ...state, view: 'library', rail: emptyRail, shoot: id, filter: 'all', stars: null, active: null, selected: [], zoom: 'fit' }, { ...state, shoot: null }));
   }
-  /** Says what is gone. Its Undo brings back just that, also when other changes came after it. */
-  function removed(title: string, ids: readonly string[]) {
-    const { step } = get().history;
-    async function back() {
-      if (step && await travel('undo', step)) return;
-      if (ids.length) await restore(ids);
-      else notify({ title: 'There are newer changes', description: 'Undo those first.' });
-    }
-    notify({ title, action: { label: 'Undo', onClick: () => void back() } });
-  }
-  const renameShoot = (id: string, name: string) => void api.command('rename_shoot', { id, name }).then(refresh).catch(fail('Could not rename'));
-  async function removeShoot(id: string) {
-    const name = get().shoots.find((shoot) => shoot.id === id)?.name ?? 'Shoot', ids = [...get().photos.values()].filter(({ shootId }) => shootId === id).map((photo) => photo.id);
-    await inTurn(() => api.command('remove_shoot', { id }).then(refresh)).then(() => removed(`${name} removed`, ids)).catch(fail('Could not remove'));
-  }
-  async function remove(ids: readonly string[] = get().selected) {
-    if (!ids.length) return;
-    await inTurn(() => api.command('remove_photos_from_library', { ids: [...ids] }).then(refresh))
-      .then(() => removed(`${plural(ids.length)} removed`, ids)).catch(fail('Could not remove'));
-  }
-  const restore = (ids: readonly string[]) => inTurn(() => api.command('restore_photos_to_library', { ids: [...ids] }).then(refresh)).catch(fail('Could not bring them back'));
 
-  // Longer work
+  // The parts with files of their own
 
-  async function runAuto(settings: AutoSettings, ids: readonly string[], redo: boolean) {
-    set({ autoOpen: false });
-    await inTurn(() => api.command('start_auto', { ids: [...ids], settings, redo }).then(refresh)).catch(fail('Auto could not start'));
-  }
-  const saveAuto = (id: string, auto: AutoSettings) => void api.command('set_shoot_auto', { id, auto }).then(refresh).catch(fail('Could not save'));
-  const cancelAuto = () => void api.command('cancel_auto').then(refresh).catch(fail('Could not stop Auto'));
-  async function exportPhotos(options: Omit<ExportOptions, 'ids'>, ids: readonly string[]) {
-    await inTurn(() => api.command('export_photos', { ...options, ids: [...ids] }).then(refresh));
-  }
-  const cancelExport = (id: string) => void api.command('cancel_export_job', { id }).then(refresh).catch(fail('Could not stop the export'));
+  const work: Work = { store, api, notify, fail, refresh, inTurn };
+  const { announceExports, ...transfer } = createTransfer({ ...work, openShoot });
 
   // The window
 
@@ -416,16 +285,16 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   function start() {
     const stop = api.onChange(() => void refresh().catch(fail('Could not read the library')));
     void refresh().catch(fail('Could not read the library'));
-    void api.takeRecoveryNotice().then((notice) => {
-      if (notice) notify({ title: 'The library was damaged and has been restored', description: notice.damagedPath, tone: 'warning' });
+    void api.takeRecoveryNotice().then((restored) => {
+      const show = { label: 'Show', onClick: () => void api.revealDamagedLibrary().catch(fail('Could not open the folder')) };
+      if (restored) notify({ title: 'Library restored', description: 'It was damaged. The last changes may be missing.', tone: 'warning', action: show });
     }).catch(() => undefined);
     return stop;
   }
 
   return {
     start, refresh, select, go, open, showEdit, showLibrary, draft, cancelDraft, edit, holdKey, removePart, mark, copy, paste, reset, travel,
-    autoLight, autoBalance, pickBalance, autoStraighten, framePeople, setShape, turn, mirror,
-    importPaths, chooseImport, cancelImport, openShoot, renameShoot, removeShoot, remove, restore,
-    runAuto, saveAuto, cancelAuto, exportPhotos, cancelExport, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
+    setShape, turn, mirror, openShoot, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
+    ...transfer, ...createAuto({ ...work, edit }), ...createShoots({ ...work, travel }),
   };
 }

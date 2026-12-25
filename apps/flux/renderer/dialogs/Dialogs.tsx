@@ -5,7 +5,8 @@ import { RemovedDialog } from './RemovedDialog';
 import { SettingsDialog } from './SettingsDialog';
 
 export function Dialogs() {
-  const store = useStore(), dialog = useFlux((state) => state.dialog);
+  const store = useStore();
+  const dialog = useFlux((state) => state.dialog);
   const close = useCallback(() => store.set({ dialog: null }), [store]);
   if (dialog === 'export' || dialog === 'export-selected') return <ExportDialog selected={dialog === 'export-selected'} onClose={close} />;
   if (dialog === 'settings') return <SettingsDialog onClose={close} />;

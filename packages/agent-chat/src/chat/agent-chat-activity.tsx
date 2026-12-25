@@ -6,10 +6,11 @@ import {
 } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 import type { AgentChangeRow } from '@lumacast/agent-model';
-import { cn, CaretDown, CaretRight, Check, Minus, Plus, Spinner, TextT } from '@lumacast/ui';
+import { Button, cn, CaretDown, CaretRight, Check, Minus, Plus, Spinner, TextT } from '@lumacast/ui';
 import { useAgentApp, type Glyph } from '../app';
 import type { AgentPermissionPrompt } from '../permission-queue';
 import { ApprovalRequest } from './agent-chat-approval';
+import { useOpenAssistantSettings } from './agent-chat-context';
 import { formatCount, formatDuration } from './agent-chat-format';
 import { ChatPicture } from './agent-chat-picture';
 import { isToolCallSettled, sentenceText, type NamedObject, type Sentence, type StepIcon, type ToolCallPart } from './sentence';
@@ -74,6 +75,10 @@ function ResultRow({ row }: { row: AgentChangeRow }) {
   );
 }
 
+function AllowInSettings() {
+  return <Button size="sm" className="my-1" onClick={useOpenAssistantSettings()}>Allow in Settings</Button>;
+}
+
 // ─── Step ────────────────────────────────────────────────────
 
 function Step({ part, openByDefault = false }: { part: ToolCallPart; openByDefault?: boolean }) {
@@ -86,7 +91,7 @@ function Step({ part, openByDefault = false }: { part: ToolCallPart; openByDefau
   const pictures = part.pictures ?? [];
   const hasDetail = summary.rows.length > 0 || summary.error !== null || pictures.length > 0;
   // A picture is what the step was for, so it is not folded away.
-  const open = hasDetail && (chosen ?? (openByDefault || pictures.length > 0));
+  const open = hasDetail && (chosen ?? (openByDefault || pictures.length > 0 || summary.needsSettings === true));
   const Icon = failed ? Warning : STEP_ICONS[summary.icon];
   const tone = failed ? 'text-error' : open || !isToolCallSettled(part.status) ? 'text-primary' : 'text-secondary';
   const content = (
@@ -115,6 +120,7 @@ function Step({ part, openByDefault = false }: { part: ToolCallPart; openByDefau
           {summary.rows.map((row, index) => <ResultRow key={index} row={row} />)}
           {summary.hiddenRows > 0 ? <div className="py-0.5 text-body-sm text-tertiary">and {summary.hiddenRows} more</div> : null}
           {summary.error ? <div className="py-0.5 text-body-sm text-secondary wrap-anywhere">{summary.error}</div> : null}
+          {summary.needsSettings ? <AllowInSettings /> : null}
         </div>
       ) : null}
     </div>
@@ -175,8 +181,10 @@ function timeWorked(steps: ToolCallPart[]): string | null {
 }
 
 export function SettledActivity({ steps, stopped }: { steps: ToolCallPart[]; stopped: boolean }) {
-  const [open, setOpen] = useState(false);
-  const failures = steps.filter((part) => part.status === 'failed').length;
+  const words = useAgentApp().useWords();
+  const [chosen, setOpen] = useState<boolean | null>(null);
+  const failed = steps.filter((part) => part.status === 'failed'), failures = failed.length;
+  const open = chosen ?? failed.some((part) => words.summarize(part).needsSettings);
   const taken = steps.filter((part) => part.status !== 'cancelled').length;
   const worked = timeWorked(steps);
   const outcome = failures > 0 ? `${formatCount(failures, 'step')} failed` : formatCount(steps.length, 'step');

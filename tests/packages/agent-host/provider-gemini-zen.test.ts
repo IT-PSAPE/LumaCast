@@ -7,7 +7,7 @@ import {
   collectProviderEvents, providerHistory, providerJsonResponse, providerRequest, providerSseResponse, providerTool,
 } from './fixtures/provider-stream-fixture';
 
-const options = { apiKey: 'test-key', baseUrl: 'https://example.test/zen/v1///' };
+const options = { apiKey: 'test-key', appName: 'LumaCast', baseUrl: 'https://example.test/zen/v1///' };
 
 describe('OpenCode Gemini stream', () => {
   it('maps history and tool results, decodes split UTF-8 SSE frames and reports usage', async () => {
@@ -160,7 +160,7 @@ describe('OpenCode Zen catalog and routing', () => {
     const adapter = new OpenCodeZenAdapter(options, { fetch: fetcher, createDelegate });
     const request = providerRequest({ model });
     expect(await collectProviderEvents(adapter.chat(request))).toEqual([{ type: 'done', stopReason: 'end_turn', assistant: [] }]);
-    expect(createDelegate).toHaveBeenCalledWith(protocol, { apiKey: 'test-key', baseUrl: 'https://example.test/zen/v1' });
+    expect(createDelegate).toHaveBeenCalledWith(protocol, { apiKey: 'test-key', appName: 'LumaCast', baseUrl: 'https://example.test/zen/v1' });
   });
 
   it.each([
@@ -170,9 +170,9 @@ describe('OpenCode Zen catalog and routing', () => {
     const createDelegate = vi.fn(() => ({
       async *chat() { yield { type: 'done' as const, stopReason: 'end_turn' as const, assistant: [] }; },
     }));
-    const adapter = new OpenCodeZenAdapter({ apiKey: 'test', baseUrl: '  ' }, { fetch: fetcher, createDelegate });
+    const adapter = new OpenCodeZenAdapter({ apiKey: 'test', appName: 'LumaCast', baseUrl: '  ' }, { fetch: fetcher, createDelegate });
     await collectProviderEvents(adapter.chat(providerRequest({ model: 'custom-id' })));
-    expect(createDelegate).toHaveBeenCalledWith(protocol, { apiKey: 'test', baseUrl: OPENCODE_ZEN_BASE_URL });
+    expect(createDelegate).toHaveBeenCalledWith(protocol, { apiKey: 'test', appName: 'LumaCast', baseUrl: OPENCODE_ZEN_BASE_URL });
   });
 
   it.each([
@@ -341,7 +341,7 @@ it('creates an OpenCode adapter with the default Anthropic endpoint', async () =
     ], true));
   vi.stubGlobal('fetch', fetcher);
   try {
-    const adapter = createProviderAdapter('opencode', { apiKey: 'test', baseUrl: null });
+    const adapter = createProviderAdapter('opencode', { apiKey: 'test', appName: 'LumaCast', baseUrl: null });
     expect(adapter.id).toBe('opencode');
     const events = await collectProviderEvents(adapter.chat(providerRequest({ model: 'claude-test' })));
     expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'end_turn', assistant: [] });

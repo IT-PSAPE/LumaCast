@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createDefaultAgentConfig,
@@ -11,7 +11,7 @@ import {
   type AgentMessagePart,
   type AgentModelInfo,
 } from '@lumacast/agent-model';
-import { AgentChatProvider, useAgentChat } from '@renderer/features/agent';
+import { AgentChatProvider, useAgentChat, useAgentChatActions, useAgentChatOpen } from '@renderer/features/agent';
 import { useModelCatalogs } from '../../../packages/agent-chat/src/chat/agent-chat-model-catalog';
 import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
 
@@ -124,9 +124,9 @@ describe('agent chat session', () => {
     emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: tool('running') });
     emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: tool('succeeded') });
     emit({ type: 'text_delta', threadId: 'new', messageId: 'answer', text: ' done' });
-    expect(result.current.state.activeThread?.messages[1].parts).toEqual([
+    await waitFor(() => expect(result.current.state.activeThread?.messages[1].parts).toEqual([
       { type: 'text', text: 'Look here' }, tool('succeeded'), { type: 'text', text: ' done' },
-    ]);
+    ]));
     await act(async () => { await result.current.actions.stop(); });
     expect(gateway.stop).toHaveBeenCalledWith({ id: 'new' });
     const final = { id: 'answer', role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'Final answer' }], createdAt: date, usage: null };
@@ -597,6 +597,29 @@ describe('agent chat session', () => {
     expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: '', attachmentIds: ['one'] });
     expect(result.current.state.activeThread?.messages[0].parts).toEqual([{ type: 'attachment', name: 'one.pdf', text: '', truncated: false }]);
     expect(result.current.state.draft.attachments).toEqual([]);
+  });
+
+  it('renders the app around the chat again only when the chat opens or closes', async () => {
+    gateway.get.mockResolvedValue(thread('a'));
+    let chat!: ReturnType<typeof useAgentChat>;
+    const seen: { open: boolean; actions: object }[] = [];
+    const Chat = () => { chat = useAgentChat(); return null; };
+    const Around = () => { seen.push({ open: useAgentChatOpen(), actions: useAgentChatActions() }); return null; };
+    render(<AgentChatProvider><Chat /><Around /></AgentChatProvider>);
+    await act(async () => { await chat.actions.selectThread('a'); });
+    emit({ type: 'run_started', threadId: 'a', runId: 'run', assistantMessageId: 'answer' });
+    emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'Look' });
+    act(() => chat.actions.setDraft('And then'));
+    expect(chat.state).toMatchObject({ hasActiveRun: true, draft: { text: 'And then' } });
+    expect(seen).toHaveLength(1);
+    act(() => chat.actions.toggle());
+    await act(async () => {});
+    expect(seen.map(({ open }) => open)).toEqual([false, true]);
+    expect(seen[1]!.actions).toBe(seen[0]!.actions);
+    // The same function still sends what has been typed since.
+    act(() => chat.actions.setDraft('Now'));
+    await act(async () => { await (seen[0]!.actions as typeof chat.actions).send(); });
+    expect(chat.state.queued?.text).toBe('Now');
   });
 
   it('waits for the files being attached before it sends', async () => {

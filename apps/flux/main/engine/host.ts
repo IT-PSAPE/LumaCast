@@ -18,17 +18,9 @@ const theEngine = () => {
   return engine;
 };
 
-/**
- * On Linux, Electron loads the system's GLib and sharp brings its own. The two
- * get mixed up, so sharp cannot let go of the pictures it decodes, and only a
- * new process gives that memory back. Other systems keep the two apart.
- */
-const TOO_MUCH = process.platform === 'linux' ? 3e9 : Infinity;
-let full = false;
-
 const main = process.parentPort;
 const toMain = (message: HostToMain) => main.postMessage(message);
-const renders = new WindowRenders((request) => theEngine().render(request), (path) => engine?.preload(path));
+const renders = new WindowRenders((request) => theEngine().render(request));
 let windowPort: MessagePortMain | undefined;
 
 main.on('message', ({ data, ports }: { data: MainToHost; ports: MessagePortMain[] }) => {
@@ -44,15 +36,11 @@ async function answer({ call, method, args }: Extract<MainToHost, { type: 'call'
     const { message, code } = error as NodeJS.ErrnoException;
     toMain({ type: 'answer', call, error: { message, ...(code && { code }) } });
   }
-  if (full || process.memoryUsage.rss() < TOO_MUCH) return;
-  full = true;
-  toMain({ type: 'full' });
 }
 function connectWindow(port: MessagePortMain) {
   windowPort?.close();
   windowPort = port;
-  port.on('message', ({ data }: { data: { call: number; request: ViewRequest } | { preload: string } }) => {
-    if ('preload' in data) return void renders.preload(data.preload);
+  port.on('message', ({ data }: { data: { call: number; request: ViewRequest } }) => {
     renders.render(data.request).then(
       (frame) => port.postMessage({ call: data.call, frame }),
       (error: Error) => port.postMessage({ call: data.call, error: error.message }),

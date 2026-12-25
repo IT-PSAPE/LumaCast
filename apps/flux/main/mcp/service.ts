@@ -7,7 +7,7 @@ import { listApps, recordAppUse, serialiseToolResult, type AgentConfigStore, typ
 import { MCP_ASK_SCHEMA, MCP_ASK_TIMEOUT_MS, readMcpAnswer, type AgentMcpInstructionFormat, type AgentMcpStatus, type McpAskAnswer } from '@lumacast/agent-model';
 import { registerSecretForRedaction, unregisterSecretForRedaction } from '@lumacast/desktop';
 import { plainText } from '@lumacast/kernel';
-import { agentRules, approvalQuestion, type NamedLibrary } from '../../shared/assistant-tools';
+import { agentRules, approvalQuestion, connectInstruction, riskOf, type NamedLibrary } from '../../shared/assistant-tools';
 import guide from '../../skills/professional-photo-editing/SKILL.md?raw';
 import { MCP_REQUEST_LIMITS, startMcp, type McpAccess } from './server';
 import { problem, type FluxTool } from './tools';
@@ -23,7 +23,7 @@ const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const refuse = (error: string): McpCallResult => ({ ok: false, error });
 const quote = (part: string) => `"${part.replace(/(["\\$`])/g, process.platform === 'win32' ? '$1' : '\\$1')}"`;
 
-export interface McpServiceOptions {
+interface McpServiceOptions {
   dataDir: string;
   /** What outside apps connect with: new at every launch, and only in the connection file. */
   token: string;
@@ -53,6 +53,7 @@ export class McpService implements AgentMcpServer {
   constructor(private readonly options: McpServiceOptions) {
     this.connectionFile = path.join(options.dataDir, 'mcp-connection.json');
     this.appsHash = hash(options.token);
+    registerSecretForRedaction(options.token);
     this.apps = { createServer: () => this.serverForApps() };
   }
 
@@ -83,7 +84,7 @@ export class McpService implements AgentMcpServer {
   }
 
   connectInstruction(format: AgentMcpInstructionFormat): string {
-    return format === 'claude-code' ? `claude mcp add lumaflux -- ${this.command()}` : `Add LumaFlux as an MCP server. It is started with the command: ${this.command()}`;
+    return connectInstruction(format, this.command());
   }
 
   async openChatSession(handler: McpChatToolHandler): Promise<McpChatSession> {
@@ -110,6 +111,7 @@ export class McpService implements AgentMcpServer {
     this.closing = true;
     this.chats.clear();
     await this.sync();
+    unregisterSecretForRedaction(this.options.token);
   }
 
   private command(): string {
@@ -224,9 +226,10 @@ type Extra = { requestId: string | number; signal: AbortSignal };
 
 function register(server: McpServer, tools: FluxTool[], call: (tool: FluxTool, args: unknown, extra: Extra) => Promise<McpCallResult>) {
   for (const tool of tools) {
+    const reads = riskOf(tool.name) === 'read';
     server.registerTool(
       tool.name,
-      { description: tool.description, inputSchema: tool.schema.shape, annotations: { readOnlyHint: tool.reads, destructiveHint: false, idempotentHint: tool.reads, openWorldHint: false } },
+      { description: tool.description, inputSchema: tool.schema.shape, annotations: { readOnlyHint: reads, destructiveHint: false, idempotentHint: reads, openWorldHint: false } },
       // The SDK cannot work out its own argument type from a generic shape.
       (async (args: unknown, extra: Extra): Promise<CallToolResult> => {
         const result = await call(tool, args, extra).catch((error: unknown) => refuse(problem(error)));

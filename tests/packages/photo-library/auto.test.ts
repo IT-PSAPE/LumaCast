@@ -94,7 +94,7 @@ it("runs Auto over a shoot as one undo step", async () => {
   expect(library.named("2.jpg").recipe.crop).not.toBeNull();
   expect((await library.run("undo"))?.label).toContain("Auto");
   expect(library.state.photos.map(({ flag, recipe }) => ({ flag, recipe }))).toEqual(before);
-  expect(library.state.history.undo).toBeNull();
+  expect(library.state.history.undo).toBe("Import");
 });
 
 it("leaves alone what a person set, unless asked to do it again", async () => {

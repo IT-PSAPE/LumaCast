@@ -32,6 +32,8 @@ export type EncodeRequest = Omit<RenderRequest, "histogram" | "maskId"> & {
   quality?: number;
   /** A little sharpness for the finished size. */
   sharpen?: boolean;
+  /** Camera data in the file, unless off: when it was taken, with what, by whom. */
+  metadata?: boolean;
 };
 
 /** Reads and renders photos. One implementation, over the native addon, serves the screen, thumbnails, exports and the assistant alike. */
@@ -52,8 +54,6 @@ export interface PhotoEngine {
   whiteBalance(path: string, recipe: Recipe, at?: readonly [number, number]): Promise<Pick<Recipe, "temperature" | "tint">>;
   /** Where the engine would take the replacement for a blemish from, as an offset in image coordinates. The lens settings of the recipe decide where on the sensor that is. */
   healSource(path: string, recipe: Recipe, spot: Recipe["spots"][number]): Promise<readonly [number, number]>;
-  /** Makes a photo quick to open next. Dropped first when memory is short. */
-  preload(path: string): void;
   close(): Promise<void>;
 }
 export type LensMatch = { profile: LensProfile | null; message: string; warnings: string[] };

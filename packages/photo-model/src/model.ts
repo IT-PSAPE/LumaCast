@@ -17,7 +17,14 @@ export const metadataPatchSchema = z
 export type MetadataPatch = z.infer<typeof metadataPatchSchema>;
 
 /** Photos brought in together. The app shows one shoot at a time. */
-export type Shoot = { id: string; name: string; createdAt: string; auto: AutoSettings };
+export type Shoot = {
+  id: string;
+  name: string;
+  createdAt: string;
+  auto: AutoSettings;
+  /** The folder it was imported from, unless that was a memory card. What is added there later belongs to it. */
+  folder?: string | undefined;
+};
 
 export type ImageInfo = {
   width: number;
@@ -75,6 +82,18 @@ export type AutoJob = {
   skipped: number;
   failed: number;
 };
+/** An import that is at work or in the queue, or one that stopped before its end: the app was closed, or its source went away. */
+export type ImportJob = {
+  id: string;
+  /** Where its photos go; null until the first one is in. */
+  shootId: string | null;
+  /** Where it reads from. */
+  folder: string;
+  done: number;
+  /** 0 until the folders are read. */
+  total: number;
+  running: boolean;
+};
 /** What Undo or Redo would do next, or null. `step` names the one Undo would take back; it stays the same while a gesture is joined to it. */
 export type UndoState = { undo: string | null; redo: string | null; step: string | null };
 export type ExportJob = {
@@ -98,6 +117,7 @@ export type AppState = {
   selection: string[];
   jobs: ExportJob[];
   auto: AutoJob | null;
+  imports: ImportJob[];
   history: UndoState;
   activity: Activity[];
 };
@@ -119,6 +139,7 @@ export type AppDelta = {
   selection: string[];
   jobs: ExportJob[];
   auto: AutoJob | null;
+  imports: ImportJob[];
   history: UndoState;
   activity: Activity[];
 };

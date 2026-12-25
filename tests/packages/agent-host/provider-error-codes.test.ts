@@ -13,7 +13,7 @@ function answer(status: number, error: unknown) {
 }
 
 async function chatError(provider: AgentProviderId, model = 'test-model'): Promise<{ code: ProviderErrorCode } | undefined> {
-  const adapter = createProviderAdapter(provider, { apiKey: 'test-key', baseUrl: provider === 'openai-compatible' ? 'http://localhost:1/v1' : null });
+  const adapter = createProviderAdapter(provider, { apiKey: 'test-key', appName: 'LumaCast', baseUrl: provider === 'openai-compatible' ? 'http://localhost:1/v1' : null });
   for await (const event of adapter.chat({ model, system: '', messages: [{ role: 'user', content: 'Hi' }], tools: [], maxOutputTokens: null, signal: new AbortController().signal })) {
     if (event.type === 'error') return { code: event.code };
   }

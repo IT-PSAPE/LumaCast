@@ -41,11 +41,11 @@ export interface ProviderPicture {
 }
 
 /** What one tool call is answered with. */
-export interface ProviderToolResult {
+export interface ProviderToolResult<Picture = ProviderPicture> {
   toolCallId: string;
   content: string;
   isError: boolean;
-  pictures?: ProviderPicture[];
+  pictures?: Picture[];
 }
 
 /**
@@ -55,10 +55,10 @@ export interface ProviderToolResult {
  * message for Anthropic, one message per result for OpenAI-compatible
  * providers).
  */
-export type ProviderMessage =
-  | { role: 'user'; content: string; pictures?: ProviderPicture[] }
+export type ProviderMessage<Picture = ProviderPicture> =
+  | { role: 'user'; content: string; pictures?: Picture[] }
   | { role: 'assistant'; parts: AssistantPart[] }
-  | { role: 'tool_results'; results: ProviderToolResult[] };
+  | { role: 'tool_results'; results: ProviderToolResult<Picture>[] };
 
 export interface ProviderChatRequest {
   model: string;
@@ -96,7 +96,7 @@ export interface ProviderAdapterOptions {
   apiKey: string;
   baseUrl: string | null;
   /** The app the requests come from, for a provider that lists its callers. */
-  appName?: string;
+  appName: string;
 }
 
 /** A provider-neutral error, raised by adapter methods that return a `Promise` rather than a stream (`chat()` reports failures as an `error` stream event instead of throwing). */

@@ -13,7 +13,7 @@ import {
 import path from "node:path";
 import { z } from "zod";
 import type { Activity, Photo, Shoot } from "@lumacast/photo-model";
-import { activitySchema, idSchema, journalEntrySchema, shootSchema, storedPhotoSchema } from "./catalog-schema.js";
+import { activitySchema, idSchema, importNotesSchema, journalEntrySchema, shootSchema, storedPhotoSchema, type ImportNote } from "./catalog-schema.js";
 import { applyPhotoPatch } from "./stored-photo.js";
 
 /** 1 was before shoots and the native engine. */
@@ -32,6 +32,7 @@ async function syncFolder(folder: string) {
 export type Snapshot = {
   photos: Map<string, Photo>;
   shoots: Shoot[];
+  imports: ImportNote[];
   selection: string[];
   activity: Activity[];
   epoch: string;
@@ -42,6 +43,7 @@ export type Snapshot = {
 export type Replayed = {
   photos: Map<string, Photo>;
   shoots: Shoot[];
+  imports: ImportNote[];
   activity: Activity[];
   /** Journal lines applied. */
   applied: number;
@@ -88,6 +90,8 @@ export class CatalogFiles {
     return {
       photos,
       shoots: z.array(shootSchema).parse(raw.shoots ?? []),
+      // Losing these costs a second look at a folder, never the catalog.
+      imports: importNotesSchema.catch([]).parse(raw.imports ?? []),
       selection: z.array(idSchema).parse(raw.selection ?? []),
       activity: z
         .array(activitySchema)
@@ -123,8 +127,8 @@ export class CatalogFiles {
   }
 
   /** Replays journal lines of `epoch`; stops at the first torn or invalid line. */
-  async replayJournal(base: Pick<Snapshot, "epoch" | "photos" | "shoots" | "activity">): Promise<Replayed> {
-    const out: Replayed = { photos: base.photos, shoots: base.shoots, activity: base.activity, applied: 0, bytes: 0, torn: false };
+  async replayJournal(base: Pick<Snapshot, "epoch" | "photos" | "shoots" | "imports" | "activity">): Promise<Replayed> {
+    const out: Replayed = { photos: base.photos, shoots: base.shoots, imports: base.imports, activity: base.activity, applied: 0, bytes: 0, torn: false };
     let text: string;
     try {
       text = await readFile(this.journalPath, "utf8");
@@ -148,6 +152,8 @@ export class CatalogFiles {
         }
         out.photos = next;
         if (entry.shoots) out.shoots = entry.shoots;
+        if (entry.imports) out.imports = entry.imports;
+        for (const news of entry.read ?? []) out.imports = out.imports.map((note) => (note.id === news.id ? { ...note, ...news } : note));
         if (entry.a) out.activity = [entry.a, ...out.activity].slice(0, 200);
         out.applied++;
         out.bytes += line.length + 1;
@@ -193,7 +199,7 @@ export class CatalogFiles {
    * discards the journal. The previous snapshot becomes .bak.
    */
   async writeSnapshot(
-    state: { photos: Iterable<Photo>; shoots: readonly Shoot[]; selection: readonly string[]; activity: readonly Activity[] },
+    state: { photos: Iterable<Photo>; shoots: readonly Shoot[]; imports: readonly ImportNote[]; selection: readonly string[]; activity: readonly Activity[] },
     keepBackup: boolean,
   ): Promise<string> {
     const epoch = randomUUID();
@@ -207,6 +213,7 @@ export class CatalogFiles {
           epoch,
           shoots: state.shoots,
           photos: [...state.photos],
+          imports: state.imports,
           selection: state.selection,
           activity: state.activity,
         }),

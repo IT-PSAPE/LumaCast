@@ -33,8 +33,8 @@ export interface DesktopAPI {
    * a new RAW file first shows the camera's own preview, and its render is ready when they arrive.
    */
   thumbnailUrl: (id: string, revision: number, measured?: boolean) => string;
-  /** Makes a photo quick to open next. */
-  preload: (id: string) => void;
+  /** For <img>: the camera's own picture inside a RAW file, large enough for the stage, while the photo itself is read. */
+  previewUrl: (id: string) => string;
   chooseImport: (folder?: boolean) => Promise<string[]>;
   chooseDirectory: () => Promise<string | null>;
   pathsForFiles: (files: File[]) => string[];
@@ -45,5 +45,7 @@ export interface DesktopAPI {
   showApplicationMenu: (x: number, y: number) => Promise<void>;
   assistant: AssistantBridge;
   /** What happened to a damaged catalog at launch; answered once. */
-  takeRecoveryNotice: () => Promise<{ damagedPath: string } | null>;
+  takeRecoveryNotice: () => Promise<boolean>;
+  /** Shows the damaged library that was set aside in the file manager. */
+  revealDamagedLibrary: () => Promise<void>;
 }

@@ -8,7 +8,7 @@ import { pictureUrl } from './providers/sdk-shared';
 type AttachmentPart = Extract<AgentMessagePart, { type: 'attachment' }>;
 
 /** Whatever a message can carry besides text; a picture still with its bytes, until there is a thread to put them in. */
-export type HeldAttachment = AttachmentPart | { type: 'picture'; name: string; item?: string; data: ProviderPicture };
+type HeldAttachment = AttachmentPart | { type: 'picture'; name: string; item?: string; data: ProviderPicture };
 
 /** How an app reads pictures. It makes them small enough to send. */
 export interface AgentPictureSource {

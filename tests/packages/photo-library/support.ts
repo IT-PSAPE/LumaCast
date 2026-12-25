@@ -32,7 +32,6 @@ export function fakeEngine(over: Partial<PhotoEngine> = {}): PhotoEngine {
     autoLight: async () => autoLight,
     whiteBalance: async () => ({ temperature: 5, tint: 1 }),
     healSource: async () => [0.1, 0.2],
-    preload: () => {},
     close: async () => {},
     ...over,
   };
@@ -58,7 +57,7 @@ export class Library {
     return library;
   }
   async start() {
-    this.commands = new Commands(await PhotoService.open(this.file("catalog.json")), this.engine);
+    this.commands = new Commands(await PhotoService.open(this.file("catalog.json")), this.engine, { lookAgainMs: 40 });
     this.commands.originals.watchFolders();
   }
   async reopen() {
