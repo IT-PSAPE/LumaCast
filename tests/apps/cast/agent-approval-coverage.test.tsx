@@ -3,11 +3,13 @@ import { useSyncExternalStore } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSnapshot } from '@lumacast/protocol';
-import { ApprovalRequest } from '@renderer/features/agent/chat/agent-chat-approval';
+import { AgentAppProvider } from '@lumacast/agent-chat';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
+import { ApprovalRequest } from '../../../packages/agent-chat/src/chat/agent-chat-approval';
 import {
   answerAgentPermission, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, getQueue,
   requestAgentPermission, subscribe, waitingThreadId, type AgentPermissionPrompt,
-} from '@renderer/features/agent/permission-queue';
+} from '../../../packages/agent-chat/src/permission-queue';
 
 const snapshot = {
   slides: [{ id: 's9', order: 8, presentationId: 'talk', lyricId: null }], playlists: [{ id: 'sunday', name: 'Sunday' }],
@@ -21,7 +23,11 @@ function prompt(requestId: string, overrides: Partial<AgentPermissionPrompt> = {
 /** The chat's own shape: a text field, and the first question under it. */
 function Chat() {
   const first = useSyncExternalStore(subscribe, getQueue)[0]?.prompt;
-  return <div data-agent-chat=""><textarea aria-label="Reply" />{first ? <ApprovalRequest key={first.requestId} prompt={first} /> : null}</div>;
+  return (
+    <AgentAppProvider app={castAgentApp}>
+      <div data-agent-chat=""><textarea aria-label="Reply" />{first ? <ApprovalRequest key={first.requestId} prompt={first} /> : null}</div>
+    </AgentAppProvider>
+  );
 }
 function ask(overrides?: Partial<AgentPermissionPrompt>, requestId = 'one') {
   let answer!: ReturnType<typeof requestAgentPermission>;

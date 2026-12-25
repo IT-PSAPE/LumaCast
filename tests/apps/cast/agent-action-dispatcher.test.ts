@@ -6,7 +6,7 @@ import { InvalidActionParamsError } from '../../../apps/cast/renderer/applicatio
 import { useAgentActionDispatcher } from '../../../apps/cast/renderer/application/agent/use-agent-action-dispatcher';
 import {
   answerAgentPermission, denyAllAgentPermissionPrompts, getQueue,
-} from '../../../apps/cast/renderer/features/agent/permission-queue';
+} from '../../../packages/agent-chat/src/permission-queue';
 
 const fixture = vi.hoisted(() => ({
   mediaAssets: [] as Array<{ id: string; src: string }>,
@@ -72,11 +72,11 @@ vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({ useSlides
 vi.mock('../../../apps/cast/renderer/contexts/timers/timers-context', () => ({ useTimers: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({ useWorkbench: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/components/layout/panel-split/split-panel', () => ({ usePanelRoute: () => ({}) }));
-vi.mock('../../../apps/cast/renderer/features/automation', () => ({ useAutomation: () => ({}) }));
+vi.mock('../../../apps/cast/renderer/features/automation', () => ({ useAutomation: () => ({}), useAutomationRunLookup: () => () => null }));
 vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/features/items', () => ({ useLyricEditor: () => ({}) }));
 vi.mock('../../../apps/cast/renderer/features/agent', async () =>
-  import('../../../apps/cast/renderer/features/agent/permission-queue'));
+  import('../../../packages/agent-chat/src/permission-queue'));
 vi.mock('../../../apps/cast/renderer/application/agent/renderer-action-executors', () => ({
   InvalidActionParamsError: class InvalidActionParamsError extends Error {},
   executeRendererAction: fixture.execute,
@@ -170,6 +170,19 @@ describe('agent action dispatcher approvals and queue', () => {
       requestId: 'first', outcome: 'denied', reason: 'user',
     }));
     expect(fixture.execute).not.toHaveBeenCalled();
+  });
+
+  it('tells a long look that it was stopped while it runs', async () => {
+    const gate = deferred();
+    fixture.execute.mockImplementationOnce(async () => { await gate.promise; return { ok: true }; });
+    send(request('sheet', { decision: 'auto', actionId: 'slide.renderContactSheet' }));
+    await waitFor(() => expect(fixture.execute).toHaveBeenCalled());
+    const isStopped = fixture.execute.mock.calls[0]![3] as () => boolean;
+    expect(isStopped()).toBe(false);
+    act(() => { fixture.onCancel?.({ requestId: 'sheet' }); });
+    expect(isStopped()).toBe(true);
+    gate.resolve();
+    await waitFor(() => expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'sheet', outcome: 'cancelled' }));
   });
 
   it('cancels a mutation waiting on the store and runs the next command', async () => {
@@ -272,7 +285,7 @@ describe('agent dispatcher boundary failures', () => {
     }));
     expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'unknown', outcome: 'denied', reason: 'unknown-action' });
     expect(fixture.respond).toHaveBeenCalledWith({ requestId: 'bad', outcome: 'denied', reason: 'invalid-params' });
-    expect(fixture.execute).toHaveBeenCalledWith('slide.next', {}, expect.any(Object));
+    expect(fixture.execute).toHaveBeenCalledWith('slide.next', {}, expect.any(Object), expect.any(Function));
   });
 
   it('reports invalid renderer params, RPC failures, and unknown media before continuing', async () => {

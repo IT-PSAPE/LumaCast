@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AgentModelVendor, AgentToolCallStatus } from '@lumacast/protocol';
-import { LiveActivity, SettledActivity } from '@renderer/features/agent/chat/agent-chat-activity';
-import { Markdown } from '@renderer/features/agent/chat/agent-chat-markdown';
-import type { ToolCallPart } from '@renderer/features/agent/chat/tool-call-summary';
-import type { AgentPermissionPrompt } from '@renderer/features/agent/permission-queue';
-import { ModelVendorLogo } from '@renderer/features/agent/model-vendor-logo';
+import type { AgentModelVendor, AgentToolCallStatus } from '@lumacast/agent-model';
+import { LiveActivity, SettledActivity } from '../../../packages/agent-chat/src/chat/agent-chat-activity';
+import { Markdown } from '../../../packages/agent-chat/src/chat/agent-chat-markdown';
+import { AgentAppProvider, type ToolCallPart } from '@lumacast/agent-chat';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
+import type { AgentPermissionPrompt } from '../../../packages/agent-chat/src/permission-queue';
+import { ModelVendorLogo } from '../../../packages/agent-chat/src/model-vendor-logo';
 
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => ({ snapshot: null }) }));
 vi.mock('@renderer/contexts/slide-context', () => ({ useSlideData: () => ({ currentSlide: null }) }));
+
+const wrapper = ({ children }: { children: ReactNode }) => <AgentAppProvider app={castAgentApp}>{children}</AgentAppProvider>;
 
 function step(status: AgentToolCallStatus, overrides: Partial<ToolCallPart> = {}): ToolCallPart {
   return {
@@ -25,7 +29,7 @@ describe('activity while a reply runs', () => {
   const lists = (names: string[]) => names.map((name) => ({ name }));
 
   it('says what is happening now, with the only spinner', () => {
-    const { container, rerender } = render(live([]));
+    const { container, rerender } = render(live([]), { wrapper });
     expect(screen.getByText('Thinking…')).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
     rerender(live([step('running')]));
@@ -37,7 +41,7 @@ describe('activity while a reply runs', () => {
 
   it('keeps the current step open, closes it when the next one starts, and obeys a click', () => {
     const first = step('succeeded', { callId: 'first', result: lists(['Morning']) });
-    const { rerender } = render(live([first]));
+    const { rerender } = render(live([first]), { wrapper });
     expect(screen.getByText('Morning')).toBeTruthy();
     const second = step('running', { callId: 'second', actionId: 'playlist.create', arguments: { name: 'Evening' } });
     rerender(live([first, second]));
@@ -51,7 +55,7 @@ describe('activity while a reply runs', () => {
 
   it('waits for the person under the step that asks, and cannot be folded away', () => {
     const prompt: AgentPermissionPrompt = { principal: { kind: 'in-app', threadId: 't' }, actionId: 'playlist.delete', params: {}, requestId: 'r' };
-    const { container, rerender } = render(live([step('awaiting_permission', { actionId: 'playlist.delete' })], prompt));
+    const { container, rerender } = render(live([step('awaiting_permission', { actionId: 'playlist.delete' })], prompt), { wrapper });
     expect(screen.getByText('Waiting for you')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Delete playlist?' })).toBeTruthy();
     expect(container.querySelector('[class*="animate-spin"]')).toBeNull();
@@ -69,7 +73,7 @@ describe('activity once a reply has settled', () => {
     ['00:00.000', '00:12.000', 'Worked for 12s · 1 step'],
     ['00:00.000', '01:05.000', 'Worked for 1m 5s · 1 step'],
   ])('folds into one line that says how long it took', (startedAt, finishedAt, label) => {
-    render(<SettledActivity stopped={false} steps={[step('succeeded', { ...at(startedAt, finishedAt), result: [{ name: 'Morning' }] })]} />);
+    render(<SettledActivity stopped={false} steps={[step('succeeded', { ...at(startedAt, finishedAt), result: [{ name: 'Morning' }] })]} />, { wrapper });
     const toggle = screen.getByRole('button', { name: label });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
@@ -82,14 +86,14 @@ describe('activity once a reply has settled', () => {
     render(<SettledActivity stopped={false} steps={[
       step('succeeded', { ...at('00:00.000', '00:06.000'), result: [] }),
       step('failed', { actionId: 'playlist.delete', error: 'Connection lost' }),
-    ]} />);
+    ]} />, { wrapper });
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 6s · 1 step failed' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Couldn’t delete playlist' }));
+    expect(screen.getByRole('button', { name: 'Couldn’t delete playlist' }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Connection lost')).toBeTruthy();
   });
 
   it('says how far a stopped reply got', () => {
-    const { rerender } = render(<SettledActivity stopped steps={[step('succeeded', { result: [] }), step('failed'), step('cancelled')]} />);
+    const { rerender } = render(<SettledActivity stopped steps={[step('succeeded', { result: [] }), step('failed'), step('cancelled')]} />, { wrapper });
     expect(screen.getByRole('button', { name: 'Stopped after 2 steps' })).toBeTruthy();
     rerender(<SettledActivity stopped steps={[]} />);
     expect(screen.getByText('Stopped')).toBeTruthy();

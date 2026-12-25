@@ -11,6 +11,7 @@
 @source "./**/*.{ts,tsx,html}";
 @source "../../../packages/ui/src/**/*.{ts,tsx}";
 @source "../../../packages/canvas/src/**/*.{ts,tsx}";
+@source "../../../packages/agent-chat/src/**/*.{ts,tsx}";
 /* The studio's own stylesheets load with the lazy Stream chunk, so Tailwind must read them here or it drops the theme
  * variables only they use. */
 @source "../../../packages/stream-studio/src/**/*.{ts,tsx,css}";

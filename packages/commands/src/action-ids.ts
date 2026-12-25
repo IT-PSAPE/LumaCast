@@ -22,4 +22,6 @@ export interface ActionMetadata {
   description: string;
   risk: ActionRiskClass;
   site: ActionExecutionSite;
+  /** It returns a picture an agent can check its work with. Only for reads. */
+  looks?: true;
 }

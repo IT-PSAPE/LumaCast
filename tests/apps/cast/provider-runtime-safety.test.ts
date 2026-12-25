@@ -1,15 +1,17 @@
 import type { Id } from '@lumacast/kernel';
-import { createDefaultAgentConfig, toolNameForAction, type AgentMessage, type AgentThread, type AgentThreadEvent } from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentMessage, type AgentThread, type AgentThreadEvent } from '@lumacast/agent-model';
+import { toolNameForAction } from '@lumacast/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AgentRuntime } from '../../../apps/cast/main/agent/agent-runtime';
-import { AnthropicAdapter } from '../../../apps/cast/main/agent/providers/anthropic-adapter';
-import { GoogleGeminiAdapter } from '../../../apps/cast/main/agent/providers/google-gemini-adapter';
-import { OpenAiCompatibleAdapter } from '../../../apps/cast/main/agent/providers/openai-compatible-adapter';
-import { OpenAiResponsesAdapter } from '../../../apps/cast/main/agent/providers/openai-responses-adapter';
-import { providerSseResponse } from './fixtures/provider-stream-fixture';
+import { CAST_ASSISTANT, createCastTools } from '../../../apps/cast/main/agent/cast-tools';
+import { AgentRuntime } from '../../../packages/agent-host/src/agent-runtime';
+import { AnthropicAdapter } from '../../../packages/agent-host/src/providers/anthropic-adapter';
+import { GoogleGeminiAdapter } from '../../../packages/agent-host/src/providers/google-gemini-adapter';
+import { OpenAiCompatibleAdapter } from '../../../packages/agent-host/src/providers/openai-compatible-adapter';
+import { OpenAiResponsesAdapter } from '../../../packages/agent-host/src/providers/openai-responses-adapter';
+import { providerSseResponse } from '../../packages/agent-host/fixtures/provider-stream-fixture';
 
 const name = toolNameForAction('project.getOverview');
-const options = { apiKey: 'test-key', baseUrl: null };
+const options = { apiKey: 'test-key', appName: 'LumaCast', baseUrl: null };
 
 type ChatAdapter = Pick<OpenAiResponsesAdapter, 'chat'>;
 
@@ -69,7 +71,7 @@ async function runTurn(kind: string, success: boolean) {
   const finished = new Promise<void>((resolve) => { finish = resolve; });
   const runtime = new AgentRuntime({
     configStore: { load: () => config, setPermissions: () => config },
-    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {} },
+    connections: { resolve: async () => ({ kind: 'key', apiKey: 'test-key' }), report: () => {}, takesPictures: async () => null },
     attachments: { get: () => [], discard: () => {} },
     openChatSession: async () => { throw new Error('Not used with a key'); },
     threadStore: {
@@ -85,8 +87,10 @@ async function runTurn(kind: string, success: boolean) {
         return message;
       },
       removeMessagesAfter: () => {},
+      savePicture: () => { throw new Error('No pictures here'); }, readPicture: () => null, removePicture: () => {},
     },
-    broker: { request, beginBatch, endBatch: () => {} },
+    app: CAST_ASSISTANT,
+    tools: createCastTools({ request, beginBatch, endBatch: () => {} }, { load: () => config }),
     createAdapter: () => ({
       id: 'opencode', listModels: async () => [], validateModel: async () => 'unknown',
       chat: (input) => {

@@ -18,7 +18,7 @@ import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
 import { LyricEditorProvider } from './features/items';
 import { AutomationProvider, AutomationTriggers } from './features/automation';
-import { MediaResidencyBoundary, NdiOutputsGate, OutputChannelsGate, ProgramVideoBoundary } from './features/playback';
+import { LiveViewHost, MediaResidencyBoundary, NdiOutputsGate, OutputChannelsGate, ProgramVideoBoundary } from './features/playback';
 import { SlideRenderHost } from './rendering/slide-render-host';
 import { useObservabilityRuntime } from './features/observability';
 import { recordObsEvent } from './features/observability';
@@ -99,6 +99,7 @@ export function App() {
                                         <DeferredAppOverlays />
                                         <FileDropNavigationGuard />
                                         <SlideRenderHost />
+                                        <LiveViewHost />
                                         <CastGatewayToasts />
                                       </CommandPaletteProvider>
                                     </CanvasProvider>

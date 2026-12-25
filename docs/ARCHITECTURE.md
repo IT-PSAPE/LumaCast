@@ -19,10 +19,11 @@ cannot import one another.
 | --- | --- |
 | `kernel`, `desktop` | Shared primitives and secure Electron main-process helpers |
 | `composition`, `canvas` | Visual document and scene model, Konva rendering and editing |
+| `agent-model`, `agent-host`, `agent-chat` | The assistant of Cast and Flux: contracts and permission rules (renderer-safe), models, keys and threads in the main process, and the button, chat and settings in the window |
 | `commands`, `automation`, `playback` | Command registry, automation runtime and playback decisions |
 | `protocol`, `persistence-sqlite` | Cast IPC and validation contracts, SQLite storage and migrations |
 | `engine`, `ndi-native` | NDI service and native bridge |
-| `photo-imaging` | Photo processing and RAW workers |
+| `photo-imaging`, `photo-native` | Opening, rendering, measuring and exporting photos; the C++ engine underneath, with LibRaw |
 | `stream-model`, `stream-host`, `stream-studio` | Stream contracts, main-process services and renderer |
 | `ui`, `selection` | Shared controls and selection behavior |
 | `media-model`, `media-tools` | Rules for converting, compressing, cropping and trimming media (renderer-safe), and the FFmpeg and sharp work in Node; the app supplies the FFmpeg |
@@ -51,6 +52,24 @@ files takes exclusive access during the reference scan and deletion.
 Recording tracks carry a profile and process identity until the writer
 releases them. See
 [recording recovery](../packages/stream-host/README.md#recording-recovery).
+
+## Assistant
+
+Cast and Flux have the same assistant. Each app supplies two things. Its tools
+are `AgentTools` and `AgentRules` in the main process: what they are called,
+which permission they need and how they run. `AgentApp` in the window adds the
+words for them. Its bridge is `AgentBridge`: the calls and events between the
+window and `createAgentHost`. Slides, projects and the action registry stay in
+Cast, photos and the catalog in Flux.
+
+A tool can answer with pictures. They are kept as files beside the thread and
+go to the model in its provider's own format.
+
+Whatever a tool can change, another can show or read back, so that an agent
+checks its own work. A tool that shows something is marked `looks`; how to work
+with those is said once for all apps in `packages/agent-host/src/looking.ts`.
+Looking is drawn apart from the live output and never decodes a second video
+while one is live.
 
 ## Sessions
 

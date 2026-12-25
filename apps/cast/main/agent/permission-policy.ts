@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
-import { permissionFor, type AgentConfig, type AgentPermissionDecision, type AgentPrincipal, type AgentRuleSet } from '@lumacast/protocol';
+import type { AgentConfig, AgentPermissionDecision, AgentPrincipal, AgentRuleSet } from '@lumacast/agent-model';
+import { agentRules } from '@lumacast/protocol';
 import { AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
 
 /**
  * Resolves *whether* an agent principal may run an action, ahead of anything
- * running it.
+ * running it. What a call shows can make its rule stricter, so callers that
+ * have the parameters pass them.
  *
  * Main decides `auto`/`ask`/`deny` from the person's saved rules and never
  * sends a `deny` across the renderer boundary at all. The chat's `ask` is
@@ -14,9 +16,9 @@ import { AGENT_WITHHELD_ACTION_IDS, type ActionId } from '@lumacast/commands';
  * Callers pass a freshly loaded config for every action, so a rule changed in
  * Settings applies to the next step of a run that is already going.
  */
-export function decideAction(config: AgentConfig, principal: AgentPrincipal, actionId: ActionId): AgentPermissionDecision {
+export function decideAction(config: AgentConfig, principal: AgentPrincipal, actionId: ActionId, params?: unknown): AgentPermissionDecision {
   if (AGENT_WITHHELD_ACTION_IDS.has(actionId)) return 'deny';
-  return permissionFor(config.permissions, ruleSetFor(principal), actionId);
+  return agentRules.permissionFor(config.permissions, ruleSetFor(principal), actionId, params);
 }
 
 export function ruleSetFor(principal: AgentPrincipal): AgentRuleSet {

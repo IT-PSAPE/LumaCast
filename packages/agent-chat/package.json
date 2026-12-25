@@ -1,0 +1,27 @@
+{
+  "name": "@lumacast/agent-chat",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "The assistant's React side shared by the LumaCast apps: the status-bar button and its states, the chat pop-up, approvals, tool summaries and the settings sections. The app supplies its bridge, its rules and the words for its own tools. Renderer only.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "peerDependencies": {
+    "@base-ui/react": "^1.8.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "dependencies": {
+    "@lobehub/icons-static-svg": "^1.95.0",
+    "@lumacast/agent-model": "file:../agent-model",
+    "@lumacast/kernel": "file:../kernel",
+    "@lumacast/ui": "file:../ui",
+    "@phosphor-icons/react": "2.1.10",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  }
+}

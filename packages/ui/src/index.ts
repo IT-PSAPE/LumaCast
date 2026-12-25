@@ -23,6 +23,7 @@ export { Checkbox, type CheckboxProps } from './checkbox';
 export { Switch, type SwitchProps } from './switch';
 export { Input, type InputProps } from './input';
 export { InlineRenameInput, type InlineRenameInputProps } from './inline-rename-input';
+export { RenameField, type RenameFieldHandle, type RenameFieldProps } from './rename-field';
 export { ScrollArea, type ScrollAreaProps, type ScrollAreaOrientation } from './scroll-area';
 export { Rating, type RatingProps } from './rating';
 export { Tile, type TileProps, type TileMediaProps, type TilePartProps } from './tile';

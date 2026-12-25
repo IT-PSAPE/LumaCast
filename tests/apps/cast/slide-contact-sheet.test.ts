@@ -54,7 +54,8 @@ describe('slide contact sheets', () => {
       ['one', 240, 'png'], ['tall', 240, 'png'], ['three', 240, 'png'],
     ]);
     expect(sources).toEqual(['data:image/png;base64,one', 'data:image/png;base64,tall', 'data:image/png;base64,three']);
-    expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 488, 464);
+    // Slides without a background are black, as on an output, so that each one's edge can be seen.
+    expect(ctx.fillRect.mock.calls).toEqual([[0, 0, 488, 464], [0, 0, 240, 100], [248, 0, 240, 200], [0, 236, 240, 100]]);
     expect(ctx.drawImage.mock.calls.map((call) => call.slice(1))).toEqual([
       [0, 0, 240, 100], [248, 0, 240, 200], [0, 236, 240, 100],
     ]);

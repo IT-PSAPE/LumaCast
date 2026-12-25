@@ -3,9 +3,7 @@
 import { isNdiFrameRate, NDI_OUTPUT_NAMES, NDI_RENDERER_FRAME_DROP_REASONS, NDI_TAKE_KINDS, NDI_TAKE_REASONS, ndiOutputRecord } from './ndi-observability';
 import type { NdiFrameDropReasonCounts, NdiFrameTelemetry, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName } from './ndi-observability';
 import { NDI_OUTPUT_DEFINITIONS } from './ndi';
-import { child, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
-import { checkOptionalFields, expectBoolean, expectEnum, expectString } from './codecs-primitives';
+import { child, fail, isRecord, promoteValidated, rejectUnknownKeys, checkOptionalFields, expectBoolean, expectEnum, expectString, type CodecContext } from '@lumacast/kernel';
 
 
 // ---------------------------------------------------------------------------

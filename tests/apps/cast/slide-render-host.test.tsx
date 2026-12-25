@@ -5,7 +5,8 @@ import Konva from 'konva';
 import type { RenderScene } from '@lumacast/composition';
 import { buildRenderScene } from '../../../apps/cast/renderer/rendering/build-render-scene';
 import { SlideRenderHost } from '../../../apps/cast/renderer/rendering/slide-render-host';
-import { renderSlideToImage, SlideRenderError } from '../../../apps/cast/renderer/rendering/slide-render';
+import { withVideoPictures } from '../../../apps/cast/renderer/rendering/video-pictures';
+import { renderSlideToImage, renderToImage, SlideRenderError } from '../../../apps/cast/renderer/rendering/slide-render';
 import { renderingElement, renderingSlide } from './fixtures/rendering-scenes';
 import { resetKonva, stageControl, mockLayer, nativeCanvas } from './fixtures/rendering-konva';
 
@@ -90,7 +91,7 @@ describe('offscreen slide rendering', () => {
     view.getByText('fail clip').click();
     await advanceFrames(4);
     expect(await first).toEqual({ value: { slideId: 'media', width: 400, height: 225, format: 'jpeg', dataUrl: 'data:image/png;base64,slide' } });
-    expect(stageControl.toCanvas).toHaveBeenNthCalledWith(1, { pixelRatio: 0.5 });
+    expect(stageControl.toCanvas).toHaveBeenNthCalledWith(1, { pixelRatio: 1 });
     expect(stageControl.toDataURL).toHaveBeenNthCalledWith(1, 'image/jpeg', 0.7);
     await advanceFrames(3);
     expect(await second).toEqual({ value: { slideId: 'plain', width: 200, height: 99, format: 'png', dataUrl: 'data:image/png;base64,slide' } });
@@ -115,6 +116,43 @@ describe('offscreen slide rendering', () => {
     expect(await missing).toEqual({ error: expect.objectContaining({ code: 'not-found' }) });
     expect(await timeout).toEqual({ error: expect.objectContaining({ code: 'timeout' }) });
     expect(await next).toEqual({ value: expect.objectContaining({ slideId: 'plain' }) });
+  });
+
+  it('draws a scene it is given, with its videos where they should stand', async () => {
+    const video = document.createElement('video');
+    video.setAttribute('src', 'clip');
+    Object.defineProperty(video, 'duration', { value: 10 });
+    const times: number[] = [];
+    Object.defineProperty(video, 'currentTime', { get: () => times.at(-1) ?? 0, set: (time: number) => { times.push(time); } });
+    stageControl.images = [video];
+    render(<SlideRenderHost />);
+    let result!: ReturnType<typeof resultOf>;
+    act(() => { result = resultOf(renderToImage({ id: 'live', scene: buildRenderScene(renderingSlide('live'), []), videoTime: (src) => (src === 'clip' ? 42 : null) }, { width: 400 })); });
+    await advanceFrames(4);
+    // Not the very end: no frame is there. And nothing is captured before the video has got there.
+    expect(times).toEqual([9.95]);
+    expect(stageControl.toCanvas).not.toHaveBeenCalled();
+    video.dispatchEvent(new Event('seeked'));
+    await advanceFrames(2);
+    expect(await result).toMatchObject({ value: { slideId: 'live', width: 400 } });
+    expect(stageControl.draw).toHaveBeenCalledOnce();
+    expect(fixture.calls).toEqual([]);
+  });
+
+  it('draws a picture in place of a video, and opens none', async () => {
+    const group = renderingElement('group', 'group', { children: [renderingElement('clip', 'video', { src: 'clip', autoplay: true, loop: true, crop: { x: 0, y: 0, width: 0.5, height: 1 } })] });
+    const scene = withVideoPictures(buildRenderScene(renderingSlide('s', { background: { type: 'video', src: 'bg', mediaAssetId: null, fit: 'cover' } }),
+      [group, renderingElement('other', 'video', { src: 'other', autoplay: true, loop: true })]), (src) => ({ clip: 'clip.jpg', bg: null })[src]);
+    expect(scene.slide.background).toBeNull();
+    expect(scene.nodes[0]!.children![0]!.element).toMatchObject({ type: 'image', payload: { src: 'clip.jpg', fit: 'contain', crop: { width: 0.5 } } });
+    expect(scene.nodes[1]!.element.type).toBe('video');
+    fixture.scenes.set('media', buildRenderScene(renderingSlide('media'), [renderingElement('clip', 'video', { src: 'clip', autoplay: true, loop: true })]));
+    render(<SlideRenderHost />);
+    let result!: ReturnType<typeof resultOf>;
+    // Left out, so there is nothing to wait for.
+    act(() => { result = resultOf(renderToImage({ id: 'media', videoPicture: () => null }, { width: 400 })); });
+    await advanceFrames(4);
+    expect(await result).toMatchObject({ value: { slideId: 'media' } });
   });
 
   it('reports a missing stage and capture failure while continuing subsequent jobs', async () => {
@@ -188,7 +226,8 @@ describe('offscreen slide rendering', () => {
     act(() => { capture = resultOf(renderSlideToImage('plain', { width: 400, height: 180 })); });
     await advanceFrames();
     expect(await capture).toEqual({ value: expect.objectContaining({ width: 400, height: 180, dataUrl: 'data:image/png;base64,400x180' }) });
-    expect(stageControl.toCanvas).toHaveBeenCalledWith({ pixelRatio: 0.5 });
+    // The stage is only as large as the picture asked for, so its pixels are taken as they are.
+    expect(stageControl.toCanvas).toHaveBeenCalledWith({ pixelRatio: 1 });
     expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ width: 400, height: 225 }), 0, 0, 400, 180);
     expect(exportCanvas).toHaveBeenCalledWith('image/png', undefined);
   });

@@ -57,6 +57,7 @@ const AREA_BY_DOMAIN: Readonly<Record<ActionDomain, ActionAreaId>> = {
   theme: 'themes',
   project: 'projects',
   document: 'projects',
+  preview: 'app',
   workbench: 'app',
   commandPalette: 'app',
   lyricEditor: 'app',

@@ -31,6 +31,8 @@ export type DropdownMenuProps = DropdownMenuContent & {
   label?: string;
   /** Make the panel at least as wide as the trigger and lift the default max width (select-like pickers). */
   matchTriggerWidth?: boolean;
+  /** Whether closing gives the focus back to the trigger, asked at that moment. Say no when a row opened something that takes it. */
+  returnFocus?: () => boolean;
   className?: string;
 };
 
@@ -66,6 +68,7 @@ function Root({
   onOpenChange,
   label,
   matchTriggerWidth = false,
+  returnFocus,
   className,
 }: DropdownMenuProps) {
   const isControlled = open !== undefined;
@@ -95,6 +98,7 @@ function Root({
           style={{ zIndex }}
         >
           <Menu.Popup
+            finalFocus={returnFocus}
             {...(label !== undefined ? { 'aria-label': label, 'aria-labelledby': undefined } : {})}
             className={cn(OVERLAY_SURFACE_CLASSES, matchTriggerWidth && 'min-w-(--anchor-width) max-w-none', className)}
           >

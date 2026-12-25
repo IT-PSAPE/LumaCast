@@ -35,7 +35,7 @@ vi.mock('../../../apps/cast/main/media-derivatives', async () => ({
     onProgress = (callback: (p: unknown) => void) => { services.derivativeProgress = callback; return () => {}; };
   },
 }));
-vi.mock('../../../apps/cast/main/agent/agent-runtime', () => ({
+vi.mock('../../../packages/agent-host/src/agent-runtime', () => ({
   AgentRuntime: class { stopAll = vi.fn(); },
 }));
 vi.mock('../../../apps/cast/main/session/project/start-sessions', () => ({ startSessions: services.startSessions }));

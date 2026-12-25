@@ -2,9 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentActionsInArea } from '@lumacast/commands';
-import { applyPermissionRules, createDefaultAgentConfig, defaultPermission, type AgentConfig, type AgentMcpStatus, type AgentSetPermissionsInput, type AgentSettingsUpdate } from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentConfig, type AgentMcpStatus, type AgentSetPermissionsInput, type AgentSettingsUpdate } from '@lumacast/agent-model';
+import { agentRules } from '@lumacast/protocol';
 import type { ConfirmOptions } from '@lumacast/ui';
-import { AgentSettingsPanel } from '@renderer/screens/settings/agent-settings-panel';
+import { AgentAppProvider, AssistantSettings } from '@lumacast/agent-chat';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
 
 const mocks = vi.hoisted(() => ({
   platform: 'darwin', confirm: vi.fn(), unsubscribe: vi.fn(),
@@ -16,7 +18,8 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { ...mocks.api, get platform() { return mocks.platform; } } }));
 vi.mock('@lumacast/ui', async (importOriginal) => ({ ...await importOriginal<typeof import('@lumacast/ui')>(), useConfirm: () => mocks.confirm }));
-vi.mock('@renderer/features/agent', () => ({ ModelVendorLogo: () => null, ProviderLogo: ({ provider }: { provider: string }) => <i data-testid={`logo-${provider}`} /> }));
+vi.mock('../../../packages/agent-chat/src/model-vendor-logo', () => ({ ModelVendorLogo: () => null }));
+vi.mock('../../../packages/agent-chat/src/provider-logo', () => ({ ProviderLogo: ({ provider }: { provider: string }) => <i data-testid={`logo-${provider}`} /> }));
 
 let config: AgentConfig;
 let mcp: AgentMcpStatus;
@@ -34,7 +37,7 @@ beforeEach(() => {
   mocks.api.agentGetMcpStatus.mockImplementation(async () => mcp);
   mocks.api.agentUpdateConfig.mockImplementation(async (patch: AgentSettingsUpdate) => (config = { ...config, ...patch }));
   mocks.api.agentSetPermissions.mockImplementation(async ({ ruleSet, rules }: AgentSetPermissionsInput) => (config = {
-    ...config, permissions: { ...config.permissions, [ruleSet]: applyPermissionRules(ruleSet, config.permissions[ruleSet], rules) },
+    ...config, permissions: { ...config.permissions, [ruleSet]: agentRules.apply(ruleSet, config.permissions[ruleSet], rules) },
   }));
   mocks.api.agentSetMcpEnabled.mockImplementation(async ({ enabled }: { enabled: boolean }) => (mcp = { ...mcp, enabled, running: enabled }));
   mocks.api.agentCopyMcpInstruction.mockResolvedValue(undefined);
@@ -43,7 +46,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const flush = async () => { await act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); }); };
 async function mount() {
-  const view = render(<AgentSettingsPanel />);
+  const view = render(<AgentAppProvider app={castAgentApp}><AssistantSettings /></AgentAppProvider>);
   await flush();
   return view;
 }
@@ -135,7 +138,7 @@ describe('permissions', () => {
   it('describes each area in a sentence and selects a rule only when its actions agree', async () => {
     await mount();
     const output = agentActionsInArea('live-output');
-    const asking = output.filter((id) => defaultPermission('chat', id) === 'ask').length;
+    const asking = output.filter((id) => agentRules.defaultPermission('chat', id) === 'ask').length;
     expect(areaSentence('Live output')).toBe(`${output.length} actions. ${asking} ask first.`);
     expect(selectedRule('Live output')).toEqual([]);
     expect(areaSentence('App and navigation')).toMatch(/^\d+ actions\. All allowed\.$/);
@@ -146,7 +149,7 @@ describe('permissions', () => {
     await mount();
     const actions = agentActionsInArea('timers');
     await click('Ask', rule('Timers'));
-    const changed = actions.filter((id) => defaultPermission('chat', id) !== 'ask');
+    const changed = actions.filter((id) => agentRules.defaultPermission('chat', id) !== 'ask');
     expect(mocks.api.agentSetPermissions).toHaveBeenCalledWith({ ruleSet: 'chat', rules: Object.fromEntries(changed.map((id) => [id, 'ask'])) });
     expect(selectedRule('Timers')).toEqual(['Ask']);
     expect(areaSentence('Timers')).toBe(`${actions.length} actions. All ask first.`);

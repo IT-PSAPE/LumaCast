@@ -6,21 +6,16 @@
   "engines": {
     "node": ">=22.18.0"
   },
-  "description": "The headless photo imaging runtime: image inspection, the render pipeline (exposure, tone, denoise, lens correction, calibrated lens profiles, RAW decode), auto-tone analysis, and the render worker pool.",
-  "scripts": {
-    "verify:portable": "node ../../tool/verify-photo-imaging-portable-package.mjs"
-  },
+  "description": "Opens, renders, judges and exports photos: the photo-native engine together with file formats, colour profiles, camera data and lens profiles.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./raw-decoder.mjs": "./src/raw-decoder.mjs"
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@lumacast/photo-model": "*",
+    "@lumacast/photo-native": "*",
     "exif-reader": "^2.0.3",
-    "libraw-wasm": "1.6.0",
-    "sharp": "0.35.5",
-    "zod": "^4.6.6"
+    "sharp": "0.35.5"
   }
 }

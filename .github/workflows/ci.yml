@@ -34,7 +34,7 @@ on:
         default: all
         type: string
       cast_resources:
-        description: Build Cast engines or check selected Cast and Cloud installers without publishing.
+        description: Build Cast engines or check selected Cast, Cloud and Flux installers without publishing.
         required: false
         type: choice
         default: none
@@ -245,6 +245,7 @@ jobs:
     uses: ./.github/workflows/ci-release.yml
     with:
       app: flux
+      preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
     permissions:
       contents: write

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { buildVideoBackgroundClaimKey, buildVideoNodeClaimKey, SceneVideoResourcesContext, useKVideo } from '@lumacast/canvas';
+import { buildVideoBackgroundClaimKey, buildVideoNodeClaimKey, getLayerVideoElement, SceneVideoResourcesContext, useKVideo } from '@lumacast/canvas';
 import type { RenderScene, ResolvedMediaState } from '@lumacast/composition';
 import type { NdiGpuAuthoredVideoClock } from '@lumacast/protocol';
 import { decideMediaActivation, projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
@@ -47,6 +47,20 @@ export function getProgramSceneVideoClocks(
     owner.reason = undefined;
     return [clock];
   });
+}
+
+/** The player that a file on Program has now, in the slide or on the video layer. */
+export function programVideo(src: string): HTMLVideoElement | null {
+  for (const owner of programVideoClockOwners.values()) if (owner.src === src) return owner.video;
+  return getLayerVideoElement(src);
+}
+
+/** The videos of the scene on Program, by their mounted session. */
+const programSessions = new Set<object>();
+
+/** Whether the scene on Program has a video, also one that is paused or still loading. */
+export function hasProgramSceneVideo(): boolean {
+  return programSessions.size > 0;
 }
 
 /** Sparse transport-state changes refresh the current scene snapshot; no timeupdate polling. */
@@ -124,6 +138,14 @@ function VideoSessionOwner({ session, surface, claimKey, audible, silent, clock,
     publish(key, null);
   }, [key, publish]);
   useLayoutEffect(() => publish(key, media), [key, media, publish]);
+
+  const onProgram = surface === 'show' && media.status !== 'broken';
+  useLayoutEffect(() => {
+    if (!onProgram) return undefined;
+    const own = {};
+    programSessions.add(own);
+    return () => { programSessions.delete(own); };
+  }, [onProgram]);
 
   useLayoutEffect(() => {
     if (surface !== 'show' || !video) return undefined;

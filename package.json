@@ -60,6 +60,7 @@
     "dist:win": "npm run dist:win --workspace apps/cast",
     "dist:linux": "npm run dist:linux --workspace apps/cast",
     "ensure:native-deps": "node scripts/ensure-rollup-native.cjs",
+    "build:photo-native": "npm --prefix packages/photo-native run build",
     "build:ndi-native": "npm --prefix packages/ndi-native run build",
     "clean:ndi-native": "npm --prefix packages/ndi-native run clean",
     "rebuild:ndi-native": "npm --prefix packages/ndi-native run rebuild",

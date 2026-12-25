@@ -1,5 +1,26 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
-import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, RPC_CHANNEL_NAMES, SESSION_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type MainApi, type NdiFrameTelemetry, type NdiOutputName, type PersistenceProgress, type RpcSurface } from '@lumacast/protocol';
+import { AGENT_EVENTS } from '@lumacast/agent-model';
+import {
+  AGENT_ACTION_EVENTS,
+  APP_MENU_EVENTS,
+  IPC,
+  MEDIA_DERIVATIVE_EVENTS,
+  MEDIA_LIBRARY_EVENTS,
+  NDI_AUDIO_TRANSPORT_PORT_CHANNEL,
+  NDI_EVENTS,
+  NDI_FRAME_TRANSPORT_PORT_CHANNEL,
+  PERSISTENCE_CHANNELS,
+  PERSISTENCE_EVENTS,
+  RPC_CHANNEL_NAMES,
+  SESSION_EVENTS,
+  isNdiAudioTransportPortAnnouncement,
+  isNdiFrameTransportPortAnnouncement,
+  type MainApi,
+  type NdiFrameTelemetry,
+  type NdiOutputName,
+  type PersistenceProgress,
+  type RpcSurface,
+} from '@lumacast/protocol';
 import { createStreamApi, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { OUTPUT_DISPLAY_CHANNELS, OUTPUT_SHORTCUT_CHANNELS, PATH_GRANT_CHANNELS, PROJECT_CHANNELS, RECOVERY_CHANNELS, SESSION_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';

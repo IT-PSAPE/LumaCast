@@ -108,7 +108,8 @@ async function extractPosterOnce(src: string, signal: AbortSignal): Promise<stri
   video.src = src;
   video.muted = true;
   video.playsInline = true;
-  video.preload = 'metadata';
+  // With 'metadata', Chromium reports the first frame but draws it black.
+  video.preload = 'auto';
   video.crossOrigin = 'anonymous';
 
   return new Promise<string>((resolve, reject) => {

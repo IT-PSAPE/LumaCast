@@ -7,4 +7,5 @@ export { ProgramModeHeader } from './program-mode-header';
 export { StageMessageBar } from './stage-message-bar';
 export { SurfacesArea } from './surfaces-area';
 export { TimersPanel } from './timers-panel';
+export { LiveViewHost } from './live-view';
 export { ProgramVideoBoundary } from './program-video-boundary';

@@ -24,6 +24,9 @@ import { devCspPlugin } from './script/dev-csp';
 // and must stay external (see rollupOptions.external below).
 const BUNDLED_WORKSPACE_PACKAGES = [
   '@lumacast/kernel',
+  '@lumacast/agent-model',
+  '@lumacast/agent-host',
+  '@lumacast/agent-chat',
   '@lumacast/composition',
   '@lumacast/automation',
   '@lumacast/commands',

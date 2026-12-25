@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { blockedPermissions, createDefaultAgentConfig, toolNameForAction, type AgentThreadEvent, type AgentActionResponse } from '@lumacast/protocol';
+import type { ActionId } from '@lumacast/commands';
+import { createDefaultAgentConfig, type AgentThreadEvent } from '@lumacast/agent-model';
+import { agentRules, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AgentRuntime, historyToProviderMessages, MAX_ITERATIONS, serialiseToolResult, type AgentRuntimeDeps,
-} from '../../../apps/cast/main/agent/agent-runtime';
-import { AgentAttachmentStore } from '../../../apps/cast/main/agent/attachment-store';
-import type { ProviderApp, ProviderAppChatRequest } from '../../../apps/cast/main/agent/provider-apps';
-import type { ProviderConnection } from '../../../apps/cast/main/agent/provider-connections';
-import type { McpChatToolHandler } from '../../../apps/cast/main/mcp/mcp-service-proxy';
-import { AgentThreadStore } from '../../../apps/cast/main/agent/thread-store';
-import type { ProviderChatRequest, ProviderStreamEvent } from '../../../apps/cast/main/agent/providers/types';
+  AgentRuntime, historyToProviderMessages, MAX_ITERATIONS, type AgentRuntimeDeps,
+} from '../../../packages/agent-host/src/agent-runtime';
+import { AgentAttachmentStore } from '../../../packages/agent-host/src/attachment-store';
+import type { ProviderApp, ProviderAppChatRequest } from '../../../packages/agent-host/src/provider-apps';
+import type { ProviderConnection } from '../../../packages/agent-host/src/provider-connections';
+import type { McpChatToolHandler } from '../../../packages/agent-host/src/tools';
+import { CAST_ASSISTANT, createCastTools } from '../../../apps/cast/main/agent/cast-tools';
+import { AgentThreadStore } from '../../../packages/agent-host/src/thread-store';
+import type { ProviderChatRequest, ProviderStreamEvent } from '../../../packages/agent-host/src/providers/types';
 
 let directory: string;
 beforeEach(() => {
@@ -39,7 +42,7 @@ function setup() {
   const chat = vi.fn((input: ProviderChatRequest) => stream(input));
   const resolve = vi.fn(async (): Promise<ProviderConnection | null> => ({ kind: 'key', apiKey: 'fake-credential' }));
   const report = vi.fn();
-  const attachments = new AgentAttachmentStore();
+  const attachments = new AgentAttachmentStore('LumaCast');
   let callTool: McpChatToolHandler = async () => ({ ok: false, error: 'No session' });
   const closeSession = vi.fn();
   const openChatSession = vi.fn(async (handler: McpChatToolHandler) => {
@@ -47,9 +50,10 @@ function setup() {
     return { endpoint: 'http://127.0.0.1:1/mcp', token: 'session-token', close: closeSession };
   });
   const deps: AgentRuntimeDeps = {
-    configStore: { load: () => config, setPermissions: () => config }, connections: { resolve, report }, threadStore: threads,
+    configStore: { load: () => config, setPermissions: () => config }, connections: { resolve, report, takesPictures: async () => null }, threadStore: threads,
     attachments, openChatSession,
-    broker: { request, beginBatch, endBatch },
+    app: CAST_ASSISTANT,
+    tools: createCastTools({ request, beginBatch, endBatch }, { load: () => config }),
     createAdapter: () => ({ id: 'openai', listModels: async () => [], validateModel: async () => 'unknown', chat }),
     emit: (event) => { events.push(event); },
   };
@@ -88,7 +92,7 @@ describe('agent conversation lifecycle', () => {
   it('rejects unconfigured sends before writing messages or emitting run events', async () => {
     const f = setup();
     const send = () => f.runtime.sendMessage({ threadId: f.thread.id, text: 'Keep this draft' });
-    f.config.permissions = blockedPermissions();
+    f.config.permissions = agentRules.blocked();
     await expect(send()).rejects.toThrow('assistant is turned off');
     f.config.permissions = { chat: {}, apps: {} };
     f.config.model = null;
@@ -123,7 +127,7 @@ describe('agent conversation lifecycle', () => {
       role: 'tool_results', results: [{ toolCallId: 'call', content: '{"title":"Project"}', isError: false }],
     });
     expect(thread.messages[1]?.parts[0]).toMatchObject({ type: 'tool_call', status: 'succeeded', result: { title: 'Project' } });
-    expect(historyToProviderMessages(thread.messages)).toHaveLength(3);
+    expect(historyToProviderMessages(thread.messages, (id) => toolNameForAction(id as ActionId))).toHaveLength(3);
   });
 
   it('returns tool errors to the model and allows it to recover', async () => {
@@ -290,12 +294,33 @@ describe('agent conversation lifecycle', () => {
     expect(f.endBatch).toHaveBeenCalledOnce();
   });
 
+  it('keeps what an action did when a stop lands while it runs', async () => {
+    const f = setup();
+    const calls = [tool(toolNameForAction('slide.take'), 'done'), tool(toolNameForAction('slide.take'), 'wrong')];
+    let turn = 0;
+    f.setStream(async function* () {
+      const call = calls[turn++]!;
+      yield { ...call, type: 'tool_call_end' };
+      yield { type: 'done', stopReason: 'tool_use', assistant: [call] };
+    });
+    const stopAnd = (response: AgentActionResponse) => {
+      f.request.mockResolvedValueOnce({ requestId: 'overview', outcome: 'succeeded', result: {} });
+      f.request.mockImplementationOnce(async () => { f.runtime.stopGeneration(f.thread.id); return response; });
+      return f.run();
+    };
+    let thread = await stopAnd({ requestId: 'request', outcome: 'succeeded', result: 'taken' });
+    expect(thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'succeeded', result: 'taken' });
+    thread = await stopAnd({ requestId: 'request', outcome: 'failed', error: 'Window closed' });
+    expect(thread.messages.at(-1)?.parts[0]).toMatchObject({ status: 'failed', error: 'Window closed' });
+    expect(f.events.at(-1)).toMatchObject({ type: 'run_finished', reason: 'stopped' });
+  });
+
   it('omits messages containing only errors when replaying history', async () => {
     const f = setup();
     const message = f.threads.appendMessage(f.thread.id, {
       role: 'assistant', parts: [{ type: 'error', code: 'provider', message: 'Unavailable' }], usage: null,
     });
-    expect(historyToProviderMessages([message])).toEqual([]);
+    expect(historyToProviderMessages([message], (id) => toolNameForAction(id as ActionId))).toEqual([]);
   });
 
   it('continues when persisting streamed replies fails', async () => {
@@ -344,12 +369,28 @@ describe('agent conversation lifecycle', () => {
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'run_error', code: 'internal', message: 'Provider crashed' }));
   });
 
-  it('serialises bounded tool results and handles non-JSON values', () => {
-    expect(serialiseToolResult(undefined)).toBe('null');
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    expect(serialiseToolResult(circular)).toBe('[object Object]');
-    expect(serialiseToolResult('a'.repeat(102401))).toBe('a'.repeat(102400) + '[truncated]');
+  it('shows the model what a look tool draws, and asks it to check its work by looking', async () => {
+    const f = setup();
+    f.request.mockResolvedValue({ requestId: 'request', outcome: 'succeeded', result: { slideId: 's1', dataUrl: 'data:image/jpeg;base64,YWJj', width: 1280 } });
+    const call = tool(toolNameForAction('slide.render'), 'look', { slideId: 's1' });
+    let turn = 0;
+    f.setStream(async function* () {
+      if (turn++ === 0) {
+        yield { ...call, type: 'tool_call_end' };
+        yield { type: 'done', stopReason: 'tool_use', assistant: [call] };
+      } else yield { type: 'done', stopReason: 'end_turn', assistant: [{ type: 'text', text: 'Fits' }] };
+    });
+    const thread = await f.run();
+    const [first, second] = f.chat.mock.calls;
+    expect(second![0].messages.at(-1)).toEqual({ role: 'tool_results', results: [{
+      toolCallId: 'look', content: '{"slideId":"s1","width":1280}', isError: false, pictures: [{ mimeType: 'image/jpeg', data: 'YWJj' }],
+    }] });
+    // The picture is a file beside the chat, so the chat itself stays small.
+    expect(JSON.stringify(thread.messages)).not.toContain('YWJj');
+    expect(thread.messages[1]?.parts[0]).toMatchObject({ result: { slideId: 's1' }, pictures: [{ mimeType: 'image/jpeg' }] });
+    const prompt = first![0].system;
+    expect(prompt).toContain('These tools show you pictures: slide_render, slide_renderContactSheet, preview_render, output_getLive.');
+    expect(prompt).toContain('look at it: first all of it in a grid');
   });
 });
 
@@ -467,6 +508,21 @@ describe('a reply from a provider’s own app', () => {
     return { ...f, appChat };
   }
   const done: ProviderStreamEvent = { type: 'done', stopReason: 'end_turn', assistant: [] };
+
+  it('looks at media only as far as the rule for reading media goes', async () => {
+    const look = (type: string) => ({ items: [{ type, id: 'x' }] });
+    const f = setupApp(async function* (_f) {
+      const media = await _f.callTool(toolNameForAction('preview.render'), look('media'));
+      const theme = await _f.callTool(toolNameForAction('preview.render'), look('theme'));
+      yield { type: 'text_delta', text: JSON.stringify([media.ok, theme.ok]) };
+      yield done;
+    });
+    f.config.permissions.chat['media.list'] = 'deny';
+    f.config.permissions.chat['theme.list'] = 'ask';
+    expect((await f.run()).messages[1]?.parts.at(-1)).toMatchObject({ text: '[false,true]' });
+    const looks = (f.request.mock.calls as unknown as [{ actionId: string }][]).map(([input]) => input).filter(({ actionId }) => actionId === 'preview.render');
+    expect(looks).toEqual([expect.objectContaining({ params: look('theme'), decision: 'ask' })]);
+  });
 
   it('runs its tool calls like any other: one undo batch, the same rules, events and history', async () => {
     const f = setupApp(async function* (_f, _request) {

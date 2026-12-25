@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultAgentConfig, type AgentAttachment, type AgentCredentialStatus, type AgentThread, type AgentThreadEvent, type AgentMessagePart, type AgentModelInfo } from '@lumacast/protocol';
-import { AgentChatProvider, useAgentChat } from '@renderer/features/agent/chat/agent-chat-context';
-import { useModelCatalogs } from '@renderer/features/agent/chat/agent-chat-model-catalog';
-import { denyAllAgentPermissionPrompts, requestAgentPermission } from '@renderer/features/agent/permission-queue';
+import {
+  createDefaultAgentConfig,
+  type AgentAttachment,
+  type AgentCredentialStatus,
+  type AgentThread,
+  type AgentThreadEvent,
+  type AgentMessagePart,
+  type AgentModelInfo,
+} from '@lumacast/agent-model';
+import { FiberProvider, useContextMap } from 'its-fine';
+import { AgentChatProvider, useAgentChat, useAgentChatActions, useAgentChatOpen } from '@renderer/features/agent';
+import { useModelCatalogs } from '../../../packages/agent-chat/src/chat/agent-chat-model-catalog';
+import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
 
 const gateway = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(),
@@ -116,9 +125,9 @@ describe('agent chat session', () => {
     emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: tool('running') });
     emit({ type: 'tool_call_updated', threadId: 'new', messageId: 'answer', part: tool('succeeded') });
     emit({ type: 'text_delta', threadId: 'new', messageId: 'answer', text: ' done' });
-    expect(result.current.state.activeThread?.messages[1].parts).toEqual([
+    await waitFor(() => expect(result.current.state.activeThread?.messages[1].parts).toEqual([
       { type: 'text', text: 'Look here' }, tool('succeeded'), { type: 'text', text: ' done' },
-    ]);
+    ]));
     await act(async () => { await result.current.actions.stop(); });
     expect(gateway.stop).toHaveBeenCalledWith({ id: 'new' });
     const final = { id: 'answer', role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'Final answer' }], createdAt: date, usage: null };
@@ -582,13 +591,54 @@ describe('agent chat session', () => {
     const failed = [{ name: 'photo.png', message: 'This kind of file can’t be read.' }];
     gateway.attach.mockResolvedValue({ attachments: [file('one'), file('two')], failed });
     const { result } = renderHook(useAgentChat, { wrapper });
-    await act(async () => { expect(await result.current.actions.attachFiles(['/one.pdf'])).toEqual(failed); });
+    await act(async () => { expect(await result.current.actions.attachFiles({ paths: ['/one.pdf'] })).toEqual(failed); });
     expect(gateway.attach).toHaveBeenCalledWith({ paths: ['/one.pdf'] });
     act(() => result.current.actions.removeAttachment('two'));
     await act(async () => { await result.current.actions.send(); });
     expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: '', attachmentIds: ['one'] });
     expect(result.current.state.activeThread?.messages[0].parts).toEqual([{ type: 'attachment', name: 'one.pdf', text: '', truncated: false }]);
     expect(result.current.state.draft.attachments).toEqual([]);
+  });
+
+  it('renders the app around the chat again only when the chat opens or closes', async () => {
+    gateway.get.mockResolvedValue(thread('a'));
+    let chat!: ReturnType<typeof useAgentChat>;
+    const seen: { open: boolean; actions: object }[] = [];
+    const Chat = () => { chat = useAgentChat(); return null; };
+    const Around = () => { seen.push({ open: useAgentChatOpen(), actions: useAgentChatActions() }); return null; };
+    // As every Konva stage does: it reads all contexts there are around it.
+    let stages = 0;
+    const Bridge = () => { useContextMap(); stages += 1; return null; };
+    render(<AgentChatProvider><Chat /><Around /><FiberProvider><Bridge /></FiberProvider></AgentChatProvider>);
+    await act(async () => { await chat.actions.selectThread('a'); });
+    emit({ type: 'run_started', threadId: 'a', runId: 'run', assistantMessageId: 'answer' });
+    emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'Look' });
+    act(() => chat.actions.setDraft('And then'));
+    expect(chat.state).toMatchObject({ hasActiveRun: true, draft: { text: 'And then' } });
+    expect(seen).toHaveLength(1);
+    expect(stages).toBe(1);
+    act(() => chat.actions.toggle());
+    await act(async () => {});
+    expect(seen.map(({ open }) => open)).toEqual([false, true]);
+    expect(seen[1]!.actions).toBe(seen[0]!.actions);
+    // The same function still sends what has been typed since.
+    act(() => chat.actions.setDraft('Now'));
+    await act(async () => { await (seen[0]!.actions as typeof chat.actions).send(); });
+    expect(chat.state.queued?.text).toBe('Now');
+  });
+
+  it('waits for the files being attached before it sends', async () => {
+    const reading = deferred<{ attachments: AgentAttachment[]; failed: [] }>();
+    gateway.attach.mockReturnValue(reading.promise);
+    const { result } = renderHook(useAgentChat, { wrapper });
+    act(() => { void result.current.actions.attachFiles({ paths: ['/one.pdf'] }); });
+    expect(result.current.state.attaching).toBe(true);
+    await sendText(result, 'Read this');
+    expect(gateway.send).not.toHaveBeenCalled();
+    await act(async () => { reading.resolve({ attachments: [{ id: 'one', name: 'one.pdf' }], failed: [] }); });
+    expect(result.current.state.attaching).toBe(false);
+    await act(async () => { await result.current.actions.send(); });
+    expect(gateway.send).toHaveBeenCalledWith({ threadId: 'new', text: 'Read this', attachmentIds: ['one'] });
   });
 
   it('retries without sending the message again, keeping the reply that already started', async () => {

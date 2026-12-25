@@ -21,6 +21,8 @@ export interface SliderInteractionOptions {
   readOnly?: boolean;
   /** Changing the editing identity cancels a gesture without remounting. */
   interactionKey?: string;
+  /** Dragging moves the value from where it is instead of jumping to the pointer. For bars where a stray press must not change anything. */
+  relative?: boolean;
   /**
    * `inset` rings a round thumb. `outside` stays clear of arbitrary colors inside a colored thumb.
    * `control` is the 1px ring of a field, for a slider that is the whole bar.
@@ -50,9 +52,9 @@ const FOCUS_STYLES = { inset: sliderThumbFocusStyles, outside: outsideFocusStyle
 export function useSliderInteraction({
   value, onValueChange, onCommit, onCancel,
   min = 0, max = 100, step = 1, largeStep = 10, orientation = 'horizontal',
-  disabled = false, readOnly = false, interactionKey, focusRing = 'inset',
+  disabled = false, readOnly = false, interactionKey, relative, focusRing = 'inset',
 }: SliderInteractionOptions) {
-  const pointer = useSliderPointer({ value, min, max, step, orientation, disabled, readOnly, interactionKey, onValueChange, onCommit, onCancel });
+  const pointer = useSliderPointer({ value, min, max, step, orientation, disabled, readOnly, interactionKey, relative, onValueChange, onCommit, onCancel });
   const rootProps: RootProps = {
     value, min, max, step, largeStep, orientation, disabled,
     'aria-disabled': readOnly || undefined,

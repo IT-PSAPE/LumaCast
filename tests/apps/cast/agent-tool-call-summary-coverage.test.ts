@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { isToolCallSettled, sentenceText, VERB_FORMS, type ToolCallPart } from '@lumacast/agent-chat';
 import { ACTION_METADATA } from '@lumacast/commands';
-import type { AgentCredentialStatus, AgentToolCallStatus, AppSnapshot } from '@lumacast/protocol';
+import type { AgentCredentialStatus, AgentToolCallStatus } from '@lumacast/agent-model';
+import type { AppSnapshot } from '@lumacast/protocol';
+import { castAgentApp } from '@renderer/features/agent/cast-agent-app';
 import {
-  approvalQuestion, isChange, isToolCallSettled, sentenceText, summarizeToolCall, VERB_FORMS, type ToolCallPart,
-} from '@renderer/features/agent/chat/tool-call-summary';
+  approvalQuestion, summarizeToolCall,
+} from '@renderer/features/agent/tool-call-summary';
 import {
   formatCount, formatDuration, formatThreadTime, groupThreadsByDay, isConfigured, threadDay,
-} from '@renderer/features/agent/chat/agent-chat-format';
+} from '../../../packages/agent-chat/src/chat/agent-chat-format';
 
 const slide = (id: string, order: number, owner: object) => ({ id, order, presentationId: null, lyricId: null, ...owner });
 const snapshot = {
@@ -45,6 +48,20 @@ describe('step sentences', () => {
     expect(say('element.update', { id: 'e3', payload: { text: 'Hi' } })).toBe('Changed text on Lower Third');
     expect(say('playlist.moveRow', { rowId: 'row' })).toBe('Moved Worship');
     expect(say('media.import', { path: '/Users/someone/Desktop/loop.mp4' })).toBe('Imported loop.mp4');
+  });
+
+  it('says what it looks at', () => {
+    expect(say('slide.renderContactSheet', { itemRef: { type: 'lyric', id: 'song' } })).toBe('Looked at the slides of Morning Light');
+    expect(say('slide.renderContactSheet', { slideIds: ['s1', 's2'] })).toBe('Looked at 2 slides in Morning Light');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'lower' }] })).toBe('Looked at Lower Third');
+    expect(say('preview.render', { items: [{ type: 'media', id: 'sky' }, { type: 'media', id: 'gone' }] })).toBe('Looked at 2 media files');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'lower' }, { type: 'media', id: 'sky' }] })).toBe('Looked at Lower Third and Sky.mp4');
+    expect(say('preview.render', { items: [{ type: 'overlay', id: 'gone' }, { type: 'media', id: 'sky' }, { type: 'media', id: 'sky' }, { type: 'media', id: 'sky' }] })).toBe('Looked at 1 overlay and 3 media files');
+    expect(approvalQuestion('preview.render', { items: [{ type: 'overlay', id: 'lower' }, { type: 'media', id: 'sky' }] }, names)).toBe('Look at Lower Third and Sky.mp4?');
+    expect(approvalQuestion('preview.render', { items: [{ type: 'theme', id: 'gone' }] }, names)).toBe('Look at 1 theme?');
+    expect(summarizeToolCall(call('output.getLive'), names)).toMatchObject({ icon: 'look', sentence: ['Looked at what is live'] });
+    expect(say('output.getLive', { screen: 'stage' })).toBe('Looked at the stage screen');
+    expect(say('timer.list', {}, { result: [{ name: 'Countdown' }] })).toBe('Found 1 timer');
   });
 
   it('uses the old name in a rename that already happened', () => {
@@ -113,9 +130,9 @@ describe('step results', () => {
   it('tells steps that are over and steps that changed something apart', () => {
     expect(isToolCallSettled('awaiting_permission')).toBe(false);
     expect(isToolCallSettled('cancelled')).toBe(true);
-    expect(isChange(call('playlist.list'))).toBe(false);
-    expect(isChange(call('playlist.delete'))).toBe(true);
-    expect(isChange(call('future.action'))).toBe(true);
+    expect(castAgentApp.riskOf('playlist.list')).toBe('read');
+    expect(castAgentApp.riskOf('playlist.delete')).toBe('destructive');
+    expect(castAgentApp.riskOf('future.action')).toBeNull();
   });
 });
 

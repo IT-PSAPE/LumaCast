@@ -143,7 +143,8 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
     loop: videoOptions.loop,
     muted: videoOptions.muted || silenced || surface !== 'show',
     playbackRate: videoOptions.playbackRate,
-  }, layerOwned, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
+    // A still opens its own decoder: the one kept warm is for the slide that goes on next.
+  }, layerOwned, isLayerVideoNode || !videoAutoplay ? null : buildVideoNodeClaimKey(surface, node.element.id));
   const videoState = ownedVideo ?? localVideo;
   const requestKey = getMediaRequestKey(node);
   const primaryState = isThumbnailSurface

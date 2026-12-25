@@ -1,3 +1,4 @@
+import { AGENT_CHANNELS, type AgentApi, type AgentBridge, type AgentMcpStatus } from '@lumacast/agent-model';
 import type { Id } from '@lumacast/kernel';
 import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type { ItemRef, ItemType, LyricBlankSlideMode, MediaAssetType, SlideTag, ThemeOwnerType } from '@lumacast/composition';
@@ -90,33 +91,7 @@ import type {
 import type { SnapshotPatch } from './snapshot-patch';
 import type { ProjectBackup } from './project-backup';
 import type { AgentActionCancelledEvent, AgentActionRequest, AgentActionResponse, AgentBatchEvent } from './agent-actions';
-import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
-import type { AgentThread, AgentThreadCreateInput, AgentThreadSummary } from './agent-threads';
-import type {
-  AgentAttachFilesInput,
-  AgentAttachFilesResult,
-  AgentCopyMcpInstructionInput,
-  AgentDocumentText,
-  AgentExtractDocumentInput,
-  AgentFilesystemRootInput,
-  AgentImportMediaInput,
-  AgentListModelsInput,
-  AgentMcpEnabledInput,
-  AgentMcpStatus,
-  AgentModelValidation,
-  AgentProviderInput,
-  AgentRenameThreadInput,
-  AgentReplaceMediaSourceInput,
-  AgentSendMessageInput,
-  AgentSetCredentialInput,
-  AgentSetCredentialResult,
-  AgentSetPermissionsInput,
-  AgentSetThreadModelInput,
-  AgentThreadEvent,
-  AgentThreadIdInput,
-  AgentUseProviderAppInput,
-  AgentValidateModelInput,
-} from './agent-runtime';
+import type { AgentDocumentText, AgentExtractDocumentInput, AgentImportMediaInput, AgentReplaceMediaSourceInput } from './agent-files';
 import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
 
 export interface RpcError {
@@ -152,7 +127,7 @@ export interface RpcError {
 // operation structurally needs "one of presentation | lyric";
 // playlist groups are gone — a playlist is a flat, ordered row list where a
 // row is either an item entry or a separator (decision D5).
-interface RpcMethodSignatures {
+interface RpcMethodSignatures extends AgentApi {
   readClipboardText: () => Promise<string>;
   writeClipboardText: (text: string) => Promise<void>;
   getInlineWindowMenuItems: () => Promise<InlineWindowMenuItem[]>;
@@ -330,50 +305,11 @@ interface RpcMethodSignatures {
   // action protocol that is request/response — the three channels below it are
   // one-way events. See `agent-actions.ts` for why the renderer executes.
   agentRespondAction: (response: AgentActionResponse) => Promise<void>;
-  // In-app agent runtime. The model loop, the provider
-  // credentials, and every agent-originated filesystem read live in main;
-  // these are the renderer's controls over them. `agentSendMessage` returns
-  // as soon as the run is accepted — its output streams over
-  // `AGENT_EVENTS.threadEvent`, because a run can take minutes and an
-  // `ipcRenderer.invoke` round trip cannot.
-  agentListThreads: () => Promise<AgentThreadSummary[]>;
-  agentGetThread: (input: AgentThreadIdInput) => Promise<AgentThread | null>;
-  agentCreateThread: (input: AgentThreadCreateInput) => Promise<AgentThread>;
-  // A deleted thread can be put back with `agentRestoreThread` until LumaCast quits.
-  agentDeleteThread: (input: AgentThreadIdInput) => Promise<void>;
-  agentRestoreThread: (input: AgentThreadIdInput) => Promise<AgentThreadSummary>;
-  agentRenameThread: (input: AgentRenameThreadInput) => Promise<AgentThreadSummary>;
-  agentSetThreadModel: (input: AgentSetThreadModelInput) => Promise<AgentThreadSummary>;
-  agentSendMessage: (input: AgentSendMessageInput) => Promise<{ runId: string }>;
-  // Runs the last message again after a failed reply, replacing that reply.
-  agentRetryMessage: (input: AgentThreadIdInput) => Promise<{ runId: string }>;
-  agentAttachFiles: (input: AgentAttachFilesInput) => Promise<AgentAttachFilesResult>;
-  agentStopGeneration: (input: AgentThreadIdInput) => Promise<void>;
-  agentGetConfig: () => Promise<AgentConfig>;
-  agentUpdateConfig: (update: AgentSettingsUpdate) => Promise<AgentConfig>;
-  agentSetPermissions: (input: AgentSetPermissionsInput) => Promise<AgentConfig>;
-  agentGetCredentialStatus: () => Promise<AgentCredentialStatus[]>;
-  agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentSetCredentialResult>;
-  agentDeleteCredential: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
-  // The provider's own app on this computer. Signing in opens that app's own
-  // sign-in and resolves once it finishes.
-  agentUseProviderApp: (input: AgentUseProviderAppInput) => Promise<AgentCredentialStatus[]>;
-  agentSignInProviderApp: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
-  agentListModels: (input: AgentListModelsInput) => Promise<AgentModelInfo[]>;
-  agentValidateModel: (input: AgentValidateModelInput) => Promise<AgentModelValidation>;
-  /** Opens a directory picker; `null` when the user cancelled. */
-  agentGrantFilesystemRoot: () => Promise<AgentConfig | null>;
-  agentRevokeFilesystemRoot: (input: AgentFilesystemRootInput) => Promise<AgentConfig>;
-  // The three filesystem-reading agent actions. They take a raw path rather
-  // than a `cast-media:` import capability precisely because no user gesture
-  // produced them: main authorizes the path against
-  // `filesystem.allowedRoots` before reading a single byte.
+  // The three filesystem-reading agent actions; see `agent-files.ts`.
   agentImportMedia: (input: AgentImportMediaInput) => Promise<SnapshotPatch>;
   agentReplaceMediaSource: (input: AgentReplaceMediaSourceInput) => Promise<SnapshotPatch>;
   agentExtractDocumentText: (input: AgentExtractDocumentInput) => Promise<AgentDocumentText>;
-  agentGetMcpStatus: () => Promise<AgentMcpStatus>;
-  agentSetMcpEnabled: (input: AgentMcpEnabledInput) => Promise<AgentMcpStatus>;
-  agentCopyMcpInstruction: (input: AgentCopyMcpInstructionInput) => Promise<void>;
+  // A new key for the apps that connect over MCP; the old one stops working.
   agentResetMcpKey: () => Promise<AgentMcpStatus>;
   // Multi-operator sessions (#260). State arrives through `onSessionState`.
   sessionGetState: () => Promise<SessionState>;
@@ -475,17 +411,9 @@ export interface AgentActionEventPayloads {
   cancelled: AgentActionCancelledEvent;
 }
 
-// In-app agent runtime events (main -> renderer, one-way). A run's output is
-// streamed rather than returned, and the MCP host's status changes without
-// anyone asking.
-export interface AgentEventPayloads {
-  threadEvent: AgentThreadEvent;
-  mcpStatus: AgentMcpStatus;
-}
-
 type Subscribe<T> = (callback: (payload: T) => void) => () => void;
 
-type EventSurface = {
+type EventSurface = Pick<AgentBridge, 'onAgentThreadEvent' | 'onAgentMcpStatus'> & {
   onNdiOutputStateChanged: Subscribe<NdiEventPayloads['outputStateChanged']>;
   onNdiDiagnosticsChanged: Subscribe<NdiEventPayloads['diagnosticsChanged']>;
   onNdiFrameReleased: Subscribe<NdiEventPayloads['frameReleased']>;
@@ -496,8 +424,6 @@ type EventSurface = {
   onAgentActionRequest: Subscribe<AgentActionEventPayloads['request']>;
   onAgentBatch: Subscribe<AgentActionEventPayloads['batch']>;
   onAgentActionCancelled: Subscribe<AgentActionEventPayloads['cancelled']>;
-  onAgentThreadEvent: Subscribe<AgentEventPayloads['threadEvent']>;
-  onAgentMcpStatus: Subscribe<AgentEventPayloads['mcpStatus']>;
   onSessionState: Subscribe<SessionEventPayloads['state']>;
   onSessionLive: Subscribe<SessionEventPayloads['live']>;
   onSessionProject: Subscribe<SessionEventPayloads['project']>;
@@ -822,35 +748,10 @@ export const IPC = {
   getProjectOverview: 'cast:getProjectOverview',
   searchContent: 'cast:searchContent',
   agentRespondAction: 'agent:respondAction',
-  agentListThreads: 'agent:listThreads',
-  agentGetThread: 'agent:getThread',
-  agentCreateThread: 'agent:createThread',
-  agentDeleteThread: 'agent:deleteThread',
-  agentRestoreThread: 'agent:restoreThread',
-  agentRenameThread: 'agent:renameThread',
-  agentSetThreadModel: 'agent:setThreadModel',
-  agentSendMessage: 'agent:sendMessage',
-  agentRetryMessage: 'agent:retryMessage',
-  agentAttachFiles: 'agent:attachFiles',
-  agentStopGeneration: 'agent:stopGeneration',
-  agentGetConfig: 'agent:getConfig',
-  agentUpdateConfig: 'agent:updateConfig',
-  agentSetPermissions: 'agent:setPermissions',
-  agentGetCredentialStatus: 'agent:getCredentialStatus',
-  agentSetCredential: 'agent:setCredential',
-  agentDeleteCredential: 'agent:deleteCredential',
-  agentUseProviderApp: 'agent:useProviderApp',
-  agentSignInProviderApp: 'agent:signInProviderApp',
-  agentListModels: 'agent:listModels',
-  agentValidateModel: 'agent:validateModel',
-  agentGrantFilesystemRoot: 'agent:grantFilesystemRoot',
-  agentRevokeFilesystemRoot: 'agent:revokeFilesystemRoot',
+  ...AGENT_CHANNELS,
   agentImportMedia: 'agent:importMedia',
   agentReplaceMediaSource: 'agent:replaceMediaSource',
   agentExtractDocumentText: 'agent:extractDocumentText',
-  agentGetMcpStatus: 'agent:getMcpStatus',
-  agentSetMcpEnabled: 'agent:setMcpEnabled',
-  agentCopyMcpInstruction: 'agent:copyMcpInstruction',
   agentResetMcpKey: 'agent:resetMcpKey',
   sessionGetState: 'session:getState',
   sessionDiscover: 'session:discover',
@@ -905,11 +806,6 @@ export const AGENT_ACTION_EVENTS = {
   request: 'agent:actionRequest',
   batch: 'agent:batch',
   cancelled: 'agent:actionCancelled',
-} as const;
-
-export const AGENT_EVENTS = {
-  threadEvent: 'agent:threadEvent',
-  mcpStatus: 'agent:mcpStatus',
 } as const;
 
 export const SESSION_EVENTS = {

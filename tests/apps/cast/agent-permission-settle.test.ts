@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_WINDOW_GONE_REASON, AgentActionBroker } from '../../../apps/cast/main/agent/action-broker';
 import {
   answerAgentPermission, cancelAgentPermissionPrompt, denyAllAgentPermissionPrompts, getQueue, requestAgentPermission,
-} from '../../../apps/cast/renderer/features/agent/permission-queue';
+} from '../../../packages/agent-chat/src/permission-queue';
 
 class FakeContents extends EventEmitter {
   sent: Array<{ channel: string; payload: unknown }> = [];

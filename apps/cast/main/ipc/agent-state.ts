@@ -1,5 +1,5 @@
+import type { AgentRuntime } from '@lumacast/agent-host';
 import type { AgentActionBroker } from '../agent/action-broker';
-import type { AgentRuntime } from '../agent/agent-runtime';
 import type { McpService } from '../mcp/mcp-service-proxy';
 
 // Published singletons: the agent runtime and the MCP server dispatch through

@@ -501,6 +501,13 @@ export function useAutomation() {
 }
 
 /** The newest active run, or the latest started run's result once all runs end. */
+/** Looks up how any automation's run is going, without following it. */
+export function useAutomationRunLookup(): (automationId: Id) => AutomationRunView | null {
+  const progress = useContext(AutomationProgressContext);
+  if (!progress) throw new Error('useAutomationRunLookup must be used within AutomationProvider');
+  return progress.get;
+}
+
 export function useAutomationRun(automationId: Id | null): AutomationRunView | null {
   const progress = useContext(AutomationProgressContext);
   if (!progress) throw new Error('useAutomationRun must be used within AutomationProvider');

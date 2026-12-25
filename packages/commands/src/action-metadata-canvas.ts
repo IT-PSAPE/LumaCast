@@ -6,12 +6,31 @@ export const CANVAS_ACTION_METADATA = defineActions('renderer', {
   // --- Canvas grouping/align, rich text, and slide rendering (renderer) ---
   'slide.render': {
     title: 'Render slide',
-    description: 'Renders a single slide to an image at the given size. Output and capture buffers are limited to 8192 pixels per axis and 16,777,216 pixels total. Read-only, with no change to live output.',
+    description: 'Shows you one slide large, to check the fit and the details. The size is optional. Output and capture buffers are limited to 8192 pixels per axis and 16,777,216 pixels total. Read-only, with no change to live output.',
     risk: 'read',
+    looks: true,
   },
   'slide.renderContactSheet': {
     title: 'Render slide contact sheet',
-    description: 'Renders up to 256 requested slides as a single contact sheet. The sheet is limited to 8192 pixels per axis and 16,777,216 pixels total. Read-only, with no change to live output.',
+    description: 'Shows you slides in a grid: a whole presentation or lyric by itemRef, or the slides in slideIds. Give one of the two. Each tile has its number and the slide’s tag or first words under it, and the result says which slide id each number is. A grid holds up to 48 slides; page shows the next ones. Read-only, with no change to live output.',
+    risk: 'read',
+    looks: true,
+  },
+  'preview.render': {
+    title: 'Look at designs and media',
+    description: 'Shows you overlays, themes, stage layouts and media files as they will look: one large, several in a grid. For a video, second picks the frame; while a video is live, the library’s picture is shown instead, and videos says so. includeElements adds what the update of each design takes, which it replaces as a whole: elements, and for a theme themeType and background. An assetId that starts with gone: is a file that is no longer in the library; send it back as it is to keep it. Text that is filled in live, such as a timer, shows a placeholder here; output_getLive shows it filled in. Read-only, with no change to live output.',
+    risk: 'read',
+    looks: true,
+  },
+  'output.getLive': {
+    title: 'Look at live output',
+    description: 'Shows you what the audience sees now, or the stage screen with screen: stage. Also returns the live slide, overlays, media, video, audio, stage, running automations, and for every output whether it is on, where it goes and any error. The picture is drawn from the live state, not captured from a screen, so it cannot show that a projector works. Read-only, with no change to live output.',
+    risk: 'read',
+    looks: true,
+  },
+  'timer.list': {
+    title: 'List timers',
+    description: 'Returns every timer with its settings, whether it is running, and what it shows now. Read-only.',
     risk: 'read',
   },
   'element.setRichText': {

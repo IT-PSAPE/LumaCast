@@ -1,42 +1,24 @@
-import { createCoalescedNotifier } from './coalesced-notifier';
+import type { ChangeEvent } from '@lumacast/photo-library';
 
-/** Shape of `PhotoService` change events; a bare `change` is a catalog mutation. */
-export type CatalogChange = { kind?: 'jobs' | 'selection' | 'missing'; source?: string } | undefined;
-
-export interface ChangeBroadcasterOptions {
-  /** Sends the one renderer notification. */
-  send: () => void;
-  /** Drops derived caches of photos that left the library. */
-  prune: () => void;
-  delayMs?: number;
-}
+const PROGRESS_MS = 100;
 
 /**
- * The only path by which catalog changes reach the renderer. Export-job
- * progress is coalesced; a catalog mutation flushes any pending progress
- * notification into itself so it is delivered once; selection changes made by
- * the UI itself are not echoed back (the renderer already holds them), while
- * an agent's selection change is.
+ * Tells the window that the library changed. What a person or the assistant
+ * did goes out at once; progress and background news are gathered. A selection
+ * made in the window is not sent back to it.
  */
-export function createChangeBroadcaster(options: ChangeBroadcasterOptions) {
-  const notifier = createCoalescedNotifier(options.send, options.delayMs);
+export function createChangeBroadcaster(send: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const now = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    send();
+  };
   return {
-    onChange(change?: CatalogChange) {
-      switch (change?.kind) {
-        case 'jobs':
-          notifier.schedule();
-          return;
-        case 'selection':
-          if (change.source !== 'UI') options.send();
-          return;
-        case 'missing':
-          options.send();
-          return;
-        default:
-          options.prune();
-          if (!notifier.flush()) options.send();
-      }
+    onChange(change?: ChangeEvent) {
+      if (change?.kind === 'jobs' || change?.kind === 'background') timer ??= setTimeout(now, PROGRESS_MS);
+      else if (change?.kind !== 'selection' || change.source !== 'UI') now();
     },
-    dispose: () => notifier.dispose(),
+    dispose: () => clearTimeout(timer),
   };
 }

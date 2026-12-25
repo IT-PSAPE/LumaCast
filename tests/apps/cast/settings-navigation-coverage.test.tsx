@@ -35,7 +35,7 @@ vi.mock('@renderer/components/layout/panel-split/split-panel', () => ({
     Segment: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   },
 }));
-vi.mock('@renderer/screens/settings/agent-settings-panel', () => ({ AgentSettingsPanel: () => <p>Assistant panel</p> }));
+vi.mock('@renderer/features/agent', () => ({ AssistantSettings: () => <p>Assistant panel</p> }));
 vi.mock('@renderer/screens/settings/account-settings-panel', () => ({ AccountSettingsPanel: () => <p>Account panel</p> }));
 vi.mock('@renderer/features/observability', () => ({ ObservabilityPanel: () => <p>Observability panel</p> }));
 vi.mock('@renderer/features/outputs', () => ({ OutputSettingsPanel: () => <p>Outputs panel</p> }));

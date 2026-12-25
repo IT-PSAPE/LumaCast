@@ -6,7 +6,7 @@ import { AppearanceSettingsPanel } from './appearance-settings-panel';
 import { SystemShortcuts } from './system-shortcuts';
 import { KeyboardShortcutsPanel } from './keyboard-shortcuts-panel';
 import { MediaLibrarySettingsPanel } from './media-library-settings-panel';
-import { AgentSettingsPanel } from './agent-settings-panel';
+import { AssistantSettings } from '../../features/agent';
 import { ObservabilityPanel } from '../../features/observability';
 import { OutputSettingsPanel } from '../../features/outputs';
 import { OverlaySettingsPanel } from '../../features/assets';
@@ -94,7 +94,7 @@ export function SettingsScreen() {
               {settingsTab === 'output' && <OutputSettingsPanel />}
               {settingsTab === 'overlays' && <OverlaySettingsPanel />}
               {settingsTab === 'media' && <MediaLibrarySettingsPanel />}
-              {settingsTab === 'assistant' && <AgentSettingsPanel />}
+              {settingsTab === 'assistant' && <AssistantSettings />}
               {settingsTab === 'observability' && <ObservabilityPanel />}
               {settingsTab === 'transfer' && <ImportExportPanel />}
               {streamSettingsPageFor(settingsTab) !== null && <StreamSettingsOutlet />}

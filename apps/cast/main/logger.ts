@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
-import { redactValue } from './redaction';
+import { redactValue } from '@lumacast/desktop';
 
 type ConsoleMethod = 'log' | 'info' | 'warn' | 'error';
 

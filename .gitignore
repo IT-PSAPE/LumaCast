@@ -6,6 +6,8 @@ dist
 *.db
 apps/cast/native/windows-figures/build/
 packages/ndi-native/build
+packages/photo-native/build/
+packages/photo-native/bin/
 .electron-dev-dist
 .npm-cache
 .env.local

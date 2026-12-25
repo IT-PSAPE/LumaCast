@@ -1,5 +1,5 @@
 /** Public API for the automation feature. */
-export { AutomationProvider, useAutomation, useAutomationRun } from './automation-context';
+export { AutomationProvider, useAutomation, useAutomationRun, useAutomationRunLookup } from './automation-context';
 export { AutomationTriggers } from './automation-triggers';
 export { AutomationBinPanel } from './automation-bin-panel';
 export { SlideAutomationMenu } from './slide-automation-menu';

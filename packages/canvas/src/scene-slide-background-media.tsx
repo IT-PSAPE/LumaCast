@@ -53,7 +53,8 @@ function SceneSlideBackgroundMedia({
     kind === 'video' && !isThumbnailSurface && !ownedVideo ? src : null,
     { ...BACKGROUND_VIDEO_OPTIONS, autoplay: videoAutoplay && isLive },
     false,
-    claim.current.key,
+    // A still opens its own decoder: the one kept warm is for the slide that goes on next.
+    videoAutoplay ? claim.current.key : null,
   );
   const videoState = ownedVideo ?? localVideo;
   const primaryState = isThumbnailSurface

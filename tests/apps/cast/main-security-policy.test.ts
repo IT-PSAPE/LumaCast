@@ -32,7 +32,7 @@ import {
   fetchLocalFileResponse, getDevServerUrl, isApprovedExternalUrl, isTrustedWebContentsUrl,
   resolveTrustedCastMediaRequest,
 } from '../../../apps/cast/main/security';
-import { PROVIDER_COPY } from '../../../apps/cast/renderer/screens/settings/assistant/provider-copy';
+import { PROVIDER_COPY } from '../../../packages/agent-chat/src/settings/provider-copy';
 import { managedMediaRegistry, managedMediaUrl } from '../../../apps/cast/main/media-capability';
 import { createNdiGpuWebPreferences, createWorkbenchWebPreferences } from '../../../apps/cast/main/web-preferences';
 

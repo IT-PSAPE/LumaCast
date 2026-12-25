@@ -199,6 +199,7 @@ function start(port: number | null = null) {
       annotations: { readOnlyHint: true, destructiveHint: false },
     }],
     resources: [{ uri: 'lumacast://playlists', name: 'Playlists', mimeType: 'application/json' }],
+    instructions: 'Look at what you change.',
   });
 }
 /** The call the host forwarded for a tool name or resource URI. */

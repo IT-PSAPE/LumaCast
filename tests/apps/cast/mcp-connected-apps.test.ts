@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ElicitRequestSchema, type ElicitRequest, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
-import { AgentConfigStore } from '../../../apps/cast/main/agent/agent-config-store';
+import { agentRules, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
+import { AgentConfigStore } from '../../../packages/agent-host/src/agent-config-store';
 import { McpKeyStore } from '../../../apps/cast/main/mcp/mcp-key-store';
-import { McpService, type McpChatToolHandler } from '../../../apps/cast/main/mcp/mcp-service-proxy';
-import type { McpCallResult, McpHostCommand } from '../../../apps/cast/main/mcp/mcp-host-protocol';
+import type { McpCallResult, McpChatToolHandler } from '@lumacast/agent-host';
+import { McpService } from '../../../apps/cast/main/mcp/mcp-service-proxy';
+import type { McpHostCommand } from '../../../apps/cast/main/mcp/mcp-host-protocol';
 
 // The whole path an outside app takes: a real SDK client over a real loopback
 // socket, the real host module and the real settings files. Only the process
@@ -50,7 +51,7 @@ let request: ReturnType<typeof vi.fn<(input: { actionId: string; decision: strin
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lumacast-mcp-'));
-  configStore = new AgentConfigStore(directory);
+  configStore = new AgentConfigStore(directory, agentRules);
   configStore.update({ mcp: { port: null } });
   clients = [];
   request = vi.fn(async () => ({ requestId: 'r', outcome: 'succeeded' as const, result: { value: 1 } }));

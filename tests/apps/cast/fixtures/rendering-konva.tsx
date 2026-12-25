@@ -29,6 +29,10 @@ export const stageControl = {
   }),
   getLayers() { return this.layers; },
   batchDraw: vi.fn(),
+  draw: vi.fn(),
+  /** What its images show, for a test that puts videos on it. */
+  images: [] as HTMLVideoElement[],
+  find() { return this.images.map((image) => ({ image: () => image })); },
 };
 
 interface StageProps {
@@ -70,6 +74,8 @@ export function resetKonva() {
   stageControl.toDataURL.mockReset().mockReturnValue('data:image/png;base64,slide');
   stageControl.toCanvas.mockClear();
   stageControl.batchDraw.mockClear();
+  stageControl.draw.mockClear();
+  stageControl.images = [];
   mockLayer.getNativeCanvasElement.mockReset().mockReturnValue(nativeCanvas);
   layerCanvas.ratio = 2;
   layerCanvas.setPixelRatio.mockClear();

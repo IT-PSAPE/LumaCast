@@ -1,17 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  AGENT_ACTION_EVENTS,
-  createDefaultAgentConfig,
-  toolNameForAction,
-  type AgentActionResponse,
-  type AgentConfig,
-  type AgentConfigUpdate,
-} from '@lumacast/protocol';
+import { createDefaultAgentConfig, type AgentConfig, type AgentConfigUpdate } from '@lumacast/agent-model';
+import { AGENT_ACTION_EVENTS, toolNameForAction, type AgentActionResponse } from '@lumacast/protocol';
 import { McpService } from '../../../apps/cast/main/mcp/mcp-service-proxy';
 import { AgentActionBroker } from '../../../apps/cast/main/agent/action-broker';
 import { hashMcpToken } from '../../../apps/cast/main/agent/permission-policy';
-import type { McpCallResult, McpCallTarget, McpHostCommand, McpHostEvent } from '../../../apps/cast/main/mcp/mcp-host-protocol';
+import type { McpCallResult } from '@lumacast/agent-host';
+import type { McpCallTarget, McpHostCommand, McpHostEvent } from '../../../apps/cast/main/mcp/mcp-host-protocol';
 
 // How `McpService` drives its host and answers calls, with the host faked. What
 // an app sees end to end is covered in `mcp-connected-apps.test.ts`.
@@ -65,6 +60,8 @@ function setup(options: { electronFork?: boolean; broker?: AgentActionBroker; wi
     getWindow: () => window as never,
     getSnapshot: async () => ({
       playlists: [{ id: 'p1', name: 'Sunday' }],
+      mediaAssets: [{ id: 'sky', name: 'Sky' }],
+      overlays: [{ id: 'o1', name: 'Lower Third' }],
       lyrics: [{ id: 'l1', title: 'Morning Light' }],
       slides: [{ id: 's1', lyricId: 'l1', order: 2 }],
     }) as never,
@@ -114,6 +111,7 @@ describe('MCP service lifecycle', () => {
       type: 'start', port: 8787, credentials: [{ kind: 'apps', tokenHash: KEY_HASH }],
       resources: [{ uri: 'lumacast://project/overview' }, { uri: 'lumacast://playlists' }],
     });
+    expect(start.instructions).toContain('These tools show you pictures: slide_render, slide_renderContactSheet, preview_render, output_getLive.');
     // Unlocking the key can put a Keychain prompt over the window.
     expect(keyStore.getKey).not.toHaveBeenCalled();
     expect(start.tools.some((entry) => entry.name === toolNameForAction('project.getOverview'))).toBe(true);
@@ -307,6 +305,7 @@ describe('MCP service calls', () => {
     hosts[0]!.open();
     const cases: [AgentActionResponse, McpCallResult][] = [
       [{ requestId: 'a', outcome: 'succeeded', result: { dataUrl: 'data:image/png;base64,YWJj' } }, { ok: true, content: [{ type: 'image', mimeType: 'image/png', data: 'YWJj' }] }],
+      [{ requestId: 'g', outcome: 'succeeded', result: { slideId: 's1', dataUrl: 'data:image/jpeg;base64,YWJj' } }, { ok: true, content: [{ type: 'text', text: '{"slideId":"s1"}' }, { type: 'image', mimeType: 'image/jpeg', data: 'YWJj' }] }],
       [{ requestId: 'b', outcome: 'succeeded', result: { dataUrl: 'invalid' } }, { ok: true, content: [{ type: 'text', text: '{"dataUrl":"invalid"}' }] }],
       [{ requestId: 'c', outcome: 'succeeded', result: { dataUrl: 123 } }, { ok: true, content: [{ type: 'text', text: '{"dataUrl":123}' }] }],
       [{ requestId: 'd', outcome: 'failed', error: 'cannot read' }, { ok: false, error: 'cannot read' }],
@@ -321,12 +320,15 @@ describe('MCP service calls', () => {
     expect(await call(overview)).toEqual({ ok: false, error: 'broker failed' });
     request.mockRejectedValueOnce('bad');
     expect(await call(overview)).toEqual({ ok: false, error: 'MCP call failed' });
-    expect(endBatch).toHaveBeenCalledTimes(8);
+    // A resource of a slide's image is that image, not what is known about it.
+    request.mockResolvedValueOnce({ requestId: 'h', outcome: 'succeeded', result: { slideId: 's1', dataUrl: 'data:image/jpeg;base64,YWJj' } });
+    expect(await call({ kind: 'resource', uri: 'lumacast://slide/s1/image' })).toEqual({ ok: true, content: [{ type: 'image', mimeType: 'image/jpeg', data: 'YWJj' }] });
+    expect(endBatch).toHaveBeenCalledTimes(10);
     await stop();
   });
 
   it('says what an action acts on, by the names in the project', async () => {
-    const { service, hosts, stop } = setup();
+    const { service, configStore, hosts, stop } = setup();
     await service.start();
     hosts[0]!.open('session', true);
     let asked = 0;
@@ -346,6 +348,10 @@ describe('MCP service calls', () => {
     expect(await ask('playlist.rename', { id: 'p1', name: 'Easter\n"AM"' })).toBe('Allow "Rename playlist" ("Sunday" → "Easter \'AM\'") in LumaCast?');
     expect(await ask('element.deleteMany', { ids: ['a', 'b'] })).toBe('Allow "Delete elements" (2 items) in LumaCast?');
     expect(await ask('media.import', { path: '/Users/me/logo.png' })).toBe('Allow "Import media" (/Users/me/logo.png) in LumaCast?');
+    configStore.setPermissions('apps', { 'media.list': 'ask' });
+    const looked = (...items: [string, string][]) => ({ items: items.map(([type, id]) => ({ type, id })) });
+    expect(await ask('preview.render', looked(['media', 'sky'], ['overlay', 'o1']))).toBe('Allow "Look at designs and media" (overlay "Lower Third", media file "Sky") in LumaCast?');
+    expect(await ask('preview.render', looked(['media', 'a'], ['media', 'b'], ['media', 'c'], ['theme', 'd']))).toBe('Allow "Look at designs and media" (1 theme, 3 media files) in LumaCast?');
     await stop();
   });
 

@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { realpath, stat, writeFile, link, unlink, copyFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { readdir, realpath, stat, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { PhotoService } from "./service.js";
-import type { ExportOptions, ExportJob, Photo } from "@lumacast/photo-model";
-import { MAX_PHOTO_BATCH_SIZE } from "@lumacast/photo-model";
-// The render contract is imaging's; the library only consumes it, so it is
-// re-exported here rather than declared a second time.
-import type { Renderer } from "@lumacast/photo-imaging";
-export type { Renderer } from "@lumacast/photo-imaging";
+import type { ExportJob, Photo } from "@lumacast/photo-model";
+import { exportNames, exportNamingSchema, MAX_PHOTO_BATCH_SIZE } from "@lumacast/photo-model";
+import type { PhotoEngine } from "@lumacast/photo-imaging";
+import { each } from "./each.js";
+import { placeWithoutOverwrite } from "./place-file.js";
 export const exportSchema = z
   .object({
     ids: z.array(z.string()).min(1).max(MAX_PHOTO_BATCH_SIZE),
@@ -17,11 +15,9 @@ export const exportSchema = z
     format: z.enum(["jpeg", "png", "webp"]).default("jpeg"),
     quality: z.number().int().min(1).max(100).default(90),
     maxDimension: z.number().int().min(16).max(20000).optional(),
-    suffix: z
-      .string()
-      .max(80)
-      .regex(/^[\w .-]*$/)
-      .default("-edited"),
+    /** On when the picture is made smaller, unless said otherwise. */
+    sharpen: z.boolean().optional(),
+    naming: exportNamingSchema.prefault({}),
   })
   .strict();
 // Admission bounds include the current job until rendering and cleanup settle.
@@ -29,6 +25,9 @@ export const MAX_PENDING_EXPORT_PHOTOS = MAX_PHOTO_BATCH_SIZE;
 export const MAX_PENDING_EXPORT_JOBS = 100;
 export const MAX_EXPORT_HISTORY_JOBS = 100;
 export const MAX_EXPORT_HISTORY_PHOTOS = MAX_PHOTO_BATCH_SIZE;
+/** Reading and writing files use one core each; rendering uses them all. */
+const EXPORT_AT_ONCE = 2;
+const LOST = "the original is not where it was";
 
 type QueuedExport = {
   job: ExportJob;
@@ -37,28 +36,6 @@ type QueuedExport = {
   directory: string;
 };
 
-/** Filesystems that cannot hard-link (exFAT/FAT drives, many network shares). */
-const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EINVAL"]);
-/**
- * Moves a finished temp file to `dest` without ever replacing an existing
- * file: a hard link where the volume supports one, otherwise an exclusive
- * copy. Throws EEXIST when `dest` is taken.
- */
-async function placeWithoutOverwrite(temp: string, dest: string) {
-  try {
-    await link(temp, dest);
-  } catch (e) {
-    if (!NO_HARD_LINKS.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
-    try {
-      await copyFile(temp, dest, constants.COPYFILE_EXCL);
-    } catch (copyError) {
-      // A partial copy must not be left under the final name.
-      if ((copyError as NodeJS.ErrnoException).code !== "EEXIST") await unlink(dest).catch(() => {});
-      throw copyError;
-    }
-  }
-}
-
 export class ExportManager {
   private queue: QueuedExport[] = [];
   private current?: QueuedExport;
@@ -66,9 +43,11 @@ export class ExportManager {
   private draining?: Promise<void>;
   constructor(
     private service: PhotoService,
-    private render: Renderer,
+    private engine: Pick<PhotoEngine, "encode">,
+    /** Whether the original is still where the photo says, and still that photo. */
+    private holds: (photo: Photo) => Promise<boolean>,
   ) {}
-  async start(input: ExportOptions) {
+  async start(input: z.input<typeof exportSchema>) {
     const opts = exportSchema.parse(input);
     const directory = await realpath(opts.directory);
     if (!(await stat(directory)).isDirectory())
@@ -120,28 +99,34 @@ export class ExportManager {
   private async run({ job, photos, options: opts, directory }: QueuedExport) {
     job.status = "running";
     this.service.emit("change", { kind: "jobs" });
-    for (const photo of photos) {
-      if ((job.status as string) === "cancelled") break;
+    const cancelled = () => (job.status as string) === "cancelled";
+    // Decided for all of them at once, so that one that fails leaves its number unused.
+    const taken = await readdir(directory).catch(() => []);
+    const names = exportNames(photos, opts.naming, opts.format, taken);
+    await each(photos.entries(), EXPORT_AT_ONCE, async ([i, photo]) => {
       let temp: string | undefined;
       try {
-        const data = await this.render(photo.path, photo.recipe, {
+        // The edits are those of the moment Export was pressed; the file may have moved since.
+        const original = this.service.has(photo.id) ? this.service.photo(photo.id) : photo;
+        if (!(await this.holds(original))) throw new Error(LOST);
+        const data = await this.engine.encode({
+          path: original.path,
+          recipe: photo.recipe,
           format: opts.format,
           quality: opts.quality,
-          maxDimension: opts.maxDimension,
+          ...(opts.maxDimension && { maxEdge: opts.maxDimension }),
+          sharpen: opts.sharpen ?? opts.maxDimension !== undefined,
+          priority: "background",
         });
-        if ((job.status as string) === "cancelled") break;
+        if (cancelled()) return;
         temp = path.join(directory, `.lumaflux-${randomUUID()}.tmp`);
         await writeFile(temp, data, { flag: "wx" });
-        if ((job.status as string) === "cancelled") break;
-        const base = path.parse(photo.name).name + opts.suffix;
-        const ext = opts.format === "jpeg" ? "jpg" : opts.format;
+        // Only a file that came since makes another name necessary.
+        const { name, ext } = path.parse(names[i]!);
         let saved = false;
         for (let n = 0; n < 10000; n++) {
-          if ((job.status as string) === "cancelled") break;
-          const dest = path.join(
-            directory,
-            `${base}${n ? `-${n}` : ""}.${ext}`,
-          );
+          if (cancelled()) return;
+          const dest = path.join(directory, `${name}${n ? `-${n}` : ""}${ext}`);
           try {
             await placeWithoutOverwrite(temp, dest);
             job.outputs.push(dest);
@@ -151,17 +136,16 @@ export class ExportManager {
             if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
           }
         }
-        if ((job.status as string) === "cancelled") break;
         if (!saved) throw new Error("Too many filename collisions");
       } catch (e) {
-        job.errors.push({ id: photo.id, message: (e as Error).message });
+        job.errors.push({ id: photo.id, message: `${photo.name}: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? LOST : (e as Error).message}` });
       } finally {
         if (temp) await unlink(temp).catch(() => {});
       }
       job.done++;
       this.service.emit("change", { kind: "jobs" });
-    }
-    if ((job.status as string) !== "cancelled")
+    }, cancelled);
+    if (!cancelled())
       job.status = job.errors.length === job.total ? "failed" : "completed";
   }
   private pruneHistory() {
@@ -209,6 +193,9 @@ export class ExportManager {
       this.service.emit("change", { kind: "jobs" });
     }
     return structuredClone(job);
+  }
+  busy() {
+    return this.service.jobs.some((job) => job.status === "running" || job.status === "queued");
   }
   cancelAll() {
     // Cancellation may evict terminal history, so iterate a detached job list.

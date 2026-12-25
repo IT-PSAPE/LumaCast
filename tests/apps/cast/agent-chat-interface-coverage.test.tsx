@@ -2,22 +2,27 @@
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createDefaultAgentConfig, type AgentCredentialStatus, type AgentMessagePart, type AgentModelInfo, type AgentThread, type AgentThreadEvent,
-} from '@lumacast/protocol';
-import { AgentChatProvider } from '@renderer/features/agent/chat/agent-chat-context';
-import { AgentChatPopupGate } from '@renderer/features/agent/chat/agent-chat-popup-gate';
-import { AgentChatTrigger } from '@renderer/features/agent/chat/agent-chat-trigger';
-import { denyAllAgentPermissionPrompts, getQueue, requestAgentPermission } from '@renderer/features/agent/permission-queue';
+  createDefaultAgentConfig,
+  type AgentCredentialStatus,
+  type AgentMessagePart,
+  type AgentModelInfo,
+  type AgentThread,
+  type AgentThreadEvent,
+} from '@lumacast/agent-model';
+import { AgentChatProvider } from '@renderer/features/agent';
+import { AgentChatPopupGate } from '@renderer/features/agent/agent-chat-popup-gate';
+import { AgentChatTrigger } from '../../../packages/agent-chat/src/chat/agent-chat-trigger';
+import { denyAllAgentPermissionPrompts, getQueue, requestAgentPermission } from '../../../packages/agent-chat/src/permission-queue';
 
 const gateway = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), restore: vi.fn(), setModel: vi.fn(),
+  list: vi.fn(), get: vi.fn(), picture: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(), restore: vi.fn(), setModel: vi.fn(),
   send: vi.fn(), stop: vi.fn(), retry: vi.fn(), attach: vi.fn(), config: vi.fn(), credentials: vi.fn(), validate: vi.fn(), models: vi.fn(),
   listener: null as null | ((event: AgentThreadEvent) => void), settingsTab: vi.fn(), mode: vi.fn(),
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({
   castApi: {
     platform: 'darwin', getPathForFile: (file: File) => '/dropped/' + file.name,
-    agentListThreads: gateway.list, agentGetThread: gateway.get, agentCreateThread: gateway.create,
+    agentListThreads: gateway.list, agentGetThread: gateway.get, agentGetPicture: gateway.picture, agentCreateThread: gateway.create,
     agentRenameThread: gateway.rename, agentDeleteThread: gateway.remove, agentRestoreThread: gateway.restore,
     agentSetThreadModel: gateway.setModel, agentSendMessage: gateway.send, agentStopGeneration: gateway.stop,
     agentRetryMessage: gateway.retry, agentAttachFiles: gateway.attach, agentGetConfig: gateway.config,
@@ -207,6 +212,69 @@ describe('writing and sending', () => {
     expect(screen.getByText('And slide 9')).toBeTruthy();
   }, 20000);
 
+  it('shows streamed text a few times a second, in order, and all of it at the end', async () => {
+    mount();
+    await openThread('a');
+    const log = screen.getByRole('log');
+    const say = (text: string) => emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text });
+    vi.useFakeTimers();
+    try {
+      start();
+      say('One');
+      expect(log.textContent).toContain('One');
+      let changes = 0;
+      const observer = new MutationObserver(() => { changes++; });
+      observer.observe(log, { subtree: true, childList: true, characterData: true });
+      for (let count = 0; count < 50; count++) { say(' more'); await act(() => vi.advanceTimersByTimeAsync(10)); }
+      observer.disconnect();
+      expect(changes).toBeGreaterThan(3);
+      expect(changes).toBeLessThanOrEqual(6);
+      // What happens next comes after what was said before it.
+      say(' before');
+      emit({ type: 'tool_call_updated', threadId: 'a', messageId: 'answer', part: step({ status: 'running' }) });
+      expect(log.textContent).toContain('more before');
+      say('Last');
+      say(' words');
+      finish();
+      expect(log.textContent).toContain('Last words');
+      expect(log.textContent?.match(/ more/g)).toHaveLength(50);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes to the end for a message sent and a question asked, wherever the person had scrolled', async () => {
+    mount();
+    await openThread('a');
+    const log = screen.getByRole('log');
+    Object.defineProperties(log, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 200 } });
+    const scrollAway = () => { for (const top of [800, 100]) { log.scrollTop = top; fireEvent.scroll(log); } };
+    scrollAway();
+    start();
+    emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'More' });
+    expect(log.scrollTop).toBe(100);
+    act(() => { void requestAgentPermission({ principal: { kind: 'in-app', threadId: 'a' }, actionId: 'playlist.delete', params: {}, requestId: 'ours' }); });
+    expect(log.scrollTop).toBe(1000);
+    act(() => denyAllAgentPermissionPrompts());
+    scrollAway();
+    finish();
+    expect(log.scrollTop).toBe(100);
+    type('Next');
+    fireEvent.keyDown(composer(), { key: 'Enter' });
+    await waitFor(() => expect(gateway.send).toHaveBeenCalled());
+    await waitFor(() => expect(log.scrollTop).toBe(1000));
+    // The steps of a finished reply fold together, which changes its height.
+    start();
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1200 });
+    finish();
+    expect(log.scrollTop).toBe(1200);
+    // Its own scroll is reported late, when there is more below already.
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1600 });
+    fireEvent.scroll(log);
+    start();
+    expect(log.scrollTop).toBe(1600);
+  });
+
   it('puts a suggestion in the text field instead of sending it', async () => {
     mount();
     await openChat();
@@ -305,8 +373,21 @@ describe('attached files', () => {
   }, 20000);
 });
 
+it('shows a picture from a tool small, and larger when it is opened', async () => {
+  gateway.picture.mockResolvedValue('data:image/jpeg;base64,eA==');
+  mount();
+  await openThread('a');
+  start();
+  emit({ type: 'tool_call_updated', threadId: 'a', messageId: 'answer', part: step({ pictures: [{ id: 'sheet', mimeType: 'image/jpeg' }] }) });
+  const [opener] = await screen.findAllByRole('button', { name: /^Open / });
+  expect(gateway.picture).toHaveBeenCalledExactlyOnceWith({ threadId: 'a', pictureId: 'sheet' });
+  fireEvent.click(opener!);
+  const larger = screen.getAllByRole('img').filter((image) => image.getAttribute('src') === 'data:image/jpeg;base64,eA==');
+  expect(larger).toHaveLength(2);
+}, 20000);
+
 describe('when something is wrong', () => {
-  async function fail(code: 'auth' | 'network' | 'invalid-model' | 'internal', message = 'Raw message', part?: ReturnType<typeof step>) {
+  async function fail(code: 'auth' | 'network' | 'invalid-model' | 'no-pictures' | 'internal', message = 'Raw message', part?: ReturnType<typeof step>) {
     mount();
     await openThread('a');
     start();
@@ -314,6 +395,14 @@ describe('when something is wrong', () => {
     emit({ type: 'run_error', threadId: 'a', code, message });
     finish('error');
   }
+
+  it('offers another model when this one can’t take pictures', async () => {
+    await fail('no-pictures', 'This model can’t look at pictures. Choose another model.');
+    expect(await screen.findByText('This model can’t look at pictures. Choose another model.')).toBeTruthy();
+    expect(button('Retry')).toBeTruthy();
+    fireEvent.click(button('Choose Model'));
+    expect(await screen.findByRole('menu')).toBeTruthy();
+  }, 20000);
 
   it('opens Settings when nothing is connected', async () => {
     gateway.credentials.mockResolvedValue([credential({ connection: null, hasKey: false, keyHint: null })]);
@@ -370,6 +459,24 @@ describe('when something is wrong', () => {
     expect(screen.getByText('Earlier question')).toBeTruthy();
     fireEvent.click(button('Choose Model'));
     expect(await screen.findByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
+  }, 20000);
+
+  it('offers another model when the chosen one cannot look at pictures, once it has said so too', async () => {
+    const blind = { ...model, id: 'gpt-3.5', label: 'GPT 3.5', supportsPictures: false };
+    gateway.models.mockResolvedValue([model, blind]);
+    gateway.get.mockResolvedValue({ ...thread('a'), provider: 'openai', model: 'gpt-3.5' });
+    mount();
+    await openThread('a');
+    await waitFor(() => expect(gateway.validate).toHaveBeenCalled());
+    expect(screen.queryByText(/can’t look at pictures/)).toBeNull();
+    gateway.validate.mockResolvedValue('no-pictures');
+    start();
+    finish();
+    expect(await screen.findByText(/can’t look at pictures\./)).toBeTruthy();
+    fireEvent.click(button('Choose Model'));
+    expect(await screen.findByRole('menuitem', { name: /GPT 4/ })).toBeTruthy();
+    // Only the one in use stays in the list, so that it is clear what is chosen.
+    expect(screen.queryAllByRole('menuitem', { name: /3\.5/ }).length).toBeLessThanOrEqual(1);
   }, 20000);
 
   it('offers retries for failed settings, history and conversation loads', async () => {
@@ -520,12 +627,12 @@ it('keeps the transcript still while scrolled up and follows again at the bottom
     scrollHeight: { configurable: true, value: 500 },
     clientHeight: { configurable: true, value: 100 },
   });
-  log.scrollTop = 20;
-  fireEvent.scroll(log);
+  // From the end, up.
+  for (const top of [400, 20]) { log.scrollTop = top; fireEvent.scroll(log); }
   emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: 'First' });
   expect(log.scrollTop).toBe(20);
   log.scrollTop = 400;
   fireEvent.scroll(log);
   emit({ type: 'text_delta', threadId: 'a', messageId: 'answer', text: ' second' });
-  expect(log.scrollTop).toBe(500);
+  await waitFor(() => expect(log.scrollTop).toBe(500));
 }, 20000);

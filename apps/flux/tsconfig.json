@@ -28,7 +28,10 @@
       "@lumacast/photo-library": ["packages/photo-library/src/index.ts"],
       "@lumacast/stream-model": ["packages/stream-model/src/index.ts"],
       "@lumacast/stream-studio": ["packages/stream-studio/src/index.ts"],
-      "@lumacast/stream-host": ["packages/stream-host/src/index.ts"]
+      "@lumacast/stream-host": ["packages/stream-host/src/index.ts"],
+      "@lumacast/agent-model": ["packages/agent-model/src/index.ts"],
+      "@lumacast/agent-host": ["packages/agent-host/src/index.ts"],
+      "@lumacast/agent-chat": ["packages/agent-chat/src/index.ts"]
     }
   },
   "include": [

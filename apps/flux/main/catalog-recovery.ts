@@ -17,7 +17,7 @@ export interface CatalogRecoveryDeps {
 
 export class CatalogRecoveryDeclined extends Error {
   constructor() {
-    super('The photo catalog is damaged and was left untouched.');
+    super('The library is damaged and was left untouched.');
   }
 }
 

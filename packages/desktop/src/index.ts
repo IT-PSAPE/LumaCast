@@ -19,4 +19,5 @@ export type { SecureWebPreferences, PreloadlessWebPreferences, RendererTrustOpti
 export { createRendererRecovery, decideRendererRecovery, isRendererCrashReason, DEFAULT_LOOP_WINDOW_MS, DEFAULT_HANG_GRACE_MS } from './renderer-recovery';
 export type { RendererRecovery, RendererRecoveryAction, RendererRecoveryChoice, RendererRecoveryDeps, RendererRecoveryOptions, RendererGoneDetails } from './renderer-recovery';
 export { createSystemFiguresReader } from './system-figures';
+export { registerSecretForRedaction, unregisterSecretForRedaction, redactString, redactValue } from './redaction';
 export type { SystemFigures, SystemFiguresDeps, SystemFiguresReader } from './system-figures';

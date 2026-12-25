@@ -5,11 +5,9 @@ import type { SlideTag, ItemRef, ItemType, Timer, TimerFormat, TimerKind, TimerT
 import type { ElementCreateInput, ElementUpdateInput, ExportTextFileInput } from './rpc-inputs';
 import type { BundleImportInput } from './rpc-results';
 import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput, LyricSaveInput, LyricSaveSlideInput } from './ipc';
-import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, checkOptionalFields, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNonEmptyString, expectNullableString, expectString, type CodecContext } from '@lumacast/kernel';
 import * as d from './decoder';
 import type { Decoder } from './decoder';
-import { checkOptionalFields, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNonEmptyString, expectNullableString, expectString } from './codecs-primitives';
 import { ELEMENT_LAYERS, LYRIC_BLANK_SLIDE_MODES, SLIDE_ELEMENT_TYPES, THEME_OWNER_TYPES, decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement, decodeSlideElementPayload, decodeThemeOverrideKeys } from './codecs-slides';
 
 

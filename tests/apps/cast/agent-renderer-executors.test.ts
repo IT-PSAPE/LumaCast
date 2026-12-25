@@ -49,9 +49,13 @@ function fixture() {
   const timers = { start: fn(), pause: fn(), reset: fn(), resetAll: fn() };
   const commandPalette = { open: fn() };
   const lyricEditor = { open: fn() };
+  const content = {
+    liveSlidesById: new Map([['s1', { id: 's1', tagId: null }]]), slideTagsById: new Map(), slideElementsBySlideId: new Map(),
+  };
+  const automationRun = () => null;
   const flushStagedEdits = vi.fn(async () => {});
   const contexts = { slides, elements, playback, automation, workbench, panelRoute, navigation,
-    cast, schedules, timers, commandPalette, lyricEditor, flushStagedEdits };
+    cast, content, automationRun, schedules, timers, commandPalette, lyricEditor, flushStagedEdits };
   const run = (id: RendererActionId, params: unknown = {}) =>
     executeRendererAction(id, params, contexts as unknown as RendererActionContexts);
   return { ...contexts, run };

@@ -66,6 +66,8 @@ export interface VideoPoolStats {
   layerVideoCount: number;
   layerLoadedCount: number;
   layerPlayingCount: number;
+  /** On the video layer now, playing or not. Leaves out warm ones and those that cannot be opened. */
+  layerHeldCount: number;
   detachedVideoCount: number;
   detachedLoadedCount: number;
   detachedPlayingCount: number;
@@ -81,6 +83,7 @@ let currentVideoPoolStats: VideoPoolStats = {
   layerVideoCount: 0,
   layerLoadedCount: 0,
   layerPlayingCount: 0,
+  layerHeldCount: 0,
   detachedVideoCount: 0,
   detachedLoadedCount: 0,
   detachedPlayingCount: 0,
@@ -106,6 +109,7 @@ function shallowEqualStats(left: VideoPoolStats, right: VideoPoolStats) {
   return left.layerVideoCount === right.layerVideoCount
     && left.layerLoadedCount === right.layerLoadedCount
     && left.layerPlayingCount === right.layerPlayingCount
+    && left.layerHeldCount === right.layerHeldCount
     && left.detachedVideoCount === right.detachedVideoCount
     && left.detachedLoadedCount === right.detachedLoadedCount
     && left.detachedPlayingCount === right.detachedPlayingCount
@@ -120,11 +124,13 @@ function shallowEqualStats(left: VideoPoolStats, right: VideoPoolStats) {
 function computeVideoPoolStats(): VideoPoolStats {
   let layerLoadedCount = 0;
   let layerPlayingCount = 0;
+  let layerHeldCount = 0;
   let nextWarmResidentCount = 0;
   let nextWarmInflightCount = 0;
   for (const entry of layerRegistry.values()) {
     if (entry.status === 'loaded') layerLoadedCount += 1;
     if (isPlaying(entry.video)) layerPlayingCount += 1;
+    if (entry.refCount > 0 && entry.status !== 'broken') layerHeldCount += 1;
     if (entry.refCount === 0 && entry.warmRefCount > 0) {
       if (entry.status === 'loaded') nextWarmResidentCount += 1;
       else if (entry.status === 'loading') nextWarmInflightCount += 1;
@@ -156,6 +162,7 @@ function computeVideoPoolStats(): VideoPoolStats {
     layerVideoCount: layerRegistry.size,
     layerLoadedCount,
     layerPlayingCount,
+    layerHeldCount,
     detachedVideoCount: instanceRegistry.size,
     detachedLoadedCount,
     detachedPlayingCount,

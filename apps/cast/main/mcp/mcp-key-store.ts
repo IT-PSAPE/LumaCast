@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentSafeStorage } from '../agent/credential-store';
-import { registerSecretForRedaction } from '../redaction';
+import type { AgentSafeStorage } from '@lumacast/agent-host';
+import { registerSecretForRedaction } from '@lumacast/desktop';
 
 const KEY_FILE = 'mcp-key.json';
 const KEY_FILE_VERSION = 1;

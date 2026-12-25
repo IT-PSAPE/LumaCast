@@ -3,7 +3,7 @@ import { SHORTCUTS, WORKBENCH_SHORTCUT_MODES, hasPrimaryModifier, matchesShortcu
 import { useCast } from '../contexts/app-context';
 import { useSlides } from '../contexts/slide-context';
 import { useElements } from '../contexts/canvas/canvas-context';
-import { useAgentChat } from '../features/agent';
+import { useAgentChatActions, useAgentChatOpen } from '../features/agent';
 import { useDeckBrowser } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
@@ -47,10 +47,7 @@ export function useKeyboardShortcuts(): void {
   const showShortcutsDisabled = workbenchMode === 'stream' || workbenchMode === 'settings' || workbenchMode === 'automation-editor';
   const platform = castApi.platform === 'darwin' ? 'darwin' : 'other';
   const clearAllOutput = useClearAllOutput();
-  const { state: { open: assistantOpen }, actions: { toggle: toggleAssistant } } = useAgentChat();
-  // The chat re-renders with every streamed word; the listeners must not.
-  const toggleAssistantRef = useRef(toggleAssistant);
-  toggleAssistantRef.current = toggleAssistant;
+  const assistantOpen = useAgentChatOpen(), { toggle: toggleAssistant } = useAgentChatActions();
 
   useEffect(() => { nudgeBatchRef.current = null; }, [selectedElementId, workbenchMode]);
 
@@ -159,7 +156,7 @@ export function useKeyboardShortcuts(): void {
         },
         openCommandPalette: () => { openCommandPalette(); return true; },
         openSettings: () => { setWorkbenchMode('settings'); return true; },
-        toggleAssistant: () => { toggleAssistantRef.current(); return true; },
+        toggleAssistant: () => { toggleAssistant(); return true; },
         openShortcuts: () => { setSettingsTab('shortcuts'); setWorkbenchMode('settings'); return true; },
         switchWorkbenchMode: (_event, digit) => {
           const mode = WORKBENCH_SHORTCUT_MODES[Number(digit) - 1];
@@ -277,5 +274,5 @@ export function useKeyboardShortcuts(): void {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', cancelNudge);
     };
-  }, [workbenchMode, editorMenuOwner, isEditSlideBrowser, isShowMode, showShortcutsDisabled, platform, overlayStack, assistantOpen, slides.length, selectedElementId, effectiveElements, selectElements, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette, setSettingsTab, setWorkbenchMode]);
+  }, [workbenchMode, editorMenuOwner, isEditSlideBrowser, isShowMode, showShortcutsDisabled, platform, overlayStack, assistantOpen, toggleAssistant, slides.length, selectedElementId, effectiveElements, selectElements, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette, setSettingsTab, setWorkbenchMode]);
 }

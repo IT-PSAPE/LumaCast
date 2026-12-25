@@ -3,9 +3,7 @@
 import { CUE_KINDS, SLIDE_TRIGGER_TYPES } from '@lumacast/automation';
 import type { ItemType, ThemeOwnerType } from '@lumacast/composition';
 import type { BundleItem, BundleItemV2, BundleManifest, BundleManifestV1, BundleManifestV2, BundleManifestV3, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistV1, BundlePlaylistV2, BundleSlide, BundleSlideV2, BundleStage, BundleTheme, BundleThemeV1, BundleThemeV2 } from './deck-bundle-manifest';
-import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
-import type { CodecContext } from './codec-core';
-import { expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString } from './codecs-primitives';
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString, type CodecContext } from '@lumacast/kernel';
 import { LYRIC_BLANK_SLIDE_MODES, THEME_OWNER_TYPES, decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } from './codecs-slides';
 import { RPC_CUE_FAILURE_POLICIES, RPC_ON_SCOPE_EXITS, RPC_SCOPE_LEVELS, RPC_TRIGGER_BINDING_TARGET_TYPES, decodeAutomationSteps, decodeCuePayload } from './codecs-automation';
 

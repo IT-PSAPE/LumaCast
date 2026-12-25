@@ -16,20 +16,8 @@
 // untrusted side of the IPC boundary — hence `decodeAgentActionResponse`.
 // Requests travel main → renderer and need no such decode.
 import type { ActionId } from '@lumacast/commands';
-import { fail, isRecord, expectString, expectEnum, rejectUnknownKeys, type CodecContext } from './codecs';
-
-// ---------------------------------------------------------------------------
-// Principals
-// ---------------------------------------------------------------------------
-
-/**
- * Who is asking. `in-app` is the assistant panel inside this window, scoped to
- * one chat thread; `mcp` is an external client connected to this app's MCP
- * server, identified by the name it announced.
- */
-export type AgentPrincipal =
-  | { kind: 'in-app'; threadId: string }
-  | { kind: 'mcp'; appName: string };
+import type { AgentChangeRow, AgentPrincipal } from '@lumacast/agent-model';
+import { child, expectEnum, expectString, fail, isRecord, rejectUnknownKeys, type CodecContext } from '@lumacast/kernel';
 
 // ---------------------------------------------------------------------------
 // Request / response
@@ -113,20 +101,9 @@ export interface AgentChangeSummary {
   rows?: AgentChangeRow[];
 }
 
-/** One line under a step: "Slide 2", "Lift it uo" → "Lift it up". */
-export interface AgentChangeRow {
-  label: string;
-  before?: string;
-  after?: string;
-}
-
 // ---------------------------------------------------------------------------
 // Decoders
 // ---------------------------------------------------------------------------
-
-function child(context: CodecContext, segment: string): CodecContext {
-  return { ...context, path: context.path ? `${context.path}.${segment}` : segment };
-}
 
 /** Decodes an `AgentPrincipal`. Exported because both the response and the batch paths need it. */
 export function decodeAgentPrincipal(value: unknown, context: CodecContext): AgentPrincipal {

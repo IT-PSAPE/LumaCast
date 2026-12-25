@@ -6,6 +6,9 @@
     "paths": {
       "@renderer/*": ["apps/cast/renderer/*"],
       // @generated-start lumacast-paths (tool/sync-tsconfig-paths.mjs; edit packages/, not this block)
+      "@lumacast/agent-chat": ["packages/agent-chat/src/index.ts"],
+      "@lumacast/agent-host": ["packages/agent-host/src/index.ts"],
+      "@lumacast/agent-model": ["packages/agent-model/src/index.ts"],
       "@lumacast/automation": ["packages/automation/src/index.ts"],
       "@lumacast/canvas": ["packages/canvas/src/index.ts"],
       "@lumacast/commands": ["packages/commands/src/index.ts"],
