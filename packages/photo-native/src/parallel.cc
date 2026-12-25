@@ -15,7 +15,7 @@ namespace {
 
 constexpr int kInteractive = 2;
 std::mutex urgentMutex;
-std::condition_variable urgentDone;
+std::condition_variable& urgentDone = *new std::condition_variable;  // never destroyed, like the pool below
 std::atomic<int> urgentCount{0};
 
 // Lets urgent work have the core for a moment. Never waits for long, so work

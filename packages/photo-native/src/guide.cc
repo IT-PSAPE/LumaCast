@@ -26,7 +26,7 @@ void boxBlur(Plane& plane, int radius) {
     }
   });
   // Columns in strips that fit the cache.
-  constexpr int strip = 64;
+  static constexpr int strip = 64;  // static, or MSVC does not take it for a constant inside the lambda
   parallelRows((w + strip - 1) / strip, [&](int first, int last) {
     std::vector<float> copy(static_cast<std::size_t>(h) * strip);
     for (int n = first; n < last; n++) {

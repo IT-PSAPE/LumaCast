@@ -12,7 +12,6 @@ export type RenderRequest = {
   region?: { x: number; y: number; width: number; height: number };
   /** Ignore the crop and show the whole frame, for the crop tool. Empty corners come out transparent. */
   uncropped?: boolean;
-  colorSpace?: "srgb" | "p3";
   priority?: RenderPriority;
   /** Allows a quicker, half-size reading of a RAW file. For thumbnails only. */
   draft?: boolean;
@@ -51,8 +50,8 @@ export interface PhotoEngine {
   autoLight(path: string, recipe: Recipe): Promise<AutoLight>;
   /** White balance that makes this place on the photo (0..1, image coordinates) neutral; without a place, the engine judges the whole picture. */
   whiteBalance(path: string, recipe: Recipe, at?: readonly [number, number]): Promise<Pick<Recipe, "temperature" | "tint">>;
-  /** Where the engine would take the replacement for a blemish from, as an offset in image coordinates. */
-  healSource(path: string, spot: Recipe["spots"][number]): Promise<readonly [number, number]>;
+  /** Where the engine would take the replacement for a blemish from, as an offset in image coordinates. The lens settings of the recipe decide where on the sensor that is. */
+  healSource(path: string, recipe: Recipe, spot: Recipe["spots"][number]): Promise<readonly [number, number]>;
   /** Makes a photo quick to open next. Dropped first when memory is short. */
   preload(path: string): void;
   close(): Promise<void>;

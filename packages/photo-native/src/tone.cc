@@ -4,12 +4,6 @@
 #include "guide.h"
 
 namespace flux {
-namespace {
-
-double smooth(double from, double to, double x) {
-  const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
-  return t * t * (3 - 2 * t);
-}
 
 double startCurve(const StartLook& look, double x) {
   if (look.curve.empty()) return x;
@@ -17,8 +11,6 @@ double startCurve(const StartLook& look, double x) {
   const std::size_t i = std::min(static_cast<std::size_t>(at), look.curve.size() - 2);
   return look.curve[i] + (look.curve[i + 1] - look.curve[i]) * (at - static_cast<double>(i));
 }
-
-}  // namespace
 
 double whiteAfter(const LocalAdjust& a) {
   return std::max(1.0, std::exp2(a.exposure + std::max(0.0, a.highlights) / 100));
@@ -37,13 +29,13 @@ GainTable gainTable(const LocalAdjust& a, const StartLook& look) {
     if (a.highlights < 0) {
       // Strongest in the bright midtones, gentler on white itself so it stays
       // white; light beyond white (kept from a RAW file) is brought back into range.
-      const double pull = smooth(0.40, 0.80, y) * (0.90 - 0.60 * smooth(0.80, 1.0, y)) + 0.7 * std::max(0.0, std::log2(std::max(1e-6, light)));
+      const double pull = ramp(0.40, 0.80, y) * (0.90 - 0.60 * ramp(0.80, 1.0, y)) + 0.7 * std::max(0.0, std::log2(std::max(1e-6, light)));
       add += a.highlights / 100 * pull;
     } else {
-      add += a.highlights / 100 * smooth(0.40, 0.88, y);
+      add += a.highlights / 100 * ramp(0.40, 0.88, y);
     }
-    const double reach = 1 - smooth(0.08, 0.60, y);
-    add += a.shadows / 100 * (a.shadows > 0 ? 1.95 : 1.6) * reach * (0.55 + 0.45 * smooth(0.0, 0.1, y));
+    const double reach = 1 - ramp(0.08, 0.60, y);
+    add += a.shadows / 100 * (a.shadows > 0 ? 1.95 : 1.6) * reach * (0.55 + 0.45 * ramp(0.0, 0.1, y));
     table.v[i] = static_cast<float>(add);
   }
   table.v[GainTable::kSteps + 1] = table.v[GainTable::kSteps];

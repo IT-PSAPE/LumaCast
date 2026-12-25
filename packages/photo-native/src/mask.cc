@@ -21,27 +21,11 @@ struct Placer {
     ax = map.image.width / longer;
     ay = map.image.height / longer;
     pixel = static_cast<float>(1 / std::max(1e-9, map.pixelsPerImageUnit));
-    // Solve from the pictures of four far-apart pixels.
-    const double w = map.outWidth, h = map.outHeight, x0 = -map.originX, y0 = -map.originY;
-    double px[4], py[4];
-    const double sx[4] = {x0, x0 + w, x0 + w, x0}, sy[4] = {y0, y0, y0 + h, y0 + h};
-    for (int i = 0; i < 4; i++) {
-      double ix, iy;
-      map.toImage(sx[i], sy[i], ix, iy);
-      px[i] = ix * ax;
-      py[i] = iy * ay;
-    }
-    // Unit square to quadrilateral, then pixels to the unit square.
-    const double dx1 = px[1] - px[2], dx2 = px[3] - px[2], dx3 = px[0] - px[1] + px[2] - px[3];
-    const double dy1 = py[1] - py[2], dy2 = py[3] - py[2], dy3 = py[0] - py[1] + py[2] - py[3];
-    const double det = dx1 * dy2 - dx2 * dy1;
-    const double g = det != 0 ? (dx3 * dy2 - dx2 * dy3) / det : 0, k = det != 0 ? (dx1 * dy3 - dx3 * dy1) / det : 0;
-    const double u[9] = {px[1] - px[0] + g * px[1], px[3] - px[0] + k * px[3], px[0],
-                         py[1] - py[0] + g * py[1], py[3] - py[0] + k * py[3], py[0], g, k, 1};
-    for (int r = 0; r < 3; r++) {
-      m[r * 3] = u[r * 3] / w;
-      m[r * 3 + 1] = u[r * 3 + 1] / h;
-      m[r * 3 + 2] = u[r * 3 + 2] - u[r * 3] / w * x0 - u[r * 3 + 1] / h * y0;
+    const Homography place(map);  // to pixels from the middle of the photo
+    for (int i = 0; i < 3; i++) {
+      m[i] = (place.x[i] + place.w[i] * map.image.width / 2) / longer;
+      m[3 + i] = (place.y[i] + place.w[i] * map.image.height / 2) / longer;
+      m[6 + i] = place.w[i];
     }
   }
 

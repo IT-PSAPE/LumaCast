@@ -20,25 +20,28 @@ it("reads the size and camera data of a photo that lies on its side", async () =
   expect(mean(upright, 0, 0, 1, 0.2)[1]).toBeLessThan(mean(upright, 0, 0.8, 1, 1)[1] - 60);
 });
 
-it("keeps the colours of a wide profile and embeds the one asked for", async () => {
-  const file = inFolder("p3.png");
-  const red = { create: { width: 64, height: 64, channels: 3 as const, background: "#ff0000" } };
-  // Pure red as Display P3 is redder than sRGB can say.
-  const icc = (await sharp(await sharp(red).withIccProfile("p3").png().toBuffer()).metadata()).icc!;
-  await writeFile(inFolder("p3.icc"), icc);
-  const tagged = await engine.encode({ path: await flat(), recipe: neutralRecipe(), format: "png", colorSpace: "p3" });
-  await writeFile(file, tagged);
-  expect((await sharp(tagged).metadata()).icc).toEqual(icc);
-  const again = await engine.render({ path: file, recipe: neutralRecipe(), colorSpace: "p3" });
-  const first = await engine.render({ path: await flat(), recipe: neutralRecipe(), colorSpace: "p3" });
-  expect(difference(first, again).largest).toBeLessThanOrEqual(1);
-  expect((await sharp(await engine.encode({ path: file, recipe: neutralRecipe(), format: "jpeg" })).metadata()).icc?.length).toBeGreaterThan(300);
+it("reads a wide profile as the colours it means, and exports with its own", async () => {
+  const file = inFolder("wide.png");
+  await picture().withIccProfile("p3").png().toFile(file);
+  expect(difference(small, await engine.render({ path: file, recipe: neutralRecipe() })).largest).toBeLessThanOrEqual(2);
+  const icc = (await sharp(await engine.encode({ path: file, recipe: neutralRecipe(), format: "jpeg" })).metadata()).icc!;
+  expect(icc.toString("latin1").replaceAll("\0", "")).toContain("sRGB");
+});
 
-  async function flat() {
-    const path = inFolder("flat.png");
-    await picture().png().toFile(path);
-    return path;
-  }
+it("knows the size of a RAW file with all colours in every pixel, however it is read", async () => {
+  const file = inFolder("linear.dng");
+  await writeFile(file, dng(6, 240, 160, true));
+  // A quick reading, which halves other RAW files.
+  expect(await engine.render({ path: file, recipe: startingRecipe(true), maxEdge: 1500, draft: true })).toMatchObject({ width: 160, height: 240 });
+});
+
+it("says so before any work when a picture is too large for WebP", async () => {
+  const file = inFolder("strip.png");
+  await sharp({ create: { width: 17000, height: 8, channels: 3, background: "#8040c0" } }).png().toFile(file);
+  const request = { path: file, recipe: neutralRecipe(), format: "webp" as const };
+  await expect(engine.encode(request)).rejects.toThrow("16383 pixels");
+  expect(await sharp(await engine.encode({ ...request, maxEdge: 1700 })).metadata()).toMatchObject({ width: 1700 });
+  expect(await sharp(await engine.encode({ ...request, format: "png" })).metadata()).toMatchObject({ width: 17000 });
 });
 
 it("opens a RAW file, upright, and lets it be edited", async () => {

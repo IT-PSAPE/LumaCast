@@ -624,14 +624,13 @@ void align(const Image& img, const Region& r, double& ox, double& oy, float star
 
 }  // namespace
 
-bool findHealSource(const Image& img, const SpotDef& spot, double& dx, double& dy, const std::vector<SpotDef>* others) {
-  dx = dy = 0;
-  if (spot.points.empty() || img.width < 2 || img.height < 2) return false;
+Point findHealSource(const Image& img, const SpotDef& spot, const std::vector<SpotDef>* others) {
+  if (spot.points.empty() || img.width < 2 || img.height < 2) return {};
   Region region(spot, img.width, img.height);
   region.radius = std::max(region.radius, 1.5f);  // a speck still needs a rim to compare
   const float reach = region.extent() + 8 * region.radius;
   Neighbourhood n = lookAround(img, region, reach);
-  if (n.w < 3 || n.h < 3) return false;
+  if (n.w < 3 || n.h < 3) return {};
 
   const auto mark = [&](const Region& r, float grow) {
     const float d = r.radius + grow;
@@ -647,7 +646,7 @@ bool findHealSource(const Image& img, const SpotDef& spot, double& dx, double& d
   mark(region, 0);
 
   const SourceSearch search(n, region);
-  if (!search.usable()) return false;
+  if (!search.usable()) return {};
   struct Found {
     float cost, overlap;
     int x, y;
@@ -660,7 +659,7 @@ bool findHealSource(const Image& img, const SpotDef& spot, double& dx, double& d
       const float c = search.cost(x, y, overlap);
       if (c < std::numeric_limits<float>::max()) found.push_back({c + (overlap > 0.02f ? 1.f + overlap : 0.f), overlap, x, y});
     }
-  if (found.empty()) return false;
+  if (found.empty()) return {};
   const auto better = [](const Found& a, const Found& b) {
     return a.cost != b.cost ? a.cost < b.cost : (a.y != b.y ? a.y < b.y : a.x < b.x);
   };
@@ -692,33 +691,19 @@ bool findHealSource(const Image& img, const SpotDef& spot, double& dx, double& d
   }
   double ox = best.x * n.cell, oy = best.y * n.cell;
   align(img, region, ox, oy, n.cell);
-  dx = ox / img.width;
-  dy = oy / img.height;
-  return best.overlap <= 0.02f;
+  return {ox / img.width, oy / img.height};
 }
 
 std::vector<SpotDef> resolveSpots(const Image& level, const std::vector<SpotDef>& spots) {
   std::vector<SpotDef> out = spots;
-  for (std::size_t i = 0; i < spots.size(); i++) {
-    if (spots[i].source || spots[i].points.empty()) continue;
-    double dx, dy;
-    findHealSource(level, spots[i], dx, dy, &spots);
-    out[i].source = Point{dx, dy};
-  }
+  for (std::size_t i = 0; i < spots.size(); i++)
+    if (!spots[i].source) out[i].source = findHealSource(level, spots[i], &spots);
   return out;
 }
 
 void applySpots(Image& img, const std::vector<SpotDef>& spots) {
-  for (const SpotDef& s : spots) {
-    if (s.points.empty() || s.radius <= 0) continue;
-    if (s.source) {
-      applySpot(img, s, *s.source);
-      continue;
-    }
-    double dx, dy;
-    findHealSource(img, s, dx, dy, &spots);
-    applySpot(img, s, {dx, dy});
-  }
+  for (const SpotDef& s : spots)
+    if (s.source && !s.points.empty() && s.radius > 0) applySpot(img, s, *s.source);
 }
 
 }  // namespace flux

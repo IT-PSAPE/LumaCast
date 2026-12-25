@@ -3,6 +3,7 @@
 #include <napi.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #ifdef __GLIBC__
 #include <malloc.h>
@@ -26,39 +27,69 @@ namespace {
 struct Bridge {
   std::mutex mutex;
   Napi::ThreadSafeFunction call;
-  bool open = true;
+  std::atomic<bool> open{true};
   int pending = 0;
+  int borrowing = 0;  // calls at work in memory that goes when the environment does
+  std::condition_variable returned;
 };
+Bridge& bridgeOf(Napi::Env env) { return **env.GetInstanceData<std::shared_ptr<Bridge>>(); }
 
 using Answer = std::function<Napi::Value(Napi::Env)>;
 
+// One call on its way. `work` and `answer` may hold references into JavaScript's
+// heap, which only its own thread may drop. So that thread makes and deletes the
+// job, and a worker does no more than borrow it.
+struct Job {
+  std::shared_ptr<Bridge> bridge;
+  Napi::Promise::Deferred deferred;
+  std::function<Answer()> work;
+  bool borrows;
+  Answer answer;
+  std::string error;
+};
+
+void settle(Napi::Env env, Napi::Function, Job* finished) {
+  const std::unique_ptr<Job> job(finished);
+  if (--job->bridge->pending == 0) job->bridge->call.Unref(env);
+  if (!job->answer) return job->deferred.Reject(Napi::Error::New(env, job->error).Value());
+  try {
+    job->deferred.Resolve(job->answer(env));
+  } catch (const Napi::Error& e) {
+    job->deferred.Reject(e.Value());
+  }
+}
+
 // Runs `work` elsewhere; what it returns makes the answer, on the JavaScript thread.
-Napi::Promise promise(Napi::Env env, Priority priority, std::function<Answer()> work) {
+// `borrows`: it reads or writes the memory of a JavaScript array.
+Napi::Promise promise(Napi::Env env, Priority priority, std::function<Answer()> work, bool borrows = false) {
   auto bridge = *env.GetInstanceData<std::shared_ptr<Bridge>>();
-  auto deferred = std::make_shared<Napi::Promise::Deferred>(env);
   if (bridge->pending++ == 0) bridge->call.Ref(env);  // keep the process alive only while there is work
-  schedule(priority, [bridge, deferred, work = std::move(work)] {
-    Answer answer;
-    std::string error;
+  auto* job = new Job{bridge, Napi::Promise::Deferred(env), std::move(work), borrows, {}, {}};
+  const Napi::Promise promised = job->deferred.Promise();
+  schedule(priority, [job] {
+    const auto bridge = job->bridge;  // needed after the job is gone
+    {
+      // A job whose environment has ended is left behind on purpose, here and
+      // below: nobody is left who may delete it.
+      std::lock_guard<std::mutex> lock(bridge->mutex);
+      if (!bridge->open) return;
+      bridge->borrowing += job->borrows;
+    }
     try {
-      answer = work();
+      job->answer = job->work();
     } catch (const std::bad_alloc&) {
-      error = "There is not enough memory for this photo.";
+      job->error = "There is not enough memory for this photo.";
     } catch (const std::exception& e) {
-      error = e.what();
+      job->error = e.what();
     } catch (...) {
-      error = "The photo could not be read.";
+      job->error = "The photo could not be read.";
     }
     std::lock_guard<std::mutex> lock(bridge->mutex);
-    if (!bridge->open) return;
-    bridge->call.NonBlockingCall([bridge, deferred, answer = std::move(answer), error = std::move(error)](Napi::Env env, Napi::Function) {
-      Napi::HandleScope scope(env);
-      if (--bridge->pending == 0) bridge->call.Unref(env);
-      if (error.empty()) deferred->Resolve(answer(env));
-      else deferred->Reject(Napi::Error::New(env, error).Value());
-    });
+    bridge->borrowing -= job->borrows;
+    if (bridge->open) bridge->call.NonBlockingCall(job, settle);  // fails only when that has ended too
+    else bridge->returned.notify_all();
   });
-  return deferred->Promise();
+  return promised;
 }
 
 Priority priorityOf(const Napi::Value& v) {
@@ -172,8 +203,8 @@ Napi::Value OpenPixels(const Napi::CallbackInfo& info) {
   auto held = hold<Napi::Object>(data);
   return promise(info.Env(), priorityOf(info[1]), [source, held, fullWidth, fullHeight]() -> Answer {
     PhotoPtr photo = photoFromPixels(*source, fullWidth, fullHeight);
-    return [photo, held](Napi::Env env) { return wrapPhoto(env, photo); };
-  });
+    return [photo](Napi::Env env) { return wrapPhoto(env, photo); };
+  }, true);
 }
 
 Napi::Value Release(const Napi::CallbackInfo& info) {
@@ -195,7 +226,6 @@ RenderJob readJob(const Napi::Object& recipe, const Napi::Object& o) {
     job.region = CropDef{r.Get("x").ToNumber(), r.Get("y").ToNumber(), r.Get("width").ToNumber(), r.Get("height").ToNumber()};
   }
   job.uncropped = o.Get("uncropped").ToBoolean();
-  job.p3 = o.Get("p3").ToBoolean();
   if (o.Get("channels").IsNumber()) job.channels = o.Get("channels").ToNumber().Int32Value() == 3 ? 3 : 4;
   if (o.Get("maskId").IsString()) job.maskId = o.Get("maskId").As<Napi::String>();
   job.keep = o.Get("keep").ToBoolean();
@@ -210,6 +240,7 @@ Napi::Value Render(const Napi::CallbackInfo& info) {
   const PixelRect want = wantedPart(finishedView(*photo, *job), *job);
   auto pixels = Napi::Uint8Array::New(info.Env(), static_cast<std::size_t>(want.width) * want.height * job->channels);
   std::uint8_t* out = pixels.Data();
+  job->wanted = &bridgeOf(info.Env()).open;
   auto held = hold<Napi::Object>(pixels);
   const bool counts = options.Get("histogram").ToBoolean();
   return promise(info.Env(), priorityOf(info[3]), [photo, job, held, out, want, counts]() -> Answer {
@@ -232,7 +263,7 @@ Napi::Value Render(const Napi::CallbackInfo& info) {
       }
       return o;
     };
-  });
+  }, true);
 }
 
 struct Small {
@@ -339,11 +370,11 @@ Napi::Value AutoLightFor(const Napi::CallbackInfo& info) {
     job.maxEdge = 256;
     const ViewMap view = finishedView(*photo, job);
     const PixelRect all = wantedPart(view, job);
-    const auto prepared = prepare(*photo, job.recipe, spotsKey(job.recipe.spots), view, all);
+    const auto prepared = prepare(*photo, job.recipe, spotsKey(job.recipe), view, all);
     LocalAdjust any;
     any.exposure = 1;
     std::swap(recipe->adjust, any);
-    prepared->need(*photo, *recipe, spotsKey(job.recipe.spots));
+    prepared->need(*photo, *recipe, spotsKey(job.recipe));
     std::swap(recipe->adjust, any);
     const AutoLight found = autoLight(
         all.width, all.height,
@@ -356,7 +387,7 @@ Napi::Value AutoLightFor(const Napi::CallbackInfo& info) {
           a.blacks = light.blacks;
           recipe->vibrance = light.vibrance;
           std::vector<std::uint8_t> rgba(static_cast<std::size_t>(all.width) * all.height * 4);
-          develop(*prepared, photo->look, *recipe, {rgba.data(), 4, false, nullptr});
+          develop(*prepared, photo->look, *recipe, {rgba.data(), 4, nullptr});
           return rgba;
         },
         faces);
@@ -407,9 +438,10 @@ Napi::Value WhiteBalanceFor(const Napi::CallbackInfo& info) {
 
 Napi::Value HealSource(const Napi::CallbackInfo& info) {
   const PhotoPtr photo = photoOf(info[0]);
-  const SpotDef spot = readSpot(info[1].As<Napi::Object>());
-  return promise(info.Env(), priorityOf(info[2]), [photo, spot]() -> Answer {
-    const Point found = photo->healSource(spot);
+  const RecipeDef recipe = readRecipe(info[1].As<Napi::Object>());
+  const SpotDef spot = readSpot(info[2].As<Napi::Object>());
+  return promise(info.Env(), priorityOf(info[3]), [photo, recipe, spot]() -> Answer {
+    const Point found = photo->healSource(recipe, spot);
     return [found](Napi::Env env) {
       auto pair = Napi::Array::New(env, 2);
       pair.Set(0u, found.x);
@@ -446,8 +478,9 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   (*bridge)->call.Unref(env);
   env.SetInstanceData(bridge);
   env.AddCleanupHook([shared = *bridge] {
-    std::lock_guard<std::mutex> lock(shared->mutex);
+    std::unique_lock<std::mutex> lock(shared->mutex);
     shared->open = false;
+    shared->returned.wait(lock, [&] { return shared->borrowing == 0; });
     shared->call.Release();
   });
   const auto add = [&](const char* name, Napi::Value (*fn)(const Napi::CallbackInfo&)) { exports.Set(name, Napi::Function::New(env, fn, name)); };

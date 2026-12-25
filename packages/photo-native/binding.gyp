@@ -124,7 +124,8 @@
       "target_name": "photo_native",
       "dependencies": ["libraw"],
       "include_dirs": ["<!@(node -p \"require('node-addon-api').include\")", "vendor/libraw/libraw", "vendor/facedetection"],
-      "defines": ["NAPI_CPP_EXCEPTIONS", "NAPI_VERSION=8", "LIBRAW_NODLL"],
+      # The last one: an answer that arrives while its thread ends is dropped, not a crash.
+      "defines": ["NAPI_CPP_EXCEPTIONS", "NAPI_VERSION=8", "LIBRAW_NODLL", "NODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS"],
       "win_delay_load_hook": "true",
       "conditions": [
         ["OS=='win'", { "defines": ["NOMINMAX", "_USE_MATH_DEFINES"], "libraries": ["ws2_32.lib"] }],

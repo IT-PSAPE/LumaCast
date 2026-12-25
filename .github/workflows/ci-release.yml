@@ -90,7 +90,7 @@ jobs:
       (inputs.app != 'cast' || needs.native-gpu.result == 'success') &&
       ((github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))) ||
-        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && (inputs.app == 'cast' || inputs.app == 'cloud')))
+        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && contains(fromJSON('["cast","cloud","flux"]'), inputs.app)))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -334,6 +334,10 @@ jobs:
         working-directory: apps/${{ inputs.app }}
         shell: bash
         run: npx electron-builder --publish never ${{ matrix.builder_flag }}
+
+      - name: Render with the packaged photo engine
+        if: inputs.app == 'flux'
+        run: node tool/ci/packaged-photo-engine.mjs apps/flux/dist
 
       - name: Verify macOS updater framework links
         if: matrix.platform == 'macos' && (inputs.app == 'cast' || inputs.app == 'cloud')

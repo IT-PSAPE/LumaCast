@@ -368,6 +368,7 @@ PhotoPtr developOther(Decoder& raw, bool quick) {
   p.user_flip = 0;
   p.highlight = 0;
   const int turn = turnOf(raw.imgdata.sizes.flip);
+  const int times = quick && raw.imgdata.idata.filters ? 2 : 1;  // without a colour pattern LibRaw does not halve
   check(raw.dcraw_process());
   int code = LIBRAW_SUCCESS;
   libraw_processed_image_t* made = raw.dcraw_make_mem_image(&code);
@@ -388,8 +389,8 @@ PhotoPtr developOther(Decoder& raw, bool quick) {
   });
   auto photo = std::make_shared<Photo>();
   photo->raw = true;
-  photo->width = level.width * (quick ? 2 : 1);
-  photo->height = level.height * (quick ? 2 : 1);
+  photo->width = level.width * times;
+  photo->height = level.height * times;
   photo->buildLevels(std::move(level));
   return photo;
 }

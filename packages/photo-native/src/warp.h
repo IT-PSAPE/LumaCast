@@ -16,6 +16,9 @@ class LensMap {
   bool shades() const { return shades_; }
   // `x`, `y` are pixels from the middle of the full-size photo; `channel` 0..2.
   void apply(double& x, double& y, int channel) const;
+  // The same for places given as 0..1 of the photo, in green, and the way back.
+  Point toSensor(const Point& p) const;
+  Point fromSensor(const Point& p) const;
   // How much light to give back at this distance from the middle, squared.
   float gain(double r2) const;
 

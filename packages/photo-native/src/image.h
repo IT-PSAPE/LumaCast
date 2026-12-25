@@ -76,6 +76,17 @@ struct Plane {
 // Rec.2020 luminance.
 inline float luma(float r, float g, float b) { return 0.2627f * r + 0.6780f * g + 0.0593f * b; }
 
+// From 0 to 1 with soft ends.
+template <typename T>
+inline T smooth(T t) {
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return t * t * (3 - 2 * t);
+}
+template <typename T>
+inline T ramp(T from, T to, T x) {
+  return smooth((x - from) / (to - from));
+}
+
 // Runs fn(firstRow, lastRow) over [0, rows) on the engine's threads and waits.
 // Implemented in parallel.cc. Safe to call from any thread; do not nest.
 void parallelRows(int rows, const std::function<void(int, int)>& fn);

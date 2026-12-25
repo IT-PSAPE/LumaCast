@@ -11,11 +11,6 @@ struct Vec {
   float x = 0, y = 0;
 };
 
-inline float smooth(float t) {
-  t = std::clamp(t, 0.f, 1.f);
-  return t * t * (3 - 2 * t);
-}
-
 struct Segment {
   Vec a, d;
   float inv = 0;  // 1 / length^2, or 0 for a dot

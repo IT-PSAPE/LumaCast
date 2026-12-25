@@ -80,7 +80,7 @@ struct GeometryDef {
 enum class DistortionModel { None, Poly3, Poly5, PtLens };
 
 struct LensDef {
-  double cameraCrop = 1, calibrationCrop = 1, aspect = 1.5, focal = 0;
+  double cameraCrop = 1, calibrationCrop = 1, aspect = 1.5;
   DistortionModel distortion = DistortionModel::None;
   std::array<double, 3> distortionTerms{0, 0, 0};
   bool hasTca = false;

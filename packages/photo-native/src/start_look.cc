@@ -262,7 +262,7 @@ StartLook startLook(const Photo& photo, const std::uint8_t* rgb, int width, int 
   for (Cell& c : sceneCells)
     for (double& v : c.v) v /= std::max(1.0, c.weight);
 
-  static const Curve1D encode = Curve1D::make([](double x) { return encodeGamma(x); });
+  static const Curve1D& encode = *new Curve1D(Curve1D::make([](double x) { return encodeGamma(x); }));
   const auto spread = [&](const std::vector<Sample>& samples, const Mat3& matrix) {
     float m[3];
     for (int c = 0; c < 3; c++) m[c] = static_cast<float>(0.2627 * matrix(0, c) + 0.6780 * matrix(1, c) + 0.0593 * matrix(2, c));

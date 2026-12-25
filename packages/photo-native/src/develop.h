@@ -15,7 +15,6 @@ struct HistogramData {
 struct Output {
   std::uint8_t* pixels = nullptr;  // the wanted part, row by row
   int channels = 4;                // 3 or 4
-  bool p3 = false;
   HistogramData* histogram = nullptr;
   bool corners = false;            // the photo may not fill the picture; what it leaves is transparent
 };

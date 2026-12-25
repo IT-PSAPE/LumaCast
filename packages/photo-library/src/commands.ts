@@ -137,9 +137,9 @@ export class Commands {
   private async withHealSources(edits: EditRequest[]): Promise<EditRequest[]> {
     return Promise.all(edits.map(async (edit) => {
       if (!edit.patch.spots?.some((spot) => !spot.source)) return edit;
-      const { path } = this.service.photo(edit.id);
+      const { path, recipe } = this.service.photo(edit.id);
       const spots = await Promise.all(edit.patch.spots.map(async (spot) =>
-        spot.source ? spot : { ...spot, source: await this.engine.healSource(path, spot).then(([x, y]): [number, number] => [x, y], () => null) }));
+        spot.source ? spot : { ...spot, source: await this.engine.healSource(path, { ...recipe, ...edit.patch }, spot).then(([x, y]): [number, number] => [x, y], () => null) }));
       return { ...edit, patch: { ...edit.patch, spots } };
     }));
   }

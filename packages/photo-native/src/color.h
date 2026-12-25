@@ -36,7 +36,7 @@ class ColorStage {
 // strong blues violet.
 class Gamut {
  public:
-  explicit Gamut(bool p3);
+  Gamut();
   // Rec.2020 light in, the output's own primaries out, 0..1.
   void convert(float* r, float* g, float* b, int n) const;
 

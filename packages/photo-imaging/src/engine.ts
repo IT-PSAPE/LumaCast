@@ -1,8 +1,11 @@
 import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { flattenRecipe, isRawFile, type ImageInfo } from "@lumacast/photo-model";
+import { flattenRecipe, isRawFile, outputSize, type ImageInfo } from "@lumacast/photo-model";
 import type * as Native from "@lumacast/photo-native";
 import type { PhotoEngine, RenderPriority, RenderRequest } from "./engine-types.js";
+
+/** The format has no room for larger numbers. */
+const WEBP_EDGE = 16383;
 
 /** The addon and sharp are loaded by the first call, so importing this package stays free of both. */
 async function load() {
@@ -37,7 +40,7 @@ export function createPhotoEngine(): PhotoEngine {
     const edge = request.draft && request.maxEdge && !request.region ? Math.max(700, request.maxEdge * 1.5) : undefined;
     const { maxEdge, region, uncropped, histogram, maskId } = request;
     return store.use(request.path, { priority, edge }, (photo) =>
-      native.render(photo.handle, flattenRecipe(request.recipe), { maxEdge, region, uncropped, histogram, maskId, channels, p3: request.colorSpace === "p3", keep: priority === "interactive" }, priority));
+      native.render(photo.handle, flattenRecipe(request.recipe), { maxEdge, region, uncropped, histogram, maskId, channels, keep: priority === "interactive" }, priority));
   }
 
   /** Runs `work` on a photo read just large enough for what is judged. */
@@ -58,7 +61,10 @@ export function createPhotoEngine(): PhotoEngine {
     async encode(request) {
       const { sharp, store, asTiff, outputProfile, exifForExport } = await parts();
       const quality = request.quality ?? 92;
-      const [picture, profile, info] = await Promise.all([draw(request, 3), outputProfile(request.colorSpace ?? "srgb"), inspect(request.path)]);
+      const info = await inspect(request.path), full = outputSize(info, request.recipe);
+      if (request.format === "webp" && Math.min(Math.max(full.width, full.height), request.maxEdge ?? Infinity) > WEBP_EDGE)
+        throw new Error(`WebP pictures can be ${WEBP_EDGE} pixels wide or high at most. Choose a smaller size or another format.`);
+      const [picture, profile] = await Promise.all([draw(request, 3), outputProfile()]);
       let image = sharp(asTiff(picture.data, picture.width, picture.height, profile), { limitInputPixels: false }).keepIccProfile().withExif(exifForExport(info.metadata ?? {}));
       // Making a picture smaller softens it; at full size it needs less.
       if (request.sharpen) image = image.sharpen(request.maxEdge ? { sigma: 0.6, m1: 0.4, m2: 1.4 } : { sigma: 0.8, m1: 0.3, m2: 0.9 });
@@ -71,9 +77,9 @@ export function createPhotoEngine(): PhotoEngine {
     stats: (path, recipe) => judge(path, "visible", 1280, (native, photo) => native.stats(photo, flattenRecipe(recipe), "visible")),
     autoLight: (path, recipe) => judge(path, "visible", 1280, (native, photo) => native.autoLight(photo, flattenRecipe(recipe), "visible")),
     whiteBalance: (path, recipe, at) => judge(path, "visible", 1280, (native, photo) => native.whiteBalance(photo, flattenRecipe(recipe), at ?? null, "visible")),
-    async healSource(path, spot) {
+    async healSource(path, recipe, spot) {
       const { native, store } = await parts();
-      return store.use(path, { priority: "interactive" }, (photo) => native.healSource(photo.handle, spot, "interactive"));
+      return store.use(path, { priority: "interactive" }, (photo) => native.healSource(photo.handle, flattenRecipe(recipe), spot, "interactive"));
     },
     preload(path) {
       // Nobody waits for this; the photo reports its own trouble when it is opened.

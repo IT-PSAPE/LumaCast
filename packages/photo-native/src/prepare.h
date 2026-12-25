@@ -22,10 +22,11 @@ class Prepared {
   Image light;     // with some margin around the wanted part, for the filters below
   Warp warp;       // its view starts where `light` does
   PixelRect inner;  // the wanted part inside `light`
-  std::shared_ptr<const SceneGuide> guide;  // set when the recipe needs it
 
   Prepared(Image l, Warp w, PixelRect i) : light(std::move(l)), warp(std::move(w)), inner(i) {}
+  // Fetches the scene's maps if the recipe reads them. Before `develop`.
   void need(Photo& photo, const RecipeDef& recipe, const std::string& spotsKey);
+  std::shared_ptr<const SceneGuide> guide() const;  // null until needed
 
   // Maps of the size of `light`, made when a slider first needs them.
   const Plane& base();     // broad brightness of the scene, in stops
@@ -41,7 +42,8 @@ class Prepared {
   void read(const GuidedMap& map, const Plane& over, Plane& out);
   void band(double smaller, double larger, float quiet, Plane& out);
   double scale() const { return 1 / warp.density(); }  // finished pixels for one of the photo's
-  std::mutex mutex_;
+  mutable std::mutex mutex_;  // several renders may share what is prepared
+  std::shared_ptr<const SceneGuide> guide_;
   Plane stops_, root_, base_, local_, haze_, texture_, edges_;
 };
 

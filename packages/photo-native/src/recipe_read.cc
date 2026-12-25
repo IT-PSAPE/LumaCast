@@ -103,7 +103,6 @@ LensDef readLens(const Napi::Object& o) {
   lens.cameraCrop = number(o, "cameraCrop", 1);
   lens.calibrationCrop = number(o, "calibrationCrop", 1);
   lens.aspect = number(o, "aspect", 1.5);
-  lens.focal = number(o, "focal");
   if (const auto d = object(o, "distortion")) {
     const std::string model = text(*d, "model");
     lens.distortion = model == "poly3" ? DistortionModel::Poly3 : model == "poly5" ? DistortionModel::Poly5 : DistortionModel::PtLens;

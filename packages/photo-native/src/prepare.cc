@@ -74,13 +74,13 @@ void Prepared::read(const GuidedMap& map, const Plane& over, Plane& out) {
 
 const Plane& Prepared::base() {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (base_.px.empty()) read(guide->base, stops(), base_);
+  if (base_.px.empty()) read(guide_->base, stops(), base_);
   return base_;
 }
 
 const Plane& Prepared::haze() {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (haze_.px.empty()) read(guide->haze, root(), haze_);
+  if (haze_.px.empty()) read(guide_->haze, root(), haze_);
   return haze_;
 }
 
@@ -88,7 +88,7 @@ const Plane& Prepared::local() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (local_.px.empty()) {
     Plane fine = Plane::unset(light.width, light.height), broad = Plane::unset(light.width, light.height);
-    readMaps(warp, {{&guide->fine.slope, &guide->fine.offset, &stops(), &fine}, {&guide->local.slope, &guide->local.offset, &stops(), &broad}});
+    readMaps(warp, {{&guide_->fine.slope, &guide_->fine.offset, &stops(), &fine}, {&guide_->local.slope, &guide_->local.offset, &stops(), &broad}});
     parallelRows(light.height, [&](int first, int last) {
       for (int y = first; y < last; y++) {
         float* to = fine.row(y);
@@ -139,7 +139,13 @@ const Plane& Prepared::edges() {
   return edges_;
 }
 
+std::shared_ptr<const SceneGuide> Prepared::guide() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return guide_;
+}
+
 std::size_t Prepared::bytes() const {
+  std::lock_guard<std::mutex> lock(mutex_);
   std::size_t floats = light.px.size();
   for (const Plane* p : {&stops_, &root_, &base_, &local_, &haze_, &texture_, &edges_}) floats += p->px.size();
   return floats * sizeof(float);
@@ -154,7 +160,7 @@ std::shared_ptr<Prepared> prepare(Photo& photo, const RecipeDef& recipe, const s
   warp.view.originX = x0;
   warp.view.originY = y0;
   Image light = Image::unset(x1 - x0, y1 - y0);
-  resample(*photo.healed(level, recipe.spots, spotsKey), warp, light);
+  resample(*photo.healed(level, recipe, spotsKey), warp, light);
   cleanUp(light, photo, recipe, 1 / warp.density());
   return std::make_shared<Prepared>(std::move(light), warp, PixelRect{rect.x - x0, rect.y - y0, rect.width, rect.height});
 }
@@ -164,7 +170,7 @@ void Prepared::need(Photo& photo, const RecipeDef& recipe, const std::string& sp
   bool wanted = uses(recipe.adjust);
   for (const MaskDef& m : recipe.masks) wanted = wanted || (m.enabled && uses(m.adjust));
   std::lock_guard<std::mutex> lock(mutex_);
-  if (wanted && !guide) guide = photo.guide(recipe, spotsKey);
+  if (wanted && !guide_) guide_ = photo.guide(recipe, spotsKey);
 }
 
 }  // namespace flux

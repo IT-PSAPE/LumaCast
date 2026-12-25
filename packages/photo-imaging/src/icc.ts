@@ -76,17 +76,12 @@ export function readProfile(icc: Buffer, size: StoredRange): ColorSource | null 
   }
 }
 
-const profiles = new Map<string, Promise<Buffer>>();
-/** The profile an export carries. */
-export function outputProfile(space: "srgb" | "p3"): Promise<Buffer> {
-  let profile = profiles.get(space);
-  if (!profile) {
-    profile = sharp({ create: { width: 1, height: 1, channels: 3, background: "black" } }).withIccProfile(space).png().toBuffer()
-      .then((png) => sharp(png).metadata())
-      .then((meta) => meta.icc!);
-    profiles.set(space, profile);
-  }
-  return profile;
+let profile: Promise<Buffer> | undefined;
+/** The sRGB profile an export carries. */
+export function outputProfile(): Promise<Buffer> {
+  return (profile ??= sharp({ create: { width: 1, height: 1, channels: 3, background: "black" } }).withIccProfile("srgb").png().toBuffer()
+    .then((png) => sharp(png).metadata())
+    .then((meta) => meta.icc!));
 }
 
 /** Finished pixels with their profile as a plain TIFF: the one way to hand sharp both without it converting them. */

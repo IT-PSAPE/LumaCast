@@ -192,7 +192,7 @@ For a manual preparation run, leave publishing unchecked.
 - Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from
   [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
   the media engine and its source and build materials for bundle assembly.
-- Select `cast,cloud` and `cast_resources=package` to check both sets of installers
+- Select `cast,cloud,flux` and `cast_resources=package` to check their installers
   on all three platforms without signing, uploading or publishing them.
 
 For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,

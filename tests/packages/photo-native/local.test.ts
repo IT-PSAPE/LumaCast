@@ -57,7 +57,7 @@ describe("repairs", () => {
 
   it("finds a source clear of the mark, and heals the same at a smaller size", async () => {
     const photo = await draw(600, 400, wall);
-    const [dx, dy] = await native.healSource(photo, spot, "interactive");
+    const [dx, dy] = await native.healSource(photo, recipe({}), spot, "interactive");
     expect(Math.hypot(dx * 600, dy * 400)).toBeGreaterThan(33);
     const small = await native.render(photo, recipe({ spots: [spot] }), { maxEdge: 300 }, "interactive");
     expect(Math.abs(mean(small, 145, 95, 155, 105) - 140)).toBeLessThan(3);
@@ -72,7 +72,7 @@ describe("repairs", () => {
     };
     const mark = { ...spot, points: [[296 / 600, 0.5]] as [number, number][], radius: 26 / 600, feather: 40 };
     const photo = await draw(600, 400, sky(true));
-    const [dx, dy] = await native.healSource(photo, mark, "interactive");
+    const [dx, dy] = await native.healSource(photo, recipe({}), mark, "interactive");
     expect(Math.hypot(dx * 600, dy * 400)).toBeLessThan(150);
     const clean = await native.render(await draw(600, 400, sky(false)), recipe({}), {}, "interactive");
     const after = await native.render(photo, recipe({ spots: [mark] }), {}, "interactive");
@@ -84,6 +84,65 @@ describe("repairs", () => {
     const cloned = { ...spot, mode: "clone" as const, feather: 0, source: [0.25, 0] as [number, number] };
     const after = await native.render(photo, recipe({ spots: [cloned] }), {}, "interactive");
     expect(Math.abs(after.data[(200 * 600 + 300) * 4]! - after.data[(200 * 600 + 450) * 4]!)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("repairs through a lens", () => {
+  // A strong wide-angle calibration, and the slider both ways.
+  const strong = { id: "t", name: "Test lens", source: "Lensfun" as const, revision: "1", cameraCrop: 1, calibrationCrop: 1, aspect: 1.5, focal: 16,
+    distortion: { model: "poly3" as const, terms: [-0.045, 0, 0] as [number, number, number] }, tca: null, vignette: null };
+  const lenses: [string, Partial<Recipe>][] = [
+    ["a strong profile", { lensProfile: strong }], ["the slider up", { lensDistortion: 60 }], ["the slider down", { lensDistortion: -60 }], ["both", { lensProfile: strong, lensDistortion: -30 }],
+  ];
+  const width = 1200, height = 800;
+  // A dark speck and, away from it, a bright one, both far from the middle where a lens bends most.
+  const specks = (x: number, y: number): Color => {
+    if (Math.hypot(x - 1050, y - 660) < 7) return [20, 20, 20];
+    if (Math.hypot(x - 860, y - 690) < 7) return [250, 250, 250];
+    const v = 150 + grain(x, y);
+    return [v, v, v];
+  };
+  const seen = (p: Picture, is: (v: number) => boolean, near = [0, 0, width, height]) => {
+    let count = 0, sx = 0, sy = 0;
+    for (let y = near[1]!; y < near[3]!; y++) for (let x = near[0]!; x < near[2]!; x++) {
+      if (!is(p.data[(y * width + x) * 4 + 1]!)) continue;
+      count++;
+      sx += x + 0.5;
+      sy += y + 0.5;
+    }
+    return { count, x: sx / count, y: sy / count };
+  };
+  const dark = (v: number) => v < 90, bright = (v: number) => v > 215;
+  const spotAt = (x: number, y: number) => ({ id: "s", mode: "heal" as const, points: [[x / width, y / height]] as [number, number][], radius: 12 / width, feather: 20, opacity: 100, source: null });
+
+  it.each(lenses)("repairs a mark where it is seen, with %s", async (_name, lens) => {
+    const photo = await draw(width, height, specks);
+    const before = await native.render(photo, recipe(lens), {}, "interactive"), mark = seen(before, dark), other = seen(before, bright);
+    expect(Math.hypot(mark.x - 1050, mark.y - 660)).toBeGreaterThan(15); // the lens moves it by more than the brush is wide
+    const spot = spotAt(mark.x, mark.y);
+    const healed = await native.render(photo, recipe({ ...lens, spots: [spot] }), {}, "interactive");
+    expect(seen(healed, dark).count).toBe(0);
+    // The same after another lens setting, which asks for other places on the sensor.
+    await native.render(photo, recipe({ spots: [spot] }), {}, "interactive");
+    expect(seen(await native.render(photo, recipe({ ...lens, spots: [spot] }), { maxEdge: width }, "background"), dark).count).toBe(0);
+    // The place the engine suggests is the one it would take by itself.
+    const source = await native.healSource(photo, recipe(lens), spot, "interactive");
+    const same = await native.render(photo, recipe({ ...lens, spots: [{ ...spot, source }] }), {}, "interactive");
+    expect(Buffer.compare(Buffer.from(same.data), Buffer.from(healed.data))).toBe(0);
+    // A clone brings what is seen at its source to where it is wanted, about as large (a strong lens stretches the two places differently).
+    const offset: [number, number] = [(other.x - mark.x) / width, (other.y - mark.y) / height];
+    const cloned = await native.render(photo, recipe({ ...lens, spots: [{ ...spot, mode: "clone", source: offset }] }), {}, "interactive");
+    const copy = seen(cloned, bright, [Math.round(mark.x) - 20, Math.round(mark.y) - 20, Math.round(mark.x) + 20, Math.round(mark.y) + 20]);
+    expect(Math.hypot(copy.x - mark.x, copy.y - mark.y)).toBeLessThan(1);
+    expect(copy.count / other.count).toBeGreaterThan(0.7);
+    expect(copy.count / other.count).toBeLessThan(1.4);
+  });
+
+  it("puts a mask where it was drawn, whatever the lens", async () => {
+    const photo = await draw(width, height, specks);
+    const masks = [{ id: "m", name: "Mask", enabled: true, invert: false, parts: [{ op: "add" as const, on: true, shape: { type: "radial" as const, center: [0.8, 0.8] as [number, number], radiusX: 0.05, radiusY: 0.05, angle: 0, feather: 0 } }], adjustments: neutralMaskAdjustments() }];
+    const [plain, bent] = await Promise.all([{}, { lensProfile: strong, lensDistortion: 60 }].map((lens) => native.render(photo, recipe({ ...lens, masks }), { maskId: "m" }, "interactive")));
+    expect(Buffer.compare(Buffer.from(plain!.data), Buffer.from(bent!.data))).toBe(0);
   });
 });
 

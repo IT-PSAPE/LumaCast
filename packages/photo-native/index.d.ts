@@ -37,7 +37,6 @@ export type RenderOptions = {
   maxEdge?: number;
   region?: { x: number; y: number; width: number; height: number };
   uncropped?: boolean;
-  p3?: boolean;
   channels?: 3 | 4;
   histogram?: boolean;
   maskId?: string;
@@ -58,6 +57,6 @@ export function measure(photo: PhotoHandle, priority: Priority): Promise<Measure
 export function stats(photo: PhotoHandle, recipe: FlatRecipe, priority: Priority): Promise<Stats>;
 export function autoLight(photo: PhotoHandle, recipe: FlatRecipe, priority: Priority): Promise<AutoLight>;
 export function whiteBalance(photo: PhotoHandle, recipe: FlatRecipe, at: readonly [number, number] | null, priority: Priority): Promise<{ temperature: number; tint: number }>;
-export function healSource(photo: PhotoHandle, spot: Spot, priority: Priority): Promise<[number, number]>;
+export function healSource(photo: PhotoHandle, recipe: FlatRecipe, spot: Spot, priority: Priority): Promise<[number, number]>;
 /** Geometry in one step, for the test that compares it with photo-model. */
 export function placeOf(recipe: FlatRecipe, width: number, height: number, x: number, y: number, toImage: boolean): [number, number];

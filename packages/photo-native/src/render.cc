@@ -37,11 +37,20 @@ class PreparedCache {
   std::mutex mutex_;
   std::list<std::pair<std::string, std::shared_ptr<Prepared>>> entries_;
 };
-PreparedCache cache;
+PreparedCache& cache = *new PreparedCache;  // never destroyed: a render may outlive the end of the program
 
 struct Key {
   std::string text;
   void add(double v) { text.append(reinterpret_cast<const char*>(&v), sizeof v); }
+  void addLens(const RecipeDef& r) {
+    add(r.lensDistortion);
+    if (!r.lens) return;
+    const LensDef& l = *r.lens;
+    for (const double n : {l.cameraCrop, l.calibrationCrop, l.aspect, double(int(l.distortion)), double(l.hasTca), double(l.hasVignette)}) add(n);
+    for (const double n : l.distortionTerms) add(n);
+    for (const double n : l.tca) add(n);
+    for (const double n : l.vignette) add(n);
+  }
 };
 
 std::string prepareKey(const Photo& photo, const RecipeDef& r, const std::string& spots, const ViewMap& v, const PixelRect& rect) {
@@ -49,15 +58,9 @@ std::string prepareKey(const Photo& photo, const RecipeDef& r, const std::string
   k.add(static_cast<double>(photo.id));
   const GeometryDef& g = r.geometry;
   for (const double n : {double(g.rotation), double(g.flipX), double(g.flipY), g.straighten, g.perspectiveX, g.perspectiveY, v.crop.x, v.crop.y, v.crop.width, v.crop.height, v.outWidth, v.outHeight,
-                         double(rect.x), double(rect.y), double(rect.width), double(rect.height), r.noiseLuminance, r.noiseColor, r.defringe, r.lensDistortion, r.lensVignette})
+                         double(rect.x), double(rect.y), double(rect.width), double(rect.height), r.noiseLuminance, r.noiseColor, r.defringe, r.lensVignette})
     k.add(n);
-  if (r.lens) {
-    const LensDef& l = *r.lens;
-    for (const double n : {l.cameraCrop, l.calibrationCrop, l.aspect, double(int(l.distortion)), double(l.hasTca), double(l.hasVignette)}) k.add(n);
-    for (const double n : l.distortionTerms) k.add(n);
-    for (const double n : l.tca) k.add(n);
-    for (const double n : l.vignette) k.add(n);
-  }
+  k.addLens(r);
   return k.text + spots;
 }
 
@@ -71,9 +74,11 @@ const MaskDef* findMask(const RecipeDef& r, const std::string& id) {
 
 void forgetPrepared() { cache.clear(); }
 
-std::string spotsKey(const std::vector<SpotDef>& spots) {
+std::string spotsKey(const RecipeDef& recipe) {
+  if (recipe.spots.empty()) return "";
   Key k;
-  for (const SpotDef& s : spots) {
+  k.addLens(recipe);
+  for (const SpotDef& s : recipe.spots) {
     for (const double n : {double(s.clone), s.radius, s.feather, s.opacity, double(s.source.has_value()), s.source ? s.source->x : 0, s.source ? s.source->y : 0, double(s.points.size())}) k.add(n);
     for (const Point& p : s.points) k.add(p.x), k.add(p.y);
   }
@@ -111,14 +116,14 @@ void render(const PhotoPtr& photo, const RenderJob& job, std::uint8_t* out, Hist
   const ViewMap view = finishedView(*photo, job);
   const PixelRect want = wantedPart(view, job);
   const std::size_t stride = static_cast<std::size_t>(want.width) * job.channels;
-  const std::string spots = spotsKey(job.recipe.spots);
+  const std::string spots = spotsKey(job.recipe);
   const std::size_t pixels = static_cast<std::size_t>(want.width) * want.height;
   const bool keep = job.keep && pixels < 9'000'000;
   // Large pictures are made in bands, which keeps an export of any size within
   // a few hundred megabytes. A band equals the same rows of the whole.
   const int band = keep || pixels < 6'000'000 ? want.height : std::max(256, static_cast<int>(6'000'000 / want.width));
   std::shared_ptr<const SceneGuide> guide;  // the same one for every band
-  for (int y = 0; y < want.height; y += band) {
+  for (int y = 0; y < want.height && (!job.wanted || *job.wanted); y += band) {
     const PixelRect rect{want.x, want.y + y, want.width, std::min(band, want.height - y)};
     std::shared_ptr<Prepared> prepared;
     std::string key;
@@ -131,7 +136,7 @@ void render(const PhotoPtr& photo, const RenderJob& job, std::uint8_t* out, Hist
       if (keep) cache.add(key, prepared);
     }
     prepared->need(*photo, job.recipe, spots);
-    guide = prepared->guide;
+    guide = prepared->guide();
     std::uint8_t* to = out + stride * y;
     if (const MaskDef* mask = job.maskId.empty() ? nullptr : findMask(job.recipe, job.maskId)) {
       const Plane strength = maskStrength(*prepared, photo->look, job.recipe, *mask);
@@ -143,7 +148,7 @@ void render(const PhotoPtr& photo, const RenderJob& job, std::uint8_t* out, Hist
         }
       }
     } else {
-      develop(*prepared, photo->look, job.recipe, {to, job.channels, job.p3, histogram, job.uncropped});
+      develop(*prepared, photo->look, job.recipe, {to, job.channels, histogram, job.uncropped});
     }
   }
   if (!keep && !job.recipe.spots.empty()) photo->forgetRepairs();

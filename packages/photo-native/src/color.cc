@@ -16,12 +16,6 @@ Mat3 xyzToLms() {
 constexpr float kLab[9] = {0.2104542553f, 0.7936177850f, -0.0040720468f, 1.9779984951f, -2.4285922050f, 0.4505937099f, 0.0259040371f, 0.7827717662f, -0.8086757660f};
 constexpr float kFromLab[6] = {0.3963377774f, 0.2158037573f, -0.1055613458f, -0.0638541728f, -0.0894841775f, -1.2914855480f};
 
-inline float ramp(float from, float to, float x) {
-  float t = (x - from) / (to - from);
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return t * t * (3 - 2 * t);
-}
-
 // Good to about 0.1 degree.
 inline float fastAngle(float y, float x) {
   const float ax = std::fabs(x), ay = std::fabs(y);
@@ -178,8 +172,8 @@ void ColorStage::apply(float* r, float* g, float* b, int n, const float* extra) 
   }
 }
 
-Gamut::Gamut(bool p3) {
-  const Mat3 own = p3 ? p3ToXyz() : srgbToXyz(), out = inverse(own) * rec2020ToXyz(), lms = xyzToLms() * own, back = inverse(lms);
+Gamut::Gamut() {
+  const Mat3 own = srgbToXyz(), out = inverse(own) * rec2020ToXyz(), lms = xyzToLms() * own, back = inverse(lms);
   for (int i = 0; i < 9; i++) toOutput_[i] = static_cast<float>(out.m[i]), toLms_[i] = static_cast<float>(lms.m[i]), fromLms_[i] = static_cast<float>(back.m[i]);
 }
 

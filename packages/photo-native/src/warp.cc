@@ -64,6 +64,22 @@ void LensMap::apply(double& x, double& y, int channel) const {
   }
 }
 
+Point LensMap::toSensor(const Point& p) const {
+  double x = (p.x - 0.5) * 2 * halfW_, y = (p.y - 0.5) * 2 * halfH_;
+  apply(x, y, 1);
+  return {x / (2 * halfW_) + 0.5, y / (2 * halfH_) + 0.5};
+}
+
+Point LensMap::fromSensor(const Point& p) const {
+  Point found = p;
+  for (int i = 0; i < 60; i++) {
+    const Point there = toSensor(found);
+    found.x += p.x - there.x;
+    found.y += p.y - there.y;
+  }
+  return found;
+}
+
 bool LensMap::fits(double scale) const {
   LensMap probe = *this;
   probe.scale_ = scale;

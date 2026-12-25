@@ -50,9 +50,8 @@ inline Mat3 rgbToXyz(double xr, double yr, double xg, double yg, double xb, doub
 }
 inline Mat3 rec2020ToXyz() { return rgbToXyz(0.708, 0.292, 0.170, 0.797, 0.131, 0.046); }
 inline Mat3 srgbToXyz() { return rgbToXyz(0.640, 0.330, 0.300, 0.600, 0.150, 0.060); }
-inline Mat3 p3ToXyz() { return rgbToXyz(0.680, 0.320, 0.265, 0.690, 0.150, 0.060); }
 
-// The sRGB curve, which Display P3 shares.
+// The sRGB curve.
 inline double encodeGamma(double v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * std::pow(v, 1 / 2.4) - 0.055; }
 inline double decodeGamma(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
 

@@ -56,6 +56,9 @@ inline float shoulder(float x, float white) {
   return x > kKnee ? pressed : x;
 }
 
+// The camera's own curve, light to light.
+double startCurve(const StartLook& look, double x);
+
 // The brightest an ordinary white gets with these settings.
 double whiteAfter(const LocalAdjust& a);
 

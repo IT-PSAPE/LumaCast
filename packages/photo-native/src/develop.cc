@@ -9,12 +9,6 @@
 namespace flux {
 namespace {
 
-inline float ramp(float from, float to, float x) {
-  float t = (x - from) / (to - from);
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return t * t * (3 - 2 * t);
-}
-
 struct Matrix3f {
   float m[9];
   explicit Matrix3f(const Mat3& a) {
@@ -87,12 +81,7 @@ struct Work {
     const bool joined = !shapedByMask && !all.empty();
     if (!look.curve.empty() || shapesCurve(r.adjust) || joined)
       tone = Curve1D::make([&](double x) {
-        if (!look.curve.empty()) {
-          const double at = std::sqrt(x) * static_cast<double>(look.curve.size() - 1);
-          const std::size_t i = std::min(static_cast<std::size_t>(at), look.curve.size() - 2);
-          x = look.curve[i] + (look.curve[i + 1] - look.curve[i]) * (at - static_cast<double>(i));
-        }
-        double y = shapeDisplayed(encodeGamma(x), r.adjust);
+        double y = shapeDisplayed(encodeGamma(startCurve(look, x)), r.adjust);
         if (joined) y = through(all, y);
         return decodeGamma(y);
       });
@@ -331,7 +320,7 @@ struct Maps {
 
 // Displayed brightness before any mask, which is what brightness masks look at.
 Plane displayedLuma(Prepared& p, const StartLook& look, const RecipeDef& recipe) {
-  const Work work(recipe, look, p.guide.get(), false);
+  const Work work(recipe, look, p.guide().get(), false);
   const Maps maps(work, p);
   Plane out = Plane::unset(p.light.width, p.light.height);
   const Curve1D encode = Curve1D::make([](double x) { return encodeGamma(x); });
@@ -359,7 +348,7 @@ Plane maskStrength(Prepared& p, const StartLook& look, const RecipeDef& recipe, 
 }
 
 void develop(Prepared& p, const StartLook& look, const RecipeDef& recipe, const Output& out) {
-  Work work(recipe, look, p.guide.get(), true);
+  Work work(recipe, look, p.guide().get(), true);
   Plane shown;
   for (const MaskDef& m : recipe.masks) {
     if (!m.enabled || !changesAnything(m.adjust)) continue;
@@ -367,8 +356,8 @@ void develop(Prepared& p, const StartLook& look, const RecipeDef& recipe, const 
     work.addMask(m, rasterizeMask(m, p.warp.view, p.light.width, p.light.height, shown), look);
   }
   const Maps maps(work, p);
-  const Gamut gamut(out.p3);
-  static const Curve1D encode = Curve1D::make([](double x) { return encodeGamma(x) * 255 + 0.5; });
+  const Gamut gamut;
+  static const Curve1D& encode = *new Curve1D(Curve1D::make([](double x) { return encodeGamma(x) * 255 + 0.5; }));
   const ViewMap& view = p.warp.view;
   const Finish finish{view.outWidth / 2, view.outHeight / 2, 2 / view.outWidth, 2 / view.outHeight, static_cast<float>(recipe.vignette / 100), static_cast<float>(recipe.grain / 100),
                       2200 / std::max(view.outWidth, view.outHeight)};

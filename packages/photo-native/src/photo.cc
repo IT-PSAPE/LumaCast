@@ -5,6 +5,7 @@
 #include "detail.h"
 #include "guide.h"
 #include "heal.h"
+#include "warp.h"
 
 namespace flux {
 
@@ -80,6 +81,34 @@ Level halve(const Level& from) {
   return to;
 }
 
+LensMap lensOf(const Photo& photo, const RecipeDef& recipe) { return LensMap({static_cast<double>(photo.width), static_cast<double>(photo.height)}, recipe); }
+
+// What a spot's source is measured from.
+Point middleOf(const SpotDef& spot) {
+  Point sum;
+  for (const Point& p : spot.points) sum.x += p.x, sum.y += p.y;
+  return {sum.x / spot.points.size(), sum.y / spot.points.size()};
+}
+
+// Spots are given on the lens-corrected photo and repaired on the sensor image.
+SpotDef onSensor(const LensMap& lens, const SpotDef& spot, double width, double height) {
+  if (!lens.bends() || spot.points.empty()) return spot;
+  SpotDef out = spot;
+  const double across = spot.radius * std::max(width, height) / width, down = spot.radius * std::max(width, height) / height;
+  double stretch = 0;
+  for (std::size_t i = 0; i < spot.points.size(); i++) {
+    const Point& p = spot.points[i];
+    const Point at = out.points[i] = lens.toSensor(p), right = lens.toSensor({p.x + across, p.y}), below = lens.toSensor({p.x, p.y + down});
+    stretch = std::max({stretch, std::hypot((right.x - at.x) * width, (right.y - at.y) * height), std::hypot((below.x - at.x) * width, (below.y - at.y) * height)});
+  }
+  out.radius = stretch / std::max(width, height);
+  if (spot.source) {
+    const Point from = middleOf(spot), a = lens.toSensor(from), b = lens.toSensor({from.x + spot.source->x, from.y + spot.source->y});
+    out.source = Point{b.x - a.x, b.y - a.y};
+  }
+  return out;
+}
+
 }  // namespace
 
 std::uint64_t Photo::nextId() {
@@ -107,30 +136,29 @@ Image Photo::searchLevel() const {
   return levels[pick]->toImage();
 }
 
-Point Photo::healSource(const SpotDef& spot) {
-  Point found;
-  findHealSource(searchLevel(), spot, found.x, found.y);
-  return found;
+Point Photo::healSource(const RecipeDef& recipe, const SpotDef& spot) {
+  const LensMap lens = lensOf(*this, recipe);
+  const Point found = findHealSource(searchLevel(), onSensor(lens, spot, width, height));
+  if (!lens.bends() || spot.points.empty()) return found;
+  const Point from = middleOf(spot), at = lens.toSensor(from), source = lens.fromSensor({at.x + found.x, at.y + found.y});
+  return {source.x - from.x, source.y - from.y};
 }
 
-const std::vector<SpotDef>& Photo::resolved(const std::vector<SpotDef>& spots, const std::string& key) {
-  if (key != healKey_) {
-    bool open = false;
-    for (const SpotDef& s : spots) open = open || !s.source;
-    resolved_ = open ? resolveSpots(searchLevel(), spots) : spots;
-    healed_.assign(levels.size(), nullptr);
-    healKey_ = key;
-  }
-  return resolved_;
-}
-
-LevelPtr Photo::healed(int level, const std::vector<SpotDef>& spots, const std::string& key) {
-  if (spots.empty()) return levels[level];
+LevelPtr Photo::healed(int level, const RecipeDef& recipe, const std::string& spotsKey) {
+  if (recipe.spots.empty()) return levels[level];
   std::lock_guard<std::mutex> lock(mutex_);
-  const auto& ready = resolved(spots, key);
+  if (spotsKey != healKey_) {
+    const LensMap lens = lensOf(*this, recipe);
+    std::vector<SpotDef> spots;
+    bool open = false;
+    for (const SpotDef& s : recipe.spots) spots.push_back(onSensor(lens, s, width, height)), open = open || !s.source;
+    resolved_ = open ? resolveSpots(searchLevel(), spots) : std::move(spots);
+    healed_.assign(levels.size(), nullptr);
+    healKey_ = spotsKey;
+  }
   if (!healed_[level]) {
     Image img = levels[level]->toImage();
-    applySpots(img, ready);
+    applySpots(img, resolved_);
     healed_[level] = std::make_shared<const Level>(Level::fromImage(img));
   }
   return healed_[level];
@@ -152,7 +180,7 @@ std::shared_ptr<const SceneGuide> Photo::guide(const RecipeDef& recipe, const st
   }
   int pick = 0;
   while (pick + 1 < static_cast<int>(levels.size()) && std::max(levels[pick + 1]->width, levels[pick + 1]->height) >= kGuideEdge) pick++;
-  auto made = std::make_shared<const SceneGuide>(makeGuide(*this, *healed(pick, recipe.spots, spotsKey), recipe));
+  auto made = std::make_shared<const SceneGuide>(makeGuide(*this, *healed(pick, recipe, spotsKey), recipe));
   std::lock_guard<std::mutex> lock(mutex_);
   guideKey_ = key;
   guide_ = made;

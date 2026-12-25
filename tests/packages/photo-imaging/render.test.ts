@@ -16,12 +16,29 @@ const decode = async (bytes: Uint8Array): Promise<Pixels> => {
   const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   return { width: info.width, height: info.height, data };
 };
+const lensProfile: NonNullable<Recipe["lensProfile"]> = {
+  id: "test", name: "Test lens", source: "Lensfun", revision: "1", cameraCrop: 1, calibrationCrop: 1, aspect: 1.5, focal: 24,
+  distortion: { model: "ptlens", terms: [0.02, -0.06, 0.09] }, tca: { model: "poly3", terms: [0, 0, 1.0004, 0, 0, 0.9997] }, vignette: [-0.4, 0.1, -0.05],
+};
 /** An edit that uses every stage. */
 const busy = recipe({
-  exposure: 0.4, contrast: 20, highlights: -40, shadows: 35, temperature: 15, vibrance: 25, clarity: 30, dehaze: 15, texture: 20, vignette: -30,
-  noiseLuminance: 20, straighten: 4, perspectiveY: 15, lensDistortion: 10,
-  masks: [{ id: "m", name: "Left", enabled: true, invert: false, parts: [{ op: "add", on: true, shape: { type: "radial", center: [0.3, 0.5], radiusX: 0.2, radiusY: 0.2, angle: 0, feather: 60 } }], adjustments: { ...neutralMaskAdjustments(), exposure: 0.8 } }],
+  exposure: 0.4, contrast: 20, highlights: -40, shadows: 35, whites: 10, blacks: -10, temperature: 15, tint: 5, vibrance: 25, saturation: 10, clarity: 30, dehaze: 15, texture: 20,
+  sharpening: 40, vignette: -30, grain: 25, noiseLuminance: 20, noiseColor: 30, defringe: 40, straighten: 4, perspectiveX: 8, perspectiveY: 15,
+  lensProfile, lensDistortion: 10, lensVignette: 15,
+  curves: { rgb: [[0, 0.02], [0.5, 0.55], [1, 1]], red: null, green: null, blue: [[0, 0], [0.5, 0.48], [1, 1]] },
+  spots: [{ id: "s", mode: "heal", points: [[0.4, 0.6], [0.45, 0.62]], radius: 0.02, feather: 40, opacity: 100, source: null }],
+  masks: [{
+    id: "m", name: "Left", enabled: true, invert: false,
+    parts: [
+      { op: "add", on: true, shape: { type: "radial", center: [0.3, 0.5], radiusX: 0.2, radiusY: 0.2, angle: 0, feather: 60 } },
+      { op: "add", on: true, shape: { type: "luminance", min: 0.6, max: 0.9, feather: 30 } },
+    ],
+    adjustments: { ...neutralMaskAdjustments(), exposure: 0.8, clarity: 20, sharpening: 20 },
+  }],
 });
+
+/** Its mask without the part that follows brightness. */
+const roundMask = busy.masks.map((mask) => ({ ...mask, parts: mask.parts.slice(0, 1) }));
 
 it("leaves a photo without edits as it was, every time", async () => {
   const first = await render();
@@ -46,11 +63,23 @@ it("shows the full export when looking closely, and nearly the same when small",
   const crop = await sharp(full.data, { raw: { width: full.width, height: full.height, channels: 3 } }).extract(at).raw().toBuffer();
   expect(difference(part, { width: part.width, height: part.height, data: crop }).largest).toBe(0);
 
-  const small = await engine.render({ path: file, recipe: { ...busy, texture: 0, noiseLuminance: 0 }, maxEdge: 300 });
-  const whole = await engine.render({ path: file, recipe: { ...busy, texture: 0, noiseLuminance: 0 } });
+  // Without what works on single pixels, which a small picture does not have.
+  const smooth = { ...busy, masks: roundMask, texture: 0, sharpening: 0, grain: 0, noiseLuminance: 0, noiseColor: 0, defringe: 0 };
+  const small = await engine.render({ path: file, recipe: smooth, maxEdge: 300 });
+  const whole = await engine.render({ path: file, recipe: smooth });
   const shrunk = await sharp(whole.data, { raw: { width: whole.width, height: whole.height, channels: 4 } }).removeAlpha().resize(small.width, small.height).raw().toBuffer();
-  expect(difference(small, { width: small.width, height: small.height, data: shrunk }).mean).toBeLessThan(2.5);
+  expect(difference(small, { width: small.width, height: small.height, data: shrunk }).mean).toBeLessThan(3);
 });
+
+it("exports a large photo, made in bands, as if it were made in one piece", async () => {
+  const large = scene(3000, 2100), path = inFolder("large.png");
+  await sharp(large.data, { raw: { width: large.width, height: large.height, channels: 3 } }).png({ compressionLevel: 1 }).toFile(path);
+  const request = { path, recipe: { ...busy, crop: { x: 0, y: 0, width: 1, height: 1 } } };
+  const piece = await engine.render({ ...request, priority: "interactive" }); // what is kept for the screen has no bands
+  const bands = await engine.render({ ...request, priority: "background" });
+  expect(bands).toMatchObject({ width: 3000, height: 2100 });
+  expect(difference(piece, bands).largest).toBe(0);
+}, 30_000);
 
 it("crops, turns and leaves the corners of the whole frame clear", async () => {
   expect(await render({ crop: { x: 0.25, y: 0, width: 0.5, height: 1 } })).toMatchObject({ width: 450, height: 600 });
@@ -93,7 +122,7 @@ it("counts the finished picture and shows a mask", async () => {
   expect(histogram!.luminance).toHaveLength(256);
   expect(histogram!.red.reduce((a, b) => a + b)).toBe(300 * 200);
   expect(histogram!.luminance.slice(240).reduce((a, b) => a + b)).toBeGreaterThan(20_000);
-  const mask = await engine.render({ path: file, recipe: { ...busy, straighten: 0, perspectiveY: 0 }, maskId: "m", maxEdge: 300 });
+  const mask = await engine.render({ path: file, recipe: { ...busy, masks: roundMask, straighten: 0, perspectiveX: 0, perspectiveY: 0 }, maskId: "m", maxEdge: 300 });
   expect(mean(mask, 0.28, 0.48, 0.32, 0.52)[0]).toBeGreaterThan(240);
   expect(mean(mask, 0.8, 0, 1, 1)[0]).toBe(0);
 });

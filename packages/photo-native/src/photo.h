@@ -64,9 +64,9 @@ class Photo {
   std::size_t bytes() const;
   double scaleOf(int level) const { return static_cast<double>(levels[level]->width) / width; }
 
-  // The level with its blemishes repaired. The last set of repairs is kept until `forgetRepairs`.
-  LevelPtr healed(int level, const std::vector<SpotDef>& spots, const std::string& key);
-  Point healSource(const SpotDef& spot);
+  // The level with the recipe's blemishes repaired. The last set of repairs is kept until `forgetRepairs`.
+  LevelPtr healed(int level, const RecipeDef& recipe, const std::string& spotsKey);
+  Point healSource(const RecipeDef& recipe, const SpotDef& spot);
   // Kept only as long as someone uses it: it is large, and most photos in a folder need none.
   std::shared_ptr<const SceneGuide> guide(const RecipeDef& recipe, const std::string& spotsKey);
   void forgetRepairs();
@@ -74,7 +74,6 @@ class Photo {
  private:
   static std::uint64_t nextId();
   Image searchLevel() const;  // where replacements for blemishes are looked for, at every render size
-  const std::vector<SpotDef>& resolved(const std::vector<SpotDef>& spots, const std::string& key);
   std::mutex mutex_;
   std::string healKey_;
   std::vector<SpotDef> resolved_;
