@@ -43,6 +43,8 @@ publish:
   updaterCacheDirName: lumaflux-updater
 
 electronUpdaterCompatibility: ">=2.16"
+# Keeps the framework links in the macOS ZIP, which LumaCloud installs from.
+artifactBuildStarted: "@lumacast/flux/script/archive-mac.mjs"
 
 # electron-builder compiles @lumacast/photo-native for the packaged platform, so
 # only the finished addon, its loader and the licences of what is in it ship.

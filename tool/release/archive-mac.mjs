@@ -12,7 +12,7 @@ const run = promisify(execFile);
  */
 export default async function archiveMac({ targetPresentableName, file, arch }) {
   if (targetPresentableName !== 'macOS zip') return;
-  const product = /^(LumaCast|LumaCloud)-/.exec(path.basename(file))?.[1];
+  const product = /^(LumaCast|LumaCloud|Lumaflux)-/.exec(path.basename(file))?.[1];
   const directory = { 1: 'mac', 3: 'mac-arm64', 4: 'mac-universal' }[arch];
   if (!product || !directory) throw new Error('Unknown macOS ZIP target: ' + path.basename(file));
   const bundle = path.join(path.dirname(file), directory, product + '.app');
