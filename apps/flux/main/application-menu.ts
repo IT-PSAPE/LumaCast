@@ -20,7 +20,7 @@ export function buildApplicationMenuTemplate({ platform, isPackaged, emit }: App
   // something else. The menu only shows them.
   const shown = (label: string, command: AppCommand, accelerator: string): Item => ({ ...item(label, command, accelerator), registerAccelerator: false });
   const about: Item = { label: `About ${APP_IDENTITY.name}`, click: () => app.showAboutPanel() };
-  const assistant = item('Assistant…', 'assistant'), settings = item('Settings…', 'settings', 'CmdOrCtrl+,');
+  const assistant = item('Assistant', 'assistant', 'CmdOrCtrl+J'), settings = item('Settings…', 'settings', 'CmdOrCtrl+,');
 
   return [
     ...(mac

@@ -382,10 +382,6 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     await inTurn(() => api.command('start_auto', { ids: [...ids], settings, redo }).then(refresh)).catch(fail('Auto could not start'));
   }
   const saveAuto = (id: string, auto: AutoSettings) => void api.command('set_shoot_auto', { id, auto }).then(refresh).catch(fail('Could not save'));
-  function saveNotes(id: string, notes: string) {
-    const shoot = get().shoots.find((one) => one.id === id);
-    if (shoot) saveAuto(id, { ...shoot.auto, notes });
-  }
   const cancelAuto = () => void api.command('cancel_auto').then(refresh).catch(fail('Could not stop Auto'));
   async function exportPhotos(options: Omit<ExportOptions, 'ids'>, ids: readonly string[]) {
     await inTurn(() => api.command('export_photos', { ...options, ids: [...ids] }).then(refresh));
@@ -430,6 +426,6 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     start, refresh, select, go, open, showEdit, showLibrary, draft, cancelDraft, edit, holdKey, removePart, mark, copy, paste, reset, travel,
     autoLight, autoBalance, pickBalance, autoStraighten, framePeople, setShape, turn, mirror,
     importPaths, chooseImport, cancelImport, openShoot, renameShoot, removeShoot, remove, restore,
-    runAuto, saveAuto, saveNotes, cancelAuto, exportPhotos, cancelExport, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
+    runAuto, saveAuto, cancelAuto, exportPhotos, cancelExport, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
   };
 }

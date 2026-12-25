@@ -1,5 +1,6 @@
 import { Toaster, useToast } from '@lumacast/ui';
 import { useEffect, useMemo, useState } from 'react';
+import { AssistantChat, AssistantProvider, useAssistant } from './assistant';
 import { Dialogs } from './dialogs/Dialogs';
 import { Edit } from './shell/Edit';
 import { Library } from './shell/Library';
@@ -21,18 +22,20 @@ export function App() {
     notify: ({ title, description, tone, action }) => { toast({ title, description, tone, action, duration: action ? 10_000 : 6_000 }); },
   }), [store, toast]);
   useEffect(() => session.start(), [session]);
-  return <StoreContext.Provider value={store}><SessionContext.Provider value={session}><Window /></SessionContext.Provider></StoreContext.Provider>;
+  return <StoreContext.Provider value={store}><SessionContext.Provider value={session}><AssistantProvider><Window /></AssistantProvider></SessionContext.Provider></StoreContext.Provider>;
 }
 
 function Window() {
   useCommands();
+  const chatOpen = useAssistant().state.open;
   const view = useFlux((state) => state.view), empty = useFlux(({ ready, shoots, importing }) => ready && !shoots.length && !importing);
   return <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-primary text-primary">
     <TitleBar />
     {empty ? <EmptyScreen /> : view === 'edit' ? <Edit /> : <Library />}
     <StatusBar />
     <Dialogs />
-    <Toaster position="bottom-right" className="bottom-10" />
+    <AssistantChat />
+    <Toaster position="bottom-right" className={chatOpen ? 'right-[calc(var(--spacing-width-lg)+var(--spacing)*6)] bottom-10' : 'bottom-10'} />
     <DropOverlay />
   </div>;
 }

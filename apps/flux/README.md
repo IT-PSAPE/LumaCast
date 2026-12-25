@@ -21,7 +21,7 @@ when it is missing or out of date.
 
 | Process | What it does |
 | --- | --- |
-| main (`main/`) | the library (`@lumacast/photo-library`), thumbnails, menu, assistant endpoint |
+| main (`main/`) | the library (`@lumacast/photo-library`), thumbnails, menu, assistant |
 | engine (`main/engine/host.ts`) | reads and renders photos (`@lumacast/photo-imaging`) |
 | window (`renderer/`) | everything on screen, through `shared/desktop-api.ts` |
 
@@ -43,11 +43,22 @@ copy of the old files stays in `catalog.json.before-upgrade/`.
 
 ## Assistant
 
-**Assistant** in the menu turns on a local MCP endpoint. It listens on
-`127.0.0.1`, requires a token that changes with every launch, and imports from
-and exports to the chosen folders only. The client configuration shown there
-runs `mcp/stdio.mjs` with Node.js. Turning it off closes the endpoint and
-deletes the connection file.
+Open the assistant from the button at the right of the status bar, or with
+Mod+J. Set it up in **Settings > Assistant**. It is the assistant of LumaCast,
+from `packages/agent-*`; `main/assistant` and `renderer/assistant` add what is
+LumaFlux's own.
 
-The tools are in `main/mcp/tools.ts`. What an assistant is told about editing is
+The chat and other apps use the same tools, in `main/mcp/tools.ts`. Looking and
+editing are allowed, and every edit is an ordinary undo step. Import and export
+ask first, and use the chosen folders only. An outside app that can't show the
+question is told what to allow in Settings.
+
+Other apps on this computer connect over MCP once that is turned on. The
+endpoint listens on `127.0.0.1` and requires a token that changes with every
+launch. The configuration shown in Settings runs `mcp/stdio.mjs` with Node.js.
+Turning it off closes the endpoint to other apps and deletes the connection
+file.
+
+Photos can be attached to a message, and a model that can't take pictures says
+so. What an assistant is told about editing is
 [one text](skills/professional-photo-editing/SKILL.md), also usable as a skill.

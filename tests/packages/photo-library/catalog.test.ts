@@ -153,12 +153,24 @@ it("brings back an empty shoot with its name and Auto settings", async () => {
   const library = await event(1);
   const { id, auto } = library.state.shoots[0]!;
   await library.run("rename_shoot", { id, name: "Gala" });
-  await library.run("set_shoot_auto", { id, auto: { ...auto, notes: "faces first" } });
+  await library.run("set_shoot_auto", { id, auto: { ...auto, crop: true } });
   await library.run("remove_photos_from_library", { ids: [library.named("1.jpg").id] });
   await library.run("remove_shoot", { id });
   expect(library.state.shoots).toEqual([]);
   expect((await library.run("undo"))?.label).toBe("Remove Gala");
-  expect(library.state).toMatchObject({ photos: [], shoots: [{ id, name: "Gala", auto: { notes: "faces first" } }] });
+  expect(library.state).toMatchObject({ photos: [], shoots: [{ id, name: "Gala", auto: { crop: true } }] });
+});
+
+it("opens a catalog whose shoots still carry notes for an assistant", async () => {
+  const library = await event(1);
+  await library.commands.close();
+  const saved = JSON.parse(await readFile(library.file("catalog.json"), "utf8"));
+  Object.assign(saved.shoots[0].auto, { notes: "faces first", crop: true });
+  await writeFile(library.file("catalog.json"), JSON.stringify(saved));
+  await library.start();
+  expect(library.state.photos).toHaveLength(1);
+  expect(library.state.shoots[0]!.auto).toMatchObject({ crop: true });
+  expect(library.state.shoots[0]!.auto).not.toHaveProperty("notes");
 });
 
 it("never loses the catalog over a number that can be found again", async () => {

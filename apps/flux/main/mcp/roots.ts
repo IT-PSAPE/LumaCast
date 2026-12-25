@@ -11,5 +11,5 @@ export async function assertAllowed(file: string, roots: readonly string[]): Pro
     const inside = path.relative(open, canonical);
     if (inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside)) return canonical;
   }
-  throw new Error('PATH_DENIED: This folder is not open to assistants. The person can add it in LumaFlux under Assistant.');
+  throw new Error('PATH_DENIED: This folder is not open to assistants. The person can add it in LumaFlux under Settings › Assistant › Folders.');
 }

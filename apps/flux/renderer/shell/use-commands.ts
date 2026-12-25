@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { AppCommand } from '../../shared/app-command';
+import { useAssistant } from '../assistant';
 import { commandFor, keepsKey, letGo } from '../shortcuts';
 import { useSession } from '../state/context';
 import type { Session } from '../state/session';
@@ -44,34 +45,28 @@ function run(command: AppCommand, store: Store, session: Session, extend = false
     'toggle-shoots': () => session.setPrefs({ shoots: !prefs.shoots }),
     'toggle-photos': () => session.setPrefs({ photos: !prefs.photos }),
     'toggle-inspector': () => session.setPrefs({ inspector: !prefs.inspector }),
-    assistant: () => store.set({ dialog: 'assistant' }),
     settings: () => session.openSettings(),
   };
   actions[command]?.();
 }
 
 export function useCommands(): void {
-  const store = useStore(), session = useSession();
+  const store = useStore(), session = useSession(), { toggle } = useAssistant().actions;
   useEffect(() => window.lumaflux.onMenuCommand((command) => {
     // On macOS these keys reach the menu first, also while typing. There they are about the text.
     const text = TEXT[command];
     if (text && document.activeElement?.matches('input:not([type=range], [type=checkbox]), textarea, [contenteditable=true]')) document.execCommand(text);
+    else if (command === 'assistant') toggle();
     else run(command, store, session);
-  }), [store, session]);
+  }), [store, session, toggle]);
   useEffect(() => {
     function down(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || keepsKey(event.target, event.key)) return;
-      const { view, tool, mask, spot, brush, selected, active, grid, picking } = store.get();
+      const { view, tool, mask, spot, brush } = store.get();
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
       if (event.key === '\\' && plain) { event.preventDefault(); store.set({ compare: true }); return; }
-      if (event.key === 'Escape') {
-        if (picking) store.set({ picking: false });
-        else if (mask || spot) store.set({ mask: null, spot: null });
-        else if (tool !== 'adjust') session.setTool('adjust');
-        else if (selected.length > 1 && active) store.set({ selected: [active] });
-        else if (view === 'library' && !grid) store.set({ grid: true });
-        return;
-      }
+      // One press closes one thing. The chat, if it is open, waits for the next.
+      if (event.key === 'Escape') { if (stepBack()) event.preventDefault(); return; }
       if (event.key === 'Enter' && plain) {
         // A control has its own Enter. Choosing a shape is not the end of cropping, so there Enter is.
         if (event.target instanceof HTMLElement && event.target.closest('button:not([data-photo]), a, [role=button]') && !(tool === 'crop' && event.target.closest('[data-enter-is-done]'))) return;
@@ -95,6 +90,17 @@ export function useCommands(): void {
       if (command === 'remove' && (mask || spot)) { removeOpen(); return; }
       if (event.repeat && !['next', 'previous', 'undo', 'redo'].includes(command)) return;
       run(command, store, session, event.shiftKey);
+    }
+    /** Closes the innermost thing that is open, if there is one. */
+    function stepBack(): boolean {
+      const { view, tool, mask, spot, selected, active, grid, picking } = store.get();
+      if (picking) store.set({ picking: false });
+      else if (mask || spot) store.set({ mask: null, spot: null });
+      else if (tool !== 'adjust') session.setTool('adjust');
+      else if (selected.length > 1 && active) store.set({ selected: [active] });
+      else if (view === 'library' && !grid) store.set({ grid: true });
+      else return false;
+      return true;
     }
     function removeOpen() {
       const { mask, spot, active } = store.get();

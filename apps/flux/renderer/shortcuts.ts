@@ -33,7 +33,8 @@ const OWN_ARROWS = 'input[type=range], [role=slider], [role=tab], [role=radio], 
 export function keepsKey(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest(TYPING)) return true;
-  if (document.querySelector('[role=dialog], [role=alertdialog], [role=menu]')) return true;
+  // The chat stays open next to the photos: only inside it the keys are its own.
+  if (target.closest('[data-agent-chat]') || document.querySelector('[role=dialog]:not([data-agent-chat]), [role=alertdialog], [role=menu]')) return true;
   // Right after a click on a shoot, Delete does not mean the photo that opened.
   if ((key === 'Delete' || key === 'Backspace') && target.closest('[data-shoot]')) return true;
   return /^(Arrow|Delete|Backspace|Home|End)/.test(key) && target.closest(OWN_ARROWS) !== null;

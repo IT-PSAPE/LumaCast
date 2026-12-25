@@ -15,10 +15,7 @@ export const cropShapes = [
 export type CropShape = (typeof cropShapes)[number][0];
 export const cropShapeSchema = z.enum(cropShapes.map(([id]) => id) as [CropShape, ...CropShape[]]);
 
-/**
- * What Auto does to a shoot, kept with the shoot. An assistant working on the
- * shoot reads the same settings, and `notes` for what no switch can say.
- */
+/** What Auto does to a shoot, kept with the shoot. An assistant working on the shoot reads the same settings. */
 export const autoSettingsSchema = z
   .object({
     /** Mark sharp, well-lit photos as picks, one of each near-identical set, and blurred or badly exposed ones as rejects. The rest of a set stays unflagged: which of several good frames is best is for a person or an assistant to say. */
@@ -28,7 +25,6 @@ export const autoSettingsSchema = z
     crop: z.boolean().default(false),
     cropShape: cropShapeSchema.default("original"),
     look: z.object({ id: z.string(), amount: z.number().min(0).max(100) }).strict().nullable().default(null),
-    notes: z.string().max(4000).default(""),
   })
   .strict();
 export type AutoSettings = z.infer<typeof autoSettingsSchema>;

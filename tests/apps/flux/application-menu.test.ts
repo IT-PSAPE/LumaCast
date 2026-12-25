@@ -13,7 +13,8 @@ it('opens the application menu only at valid points and only for its own window'
   const contents = { mainFrame } as unknown as WebContents;
   const showApplicationMenu = vi.fn(async () => {});
   registerFluxIpc({
-    ipc: { handle: (channel: string, listener: Listener) => { listeners.set(channel, listener); }, removeHandler: () => {} },
+    ipc: { handle: (channel: string, listener: Listener) => { listeners.set(channel, listener); }, removeHandler: () => {}, on: () => {} },
+    assistant: { handlers: {} },
     getContents: () => contents,
     isTrustedUrl: () => true,
     showApplicationMenu,

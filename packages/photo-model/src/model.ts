@@ -131,13 +131,6 @@ export type RemovedBatch = {
   /** Names of the first few photos, for display. */
   names: string[];
 };
-export type AgentSettings = {
-  enabled: boolean;
-  roots: string[];
-  endpoint?: string;
-  configPath: string;
-  clientConfig: string;
-};
 
 /** The recipe a photo came with, and goes back to on Reset. The lens was found at import, so it stays. */
 export const asArrived = (photo: Pick<Photo, "path" | "recipe">): Recipe => ({ ...startingRecipe(isRawFile(photo.path)), lensProfile: photo.recipe.lensProfile });

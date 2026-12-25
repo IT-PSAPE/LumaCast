@@ -1,14 +1,20 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { z } from 'zod';
-import type { AgentSettings } from '@lumacast/photo-model';
+import type { AgentHandlers } from '@lumacast/agent-host';
+import { AGENT_CHANNELS, type AgentApi } from '@lumacast/agent-model';
 import type { Commands } from '@lumacast/photo-library';
-import { IPC_CHANNELS } from './ipc-channels';
+import type { Assistant } from './assistant';
+import { ASSISTANT_CHANNELS, IPC_CHANNELS } from './ipc-channels';
 
+const answerSchema = z.enum(['allow-once', 'always-allow', 'deny']);
+const onScreenSchema = z.object({ view: z.enum(['library', 'edit']), shoot: z.string().nullable(), photo: z.string().nullable(), selected: z.array(z.string()).max(100_000) });
 const menuCoordinateSchema = z.number().finite().min(0).max(100_000);
 
 export interface IpcRegistry {
   handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void;
   removeHandler(channel: string): void;
+  on(channel: string, listener: (event: IpcMainEvent, ...args: unknown[]) => void): void;
+  removeAllListeners(channel: string): void;
 }
 
 export interface FluxIpcDeps {
@@ -22,10 +28,7 @@ export interface FluxIpcDeps {
     chooseDirectory(): Promise<string | null>;
   };
   revealExport(jobId: string): void;
-  agent: {
-    state(): AgentSettings;
-    update(enabled: boolean, roots: string[]): Promise<AgentSettings>;
-  };
+  assistant: Pick<Assistant, 'handlers' | 'answer' | 'setOnScreen' | 'dropped'>;
   /** Pops up the application menu at a point given in CSS pixels. */
   showApplicationMenu(x: number, y: number): Promise<void>;
   /** The restored-from-backup notice, once, or null. */
@@ -38,7 +41,7 @@ export interface FluxIpcDeps {
  * frame, or a navigated-away page cannot invoke them.
  */
 export function isTrustedInvocation(
-  event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>,
+  event: Pick<IpcMainInvokeEvent | IpcMainEvent, 'sender' | 'senderFrame'>,
   contents: WebContents | null,
   isTrustedUrl: (url: string) => boolean,
 ): boolean {
@@ -52,18 +55,24 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
     [IPC_CHANNELS.chooseImport]: (folder = false) => deps.dialogs.chooseImport(z.boolean().parse(folder)),
     [IPC_CHANNELS.chooseDirectory]: () => deps.dialogs.chooseDirectory(),
     [IPC_CHANNELS.revealExport]: (jobId) => deps.revealExport(z.string().parse(jobId)),
-    [IPC_CHANNELS.agentSettings]: () => deps.agent.state(),
-    [IPC_CHANNELS.updateAgentSettings]: (enabled, roots) =>
-      deps.agent.update(z.boolean().parse(enabled), z.array(z.string()).max(50).parse(roots)),
+    [ASSISTANT_CHANNELS.answer]: (requestId, answer) => deps.assistant.answer(z.string().parse(requestId), answerSchema.parse(answer)),
+    [ASSISTANT_CHANNELS.onScreen]: (onScreen) => deps.assistant.setOnScreen(onScreenSchema.parse(onScreen)),
     [IPC_CHANNELS.recoveryNotice]: () => deps.takeRecoveryNotice(),
     [IPC_CHANNELS.showApplicationMenu]: (x, y) => deps.showApplicationMenu(menuCoordinateSchema.parse(x), menuCoordinateSchema.parse(y)),
   };
-  for (const [channel, run] of Object.entries(handlers))
+  const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => isTrustedInvocation(event, deps.getContents(), deps.isTrustedUrl);
+  const handle = (channel: string, run: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) =>
     deps.ipc.handle(channel, async (event, ...args) => {
-      if (!isTrustedInvocation(event, deps.getContents(), deps.isTrustedUrl)) throw new Error('Invalid IPC sender');
-      return run(...args);
+      if (!trusted(event)) throw new Error('Invalid IPC sender');
+      return run(event, ...args);
     });
+  for (const [channel, run] of Object.entries(handlers)) handle(channel, (_event, ...args) => run(...args));
+  // The chat's own calls check their arguments themselves.
+  for (const [method, run] of Object.entries(deps.assistant.handlers) as [keyof AgentApi, AgentHandlers[keyof AgentApi]][])
+    handle(AGENT_CHANNELS[method], run as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown);
+  deps.ipc.on(ASSISTANT_CHANNELS.dropped, (event, path) => { if (trusted(event) && typeof path === 'string') deps.assistant.dropped(path); });
   return () => {
-    for (const channel of Object.keys(handlers)) deps.ipc.removeHandler(channel);
+    for (const channel of [...Object.keys(handlers), ...Object.values(AGENT_CHANNELS)]) deps.ipc.removeHandler(channel);
+    deps.ipc.removeAllListeners(ASSISTANT_CHANNELS.dropped);
   };
 }

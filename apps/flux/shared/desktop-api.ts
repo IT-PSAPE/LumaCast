@@ -1,5 +1,6 @@
-import type { AgentSettings, Histogram, Recipe } from '@lumacast/photo-model';
+import type { Histogram, Recipe } from '@lumacast/photo-model';
 import type { AppCommand } from './app-command';
+import type { AssistantBridge } from './assistant-bridge';
 import type { PhotoCommand } from './photo-command';
 
 /** A picture for the screen. The photo is named by id; the window never handles a path. */
@@ -42,8 +43,7 @@ export interface DesktopAPI {
   onChange: (callback: () => void) => () => void;
   onMenuCommand: (callback: (command: AppCommand) => void) => () => void;
   showApplicationMenu: (x: number, y: number) => Promise<void>;
-  settings: () => Promise<AgentSettings>;
-  updateSettings: (enabled: boolean, roots: string[]) => Promise<AgentSettings>;
+  assistant: AssistantBridge;
   /** What happened to a damaged catalog at launch; answered once. */
   takeRecoveryNotice: () => Promise<{ damagedPath: string } | null>;
 }

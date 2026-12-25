@@ -1,12 +1,12 @@
-import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, nativeImage, protocol, session, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, nativeImage, protocol, safeStorage, session, shell, utilityProcess } from 'electron';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { imageExtensions, isRawFile } from '@lumacast/photo-model';
 import { Commands } from '@lumacast/photo-library';
 import { isTrustedRendererUrl, popupApplicationMenu, resolveDevServerOrigin } from '@lumacast/desktop';
-import { AgentSettingsController } from './agent-settings';
 import { APP_IDENTITY } from './app-identity';
+import { createAssistant, type Assistant } from './assistant';
 import { installApplicationMenu } from './application-menu';
 import { CatalogRecoveryDeclined, openCatalogWithRecovery } from './catalog-recovery';
 import { createChangeBroadcaster } from './change-broadcast';
@@ -14,7 +14,6 @@ import { EngineClient, type EngineHost } from './engine/client';
 import { registerFluxIpc } from './ipc';
 import { CATALOG_CHANGE_CHANNEL, ENGINE_PORT_CHANNEL, MENU_COMMAND_CHANNEL } from './ipc-channels';
 import { createLumafluxProtocol, LUMAFLUX_SCHEME, LUMAFLUX_SCHEME_PRIVILEGES } from './lumaflux-protocol';
-import { startMcp } from './mcp/server';
 import { denyAllPermissions } from './permissions';
 import { throttle } from './throttle';
 import { Thumbnails } from './thumbnails';
@@ -38,7 +37,7 @@ if (!app.requestSingleInstanceLock()) {
   let window: BrowserWindow | undefined;
   let engine: EngineClient | undefined;
   let commands: Commands | undefined;
-  let agent: AgentSettingsController | undefined;
+  let assistant: Assistant | undefined;
   let broadcaster: ReturnType<typeof createChangeBroadcaster> | undefined;
   let removeIpc: (() => void) | undefined;
   let quitting = false;
@@ -51,23 +50,6 @@ if (!app.requestSingleInstanceLock()) {
   const devServerOrigin = resolveDevServerOrigin(process.env.ELECTRON_RENDERER_URL);
   const isTrustedUrl = (url: string) =>
     isTrustedRendererUrl(url, { packagedRendererFile: RENDERER_INDEX_PATH, devServerOrigin });
-
-  const clientConfig = (configPath: string): string =>
-    JSON.stringify(
-      {
-        mcpServers: {
-          lumaflux: {
-            command: 'node',
-            args: [
-              app.isPackaged ? path.join(process.resourcesPath, 'mcp/stdio.mjs') : path.join(__dirname, '../mcp/stdio.mjs'),
-              configPath,
-            ],
-          },
-        },
-      },
-      null,
-      2,
-    );
 
   const sendToWindow = (channel: string, ...args: unknown[]) => {
     if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
@@ -149,14 +131,18 @@ if (!app.requestSingleInstanceLock()) {
       service.on('change', () => syncPaths());
       service.on('change', changes.onChange);
 
-      const settings = new AgentSettingsController({
+      const activeAssistant = createAssistant({
         dataDir,
         token,
-        clientConfig,
-        start: (options) => startMcp({ commands: activeCommands, thumbnails }, options),
+        bridge: app.isPackaged ? path.join(process.resourcesPath, 'mcp/stdio.mjs') : path.join(__dirname, '../mcp/stdio.mjs'),
+        safeStorage,
+        commands: activeCommands,
+        thumbnails,
+        engine: engineClient.engine,
+        window: () => window,
       });
-      agent = settings;
-      await settings.restore();
+      assistant = activeAssistant;
+      await activeAssistant.mcp.start();
 
       const lumaflux = createLumafluxProtocol({
         photo: (id) => service.photo(id),
@@ -178,7 +164,7 @@ if (!app.requestSingleInstanceLock()) {
         showApplicationMenu: async (x, y) => {
           if (window) await popupApplicationMenu(window, x, y);
         },
-        agent: settings,
+        assistant: activeAssistant,
         revealExport: (jobId) => {
           const [first] = activeCommands.exports.get(jobId).outputs;
           if (first) shell.showItemInFolder(first);
@@ -243,7 +229,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     void (async () => {
       try {
-        await agent?.close();
+        await assistant?.close();
         await commands?.close();
         broadcaster?.dispose();
         removeIpc?.();

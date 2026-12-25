@@ -2,6 +2,13 @@ import { z } from "zod";
 import { autoSettingsSchema, MAX_PHOTO_BATCH_SIZE, patchSchema, type Photo, type Shoot } from "@lumacast/photo-model";
 import { idSchema, photoPatchSchema, readPhoto } from "./stored-photo.js";
 
+/** Shoots carried notes for an assistant until the chat came. */
+const withoutNotes = (auto: unknown) => {
+  if (typeof auto !== "object" || auto === null) return auto;
+  const { notes: _notes, ...settings } = auto as Record<string, unknown>;
+  return settings;
+};
+
 export { idSchema };
 export const activitySchema = z
   .object({ id: idSchema, time: z.string().datetime(), source: z.string(), action: z.string() })
@@ -15,7 +22,7 @@ export const shootSchema: z.ZodType<Shoot> = z.object({
   id: idSchema,
   name: z.string(),
   createdAt: z.string(),
-  auto: autoSettingsSchema,
+  auto: z.preprocess(withoutNotes, autoSettingsSchema),
 });
 export const storedPhotoSchema = z.unknown().transform((value, ctx): Photo => {
   try {

@@ -9,6 +9,7 @@ import {
   resolveDevServerOrigin,
   windowChromeOptions,
 } from '@lumacast/desktop';
+import { PROVIDER_KEY_ORIGINS } from '@lumacast/agent-model';
 import { APP_IDENTITY } from './app-identity';
 
 // The editor's own preferred geometry: the adjustments panel, the viewer, and
@@ -24,8 +25,8 @@ const WINDOW_MIN_HEIGHT = 700;
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
 export const RENDERER_INDEX_PATH = path.join(__dirname, '../renderer/index.html');
 
-// LumaFlux has no outbound links, so the external allow-list is empty.
-export const navigationPolicy = createNavigationPolicy();
+// The only links out are to where a person gets a key for each AI provider.
+export const navigationPolicy = createNavigationPolicy({ approvedExternalOrigins: PROVIDER_KEY_ORIGINS });
 
 export function createMainWindow(): BrowserWindow {
   const devServerUrl = process.env.ELECTRON_RENDERER_URL;

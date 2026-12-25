@@ -1,0 +1,45 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { AgentConfigStore } from '@lumacast/agent-host';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { carryOverSettings } from '../../../apps/flux/main/assistant';
+import { agentRules } from '../../../apps/flux/shared/assistant-tools';
+
+vi.mock('electron', () => ({ dialog: {}, clipboard: {} }));
+
+let directory = '';
+beforeEach(async () => { directory = await mkdtemp(path.join(tmpdir(), 'flux-assistant-')); });
+afterEach(() => rm(directory, { recursive: true, force: true }));
+const open = () => {
+  const store = new AgentConfigStore(directory, agentRules);
+  carryOverSettings(directory, store);
+  return store;
+};
+
+it('keeps who may connect and every folder from before the chat, also on a drive that is unplugged', async () => {
+  const here = path.join(directory, 'here'), drive = '/Volumes/Not plugged in/Exports';
+  await mkdir(here);
+  await writeFile(path.join(directory, 'settings.json'), JSON.stringify({ enabled: true, roots: [drive, here] }));
+  expect(open().load()).toMatchObject({ mcp: { enabled: true }, filesystem: { allowedRoots: [drive, here] } });
+  // Another change must not lose them either, and the old file is only read once.
+  open().update({ instructions: 'Warm skin tones', mcp: { enabled: false } });
+  expect(open().load()).toMatchObject({ mcp: { enabled: false }, filesystem: { allowedRoots: [drive, here] }, instructions: 'Warm skin tones' });
+  expect(JSON.parse(await readFile(path.join(directory, 'settings.json'), 'utf8')).roots).toEqual([drive, here]);
+});
+
+it('lets nothing in when there was nothing to carry over, or it cannot be read', async () => {
+  expect(open().load()).toMatchObject({ mcp: { enabled: false }, filesystem: { allowedRoots: [] } });
+  await writeFile(path.join(directory, 'settings.json'), '{"enabled": true, "roots": ');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(open().load()).toMatchObject({ mcp: { enabled: false } });
+  log.mockRestore();
+});
+
+it('lets edits run and asks before files are read or written', () => {
+  const { permissions } = open().load();
+  for (const who of ['chat', 'apps'] as const) {
+    expect(['get_shoot', 'edit_photos', 'undo', 'get_export'].map((tool) => agentRules.permissionFor(permissions, who, tool))).toEqual(['auto', 'auto', 'auto', 'auto']);
+    expect(['import', 'export'].map((tool) => agentRules.permissionFor(permissions, who, tool))).toEqual(['ask', 'ask']);
+  }
+});

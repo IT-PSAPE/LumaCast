@@ -1,35 +1,27 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { mkdir } from 'node:fs/promises';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import type { PhotoEngine } from '@lumacast/photo-imaging';
 import type { RenderStats } from '@lumacast/photo-model';
 import sharp from 'sharp';
-import { createMcpServer } from '../../../apps/flux/main/mcp/tools';
+import { inputSchema } from '../../../apps/flux/main/assistant/chat-tools';
+import { createTools } from '../../../apps/flux/main/mcp/tools';
 import { at, fakeEngine, Library } from '../../packages/photo-library/support';
 
 const stats: RenderStats = { mean: 0.41234, median: 0.4, low: 0.02, high: 0.97, contrast: 0.22, blackShare: 0.013, whiteShare: 0.002, saturation: 0.3, warmth: 1.26, tint: -0.4 };
 const picture = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#888' } }).jpeg().toBuffer();
-const closing: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const close of closing.splice(0)) await close(); });
 
 async function assistant({ waitMs, ...engine }: Partial<PhotoEngine> & { waitMs?: number } = {}) {
   const library = await Library.create({ stats: async () => stats, encode: async () => picture, ...engine });
   for (let n = 1; n <= 3; n++) await library.shot(`open/Gala/${n}.jpg`, { taken: at(n * 60), measures: { sharpness: n === 3 ? 5 : 80, fingerprint: String(n).repeat(16), faces: [{ x: 0.4, y: 0.3, width: 0.1, height: 0.15, confidence: 1, sharpness: n === 3 ? 5 : 80 }] } });
   const secret = await library.shot('private/x.jpg');
   await mkdir(library.file('open/out'));
-  const server = createMcpServer({ commands: library.commands, thumbnails: { get: async () => picture }, waitMs }, [library.file('unplugged'), library.file('open')]);
-  const client = new Client({ name: 'test', version: '1' });
-  const [here, there] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(there), client.connect(here)]);
-  closing.push(() => client.close());
-  const call = async (name: string, args: object = {}) => {
-    const result = (await client.callTool({ name, arguments: args as Record<string, unknown> })) as { isError?: boolean; content: { type: string; text?: string; data?: string }[] };
-    const text = result.content.find(({ type }) => type === 'text')!.text!;
-    if (result.isError) throw new Error(text);
-    return { ...JSON.parse(text), image: result.content.find(({ type }) => type === 'image')?.data };
+  const tools = createTools({ commands: library.commands, thumbnails: { get: async () => picture }, waitMs }, () => [library.file('unplugged'), library.file('open')]);
+  const call = async (name: string, args: object = {}, signal = new AbortController().signal) => {
+    const tool = tools.find((one) => one.name === name)!;
+    const { value, pictures } = await tool.run(tool.schema.parse(args) as never, signal);
+    return { ...JSON.parse(JSON.stringify(value)), image: pictures?.[0]?.data };
   };
-  return { library, client, call, secret };
+  return { library, tools, call, secret };
 }
 
 it('takes an event from folder to export', async () => {
@@ -88,9 +80,22 @@ it('answers before a long import is over, and tells the rest later', async () =>
   expect(await call('get_import')).toMatchObject({ status: 'completed', imported: 3 });
 });
 
-it('keeps its instructions short enough to be read', async () => {
-  const { client } = await assistant();
-  const { tools } = await client.listTools();
+it('stops an import when the person stops the assistant', async () => {
+  const real = fakeEngine();
+  const { library, call } = await assistant({ inspect: async (file) => { await new Promise((resolve) => setTimeout(resolve, 100)); return real.inspect(file); } });
+  const stop = new AbortController();
+  const importing = call('import', { paths: [library.file('open/Gala')] }, stop.signal);
+  stop.abort();
+  await importing;
+  await library.commands.importer.idle();
+  expect(library.state.photos.length).toBeLessThan(3);
+});
+
+it('keeps its instructions short enough to be read, in a form every provider takes', async () => {
+  const { tools } = await assistant();
+  const listed = JSON.stringify(tools.map(({ name, description, schema }) => ({ name, description, inputSchema: inputSchema(schema) })));
   expect(tools.length).toBeLessThanOrEqual(16);
-  expect(JSON.stringify(tools).length).toBeLessThan(30_000);
+  expect(listed.length).toBeLessThan(30_000);
+  expect(listed).not.toContain('prefixItems');
+  expect(listed).toContain('"minItems":2,"maxItems":2');
 });

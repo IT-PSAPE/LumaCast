@@ -25,7 +25,7 @@ export interface Rail {
 export type Sort = 'time' | 'name' | 'rating';
 export type Tool = 'adjust' | 'crop' | 'retouch' | 'masks';
 /** `export-selected` is the same dialog, asked for from the photos themselves. */
-export type Dialog = 'export' | 'export-selected' | 'assistant' | 'removed' | 'settings';
+export type Dialog = 'export' | 'export-selected' | 'removed' | 'settings';
 
 /** What the next stroke looks like, for the retouch and mask brushes. */
 export const brushSize = { smallest: 0.002, largest: 0.3 };

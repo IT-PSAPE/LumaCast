@@ -1,15 +1,15 @@
 import type { AutoJob } from '@lumacast/photo-model';
 import { Button, Check, Progress, StatusBar as Bar } from '@lumacast/ui';
-import { Sparkle } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { AssistantButton } from '../assistant';
 import { useSession } from '../state/context';
 import { plural } from '../state/session';
-import { useFlux, useStore } from '../state/store';
+import { useFlux } from '../state/store';
 import { counts, shownPhotos } from '../state/view';
 
 /** Which photo this is, then what is going on: work in progress, or what Auto did. */
 export function StatusBar() {
-  const store = useStore(), session = useSession();
+  const session = useSession();
   const importing = useFlux((state) => state.importing), auto = useFlux((state) => state.auto);
   const job = useFlux((state) => state.jobs.find(({ status }) => status === 'queued' || status === 'running'));
   const finished = useFinished(auto), any = useFlux((state) => counts(state).all > 0);
@@ -23,7 +23,7 @@ export function StatusBar() {
             : finished ? <Bar.Item live><Check className="size-icon-sm text-success" />{autoWords(finished.job)}{finished.step ? <Button size="sm" onClick={() => void session.travel('undo', finished.step ?? undefined)}>Undo</Button> : null}</Bar.Item>
               : null}
     </Bar.Start>
-    <Bar.End><Bar.Item onClick={() => store.set({ dialog: 'assistant' })}><Sparkle className="size-button-glyph" />Assistant</Bar.Item></Bar.End>
+    <AssistantButton />
   </Bar>;
 }
 

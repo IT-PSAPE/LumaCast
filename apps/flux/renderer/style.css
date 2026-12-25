@@ -1,5 +1,6 @@
 @import "@lumacast/ui/theme.css";
 @source ".";
+@source "../../../packages/agent-chat/src/**/*.{ts,tsx}";
 
 html {
   overflow: clip;

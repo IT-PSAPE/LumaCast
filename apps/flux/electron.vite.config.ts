@@ -15,6 +15,9 @@ import { build as viteBuild, type Plugin } from 'vite';
 const BUNDLED_WORKSPACE_PACKAGES = [
   '@lumacast/ui',
   '@lumacast/kernel',
+  '@lumacast/agent-model',
+  '@lumacast/agent-host',
+  '@lumacast/agent-chat',
   '@lumacast/selection',
   '@lumacast/desktop',
   '@lumacast/photo-model',

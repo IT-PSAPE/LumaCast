@@ -1,8 +1,32 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import { AGENT_CHANNELS, AGENT_EVENTS, type AgentApi } from '@lumacast/agent-model';
 import type { AppCommand } from '../shared/app-command';
 import type { DesktopAPI } from '../shared/desktop-api';
-import { CATALOG_CHANGE_CHANNEL, ENGINE_PORT_CHANNEL, IPC_CHANNELS, MENU_COMMAND_CHANNEL } from './ipc-channels';
+import type { AssistantBridge } from '../shared/assistant-bridge';
+import { ASSISTANT_CHANNELS, CATALOG_CHANGE_CHANNEL, ENGINE_PORT_CHANNEL, IPC_CHANNELS, MENU_COMMAND_CHANNEL } from './ipc-channels';
 import { installDesktopAPI } from './render-client';
+
+const on = <Args extends unknown[]>(channel: string) => (callback: (...args: Args) => void) => {
+  const handler = (_event: IpcRendererEvent, ...args: unknown[]) => callback(...(args as Args));
+  ipcRenderer.on(channel, handler);
+  return () => void ipcRenderer.removeListener(channel, handler);
+};
+
+const assistant: AssistantBridge = {
+  ...(Object.fromEntries(Object.entries(AGENT_CHANNELS).map(([method, channel]) => [method, (input?: unknown) => ipcRenderer.invoke(channel, input)])) as unknown as AgentApi),
+  platform: process.platform,
+  onAgentThreadEvent: on(AGENT_EVENTS.threadEvent),
+  onAgentMcpStatus: on(AGENT_EVENTS.mcpStatus),
+  getPathForFile: (file) => {
+    const path = webUtils.getPathForFile(file);
+    if (path) ipcRenderer.send(ASSISTANT_CHANNELS.dropped, path);
+    return path;
+  },
+  onAsk: on(ASSISTANT_CHANNELS.ask),
+  onAskCancelled: on(ASSISTANT_CHANNELS.askCancelled),
+  answer: (requestId, answer) => ipcRenderer.invoke(ASSISTANT_CHANNELS.answer, requestId, answer),
+  setOnScreen: (onScreen) => ipcRenderer.invoke(ASSISTANT_CHANNELS.onScreen, onScreen),
+};
 
 // All the window can reach: a fixed set of channels, each checked again in
 // main, and a port to the engine that knows photos by id only.
@@ -15,19 +39,10 @@ const api: Omit<DesktopAPI, 'render' | 'preload'> = {
   revealExport: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.revealExport, jobId),
   // Dropped files are the one case where the window learns a path, to import it.
   pathsForFiles: (files) => files.map((file) => webUtils.getPathForFile(file)).filter(Boolean),
-  onChange: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on(CATALOG_CHANGE_CHANNEL, handler);
-    return () => void ipcRenderer.removeListener(CATALOG_CHANGE_CHANNEL, handler);
-  },
-  onMenuCommand: (callback) => {
-    const handler = (_event: IpcRendererEvent, command: AppCommand) => callback(command);
-    ipcRenderer.on(MENU_COMMAND_CHANNEL, handler);
-    return () => void ipcRenderer.removeListener(MENU_COMMAND_CHANNEL, handler);
-  },
+  onChange: on(CATALOG_CHANGE_CHANNEL),
+  onMenuCommand: on<[AppCommand]>(MENU_COMMAND_CHANNEL),
   showApplicationMenu: (x, y) => ipcRenderer.invoke(IPC_CHANNELS.showApplicationMenu, x, y),
-  settings: () => ipcRenderer.invoke(IPC_CHANNELS.agentSettings),
-  updateSettings: (enabled, roots) => ipcRenderer.invoke(IPC_CHANNELS.updateAgentSettings, enabled, roots),
+  assistant,
   takeRecoveryNotice: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryNotice),
 };
 
