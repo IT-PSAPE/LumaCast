@@ -1,21 +1,24 @@
-import { Button, CaretDown, CaretRight, Checkbox, Field, Modal, SegmentedControl, Slider, TextField } from '@lumacast/ui';
+import { Button, Checkbox, Field, Modal, SegmentedControl, Slider } from '@lumacast/ui';
 import { FolderOpen } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { lastPathPart, plural } from '../../shared/text';
 import { useSession } from '../state/context';
 import { folderProblem } from '../state/problem';
 import { useFlux, useStore } from '../state/store';
-import { counts, targets } from '../state/view';
-import { EDGES, optionsOf, readChoices, saveChoices, sizeWords, useEstimate, type Choices } from './export-options';
+import { counts, openShoot } from '../state/view';
+import { EDGES, optionsOf, readChoices, saveChoices, sizeWords, useEstimate, type Choices, withNumbers } from './export-options';
 import { FormRow } from './FormRow';
+import { NameRows } from './NameRows';
 import { likelyScope, scopePhotos, type Scope } from './scope';
 
 export function ExportDialog({ selected, onClose }: { selected: boolean; onClose: () => void }) {
   const session = useSession();
   const store = useStore();
   const [scope, setScope] = useState<Scope>(() => (selected ? 'selected' : likelyScope(store.get())));
-  const [choices, setChoices] = useState(readChoices);
-  const [more, setMore] = useState(false);
+  const [choices, setChoices] = useState(() => {
+    const saved = readChoices(openShoot(store.get())?.name);
+    return { ...saved, naming: withNumbers(saved.naming, scopePhotos(store.get(), scope, selected).length) };
+  });
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const picks = useFlux((state) => counts(state).picks);
@@ -24,7 +27,7 @@ export function ExportDialog({ selected, onClose }: { selected: boolean; onClose
   // Read at each change of the library; the lists are small enough.
   useFlux((state) => state.version);
   // Asked for from the photos themselves, it means exactly those.
-  const photos = selected && scope === 'selected' ? targets(store.get()) : scopePhotos(store.get(), scope);
+  const photos = scopePhotos(store.get(), scope, selected);
   const bytes = useEstimate(photos, choices);
   const change = (next: Partial<Choices>) => {
     setChoices((old) => ({ ...old, ...next }));
@@ -56,11 +59,12 @@ export function ExportDialog({ selected, onClose }: { selected: boolean; onClose
   }
 
   return (
-    <Modal open onClose={onClose} size="sm">
+    <Modal open onClose={onClose} size="sm" className="max-h-[88vh]">
       <Modal.Header>
         <Modal.Title>Export</Modal.Title>
       </Modal.Header>
       <Modal.Body className="flex flex-col gap-3 overflow-y-auto p-4">
+        <NameRows naming={choices.naming} photos={photos} format={choices.format} onChange={(naming) => change({ naming })} />
         <FormRow label="Photos">
           <SegmentedControl fill label="Photos" value={scope} onValueChange={(value) => setScope(value as Scope)}>
             <SegmentedControl.Label value="picks" disabled={!picks}>
@@ -120,32 +124,9 @@ export function ExportDialog({ selected, onClose }: { selected: boolean; onClose
             <span className="min-w-0 truncate">{folderName ?? 'Choose…'}</span>
           </Button>
         </FormRow>
-        <button
-          type="button"
-          aria-expanded={more}
-          onClick={() => setMore(!more)}
-          className="-mx-4 flex h-9 cursor-pointer items-center justify-between border-t border-secondary px-4 pt-2 text-label-md text-secondary outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-        >
-          More options{more ? <CaretDown className="size-icon-sm" /> : <CaretRight className="size-icon-sm" />}
-        </button>
-        {more ? (
-          <>
-            <FormRow label="Suffix">
-              <TextField
-                aria-label="Suffix for the file names"
-                className="w-full"
-                placeholder="_web"
-                value={choices.suffix}
-                maxLength={40}
-                commitOn="change"
-                onValueChange={(suffix) => change({ suffix })}
-              />
-            </FormRow>
-            <FormRow label="Finish">
-              <Checkbox label="Sharpen for this size" checked={choices.sharpen} onCheckedChange={(sharpen) => change({ sharpen })} />
-            </FormRow>
-          </>
-        ) : null}
+        <FormRow label="Finish">
+          <Checkbox label="Sharpen for this size" checked={choices.sharpen} onCheckedChange={(sharpen) => change({ sharpen })} />
+        </FormRow>
         {error ? (
           <Field invalid>
             <Field.Error>{error}</Field.Error>

@@ -1,3 +1,4 @@
+import { followed, type Followed } from '../stage/crop-frame';
 import { asArrived, cropAfter, sharedFolder, type ImportJob, type Mask, type Photo, type Recipe, type Shoot } from '@lumacast/photo-model';
 import { emptyRail, type Filter, type Mark, type Rail, type Sort, type StarRule, type State, type Tool } from './store';
 
@@ -11,7 +12,7 @@ function remembered<Args extends readonly unknown[], T>(read: (...args: Args) =>
   };
 }
 
-const fits: Record<Filter, (photo: Photo) => boolean> = {
+const fits: Record<Mark | 'all', (photo: Photo) => boolean> = {
   all: () => true,
   picks: (photo) => photo.flag === 'pick',
   unflagged: (photo) => photo.flag === null,
@@ -33,10 +34,10 @@ const readShoot = remembered((photos: State['photos'], order: State['order'], sh
     return photo && photo.shootId === shoot && !photo.missing ? [photo] : [];
   }).sort(sorts[sort]));
 const hasStars = (rule: StarRule | null, { rating }: Photo) => !rule || (rule.how === 'least' ? rating >= rule.stars : rule.how === 'most' ? rating <= rule.stars : rating === rule.stars);
-const readLibrary = remembered((all: Photo[], filter: Filter, stars: StarRule | null) => (filter === 'all' && !stars ? all : all.filter((photo) => fits[filter](photo) && hasStars(stars, photo))));
+const readLibrary = remembered((all: Photo[], filter: Filter, least: number) => (filter === 'all' ? all : all.filter((photo) => (filter === 'starred' ? photo.rating >= least : fits[filter](photo)))));
 const inRail = (rail: Rail, photo: Photo) => (rail.selected ? rail.chosen.includes(photo.id) : !rail.marks.length || rail.marks.some((mark) => fits[mark](photo))) && hasStars(rail.stars, photo);
 const readRail = remembered((all: Photo[], rail: Rail) => all.filter((photo) => inRail(rail, photo) || (photo.id === rail.opened?.id && photo.flag === rail.opened.flag)));
-const readCounts = remembered((all: Photo[]): Record<Filter, number> => ({
+const readCounts = remembered((all: Photo[]): Record<Mark | 'all', number> => ({
   all: all.length, picks: all.filter(fits.picks).length, unflagged: all.filter(fits.unflagged).length, rejects: all.filter(fits.rejects).length,
 }));
 const readShootCounts = remembered((photos: State['photos']): ReadonlyMap<string, ShootCount> => {
@@ -65,13 +66,13 @@ export interface ShootCount { here: number; missing: number }
 
 /** Every photo of the open shoot, in the chosen order. */
 export const shootPhotos = (state: State): Photo[] => readShoot(state.photos, state.order, state.shoot, state.sort);
-export const libraryPhotos = (state: State): Photo[] => readLibrary(shootPhotos(state), state.filter, state.stars);
+export const libraryPhotos = (state: State): Photo[] => readLibrary(shootPhotos(state), state.filter, state.least);
 /** The ones this view shows: in the grid, or in the rail. */
 export const shownPhotos = (state: State): Photo[] => (state.view === 'edit' ? readRail(shootPhotos(state), state.rail) : libraryPhotos(state));
 
-/** What comes along to Edit: the photos selected, else the picks, else everything but the rejects. A star filter comes along too. */
+/** What comes along to Edit: the photos selected, else the picks, else everything but the rejects. Stars asked for in Library come along too. */
 export function railFor(state: State): Rail {
-  const chosen = state.selected.length > 1 ? state.selected : [], { stars } = state;
+  const chosen = state.selected.length > 1 ? state.selected : [], stars: StarRule | null = state.filter === 'starred' ? { how: 'least', stars: state.least } : null;
   // A filter set by hand holds until something else is selected.
   if (state.rail.own && sameIds(state.rail.chosen, chosen)) return state.rail;
   if (chosen.length) return { ...emptyRail, chosen, selected: true };
@@ -84,7 +85,7 @@ export function severalChosen(state: State): Photo[] {
   if (state.selected.length > 1) return targets(state);
   return state.view === 'edit' && state.rail.selected ? shownPhotos(state) : [];
 }
-export const counts = (state: State): Record<Filter, number> => readCounts(shootPhotos(state));
+export const counts = (state: State): Record<Mark | 'all', number> => readCounts(shootPhotos(state));
 export const shootCounts = (state: State): ReadonlyMap<string, ShootCount> => readShootCounts(state.photos);
 export const openShoot = (state: State): Shoot | undefined => state.shoots.find((shoot) => shoot.id === state.shoot);
 
@@ -114,6 +115,15 @@ export function shownRecipe(state: State, photo: Photo): Recipe {
 export function activeRecipe(state: State): Recipe | undefined {
   const photo = activePhoto(state);
   return photo && shownRecipe(state, photo);
+}
+
+let ratio: { recipe: Recipe; own: readonly string[]; chosen: string | null; value: Followed } | null = null;
+/** The ratio the open photo's frame follows. Kept, because everything that draws the frame asks for it. */
+export function activeRatio(state: State): Followed | null {
+  const photo = activePhoto(state), recipe = activeRecipe(state), { ratio: chosen, prefs: { ratios: own } } = state;
+  if (!photo || !recipe) return null;
+  if (ratio?.recipe !== recipe || ratio.own !== own || ratio.chosen !== chosen) ratio = { recipe, own, chosen, value: followed(recipe.crop, photo, recipe, own, chosen) };
+  return ratio.value;
 }
 
 /** Which part of a mask the panel and the stage work on. */

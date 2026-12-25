@@ -3,7 +3,8 @@ import { cn } from '@lumacast/ui';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { useSession } from '../state/context';
 import { useFlux } from '../state/store';
-import { aspectOf, moveCrop, orWhole, resizeCrop, shapeOf, type Handle } from './crop-frame';
+import { activeRatio } from '../state/view';
+import { moveCrop, orWhole, resizeCrop, type Handle } from './crop-frame';
 import { useDrag } from './place';
 import type { OverlayProps } from './Stage';
 
@@ -34,14 +35,13 @@ export function CropOverlay({
   dim,
 }: OverlayProps & { /** The whole photo is there, not only the part inside the frame. */ dim: boolean }) {
   const session = useSession();
-  const chosen = useFlux((state) => state.shape);
+  const ratio = useFlux(activeRatio);
+  const locked = useFlux((state) => state.ratioLock);
   const { box } = place;
   const crop = shownCrop(photo, recipe);
-  const shape = chosen ?? shapeOf(recipe.crop, photo, recipe);
-  const aspect = aspectOf(shape, photo, recipe);
+  const aspect = locked && ratio ? ratio.aspect : null;
   const ids = [photo.id];
-  const save = (next: Crop) =>
-    void session.edit({ crop: recipe.straighten || recipe.perspectiveX || recipe.perspectiveY ? next : orWhole(next) }, ids);
+  const save = (next: Crop) => void session.edit({ crop: orWhole(next, recipe) }, ids);
 
   const drag = useDrag((_start, event) => {
     // The press is kept from the browser, so the focus has to be moved by hand.
@@ -155,7 +155,7 @@ export function CropOverlay({
         onPointerDown={drag}
         onKeyDown={key}
         onDoubleClick={() => {
-          if (recipe.crop) session.setShape({ id: 'original', swap: false });
+          if (recipe.crop) session.setRatio('original');
         }}
         className="absolute cursor-move touch-none outline-none *:pointer-events-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         style={hole}

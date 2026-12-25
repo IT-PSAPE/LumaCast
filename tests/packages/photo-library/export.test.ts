@@ -14,7 +14,7 @@ it("exports without overwriting, sharpens smaller pictures, and reports each fai
   await mkdir(library.file("out"));
   await writeFile(library.file("out/1.jpg"), "mine");
   const ids = library.state.photos.map((photo) => photo.id);
-  const job = await library.run("export_photos", { ids, directory: library.file("out"), maxDimension: 2048, suffix: "" });
+  const job = await library.run("export_photos", { ids, directory: library.file("out"), maxDimension: 2048 });
   await library.commands.exports.idle();
   const done = library.commands.exports.get(job.id);
   expect(done).toMatchObject({ status: "completed", done: 4, errors: [{ message: "2.jpg: cannot be read" }] });
@@ -48,15 +48,6 @@ it("decides all names before it starts, so a photo that fails leaves its number 
   expect((await readdir(directory)).sort()).toEqual(["Gala-001-1.jpg", "Gala-001.jpg", "Gala-003-1.jpg", "Gala-003.jpg"]);
   expect(await readFile(library.file("out/Gala-001-1.jpg"), "utf8")).toBe("3.jpg jpeg");
   expect(await readFile(library.file("out/Gala-001.jpg"), "utf8")).toBe("mine");
-});
-
-it("still takes the suffix of earlier versions", async () => {
-  const library = await Library.create();
-  await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
-  await mkdir(library.file("out"));
-  await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out"), suffix: "-web" });
-  await library.commands.exports.idle();
-  expect(await readdir(library.file("out"))).toEqual(["1-web.jpg"]);
 });
 
 it("measures photos only when no export is at work", async () => {

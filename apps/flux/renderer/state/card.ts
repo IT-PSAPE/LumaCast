@@ -2,8 +2,8 @@
 import type { ImportAnswer } from '../../shared/photo-command';
 import { plural } from '../../shared/text';
 
-/** A card that waits for a yes. */
-export interface CardSource { paths: readonly string[]; shootId?: string; photos: number; folder: string }
+/** A card that waits for a yes. `problem` says why the folder was turned down when the copy was to begin. */
+export interface CardSource { paths: readonly string[]; shootId?: string; photos: number; folder: string; problem?: string }
 
 /** What became of a card, for the status bar. `safe` when nothing on it is still needed. */
 export interface CardNote { text: string; safe: boolean }

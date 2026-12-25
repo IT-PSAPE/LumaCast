@@ -54,12 +54,13 @@ export function exportNames(
   const tried = new Map<string, number>();
   return photos.map((photo, i) => {
     const suffix = {
-      none: "", text: naming.text, date: (photo.capturedAt ?? photo.modifiedAt).slice(0, 10), number: String(naming.start + i).padStart(digits, "0"),
+      none: "", text: "", date: (photo.capturedAt ?? photo.modifiedAt).slice(0, 10), number: String(naming.start + i).padStart(digits, "0"),
     }[naming.suffix];
     const base = [...((naming.base === "custom" && fileSafe(naming.custom)) || photo.name.replace(/\.[^.]*$/, ""))];
-    const whole = () => fileSafe(join(join(naming.prefix, base.join("")), suffix)) || "Photo";
-    // The name gives way, not the number.
-    while (base.length > 1 && bytes(whole()) > MAX_BYTES) base.pop();
+    const text = naming.suffix === "text" ? [...naming.text] : [], prefix = [...naming.prefix];
+    const whole = () => fileSafe(join(join(prefix.join(""), base.join("")), suffix || text.join(""))) || "Photo";
+    // The name gives way first, never the number or date.
+    for (const part of [base, text, prefix]) while (part.length > 1 && bytes(whole()) > MAX_BYTES) part.pop();
     const name = whole();
     for (let n = tried.get(key(name)) ?? 0; ; n++) {
       const file = `${name}${n ? `-${n}` : ""}.${ext}`;

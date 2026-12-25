@@ -100,6 +100,9 @@ export function useCommands(): void {
         return;
       }
       if (event.key.toLowerCase() === 'o' && plain && tool === 'masks') { store.set((state) => ({ showMask: !state.showMask })); return; }
+      // While cropping, X is about the frame and not about the flag.
+      const crops = tool === 'crop' && plain && !event.shiftKey ? { a: session.toggleRatioLock, x: session.swapRatio }[event.key.toLowerCase()] : undefined;
+      if (crops) { event.preventDefault(); if (!event.repeat) crops(); return; }
       const command = commandFor(event);
       if (!command) return;
       event.preventDefault();

@@ -2,7 +2,7 @@
 // Photos from a memory card: the question before the copy, and what the status bar says of it.
 import type { AutoJob, ImportJob } from '@lumacast/photo-model';
 import { OverlayStackProvider, TooltipProvider } from '@lumacast/ui';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
 import type { ImportAnswer } from '../../../../apps/flux/shared/photo-command';
@@ -41,7 +41,7 @@ async function show(answers: Parameters<typeof openWindow>[1]) {
 it('asks before it copies a card, and says that the card can be emptied', async () => {
   const { session, sent } = await show({ import_photos: () => answer({ copied: 79, notCopied: 0, otherFiles: 0 }) });
   void session.importPaths(['/card'], 'one');
-  expect(await screen.findByText('79 photos will be copied to')).toBeTruthy();
+  expect(await screen.findByText('79 photos on the card')).toBeTruthy();
   expect(screen.getByText('Pictures/LumaFlux')).toBeTruthy();
   expect(sent('import_photos')).toEqual([]);
   // Enter imports.
@@ -50,7 +50,7 @@ it('asks before it copies a card, and says that the card can be emptied', async 
   fireEvent.click(start);
   expect(await screen.findByText('79 photos copied. The card can be emptied.')).toBeTruthy();
   expect(sent('import_photos')).toEqual([{ paths: ['/card'], shootId: 'one' }]);
-  expect(sent('set_copy_folder')).toEqual([]);
+  expect(sent('set_copy_folder')).toEqual([{ directory: PICTURES }]);
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText(/can be emptied/)).toBeNull();
@@ -75,6 +75,30 @@ it('copies to another folder, and stays open when that one cannot be used', asyn
   fireEvent.click(start);
   await waitFor(() => expect(sent('import_photos')).toHaveLength(1));
   expect(sent('set_copy_folder').at(-1)).toEqual({ directory: '/work/cards' });
+});
+
+it('stays open when the folder it came with cannot be written to', async () => {
+  const { session, sent } = await show({ set_copy_folder: () => { throw new Error('COPY_FOLDER: EACCES'); } });
+  void session.importPaths(['/card']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(document.querySelector('[role=dialog] [role=alert]')?.textContent).toBeTruthy());
+  expect(screen.getByRole('button', { name: 'Change the folder' })).toBeTruthy();
+  expect(sent('import_photos')).toEqual([]);
+});
+
+it('asks again when the folder turns out to be on the card', async () => {
+  let onCard = true;
+  const { session, notices } = await show({
+    import_photos: () => { if (onCard) throw new Error('COPY_FOLDER_ON_CARD: /card/photos is on the memory card itself'); return answer({ copied: 1, notCopied: 0, otherFiles: 0 }); },
+  });
+  void session.importPaths(['/card']);
+  fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+  expect(await screen.findByText('The folder for photos from cards is on this card. Choose another.')).toBeTruthy();
+  expect(notices).toEqual([]);
+  onCard = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+  expect(await screen.findByText('1 photo copied. The card can be emptied.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('imports a folder on a disk at once', async () => {
@@ -102,6 +126,63 @@ it('names the work in the status bar', async () => {
   await says('Choosing picks 12 of 79');
   store.set({ auto: { ...auto, phase: 'editing', measured: 79, done: 3 } });
   await says('Auto 3 of 79');
+});
+
+it('shows the newest result, and the one before it when that is done with', async () => {
+  const { session, store } = await show({ import_photos: () => answer({ copied: 79, notCopied: 0, otherFiles: 0 }) });
+  const line = () => screen.getByText(/can be emptied|^Auto:|stopped/).textContent;
+  await session.importCard({ paths: ['/card'], photos: 79, folder: PICTURES }, PICTURES);
+  await waitFor(() => expect(line()).toContain('can be emptied'));
+  const auto = { id: 'x', status: 'running', phase: 'editing', measured: 79, total: 79, done: 3, picked: 22, rejected: 0, edited: 0, skipped: 0, failed: 0 } as AutoJob;
+  act(() => store.set({ auto }));
+  act(() => store.set({ auto: { ...auto, status: 'completed' }, history: { undo: 'Auto', redo: null, step: 's' } }));
+  expect(line()).toContain('Auto: 22 picked');
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+  act(() => store.set({ imports: [job({ running: false, diskFull: true })] }));
+  expect(line()).toContain('Disk full');
+  act(() => store.set({ imports: [] }));
+  expect(line()).toContain('Auto: 22 picked');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(line()).toContain('can be emptied');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByText(/can be emptied/)).toBeNull();
+});
+
+it('keeps the older result where it was while other work goes on', async () => {
+  const { store } = await show({});
+  const stopped = job({ running: false, diskFull: true });
+  store.set({ imports: [stopped] });
+  await screen.findByText(/Disk full/);
+  act(() => store.set({ imports: [job({ id: 'j' }), stopped] }));
+  act(() => store.set({ imports: [stopped], cardNote: { text: '3 photos copied. The card can be emptied.', safe: true } }));
+  expect(screen.getByText(/can be emptied/)).toBeTruthy();
+  expect(screen.queryByText(/Disk full/)).toBeNull();
+});
+
+it('keeps what it said of a card while a folder on a disk comes in', async () => {
+  const { session, store } = await show({ look_at_import: () => ({ card: false, photos: 0, copyFolder: PICTURES }), import_photos: () => answer() });
+  const cardNote = { text: '3 photos copied. The card can be emptied.', safe: true };
+  store.set({ cardNote });
+  await session.importPaths(['/shoot']);
+  expect(store.get().cardNote).toEqual(cardNote);
+});
+
+it('takes the warning back when the import goes on', async () => {
+  let full = true;
+  const { session, store, notices } = await show({
+    import_photos: () => answer({ unfinished: true, diskFull: true }),
+    continue_import: () => answer({ copied: 79, notCopied: 0, otherFiles: 0, ...(full ? { unfinished: true, diskFull: true } : {}) }),
+  });
+  await session.importCard({ paths: ['/card'], photos: 79, folder: PICTURES }, PICTURES);
+  expect(notices).toMatchObject([{ title: 'Import stopped', description: 'The disk is full.' }]);
+  store.set({ imports: [job({ running: false, diskFull: true })] });
+  session.continueImport('i');
+  expect(notices).toEqual([]);
+  await waitFor(() => expect(notices).toHaveLength(1));
+  full = false;
+  session.continueImport('i');
+  await waitFor(() => expect(store.get().cardNote?.safe).toBe(true));
+  expect(notices).toEqual([]);
 });
 
 it('calls a card safe to empty only when nothing is left on it', () => {

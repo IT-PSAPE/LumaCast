@@ -1,3 +1,5 @@
+import { readRatio } from '../stage/crop-frame';
+
 /** What the window looks like, kept between launches. */
 export interface Prefs {
   shoots: boolean;
@@ -9,6 +11,8 @@ export interface Prefs {
   tileSize: number;
   /** P and X go on to the next photo. */
   advance: boolean;
+  /** Crop ratios someone made, as "width:height". */
+  ratios: readonly string[];
 }
 
 export const limits = {
@@ -19,7 +23,7 @@ export const limits = {
 const KEY = 'lumaflux.window';
 
 export const defaultPrefs: Prefs = {
-  shoots: true, photos: true, inspector: true, advance: true,
+  shoots: true, photos: true, inspector: true, advance: true, ratios: [],
   shootsWidth: limits.shootsWidth.fallback, railHeight: limits.railHeight.fallback, tileSize: limits.tileSize.fallback,
 };
 
@@ -33,6 +37,7 @@ export function readPrefs(): Prefs {
     // A value of another type is from another version; the default stands in for it.
     return Object.fromEntries(Object.entries(defaultPrefs).map(([key, value]) => {
       const kept = saved[key];
+      if (Array.isArray(value)) return [key, Array.isArray(kept) ? kept.filter((one) => typeof one === 'string' && readRatio(...(one.split(':') as [string, string])) === one) : value];
       if (typeof kept !== typeof value) return [key, value];
       return [key, key in limits ? within(key as keyof typeof limits, kept as number) : kept];
     })) as unknown as Prefs;

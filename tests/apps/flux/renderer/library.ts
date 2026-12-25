@@ -37,7 +37,7 @@ export async function openWindow(photos: Photo[], answers: Record<string, (args:
     return commands[name](args as never);
   });
   const store = createStore(firstState(defaultPrefs)), notices: Notice[] = [];
-  const session = createSession({ store, api: { command } as unknown as DesktopAPI, notify: (notice) => notices.push(notice) });
+  const session = createSession({ store, api: { command } as unknown as DesktopAPI, notify: (notice) => notices.push(notice), dismiss: (id) => { const at = notices.findIndex((one) => one.id === id); if (at >= 0) notices.splice(at, 1); } });
   await session.refresh();
   return { store, session, notices, command, change, history, saved: (id: string) => library.get(id)!, sent: (name: string) => command.mock.calls.filter(([one]) => one === name).map(([, args]) => args) };
 }

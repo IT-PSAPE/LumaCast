@@ -1,10 +1,10 @@
-import { Button, DotsThree, DropdownMenu, Panel, Popover, SegmentedControl, Slider, Tabs } from '@lumacast/ui';
-import { Rectangle, SquaresFour, Star } from '@phosphor-icons/react';
+import { Button, DotsThree, DropdownMenu, Panel, Rating, SegmentedControl, Slider, Tabs } from '@lumacast/ui';
+import { Rectangle, SquaresFour } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { plural } from '../../shared/text';
 import { useSession } from '../state/context';
 import { limits } from '../state/prefs';
 import { useFlux, useStore, type Filter, type Sort } from '../state/store';
-import { StarFilter, starWords } from './StarFilter';
 import { UndoButtons } from './UndoButtons';
 
 const FILTERS: readonly [Filter, string][] = [
@@ -12,6 +12,7 @@ const FILTERS: readonly [Filter, string][] = [
   ['picks', 'Picks'],
   ['unflagged', 'Unflagged'],
   ['rejects', 'Rejects'],
+  ['starred', 'Starred'],
 ];
 const SORTS: readonly [Sort, string][] = [
   ['time', 'Time taken'],
@@ -24,13 +25,14 @@ export function LibraryHeader({ actions }: { actions: ReactNode }) {
   const store = useStore();
   const session = useSession();
   const filter = useFlux((state) => state.filter);
-  const stars = useFlux((state) => state.stars);
+  const least = useFlux((state) => state.least);
   const sort = useFlux((state) => state.sort);
   const grid = useFlux((state) => state.grid);
   const prefs = useFlux((state) => state.prefs);
   return (
     <Panel.Subheader leadingTabs>
-      <div className="flex min-w-0 items-center gap-2 self-stretch">
+      {/* With the padding of a tab, the first one starts where the titles of other panels do. */}
+      <div className="flex min-w-0 items-center gap-2 self-stretch ps-1">
         <Tabs value={filter} onValueChange={(value) => session.setFilter(value as Filter)} className="min-w-0 self-stretch">
           <Tabs.List divided={false} aria-label="Show">
             {FILTERS.map(([id, label]) => (
@@ -40,19 +42,11 @@ export function LibraryHeader({ actions }: { actions: ReactNode }) {
             ))}
           </Tabs.List>
         </Tabs>
-        <Popover>
-          <Popover.Trigger
-            render={
-              <Button title="Filter by stars" pressed={stars !== null}>
-                <Star weight={stars ? 'fill' : 'regular'} className="size-button-glyph" />
-                {stars ? starWords(stars) : 'Stars'}
-              </Button>
-            }
-          />
-          <Popover.Content placement="bottom-start" className="w-72 max-w-none p-3">
-            <StarFilter rule={stars} onChange={session.setStars} />
-          </Popover.Content>
-        </Popover>
+        {filter === 'starred' ? (
+          <div title={`${plural(least, 'star')} and up`} className="flex shrink-0">
+            <Rating label="This many stars and up" allowClear={false} value={least} onValueChange={session.setLeast} />
+          </div>
+        ) : null}
       </div>
       <div className="flex items-center gap-1">
         {grid ? (

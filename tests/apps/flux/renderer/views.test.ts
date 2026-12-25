@@ -60,7 +60,9 @@ it('lets a rejected photo leave the picks and opens the next one', async () => {
 
 it('brings the star filter along', async () => {
   const { session, shown } = await open({ a: { rating: 4 }, b: { rating: 5, ...reject }, c: { rating: 2, ...pick }, d: { rating: 5 } });
-  session.setStars({ how: 'least', stars: 4 });
+  session.setFilter('starred');
+  expect(shown()).toBe('abcd');
+  session.setLeast(4);
   expect(shown()).toBe('abd');
   // The only pick has fewer stars, so it is not what these are about.
   session.showEdit('a');
@@ -113,6 +115,9 @@ it('keeps a filter set by hand until something else is chosen', async () => {
   // What it came with is not a filter of one's own.
   session.setRail({ selected: true });
   expect([shown(), store.get().rail.own]).toEqual(['fg', false]);
+  session.setRail({ selected: false, marks: ['rejects'] });
+  session.resetRail();
+  expect([shown(), store.get().rail.own]).toEqual(['fg', false]);
 });
 
 it('shows a photo again when its reject is undone', async () => {
@@ -136,7 +141,7 @@ it('opens another shoot in Library', async () => {
   session.openShoot('one');
   session.showEdit();
   session.openShoot('two');
-  expect(store.get()).toMatchObject({ view: 'library', active: 'b', stars: null });
+  expect(store.get()).toMatchObject({ view: 'library', active: 'b', filter: 'all' });
   expect(store.get().rail.chosen).toEqual([]);
 });
 

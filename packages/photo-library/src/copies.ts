@@ -7,10 +7,10 @@ import { CAMERA_FOLDER } from "./card.js";
 import { there } from "./drives.js";
 import { isImage, isSidecar } from "./import-scan.js";
 import { placeWithoutOverwrite } from "./place-file.js";
+import { sameFile } from "./same-file.js";
 
 /** Hidden, so that no import takes a half copy for a photo. */
 const TEMP = ".lumaflux-copy-";
-const PROBE = 64 * 1024;
 
 export const isFull = (error: unknown) => ["ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException).code ?? "");
 
@@ -33,24 +33,6 @@ export async function usableFolder(folder: string): Promise<string> {
 export function folderName(name: string): string {
   const clean = fileSafe(name.slice(0, 80));
   return CAMERA_FOLDER.test(clean) ? `${clean}-` : clean || "Photos";
-}
-
-/** Whether two files hold the same picture: same size, same beginning, same end. Times change on the way from a card. */
-export async function sameFile(a: string, b: string): Promise<boolean> {
-  const read = async (file: string) => {
-    const handle = await open(file, "r");
-    try {
-      const { size } = await handle.stat();
-      const ends = Buffer.alloc(PROBE * 2);
-      await handle.read(ends, 0, PROBE, 0);
-      await handle.read(ends, PROBE, PROBE, Math.max(0, size - PROBE));
-      return { size, ends };
-    } finally {
-      await handle.close();
-    }
-  };
-  const [one, other] = await Promise.all([read(a), read(b)]);
-  return one.size === other.size && one.ends.equals(other.ends);
 }
 
 /** The files of one picture, RAW, JPEG and what the camera wrote beside them: they keep one name. */

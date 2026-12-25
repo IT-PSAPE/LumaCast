@@ -17,7 +17,7 @@ export const Library = memo(function Library() {
   const session = useSession();
   const prefs = useFlux((state) => state.prefs);
   const grid = useFlux((state) => state.grid);
-  const list = useFlux(({ shoot, filter, stars, sort }) => `${shoot}/${filter}/${stars?.how}${stars?.stars}/${sort}`);
+  const list = useFlux(({ shoot, filter, least, sort }) => `${shoot}/${filter}${filter === 'starred' ? least : ''}/${sort}`);
   const away = useFlux(awayShoot);
   const edit = useCallback(() => session.showEdit(), [session]);
   return (

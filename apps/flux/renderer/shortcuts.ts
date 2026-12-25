@@ -1,10 +1,12 @@
 import type { AppCommand } from '../shared/app-command';
 
 const mac = /^Mac/i.test(navigator.platform);
+const MAC = [['ctrl', '⌃'], ['alt', '⌥'], ['shift', '⇧'], ['mod', '⌘']] as const;
 /** A shortcut as this system writes it. */
 export function keys(combination: string): string {
   const parts = combination.split('+');
-  return mac ? parts.map((part) => ({ mod: '⌘', shift: '⇧', alt: '⌥' })[part] ?? part).join('') : parts.map((part) => ({ mod: 'Ctrl', shift: 'Shift', alt: 'Alt' })[part] ?? part).join('+');
+  // A Mac menu has its own order for them, with ⌘ next to the letter.
+  return mac ? [...MAC.filter(([part]) => parts.includes(part)).map(([, sign]) => sign), ...parts.filter((part) => !MAC.some(([name]) => name === part)).map((part) => (part === 'delete' ? '⌫' : part))].join('') : parts.map((part) => ({ mod: 'Ctrl', shift: 'Shift', alt: 'Alt', delete: 'Delete' })[part] ?? part).join('+');
 }
 
 const PLAIN: Record<string, AppCommand> = {
@@ -29,12 +31,15 @@ export function commandFor(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlK
 const TYPING = 'input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable=true]';
 const OWN_ARROWS = 'input[type=range], [role=slider], [role=tab], [role=radio], [role=separator], [role=menu], [role=listbox], [data-own-keys]';
 
+// One that is fading out has done its work.
+const OPEN = ['[role=dialog]:not([data-agent-chat])', '[role=alertdialog]', '[role=menu]'].map((one) => `${one}:not([data-closed])`).join();
+
 /** Whether the focused control needs this key itself. */
 export function keepsKey(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest(TYPING)) return true;
   // The chat stays open next to the photos: only inside it the keys are its own.
-  if (target.closest('[data-agent-chat]') || document.querySelector('[role=dialog]:not([data-agent-chat]), [role=alertdialog], [role=menu]')) return true;
+  if (target.closest('[data-agent-chat]') || document.querySelector(OPEN)) return true;
   // Right after a click on a shoot, Delete does not mean the photo that opened.
   if ((key === 'Delete' || key === 'Backspace') && target.closest('[data-shoot]')) return true;
   return /^(Arrow|Delete|Backspace|Home|End)/.test(key) && target.closest(OWN_ARROWS) !== null;

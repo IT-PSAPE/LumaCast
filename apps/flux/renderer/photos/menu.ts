@@ -7,7 +7,6 @@ export function editsMenu(copied: State['copied'], session: Session): MenuEntry[
   return [
     { id: 'copy', label: 'Copy edits', shortcut: keys('mod+shift+C'), onSelect: session.copy },
     { id: 'paste', label: 'Paste edits', shortcut: keys('mod+shift+V'), disabled: !copied, onSelect: () => session.paste() },
-    { id: 'paste-crop', label: 'Paste crop', disabled: !copied, onSelect: () => session.paste(['crop']) },
     { id: 'reset', label: 'Reset edits', shortcut: keys('mod+shift+R'), onSelect: () => void session.reset() },
   ];
 }
@@ -21,7 +20,7 @@ export function photoMenu(store: Store, session: Session): MenuEntry[] {
     { separator: true },
     ...editsMenu(copied, session),
     { separator: true },
-    { id: 'export', label: several ? `Export ${selected.length} photos…` : 'Export…', onSelect: () => store.set({ dialog: 'export-selected' }) },
-    { id: 'remove', label: several ? `Remove ${selected.length} photos` : 'Remove', danger: true, onSelect: () => void session.remove() },
+    { id: 'export', label: several ? `Export ${selected.length} photos…` : 'Export…', ...(several ? { shortcut: keys('mod+E') } : {}), onSelect: () => store.set({ dialog: 'export-selected' }) },
+    { id: 'remove', label: several ? `Remove ${selected.length} photos` : 'Remove', shortcut: keys('delete'), danger: true, onSelect: () => void session.remove() },
   ];
 }

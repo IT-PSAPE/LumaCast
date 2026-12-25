@@ -1,21 +1,23 @@
-import { largestCrop, mirrorPatch, recipeGroups, turnPatch, type Flag, type Photo, type Recipe, type RecipeGroup } from '@lumacast/photo-model';
+import { largestCrop, mirrorPatch, recipeGroups, shownCrop, turnPatch, type Flag, type Photo, type Recipe } from '@lumacast/photo-model';
 import { resolveSelection, type SelectionModifiers } from '@lumacast/selection';
-import type { DesktopAPI } from '../../shared/desktop-api';
-import { aspectOf, type Shape } from '../stage/crop-frame';
+import { aspectOf, orWhole, swapped, turned } from '../stage/crop-frame';
 import { createAuto } from './auto';
 import { applyDelta } from './catalog';
 import { savePrefs, type Prefs } from './prefs';
 import { problemWords } from './problem';
 import { createShoots } from './shoots';
-import { emptyRail, type Filter, type Rail, type Sort, type StarRule, type State, type Store, type Tool } from './store';
+import { emptyRail, type Filter, type Rail, type SettingsPage, type Sort, type State, type Tool } from './store';
 import { createTransfer } from './transfer';
-import { activePhoto, activeRecipe, changed, importProgress, libraryPhotos, openRestored, railFor, shootCounts, shownPhotos, shownRecipe, targets, withoutPart } from './view';
-import type { Change, Notice, Work } from './work';
+import { activePhoto, activeRatio, activeRecipe, changed, importProgress, libraryPhotos, openRestored, railFor, shootCounts, shownPhotos, shownRecipe, targets, withoutPart } from './view';
+import type { Change, Work } from './work';
+
+/** What Paste brings along. */
+const PASTED = ['light', 'color', 'effects', 'detail', 'lens'] as const;
 
 export type Session = ReturnType<typeof createSession>;
 
 /** Everything the window can do. Components read the store and call these. */
-export function createSession({ store, api, notify }: { store: Store; api: DesktopAPI; notify: (notice: Notice) => void }) {
+export function createSession({ store, api, notify, dismiss }: Pick<Work, 'store' | 'api' | 'notify' | 'dismiss'>) {
   const { get, set } = store;
   let anchor: string | null = null;
   /** Nobody has chosen a photo in this shoot yet, so photos that arrive earlier in the order take the first place. */
@@ -69,7 +71,7 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
   function open(id: string | null, selected: readonly string[] = id ? [id] : []) {
     untouched = false;
     if (get().active === id) { set({ selected }); return; }
-    set({ active: id, selected, mask: null, spot: null, picking: false, compare: false, shape: null });
+    set({ active: id, selected, mask: null, spot: null, picking: false, compare: false, ratio: null });
   }
   function select(id: string, keys: SelectionModifiers = {}) {
     const state = get();
@@ -201,9 +203,10 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     const photo = activePhoto(get());
     if (photo) set({ copied: shownRecipe(get(), photo) });
   }
-  function paste(groups: readonly RecipeGroup[] = ['light', 'color', 'effects', 'detail', 'lens']) {
+  /** The crop stays: it is about one picture. */
+  function paste() {
     const { copied } = get();
-    if (copied) void edit(Object.fromEntries(groups.flatMap((group) => recipeGroups[group]).map((key) => [key, copied[key]])));
+    if (copied) void edit(Object.fromEntries(PASTED.flatMap((group) => recipeGroups[group]).map((key) => [key, copied[key]])));
   }
   async function reset() {
     const ids = targets(get()).map(({ id }) => id);
@@ -230,36 +233,46 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
       // What was taken back should be seen.
       if (!shownPhotos(get()).some((one) => one.id === id)) set((state) => settled({
         ...state, shoot: photo.shootId, active: photo.id, selected: [photo.id],
-        ...(state.view === 'edit' && photo.shootId === state.shoot ? { rail: { ...state.rail, opened: { id: photo.id, flag: photo.flag } } } : { filter: 'all' as const, stars: null }),
+        ...(state.view === 'edit' && photo.shootId === state.shoot ? { rail: { ...state.rail, opened: { id: photo.id, flag: photo.flag } } } : { filter: 'all' as const }),
       }, state));
       else open(photo.id);
     } catch (error) { fail(way === 'undo' ? 'Could not undo' : 'Could not redo')(error); }
     return true;
   }
 
-  /** Worked out for each photo, over the middle of the picture. */
-  const setShape = (shape: Shape) => {
-    set({ shape });
-    if (shape.id === 'free') return;
-    void edit((photo, recipe) => ({ crop: shape.id === 'original' && !shape.swap ? null : largestCrop(photo, recipe, aspectOf(shape, photo, recipe) ?? undefined) }));
-  };
+  /** The largest frame of this ratio, over the middle of each photo. */
+  function setRatio(ratio: string) {
+    const now = activeRatio(get());
+    set({ ratio: ratio === 'original' ? null : ratio, ratioLock: true });
+    // Choosing the one it already has must not move the frame back to the middle.
+    if (now?.name === ratio || (ratio === 'original' && now?.row === ratio)) return;
+    void edit((photo, recipe) => ({ crop: ratio === 'original' ? null : orWhole(largestCrop(photo, recipe, aspectOf(ratio)), recipe) }));
+  }
+  function swapRatio() {
+    const now = activeRatio(get());
+    if (!now || now.aspect === 1) return;
+    set({ ratio: now.name.includes(':') ? turned(now.name) : null });
+    void edit((photo, recipe) => ({ crop: orWhole(swapped(shownCrop(photo, recipe), photo, recipe), recipe) }));
+  }
+  const toggleRatioLock = () => set(({ ratioLock }) => ({ ratioLock: !ratioLock }));
   const turn = (direction: 1 | -1) => edit((_photo, recipe) => turnPatch(recipe, direction));
   const mirror = (axis: 'x' | 'y') => edit((_photo, recipe) => mirrorPatch(recipe, axis));
 
   function openShoot(id: string) {
     anchor = null;
     untouched = true;
-    set((state) => settled({ ...state, view: 'library', rail: emptyRail, shoot: id, filter: 'all', stars: null, active: null, selected: [], zoom: 'fit' }, { ...state, shoot: null }));
+    set((state) => settled({ ...state, view: 'library', rail: emptyRail, shoot: id, filter: 'all', least: 1, active: null, selected: [], zoom: 'fit' }, { ...state, shoot: null }));
   }
 
   // The parts with files of their own
 
-  const work: Work = { store, api, notify, fail, refresh, inTurn };
+  const work: Work = { store, api, notify, dismiss, fail, refresh, inTurn };
   const { announceExports, ...transfer } = createTransfer({ ...work, openShoot });
 
   // The window
 
-  const openSettings = () => set({ dialog: 'settings' });
+  /** On this page, or on the one that was open last. */
+  const openSettings = (page?: SettingsPage) => set({ dialog: 'settings', ...(page ? { settingsPage: page } : {}) });
   function setPrefs(change: Partial<Prefs>) {
     set((state) => ({ prefs: { ...state.prefs, ...change } }));
     savePrefs(get().prefs);
@@ -271,7 +284,8 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
     set({ tool, picking: false, mask: null, spot: null, ...(tool === 'crop' ? { zoom: 'fit' as const } : {}), ...(tool === 'adjust' ? {} : { prefs: { ...get().prefs, inspector: true } }) });
   }
   function setFilter(filter: Filter) { set((state) => settled({ ...state, filter }, state)); }
-  function setStars(stars: StarRule | null) { set((state) => settled({ ...state, stars }, state)); }
+  /** Shows the photos with this many stars and up. */
+  function setLeast(least: number) { set((state) => settled({ ...state, least }, state)); }
   /** A filter set by hand is taken as it is: a photo that does not fit it leaves, also the one that was opened. */
   function setRail(change: Partial<Pick<Rail, 'selected' | 'marks' | 'stars'>>) {
     set((state) => {
@@ -280,6 +294,8 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
       return settled({ ...state, rail: { ...rail, own: words(rail) !== words(came) } }, state);
     });
   }
+  /** Back to what came along from Library. */
+  function resetRail() { set((state) => settled({ ...state, rail: railFor({ ...state, selected: left.selected, rail: emptyRail }) }, state)); }
   function setSort(sort: Sort) { set({ sort }); }
 
   function start() {
@@ -294,7 +310,7 @@ export function createSession({ store, api, notify }: { store: Store; api: Deskt
 
   return {
     start, refresh, select, go, open, showEdit, showLibrary, draft, cancelDraft, edit, holdKey, removePart, mark, copy, paste, reset, travel,
-    setShape, turn, mirror, openShoot, setPrefs, openSettings, setTool, setFilter, setStars, setRail, setSort, fail, notify,
+    setRatio, swapRatio, toggleRatioLock, turn, mirror, openShoot, setPrefs, openSettings, setTool, setFilter, setLeast, setRail, resetRail, setSort, fail, notify,
     ...transfer, ...createAuto({ ...work, edit }), ...createShoots({ ...work, travel }),
   };
 }

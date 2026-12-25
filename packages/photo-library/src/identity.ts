@@ -51,17 +51,24 @@ export class Originals {
   mayHave(name: string): boolean {
     return this.names.has(name);
   }
-  /** The photo this file is, if it has not changed since: it need not be read. `card`: the photo may be a copy of it. */
-  untouched(file: Omit<Original, "capturedAt">, card = false): Photo | undefined {
-    if (card) return this.byStamp.get(this.stampOf(file, file.name))?.[0];
+  /** The photo this file is, if it has not changed since: it need not be read. */
+  untouched(file: Omit<Original, "capturedAt">): Photo | undefined {
     return this.at(file.path).find((photo) => photo.size === file.size && photo.modifiedAt === file.modifiedAt);
   }
   /** The photo this file is, or null. A missing one is reclaimed from elsewhere only when no other fits. */
-  match(file: Original, card = false): Photo | null {
+  match(file: Original): Photo | null {
     const here = this.at(file.path).find((photo) => sameInPlace(photo, file));
     if (here) return here;
-    const key = this.keyOf(file), named = this.byName.get(key) ?? (card ? this.byCardName.get(key) : undefined) ?? [];
+    const named = this.byName.get(this.keyOf(file)) ?? [];
     return named.find((photo) => !photo.missing) ?? (named.length === 1 ? named[0]! : null);
+  }
+  /** All photos a file on a card may be, or have a copy in; `capturedAt` once it is known. Only their files can tell. */
+  alike(file: Omit<Original, "capturedAt"> & { capturedAt?: string | null }): readonly Photo[] {
+    const { capturedAt } = file, stamped = this.byStamp.get(this.stampOf(file, file.name)) ?? [];
+    if (capturedAt === undefined) return stamped;
+    const dated = { ...file, capturedAt }, key = this.keyOf(dated);
+    const here = this.at(file.path).filter((photo) => sameInPlace(photo, dated));
+    return [...new Set([...here, ...stamped, ...(this.byName.get(key) ?? []), ...(this.byCardName.get(key) ?? [])])];
   }
 }
 function push(map: Map<string, Photo[]>, key: string, photo: Photo) {

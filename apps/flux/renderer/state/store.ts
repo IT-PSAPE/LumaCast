@@ -1,14 +1,14 @@
+import type { SettingsPart } from '@lumacast/agent-chat';
 import type { AutoJob, ExportJob, Flag, Histogram, ImportJob, Photo, Point, Recipe, Shoot, UndoState } from '@lumacast/photo-model';
 import { createContext, useContext, useSyncExternalStore } from 'react';
-import type { Shape } from '../stage/crop-frame';
 import type { Closeup } from '../stage/view';
 import type { CardNote, CardSource } from './card';
 import type { Prefs } from './prefs';
 
 /** Library is for choosing photos, Edit for working on the chosen ones. */
 export type View = 'library' | 'edit';
-export type Filter = 'all' | 'picks' | 'unflagged' | 'rejects';
-export type Mark = Exclude<Filter, 'all'>;
+export type Mark = 'picks' | 'unflagged' | 'rejects';
+export type Filter = 'all' | Mark | 'starred';
 export interface StarRule { how: 'least' | 'exactly' | 'most'; stars: number }
 /** What the rail in Edit shows. */
 export interface Rail {
@@ -26,6 +26,7 @@ export interface Rail {
 export type Sort = 'time' | 'name' | 'rating';
 export type Tool = 'adjust' | 'crop' | 'retouch' | 'masks';
 /** `export-selected` is the same dialog, asked for from the photos themselves. */
+export type SettingsPage = 'general' | 'import' | 'shortcuts' | SettingsPart;
 export type Dialog = 'export' | 'export-selected' | 'removed' | 'settings' | 'card';
 
 /** What the next stroke looks like, for the retouch and mask brushes. */
@@ -48,14 +49,15 @@ export interface State {
   importing: boolean;
   /** The memory card its dialog asks about. */
   card: CardSource | null;
-  /** How the last copy from a card went, until it is put away or the next import starts. */
+  /** How the last copy from a card went, until it is put away or another card is read. */
   cardNote: CardNote | null;
 
   view: View;
   shoot: string | null;
   /** What Library shows. */
   filter: Filter;
-  stars: StarRule | null;
+  /** Starred shows photos with this many stars and up. */
+  least: number;
   rail: Rail;
   sort: Sort;
   /** The photo on the stage. */
@@ -88,9 +90,12 @@ export interface State {
   brush: Brush;
   /** The stroke under the pointer, before it is part of the edit. */
   stroke: { points: readonly Point[]; radius: number } | null;
-  /** The shape chosen for the crop; null reads it from the crop. */
-  shape: Shape | null;
+  /** The ratio chosen for the crop, as it lies on the photo; null reads it from the crop. */
+  ratio: string | null;
+  /** Dragging the crop keeps its ratio. */
+  ratioLock: boolean;
   dialog: Dialog | null;
+  settingsPage: SettingsPage;
   autoOpen: boolean;
   prefs: Prefs;
 }
@@ -100,10 +105,10 @@ export const emptyRail: Rail = { chosen: [], selected: false, marks: ['picks', '
 export function firstState(prefs: Prefs): State {
   return {
     ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false, card: null, cardNote: null,
-    view: 'library', shoot: null, filter: 'all', stars: null, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
+    view: 'library', shoot: null, filter: 'all', least: 1, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
     grid: true, gridAt: null, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
-    brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, shape: null,
-    dialog: null, autoOpen: false, prefs,
+    brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, ratio: null, ratioLock: true,
+    dialog: null, settingsPage: 'general', autoOpen: false, prefs,
   };
 }
 

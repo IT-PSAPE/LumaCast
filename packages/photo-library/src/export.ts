@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { PhotoService } from "./service.js";
 import type { ExportJob, Photo } from "@lumacast/photo-model";
-import { exportNames, exportNamingSchema, MAX_PHOTO_BATCH_SIZE, readExportNaming } from "@lumacast/photo-model";
+import { exportNames, exportNamingSchema, MAX_PHOTO_BATCH_SIZE } from "@lumacast/photo-model";
 import type { PhotoEngine } from "@lumacast/photo-imaging";
 import { each } from "./each.js";
 import { placeWithoutOverwrite } from "./place-file.js";
@@ -17,9 +17,7 @@ export const exportSchema = z
     maxDimension: z.number().int().min(16).max(20000).optional(),
     /** On when the picture is made smaller, unless said otherwise. */
     sharpen: z.boolean().optional(),
-    naming: exportNamingSchema.optional(),
-    /** From before there was `naming`. */
-    suffix: z.string().max(80).optional(),
+    naming: exportNamingSchema.prefault({}),
   })
   .strict();
 // Admission bounds include the current job until rendering and cleanup settle.
@@ -104,7 +102,7 @@ export class ExportManager {
     const cancelled = () => (job.status as string) === "cancelled";
     // Decided for all of them at once, so that one that fails leaves its number unused.
     const taken = await readdir(directory).catch(() => []);
-    const names = exportNames(photos, opts.naming ?? readExportNaming(opts.suffix), opts.format, taken);
+    const names = exportNames(photos, opts.naming, opts.format, taken);
     await each(photos.entries(), EXPORT_AT_ONCE, async ([i, photo]) => {
       let temp: string | undefined;
       try {

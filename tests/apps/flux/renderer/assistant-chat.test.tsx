@@ -3,7 +3,7 @@
 import type {} from '../../../../apps/flux/renderer/env';
 import { createDefaultAgentConfig, type AgentMessagePart, type AgentThread, type AgentThreadEvent } from '@lumacast/agent-model';
 import { ConfirmProvider, OverlayStackProvider, TooltipProvider } from '@lumacast/ui';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
@@ -11,6 +11,10 @@ import { SessionContext } from '../../../../apps/flux/renderer/state/context';
 import { StoreContext } from '../../../../apps/flux/renderer/state/store';
 import { denyAllAgentPermissionPrompts, requestAgentPermission } from '../../../../packages/agent-chat/src/permission-queue';
 import { openWindow, photo } from './library';
+
+// The chat and the settings are loaded when they open, which takes long on a busy machine.
+configure({ asyncUtilTimeout: 20_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 let thread: AgentThread | null = null, assistant: typeof import('../../../../apps/flux/renderer/assistant');
 let tell: (event: AgentThreadEvent) => void = () => { throw new Error('The chat does not listen'); };

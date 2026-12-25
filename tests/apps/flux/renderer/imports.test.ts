@@ -39,5 +39,5 @@ it('says so when photos join a shoot that was here before', async () => {
   session.openShoot('one');
   await session.importPaths(['/card']);
   expect(store.get().shoot).toBe('gala');
-  expect(notices).toEqual([{ title: '1 photo added to Gala', tone: 'success' }]);
+  expect(notices).toEqual([{ id: 'import', title: '1 photo added to Gala', tone: 'success' }]);
 });

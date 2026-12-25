@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keepsKey } from '../../../../apps/flux/renderer/shortcuts';
 
 afterEach(() => { document.body.innerHTML = ''; });
@@ -20,4 +20,20 @@ describe('who a key is for', () => {
     show('<div role="dialog" data-agent-chat></div><div role="dialog"></div>');
     expect(keepsKey(document.body, 'x')).toBe(true);
   });
+  it('goes to the photos as soon as a dialog closes', () => {
+    show('<div role="dialog" data-closed></div>');
+    expect(keepsKey(document.body, 'x')).toBe(false);
+  });
+});
+
+it('writes shortcuts as the system does', async () => {
+  const on = async (platform: string) => {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { platform });
+    return (await import('../../../../apps/flux/renderer/shortcuts')).keys;
+  };
+  const mac = await on('MacIntel');
+  expect(['mod+shift+C', 'mod+alt+shift+ctrl+C', 'shift+→', 'mod+0', 'delete', 'alt+Arrows'].map(mac)).toEqual(['⇧⌘C', '⌃⌥⇧⌘C', '⇧→', '⌘0', '⌫', '⌥Arrows']);
+  expect((await on('Win32'))('mod+shift+C')).toBe('Ctrl+Shift+C');
+  vi.unstubAllGlobals();
 });

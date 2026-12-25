@@ -93,15 +93,15 @@ it('makes one step of a held key, and another of the next press', async () => {
 it('frames people, and says why when nothing changes', async () => {
   let answer: unknown = null;
   const { session, saved, sent, notices } = await openWindow([photo('a')], { suggest_crop: () => answer });
-  await session.framePeople({ id: '1:1', swap: false });
+  await session.framePeople();
   expect(sent('apply_batch_edits')).toEqual([]);
   expect(notices.map(({ title }) => title)).toEqual(['No clear people found']);
   const crop = { x: 0.1, y: 0.1, width: 0.4, height: 0.6 };
   answer = { crop, everyone: true };
-  await session.framePeople({ id: '1:1', swap: false });
+  await session.framePeople();
   expect(saved('a').recipe.crop).toMatchObject(crop);
   expect(notices).toHaveLength(1);
-  await session.framePeople({ id: '1:1', swap: false });
+  await session.framePeople();
   expect(sent('apply_batch_edits')).toHaveLength(1);
   expect(notices[1]!.title).toBe('Already framed');
 });

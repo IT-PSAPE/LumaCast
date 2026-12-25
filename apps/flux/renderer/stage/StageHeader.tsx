@@ -2,6 +2,7 @@ import { Button, DotsThree, DropdownMenu, Label } from '@lumacast/ui';
 import { SquareSplitHorizontal } from '@phosphor-icons/react';
 import { editsMenu } from '../photos/menu';
 import { UndoButtons } from '../photos/UndoButtons';
+import { keys } from '../shortcuts';
 import { useSession } from '../state/context';
 import { useFlux, useStore } from '../state/store';
 import { activePhoto } from '../state/view';
@@ -41,7 +42,7 @@ export function StageHeader() {
             <Button className="w-15 tabular-nums">{zoom === 'fit' || tool === 'crop' ? 'Fit' : `${Math.round(zoom.scale * 100)}%`}</Button>
           }
           entries={[
-            { id: 'fit', label: 'Fit', checked: zoom === 'fit', onSelect: () => store.set({ zoom: 'fit' }) },
+            { id: 'fit', label: 'Fit', shortcut: keys('mod+0'), checked: zoom === 'fit', onSelect: () => store.set({ zoom: 'fit' }) },
             { id: 'full', label: '100%', shortcut: 'Z', checked: zoom !== 'fit' && zoom.scale === 1, onSelect: scale(1) },
             { id: 'double', label: '200%', checked: zoom !== 'fit' && zoom.scale === 2, onSelect: scale(2) },
           ]}

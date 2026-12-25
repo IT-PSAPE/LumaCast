@@ -16,18 +16,19 @@ import { createStore, firstState, StoreContext, useFlux } from './state/store';
 import { importProgress } from './state/view';
 
 export function App() {
-  const { toast } = useToast();
+  const { toast, dismiss } = useToast();
   const [store] = useState(() => createStore(firstState(readPrefs())));
   const session = useMemo(
     () =>
       createSession({
         store,
         api: window.lumaflux,
-        notify: ({ title, description, tone, action }) => {
-          toast({ title, description, tone, action, duration: action ? 10_000 : 6_000 });
+        notify: ({ id, title, description, tone, action }) => {
+          toast({ id, title, description, tone, action, duration: action ? 10_000 : 6_000 });
         },
+        dismiss,
       }),
-    [store, toast],
+    [store, toast, dismiss],
   );
   useEffect(() => session.start(), [session]);
   return (

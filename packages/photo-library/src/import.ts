@@ -90,7 +90,9 @@ export class Importer {
     if (request.shootId) this.service.shoot(request.shootId);
     const id = randomUUID();
     const run = this.enter(id, { done: 0, total: 0, shootId: request.shootId ?? null }, this.note(id, request), async (job, note) => {
-      if (note) return this.read(job, note, request, source);
+      // What was away when it was asked for may be back.
+      note ??= await this.note(id, request);
+      if (note) return this.read(job, note, source);
       const { errors } = await collectImportCandidates(request.paths);
       return { shootId: null, imported: [], found: [], already: [], errors };
     });
@@ -106,7 +108,7 @@ export class Importer {
     if (this.service.importing.has(id)) throw new Error("BUSY: This import is already running");
     return this.enter(id, note, Promise.resolve(note), async (job) => {
       if ((await awayOf(note)).length === note.paths.length) throw new Error(`SOURCE_AWAY: ${note.folder} cannot be reached`);
-      return this.read(job, note, note, source);
+      return this.read(job, note, source);
     });
   }
   /** Goes on with what an earlier session left, where it can be reached. */
@@ -137,13 +139,14 @@ export class Importer {
     this.service.emit("change", { kind: "jobs" });
   }
 
-  /** Writes down what is to be read. It takes over from unfinished imports of the same files. Null when nothing is there. */
+  /** Writes down what is to be read. It takes over from unfinished imports of the same files. Null when none of it is there. */
   private async note(id: string, { paths: given, shootId, name }: ImportRequest): Promise<ImportNote | null> {
-    const paths = (await Promise.all(given.map((file) => realpath(file).catch(() => null)))).filter((file) => file !== null);
-    if (!paths.length) return null;
+    const real = await Promise.all(given.map((file) => realpath(file).catch(() => null)));
+    if (real.every((file) => file === null)) return null;
+    const paths = real.map((file, i) => file ?? path.resolve(given[i]!));
     const covered = this.service.unfinishedImports().filter((old) => !this.service.importing.has(old.id) && old.paths.every((file) => paths.some((mine) => isInside(file, mine))));
     const [only] = paths;
-    const folder = paths.length === 1 && (await stat(only!)).isDirectory() ? only! : sharedFolder(paths.map((file) => path.dirname(file)));
+    const folder = paths.length === 1 && (await stat(only!).then((info) => info.isDirectory(), () => false)) ? only! : sharedFolder(paths.map((file) => path.dirname(file)));
     const cards = await onCard(paths);
     const before = name ? undefined : covered.find((old) => old.shootId);
     const note: ImportNote = {
@@ -155,8 +158,8 @@ export class Importer {
     return note;
   }
 
-  private read(job: Job, note: ImportNote, { paths, name }: { paths: readonly string[]; name?: string | undefined }, source: string): Promise<ImportResult> {
+  private read(job: Job, note: ImportNote, source: string): Promise<ImportResult> {
     const { service, engine, onAdded } = this;
-    return new ImportReading({ service, engine, onAdded, copyFolder: this.copyFolder.get(), job, note, paths, name, source, closing: () => this.closing }).run();
+    return new ImportReading({ service, engine, onAdded, copyFolder: this.copyFolder.get(), job, note, source, closing: () => this.closing }).run();
   }
 }

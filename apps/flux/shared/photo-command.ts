@@ -35,10 +35,13 @@ export type ImportAnswer = {
   diskFull?: true;
   /** The folder photos of a memory card were copied to. */
   copiedTo?: string;
-  /** For a memory card: photos copied now, and photos on it that are not safely on a disk. */
+  /**
+   * For a memory card: photos copied now, and photos on it that are not safely on a disk. The card can be emptied only
+   * when `notCopied` and `otherFiles` are both here and both 0; say nothing about it otherwise.
+   */
   copied?: number;
   notCopied?: number;
-  /** Photos outside the chosen folders, videos and recordings, which are only on the card. Absent when it was not read to the end. */
+  /** Everything else that is only on the card, but for what cameras and systems write for themselves. Absent on any doubt: something could not be read, or the card was pulled. */
   otherFiles?: number;
 };
 type Contract<Args, Result> = { args: Args; result: Result };
@@ -60,7 +63,8 @@ export interface PhotoCommandMap {
    *
    * Photos on a memory card (a camera's folder on another drive than the system's) are copied to a folder named
    * after the shoot in the copy folder, and the library has the copies. Everything else stays where it is.
-   * COPY_FOLDER when that folder cannot be written to.
+   * COPY_FOLDER when that folder cannot be written to, COPY_FOLDER_ON_CARD when it is on the card itself. The import
+   * then waits for another one.
    */
   import_photos: Contract<{ paths: string[]; shootId?: string; name?: string }, ImportAnswer>;
   /** Goes on with an import that stopped (see `imports` in the delta), into the same shoot unless a card holds other photos by now. SOURCE_AWAY when its source cannot be reached. */

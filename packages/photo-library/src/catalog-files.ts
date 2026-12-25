@@ -14,19 +14,13 @@ import path from "node:path";
 import { z } from "zod";
 import type { Activity, Photo, Shoot } from "@lumacast/photo-model";
 import { activitySchema, idSchema, importNotesSchema, journalEntrySchema, shootSchema, storedPhotoSchema, type ImportNote } from "./catalog-schema.js";
+import { syncFolder } from "./drives.js";
 import { applyPhotoPatch } from "./stored-photo.js";
 
 /** 1 was before shoots and the native engine. */
 const CATALOG_VERSION = 2;
 
 export const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
-
-/** Makes a rename last through a power cut. Windows cannot open folders, and does this itself. */
-async function syncFolder(folder: string) {
-  const handle = await openFile(folder, "r").catch(() => null);
-  await handle?.sync().catch(() => {});
-  await handle?.close();
-}
 
 /** A validated snapshot: the whole catalog as `catalog.json` held it. */
 export type Snapshot = {

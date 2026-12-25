@@ -39,6 +39,17 @@ it("shortens the name, never the number", () => {
   expect(second).toMatch(/-002\.jpg$/);
 });
 
+it("keeps to what a disk takes with a long prefix and text, and shortens the text first", () => {
+  const [first, second] = names({ prefix: "\u6771".repeat(40), suffix: "text", text: "\u4eac".repeat(80) });
+  for (const name of [first, second]) expect(new TextEncoder().encode(name).length).toBeLessThan(240);
+  expect(first).toContain("\u6771".repeat(40));
+  expect(first).toContain("\u4eac");
+  expect(second).not.toBe(first);
+  const [emoji] = names({ prefix: "\u{1f337}".repeat(20), suffix: "text", text: "\u{1f337}".repeat(40) });
+  expect(new TextEncoder().encode(emoji).length).toBeLessThan(240);
+  expect(emoji).not.toContain("\ufffd");
+});
+
 it("uses the file's date for a photo without one", () => {
   expect(exportNames([shot("1.jpg", null)], exportNamingSchema.parse({ suffix: "date" }), "webp")).toEqual(["1-2026-06-01.webp"]);
 });

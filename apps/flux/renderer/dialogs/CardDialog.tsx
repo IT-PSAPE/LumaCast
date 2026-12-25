@@ -10,7 +10,7 @@ import { CopyFolder } from './CopyFolder';
 export function CardDialog({ card, onClose }: { card: CardSource; onClose: () => void }) {
   const session = useSession();
   const [folder, setFolder] = useState(card.folder);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(card.problem ?? null);
   const start = useRef<HTMLButtonElement>(null);
   function change(next: string) {
     setFolder(next);
@@ -24,8 +24,11 @@ export function CardDialog({ card, onClose }: { card: CardSource; onClose: () =>
         <Modal.Title>Import from card</Modal.Title>
       </Modal.Header>
       <Modal.Body className="flex flex-col gap-3 p-4">
-        <p className="text-body-md text-secondary">{plural(card.photos)} will be copied to</p>
-        <CopyFolder folder={folder} onChange={change} />
+        <p className="text-body-md text-secondary">{plural(card.photos)} on the card</p>
+        <Field labelPlacement="inline" className="justify-between gap-6">
+          <Field.Label className="shrink-0">Copy to</Field.Label>
+          <CopyFolder folder={folder} onChange={change} />
+        </Field>
         {error ? (
           <Field invalid>
             <Field.Error>{error}</Field.Error>

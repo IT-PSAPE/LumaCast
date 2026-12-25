@@ -2,20 +2,12 @@ import { mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/p
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Copies } from "../../../packages/photo-library/src/copies";
+import { separate } from "./separate-drives";
 import { at, fakeEngine, Library, move } from "./support";
 
-const noSystemDrive = () => {
-  for (const name of ["HOME", "USERPROFILE"]) vi.stubEnv(name, "/nowhere at all");
-};
-// No system drive to be found makes every folder one on another drive, so a DCIM folder is a memory card.
-beforeEach(noSystemDrive);
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-});
-const onSystemDrive = (library: Library) => {
-  for (const name of ["HOME", "USERPROFILE"]) vi.stubEnv(name, library.directory);
-};
+vi.mock("../../../packages/photo-library/src/drives", async (original) => (await import("./separate-drives")).withDrives(await original()));
+beforeEach(() => void (separate.on = true));
+afterEach(() => void vi.restoreAllMocks());
 
 const WEEK = 7 * 24 * 3600;
 const DAY = "12 May 2026";
@@ -48,14 +40,14 @@ it("copies the photos of a card, so that it can be emptied", async () => {
 
 it("leaves everything else where it is", async () => {
   const library = await withCard();
-  await library.shot("drive/Gala/1.jpg", { taken: at(1) });
-  const paths = [library.file("drive/Gala")];
+  await library.shot("stick/Gala/1.jpg", { taken: at(1) });
+  const paths = [library.file("stick/Gala")];
   expect(await library.run("look_at_import", { paths })).toMatchObject({ card: false, photos: 0 });
   const result = await library.run("import_photos", { paths });
   expect(result.copiedTo).toBeUndefined();
-  expect(library.named("1.jpg").path).toBe(library.file("drive/Gala/1.jpg"));
+  expect(library.named("1.jpg").path).toBe(library.file("stick/Gala/1.jpg"));
   // Nor is a camera's folder on the system's own drive a card.
-  onSystemDrive(library);
+  separate.on = false;
   expect(await library.run("look_at_import", card(library))).toMatchObject({ card: false });
 });
 
@@ -102,10 +94,10 @@ it.each(["the same name", "another name"])("finds the copies of an import that w
 it("copies what is gone from the disk, or was read from the card in place", async () => {
   const library = await withCard();
   // As an older version did it.
-  onSystemDrive(library);
+  separate.on = false;
   await library.run("import_photos", card(library));
   await library.edit("IMG_1.jpg", { exposure: 1 });
-  noSystemDrive();
+  separate.on = true;
   expect(await library.run("import_photos", card(library))).toMatchObject({ copied: 3, notCopied: 0, imported: [] });
   expect(library.named("IMG_1.jpg")).toMatchObject({ path: library.file("copies", DAY, "IMG_1.jpg"), recipe: { exposure: 1 } });
   await rm(library.file("copies", DAY, "IMG_2.jpg"));

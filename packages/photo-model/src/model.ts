@@ -70,8 +70,6 @@ export type ExportOptions = {
   sharpen: boolean;
   /** The photo's own name, unless said otherwise. */
   naming?: Partial<ExportNaming>;
-  /** From before there was `naming`. */
-  suffix: string;
 };
 /** Auto at work on a batch of photos, or the last one that finished. */
 export type AutoJob = {

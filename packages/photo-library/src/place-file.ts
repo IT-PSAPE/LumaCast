@@ -1,8 +1,8 @@
 import { link, open, rename, unlink } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 
-/** Filesystems that cannot hard-link (exFAT/FAT drives, many network shares). */
-const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EINVAL"]);
+/** Filesystems that cannot hard-link (exFAT/FAT drives, many network shares). Windows says EISDIR for those. */
+const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EINVAL", "EISDIR"]);
 
 /** On Windows a virus scanner may hold a new file for a moment. */
 const HELD = new Set(["EPERM", "EBUSY", "EACCES"]);

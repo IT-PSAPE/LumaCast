@@ -76,7 +76,7 @@ export const journalEntrySchema = z.object({
   /** All unfinished imports, when one came or went. */
   imports: importNotesSchema.optional(),
   /** How far one of them is. */
-  read: z.array(importNoteSchema.pick({ id: true, shootId: true, done: true, total: true, diskFull: true })).optional(),
+  read: z.array(importNoteSchema.pick({ id: true, shootId: true, done: true, total: true, cards: true, diskFull: true })).optional(),
 });
 export type JournalEntry = z.output<typeof journalEntrySchema>;
 

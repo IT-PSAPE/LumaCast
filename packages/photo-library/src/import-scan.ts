@@ -1,6 +1,7 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { MAX_PHOTO_BATCH_SIZE, imageExtensions } from "@lumacast/photo-model";
+import { isHousekeepingFolder } from "./housekeeping.js";
 
 const extensions = new Set(imageExtensions.map((ext) => `.${ext}`));
 export const isImage = (file: string) => extensions.has(path.extname(file).toLowerCase());
@@ -38,7 +39,8 @@ export async function collectImportCandidates(
           if (limitReached) break;
           // Hidden files include the "._" twins macOS leaves on memory cards.
           if (item.isSymbolicLink() || item.name.startsWith(".")) continue;
-          await walk(path.join(canonical, item.name));
+          const file = path.join(canonical, item.name);
+          if (!item.isDirectory() || !isHousekeepingFolder(file)) await walk(file);
         }
       } else if (isImage(canonical)) {
         if (candidates.length >= MAX_PHOTO_BATCH_SIZE) {

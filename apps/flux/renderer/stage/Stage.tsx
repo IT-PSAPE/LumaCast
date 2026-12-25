@@ -36,12 +36,13 @@ export function Stage({ onOpen }: { onOpen?: () => void }) {
 }
 
 function Nothing() {
-  const filter = useFlux((state) => (state.view === 'edit' || state.stars ? null : state.filter));
+  const filter = useFlux((state) => (state.view === 'edit' ? null : state.filter));
   const words = {
     all: 'No photos in this shoot',
     picks: 'No picks yet',
     unflagged: 'Every photo has a flag',
     rejects: 'No rejects',
+    starred: 'No photos with these stars',
   };
   return (
     <div className="flex size-full items-center justify-center">

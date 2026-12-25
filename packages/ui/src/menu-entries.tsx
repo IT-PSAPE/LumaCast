@@ -1,5 +1,5 @@
-import { Check } from './icons';
-import { useCallback, useState, type ReactNode } from 'react';
+import { Check, X } from './icons';
+import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ContextMenu, menuItemClasses } from './context-menu';
 
@@ -19,6 +19,8 @@ export interface MenuItem {
   /** Whether selecting this item dismisses the menu. Defaults to true. */
   closeOnSelect?: boolean;
   onSelect?: () => void;
+  /** Shows a small × at the end of the row. Delete does the same while the row is highlighted. The menu stays open. */
+  onRemove?: () => void;
   children?: MenuEntry[];
 }
 
@@ -42,6 +44,20 @@ function entryRowClassName(danger: boolean | undefined, disabled: boolean | unde
   return menuItemClasses(danger ? 'destructive' : 'default', disabled ?? false);
 }
 
+/** Delete takes a removable row away. */
+function removeKeys({ onRemove, disabled }: MenuItem) {
+  if (!onRemove || disabled) return {};
+  return {
+    'aria-keyshortcuts': 'Delete',
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onRemove();
+    },
+  };
+}
+
 function EntryLabel({ item }: { item: MenuItem }) {
   return (
     <>
@@ -49,6 +65,19 @@ function EntryLabel({ item }: { item: MenuItem }) {
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-caption tracking-wide text-tertiary">{item.shortcut}</span> : null}
       {item.checked ? <Check aria-hidden="true" className="size-icon-sm shrink-0" /> : null}
+      {item.onRemove ? (
+        // A row can hold no second button, so for the keyboard and assistive tech it is Delete on the row.
+        <span
+          aria-hidden="true"
+          title="Remove"
+          data-menu-remove=""
+          className="-my-1 -mr-1 ml-1 flex size-5 shrink-0 items-center justify-center rounded-control text-tertiary hover:bg-surface-pressed hover:text-primary"
+          onMouseUp={(event) => event.stopPropagation()}
+          onClick={(event) => { event.preventDefault(); event.stopPropagation(); item.onRemove?.(); }}
+        >
+          <X className="size-icon-sm" />
+        </span>
+      ) : null}
     </>
   );
 }
@@ -102,6 +131,7 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
           return (
             <Menu.CheckboxItem
               key={entry.id}
+              {...removeKeys(entry)}
               checked={entry.checked}
               disabled={entry.disabled}
               closeOnClick={closeOnSelect}
@@ -121,6 +151,7 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
         return (
           <ContextMenu.Item
             key={entry.id}
+            {...removeKeys(entry)}
             closeOnSelect={closeOnSelect}
             disabled={entry.disabled}
             variant={entry.danger ? 'destructive' : 'default'}

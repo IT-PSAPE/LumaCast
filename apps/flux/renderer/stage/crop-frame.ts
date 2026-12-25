@@ -1,4 +1,4 @@
-import { cropIsFilled, fillCrop, frameSize, imageToFrame, tidyCrop, type Crop, type Point, type Recipe, type Size } from '@lumacast/photo-model';
+import { cropIsFilled, fillCrop, frameSize, imageToFrame, largestCrop, tidyCrop, type Crop, type Point, type Recipe, type Size } from '@lumacast/photo-model';
 
 // Dragging the crop. All sizes are shares of the turned frame, as the recipe keeps them.
 
@@ -61,44 +61,54 @@ export function resizeCrop(start: Crop, handle: Handle, dx: number, dy: number, 
   return reach(place(safe, safe / shape), place(Math.max(SMALLEST, width), Math.max(SMALLEST, width) / shape), image, recipe);
 }
 
-/** Null when the crop is what the photo shows anyway. */
-export function orWhole(crop: Crop): Crop | null {
-  return crop.x < 0.0005 && crop.y < 0.0005 && crop.width > 0.999 && crop.height > 0.999 ? null : crop;
+/** Null when the crop is what the photo shows anyway. A tilted photo shows less without one, so there it stays. */
+export function orWhole(crop: Crop, recipe: Recipe): Crop | null {
+  return !recipe.straighten && !recipe.perspectiveX && !recipe.perspectiveY && crop.x < 0.0005 && crop.y < 0.0005 && crop.width > 0.999 && crop.height > 0.999 ? null : crop;
 }
 
-// Shapes, as width over height. Upright photos get them upright; `swap` turns that around.
+// Ratios, written as width : height. What a name says is what every photo gets, wide or upright.
 
-export const SHAPES = [['original', 'Original', null], ['free', 'Free', null], ['1:1', '1:1', 1], ['5:4', '5:4', 5 / 4], ['4:3', '4:3', 4 / 3], ['3:2', '3:2', 3 / 2], ['16:9', '16:9', 16 / 9]] as const;
-export type ShapeId = (typeof SHAPES)[number][0];
-export interface Shape { id: ShapeId; swap: boolean }
+export const RATIOS = ['1:1', '4:5', '5:7', '2:3', '4:3', '16:9'] as const;
+const NUMBER = /^(\d+(?:[.,]\d*)?|[.,]\d+)$/;
 
-export function aspectOf({ id, swap }: Shape, image: Size, recipe: Pick<Recipe, 'rotation'>): number | null {
-  if (id === 'free') return null;
-  const frame = frameSize(image, recipe), upright = frame.height > frame.width !== swap;
-  const long = SHAPES.find((shape) => shape[0] === id)![2] ?? Math.max(frame.width, frame.height) / Math.min(frame.width, frame.height);
-  return upright ? 1 / long : long;
+/** A ratio as it is kept, or null when these two do not make a usable one. */
+export function readRatio(width: string, height: string): string | null {
+  const [w, h] = [width, height].map((side) => (NUMBER.test(side.trim()) ? Number(side.trim().replace(',', '.')) : 0)) as [number, number];
+  return w > 0 && h > 0 && w / h >= 0.1 && w / h <= 10 ? `${w}:${h}` : null;
+}
+export const aspectOf = (ratio: string): number => { const [width, height] = ratio.split(':').map(Number) as [number, number]; return width / height; };
+export const turned = (ratio: string): string => ratio.split(':').reverse().join(':');
+
+const near = (a: number, b: number) => Math.abs(Math.log(a / b));
+const SAME = 0.005;
+
+/** What a photo's frame follows. `row` is the choice in the menu, `name` how it lies on this photo: 4:5 reads 5:4 when it is swapped. */
+export interface Followed { row: string; name: string; aspect: number }
+
+/** Reads the ratio from the frame. The one that was chosen goes first, because a photo can have the same one itself. */
+export function followed(crop: Crop | null, image: Size, recipe: Pick<Recipe, 'rotation'>, own: readonly string[] = [], chosen: string | null = null): Followed {
+  const frame = frameSize(image, recipe), original = frame.width / frame.height, aspect = crop ? original * (crop.width / crop.height) : original;
+  // Someone's own 9:16 goes before a swapped 16:9.
+  const every = [...RATIOS, ...own], rows = [...every.map((row) => ({ row, name: row })), ...every.map((row) => ({ row, name: turned(row) }))].map((one) => ({ ...one, aspect: aspectOf(one.name) }));
+  const picked = rows.find(({ name }) => name === chosen);
+  if (picked && near(picked.aspect, aspect) < SAME) return picked;
+  if (near(original, aspect) < SAME) return { row: 'original', name: 'Original', aspect: original };
+  const [best] = rows.filter((one) => near(one.aspect, aspect) < SAME).sort((a, b) => near(a.aspect, aspect) - near(b.aspect, aspect));
+  return best ?? { row: 'custom', name: 'Custom', aspect };
 }
 
-/** The name as it lies on this photo: 5:4 reads 4:5 when it is upright. */
-export function shapeName(id: ShapeId, aspect: number | null): string {
-  const name = SHAPES.find((shape) => shape[0] === id)![1];
-  return aspect !== null && aspect < 1 && name.includes(':') ? name.split(':').reverse().join(':') : name;
+/** Width and height change places. A frame that was as large as it could be stays that, another one keeps its middle. */
+export function swapped(crop: Crop, image: Size, recipe: Recipe): Crop {
+  const frame = frameSize(image, recipe), aspect = (crop.width * frame.width) / (crop.height * frame.height);
+  const largest = largestCrop(image, recipe, aspect);
+  if ((['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(largest[side] - crop[side]) < 0.002)) return largestCrop(image, recipe, 1 / aspect);
+  const width = (crop.height * frame.height) / frame.width, height = (crop.width * frame.width) / frame.height, fit = Math.min(1, 1 / width, 1 / height);
+  const place = (from: number, long: number, now: number) => Math.max(0, Math.min(1 - now, from + (long - now) / 2));
+  return tidyCrop(fillCrop({ x: place(crop.x, crop.width, width * fit), y: place(crop.y, crop.height, height * fit), width: width * fit, height: height * fit }, image, recipe));
 }
 
-/** The shape a crop has. */
-export function shapeOf(crop: Crop | null, image: Size, recipe: Pick<Recipe, 'rotation'>): Shape {
-  const frame = frameSize(image, recipe);
-  if (!crop) return { id: 'original', swap: false };
-  const aspect = (crop.width * frame.width) / (crop.height * frame.height);
-  for (const [id] of SHAPES) for (const swap of [false, true]) {
-    const wanted = aspectOf({ id, swap }, image, recipe);
-    if (wanted && Math.abs(Math.log(aspect / wanted)) < 0.012) return { id, swap: swap && id !== '1:1' };
-  }
-  return { id: 'free', swap: false };
-}
-
-/** The largest crop of a shape inside another one, around the same middle. */
-export function withShape(crop: Crop, aspect: number, image: Size, recipe: Pick<Recipe, 'rotation'>): Crop {
+/** The largest crop of a ratio inside another one, around the same middle. */
+export function withAspect(crop: Crop, aspect: number, image: Size, recipe: Pick<Recipe, 'rotation'>): Crop {
   const frame = frameSize(image, recipe), shape = (aspect * frame.height) / frame.width;
   const width = Math.min(crop.width, crop.height * shape), height = width / shape;
   return tidyCrop({ x: crop.x + (crop.width - width) / 2, y: crop.y + (crop.height - height) / 2, width, height });

@@ -15,6 +15,7 @@ import {
 } from '@lumacast/ui';
 import { useState } from 'react';
 import { plural } from '../../shared/text';
+import { keys } from '../shortcuts';
 import { useSession } from '../state/context';
 import { useFlux, useStore } from '../state/store';
 import { shootCounts } from '../state/view';
@@ -65,8 +66,8 @@ export function ShootsPanel() {
               </Button.Icon>
             }
             entries={[
-              { id: 'photos', label: 'Photos…', onSelect: () => void session.chooseImport(false) },
-              { id: 'folder', label: 'Folder…', onSelect: () => void session.chooseImport(true) },
+              { id: 'photos', label: 'Photos…', shortcut: keys('mod+I'), onSelect: () => void session.chooseImport(false) },
+              { id: 'folder', label: 'Folder…', shortcut: keys('mod+shift+I'), onSelect: () => void session.chooseImport(true) },
             ]}
           />
         </Panel.HeaderActions>

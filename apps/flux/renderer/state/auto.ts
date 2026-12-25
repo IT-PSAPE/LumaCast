@@ -1,9 +1,9 @@
 // What the engine works out: one setting for the chosen photos, or everything for a whole shoot.
 import { cropShapes, shownCrop, type AutoSettings, type Photo, type Recipe } from '@lumacast/photo-model';
 import { plural } from '../../shared/text';
-import { aspectOf, withShape, type Shape } from '../stage/crop-frame';
+import { withAspect } from '../stage/crop-frame';
 import type { State } from './store';
-import { shownRecipe } from './view';
+import { activeRatio, shownRecipe } from './view';
 import type { Change, Work } from './work';
 
 /** Photos the engine is asked about at the same time. */
@@ -49,14 +49,17 @@ export function createAuto({ store, api, notify, fail, refresh, inTurn, edit }: 
     const found = await suggest('straighten', 'Could not find the tilt', (photo, recipe) => api.command('suggest_straighten', { id: photo.id, recipe }));
     if (found === false) notify({ title: 'No clear line found' });
   }
-  async function framePeople(shape: Shape) {
+  /** Frames them in the ratio the open photo has. */
+  async function framePeople() {
+    const now = activeRatio(get());
+    if (!now) return;
     let framed = false;
     const found = await suggest('people', 'Could not find the crop', async (photo, recipe) => {
-      const aspect = aspectOf(shape, photo, recipe), known = cropShapes.find(([, , value]) => value !== null && aspect !== null && Math.abs(value - aspect) < 0.001);
-      const answer = await api.command('suggest_crop', { id: photo.id, recipe, shape: known?.[0] ?? 'original' });
+      const known = cropShapes.find(([, , value]) => value !== null && Math.abs(value - now.aspect) < 0.001), itsOwn = now.row === 'original';
+      const answer = await api.command('suggest_crop', { id: photo.id, recipe, shape: (!itsOwn && known?.[0]) || 'original' });
       if (!answer) return null;
-      const crop = aspect === null || known ? answer.crop : withShape(answer.crop, aspect, photo, recipe), now = shownCrop(photo, recipe);
-      if ((['x', 'y', 'width', 'height'] as const).some((side) => Math.abs(crop[side] - now[side]) > 0.001)) return { crop };
+      const crop = itsOwn || known ? answer.crop : withAspect(answer.crop, now.aspect, photo, recipe), before = shownCrop(photo, recipe);
+      if ((['x', 'y', 'width', 'height'] as const).some((side) => Math.abs(crop[side] - before[side]) > 0.001)) return { crop };
       framed = true;
       return null;
     });
