@@ -29,7 +29,7 @@ function Window() {
   useCommands();
   const chatOpen = useAssistant().state.open;
   const view = useFlux((state) => state.view), empty = useFlux(({ ready, shoots, importing }) => ready && !shoots.length && !importing);
-  return <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-primary text-primary">
+  return <div className="group/window flex h-screen min-h-0 flex-col overflow-hidden bg-primary text-primary">
     <TitleBar />
     {empty ? <EmptyScreen /> : view === 'edit' ? <Edit /> : <Library />}
     <StatusBar />

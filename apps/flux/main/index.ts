@@ -87,9 +87,9 @@ if (!app.requestSingleInstanceLock()) {
         confirmStartFresh: async (detail, catalogPath) => {
           const { response } = await dialog.showMessageBox({
             type: 'error',
-            title: 'Photo catalog damaged',
-            message: 'Your photo catalog is damaged and no backup could restore it.',
-            detail: `${detail}\n\nStarting fresh keeps your original photos untouched and sets the damaged catalog aside next to ${path.basename(catalogPath)}. Your edits and ratings in the catalog are not carried over.`,
+            title: 'Library damaged',
+            message: 'Your library is damaged and no backup could restore it.',
+            detail: `${detail}\n\nStarting fresh keeps your original photos untouched and sets the damaged library aside next to ${path.basename(catalogPath)}. Your edits and ratings are not carried over.`,
             buttons: ['Start fresh', 'Quit'],
             defaultId: 1,
             cancelId: 1,
@@ -100,11 +100,11 @@ if (!app.requestSingleInstanceLock()) {
           if (reason === 'damaged') restoredNotice = { damagedPath: restoredPath };
           void dialog.showMessageBox({
             type: 'info',
-            title: 'Catalog restored',
+            title: 'Library restored',
             message:
               reason === 'missing'
-                ? 'Your photo catalog file was missing, so LumaFlux restored the last backup.'
-                : 'Your photo catalog was damaged, so LumaFlux restored the last backup.',
+                ? 'Your library file was missing, so LumaFlux restored the last backup.'
+                : 'Your library was damaged, so LumaFlux restored the last backup.',
             detail:
               reason === 'missing'
                 ? `The most recent changes may be missing. The backup used is ${restoredPath}.`

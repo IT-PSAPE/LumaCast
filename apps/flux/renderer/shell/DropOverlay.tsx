@@ -45,7 +45,7 @@ export function DropOverlay() {
   }, [session, store]);
   if (over !== 'window') return null;
   const busy = store.get().importing !== null;
-  return <div className="pointer-events-none fixed inset-0 z-9999 flex items-center justify-center bg-brand-soft-hover">
+  return <div data-drop-message="" className="pointer-events-none fixed inset-0 z-9999 flex items-center justify-center bg-brand-soft-hover">
     <div aria-hidden="true" className="absolute inset-2 rounded-surface border-2 border-dashed border-brand" />
     <p role="status" className="rounded-container border border-primary bg-primary px-5 py-3 text-label-md">{busy ? 'Another import is still running' : 'Release to import as a new shoot'}</p>
   </div>;
