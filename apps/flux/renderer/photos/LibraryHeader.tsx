@@ -5,6 +5,7 @@ import { useSession } from '../state/context';
 import { limits } from '../state/prefs';
 import { useFlux, useStore, type Filter, type Sort } from '../state/store';
 import { StarFilter, starWords } from './StarFilter';
+import { UndoButtons } from './UndoButtons';
 
 const FILTERS: readonly [Filter, string][] = [['all', 'All'], ['picks', 'Picks'], ['unflagged', 'Unflagged'], ['rejects', 'Rejects']];
 const SORTS: readonly [Sort, string][] = [['time', 'Time taken'], ['name', 'Name'], ['rating', 'Stars']];
@@ -32,6 +33,7 @@ export function LibraryHeader({ actions }: { actions: ReactNode }) {
         <SegmentedControl.Icon value="grid" aria-label="Grid" title="Grid (G)"><SquaresFour /></SegmentedControl.Icon>
         <SegmentedControl.Icon value="single" aria-label="One photo" title="One photo (G)"><Rectangle /></SegmentedControl.Icon>
       </SegmentedControl>
+      <UndoButtons />
       {actions}
       <DropdownMenu align="end" label="Order" trigger={<Button.Icon label="Order" title="Order"><DotsThree weight="bold" /></Button.Icon>} entries={[
         { heading: 'Order by' },
