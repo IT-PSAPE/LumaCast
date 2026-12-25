@@ -3,20 +3,30 @@
     "cflags_cc": ["-std=c++17", "-O3"],
     "cflags!": ["-O2", "-fno-exceptions"],
     "cflags_cc!": ["-O2", "-fno-exceptions", "-fno-rtti", "-std=gnu++17", "-std=gnu++20"],
-    "xcode_settings": {
-      "CLANG_CXX_LANGUAGE_STANDARD": "c++17",
-      "CLANG_CXX_LIBRARY": "libc++",
-      "GCC_ENABLE_CPP_EXCEPTIONS": "YES",
-      "GCC_ENABLE_CPP_RTTI": "YES",
-      "GCC_OPTIMIZATION_LEVEL": "3",
-      "MACOSX_DEPLOYMENT_TARGET": "11.0"
-    },
-    "msvs_settings": {
-      "VCCLCompilerTool": {
-        "AdditionalOptions": ["/std:c++17"],
-        "ExceptionHandling": 1,
-        "RuntimeTypeInfo": "true",
-        "Optimization": 3
+    # Node's own settings are laid over the ones in here, and those of a configuration over
+    # those of a target. Only a condition inside the configuration comes after both.
+    "configurations": {
+      "Release": {
+        "conditions": [["OS=='win'", {
+          "msvs_settings": {
+            "VCCLCompilerTool": {
+              "AdditionalOptions!": ["-std:c++20"],
+              "LanguageStandard": "stdcpp17",
+              "ExceptionHandling": 1,
+              "RuntimeTypeInfo": "true",
+              # Link-time code generation crashes the compiler (C1001).
+              "WholeProgramOptimization": "false"
+            },
+            "VCLibrarianTool": { "AdditionalOptions!": ["/LTCG:INCREMENTAL"] },
+            "VCLinkerTool": { "AdditionalOptions!": ["/LTCG:INCREMENTAL"] }
+          }
+        }], ["OS=='mac'", {
+          "xcode_settings": {
+            "CLANG_CXX_LANGUAGE_STANDARD": "c++17",
+            "GCC_ENABLE_CPP_EXCEPTIONS": "YES",
+            "GCC_ENABLE_CPP_RTTI": "YES"
+          }
+        }]]
       }
     }
   },
