@@ -61,7 +61,8 @@ describe('running a tool', () => {
 
   it.skipIf(process.platform === 'win32')('stops a stalled tool but not a slow one', async () => {
     const run = (script: string) => runEngine('/bin/sh', ['-c', script], { idleTimeout: 600 });
-    await expect(run('sleep 5')).rejects.toMatchObject({ code: 'took-too-long' });
+    // Without exec, dash leaves sleep running after the kill, and its open pipes hold back the close.
+    await expect(run('exec sleep 5')).rejects.toMatchObject({ code: 'took-too-long' });
     await expect(run('for i in 1 2 3 4; do echo $i; sleep 0.3; done')).resolves.toBeTruthy();
   });
 });
