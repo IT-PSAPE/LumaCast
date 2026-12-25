@@ -12,19 +12,25 @@ const SETTLE_MS = 300;
 const MAX_FOLDERS = 400;
 const LOOK_AGAIN_MS = 4000;
 
+const driveOf = (path: string) => stat(path).then((info) => info.dev, () => undefined);
+const systemDrive = () => driveOf(homedir());
+
 /** Told to the photo as it is when its turn comes. */
 type Finding = (photo: Photo) => Partial<Photo>;
 const gone: Finding = () => ({ missing: true });
 const here: Finding = () => ({ missing: undefined });
 
 /**
- * Notices originals that go and come back. Folders of the photos are watched,
- * and everything is checked again when the window gets the focus. Watching does
- * not tell when a drive goes or comes, so one photo of each shoot on another
- * drive is looked at every few seconds, and a few of one that is missing.
+ * Notices originals that go and come back. Folders of the photos are watched on
+ * the drive of the system only: a watched folder keeps Windows from ejecting its
+ * drive. Of each shoot on another drive one photo is looked at every few seconds,
+ * and a few of one that is missing. Everything is checked again when the window
+ * gets the focus.
  */
 export class OriginalsWatch {
   private readonly watchers = new Map<string, FSWatcher>();
+  /** Folders not to watch: on another drive, or being asked about. */
+  private readonly unwatched = new Set<string>();
   private readonly touched = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private again: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +94,7 @@ export class OriginalsWatch {
       if (known) known.push(photo);
       else shoots.set(photo.shootId, [photo]);
     }
-    const home = await stat(homedir()).then((info) => info.dev, () => undefined);
+    const home = await systemDrive();
     const news: string[] = [];
     let more = false;
     for (const [id, photos] of shoots) {
@@ -133,19 +139,25 @@ export class OriginalsWatch {
         watcher.close();
         this.watchers.delete(folder);
       }
-    for (const folder of folders) {
-      if (this.watchers.has(folder)) continue;
-      try {
-        const watcher = watch(folder, { persistent: false }, () => this.touch(folder));
-        watcher.on("error", () => {
-          watcher.close();
-          this.watchers.delete(folder);
-          this.touch(folder);
-        });
-        this.watchers.set(folder, watcher);
-      } catch {
-        /* The folder is gone or cannot be watched; the check on focus covers it. */
-      }
+    for (const folder of this.unwatched) if (!folders.has(folder)) this.unwatched.delete(folder);
+    for (const folder of folders) if (!this.watchers.has(folder) && !this.unwatched.has(folder)) void this.watchFolder(folder);
+  }
+  private async watchFolder(folder: string) {
+    this.unwatched.add(folder);
+    const [drive, home] = await Promise.all([driveOf(folder), systemDrive()]);
+    // A folder that is not there is asked about again.
+    if (drive !== undefined && drive !== home) return;
+    if (!this.unwatched.delete(folder) || this.closed || drive === undefined || this.watchers.has(folder)) return;
+    try {
+      const watcher = watch(folder, { persistent: false }, () => this.touch(folder));
+      watcher.on("error", () => {
+        watcher.close();
+        this.watchers.delete(folder);
+        this.touch(folder);
+      });
+      this.watchers.set(folder, watcher);
+    } catch {
+      /* The folder is gone or cannot be watched; the check on focus covers it. */
     }
   }
   private touch(folder: string) {

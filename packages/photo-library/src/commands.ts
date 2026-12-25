@@ -84,7 +84,7 @@ export class Commands {
       forget_import: command(byId, (a) => service.forgetImport(a.id)),
       rename_shoot: command(z.object({ id, name: z.string() }).strict(), (a, source) => service.renameShoot(a.id, a.name, source)),
       set_shoot_auto: command(z.object({ id, auto: autoSettingsSchema }).strict(), (a, source) => service.setShootAuto(a.id, a.auto, source)),
-      remove_shoot: command(byId, (a, source) => service.removeShoot(a.id, source)),
+      remove_shoot: command(byId, (a, source) => this.importer.stopInto(a.id, () => service.removeShoot(a.id, source))),
       remove_photos_from_library: command(byIds, (a, source) => service.removePhotos(a.ids, source)),
       restore_photos_to_library: command(byIds, async (a, source) => this.returned(await service.restore(a.ids, source))),
       list_removed_photos: command(nothing, () => service.removedBatches()),
@@ -129,12 +129,12 @@ export class Commands {
       this.auto.cancel();
       await this.auto.idle();
     }
-    const group = this.service.undoGroup;
-    if (direction === "undo" && group && this.service.importing.has(group) && (!only || only === this.service.state().history.step)) {
-      this.importer.cancel(group);
-      await this.importer.idle();
-    }
-    const step = await this.service.step(direction, source, only);
+    let step: Awaited<ReturnType<PhotoService["step"]>>;
+    const next = direction === "undo" ? this.service.nextUndo : undefined;
+    if (next?.group && this.service.importing.has(next.group) && (!only || only === next.id)) {
+      // That very step: another change may be the last one by then.
+      step = await this.importer.stop(next.group, () => this.service.step(direction, source, next.id));
+    } else step = await this.service.step(direction, source, only);
     if (step) await this.returned(step.ids);
     return step;
   }

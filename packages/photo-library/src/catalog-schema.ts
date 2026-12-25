@@ -33,6 +33,8 @@ const importNoteSchema = z.object({
   folder: z.string(),
   name: z.string().optional(),
   shootId: idSchema.nullable(),
+  /** The person chose that shoot, so it holds whatever the files turn out to be. */
+  chosen: z.boolean().optional(),
   startedAt: z.string(),
   done: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),

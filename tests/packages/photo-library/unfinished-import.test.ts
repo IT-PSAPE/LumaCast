@@ -212,13 +212,149 @@ it("makes a new shoot of a folder that holds several events", async () => {
   expect(shoots(library)).toEqual(["Gala", "events"]);
 });
 
-it("adds a folder inside the one a shoot came from, however late", async () => {
+it.each([[5 * HOUR, ["Gala"]], [WEEK, ["Gala", "two"]]])("adds a folder inside the one a shoot came from only when taken close to it", async (later, expected) => {
   const library = await Library.create();
   await photos(library, "Gala/one", 1, 2);
   await library.run("import_photos", { paths: [library.file("Gala")] });
   await library.reopen();
-  await library.shot("Gala/two/DCIM/1.jpg", { taken: at(WEEK) });
-  expect(await library.run("import_photos", { paths: [library.file("Gala/two")] })).toMatchObject({ joined: "Gala" });
+  await library.shot("Gala/two/1.jpg", { taken: at(later) });
+  await library.run("import_photos", { paths: [library.file("Gala/two")] });
+  expect(shoots(library)).toEqual(expected);
+});
+
+it.each(["Gala", "20261225"])("adds to the folder a shoot came from however late: %s", async (name) => {
+  const library = await Library.create();
+  const folder = await photos(library, name, 1, 2);
+  await library.run("import_photos", { paths: [folder] });
+  await library.shot(`${name}/late.jpg`, { taken: at(WEEK) });
+  expect(await library.run("import_photos", { paths: [folder] })).toMatchObject({ joined: name });
+});
+
+/** An import of a card, into a shoot if one is given, that stopped because the card was pulled; the app is closed. */
+async function pulledCard(into?: string) {
+  const { library, stopAfter, go } = await gated();
+  let shootId: string | undefined;
+  if (into) shootId = (await library.run("import_photos", { paths: [await photos(library, into, 901, 901)] })).shootId!;
+  const card = await photos(library, "NIKON/DCIM", 1, 30);
+  const before = library.state.photos.length;
+  stopAfter(20);
+  const work = library.run("import_photos", { paths: [card], ...(shootId ? { shootId } : { name: "Gala" }) });
+  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(before));
+  await rename(card, library.file("NIKON/old"));
+  go();
+  expect(await work).toMatchObject({ unfinished: true });
+  await library.commands.close();
+  return library;
+}
+async function resumed(library: Library) {
+  await library.start();
+  library.commands.importer.resume();
+  await library.commands.importer.idle();
+  expect(library.state.imports).toEqual([]);
+  return library.state.shoots.map(({ id, name }) => [name, library.state.photos.filter((photo) => photo.shootId === id).length]);
+}
+
+it("goes on with a card that was pulled, into its shoot", async () => {
+  const library = await pulledCard();
+  await rename(library.file("NIKON/old"), library.file("NIKON/DCIM"));
+  // Its name today does not matter.
+  await library.start();
+  await library.run("rename_shoot", { id: library.state.shoots[0]!.id, name: "Spring gala" });
+  await library.commands.close();
+  expect(await resumed(library)).toEqual([["Spring gala", 30]]);
+});
+
+it.each([["other", 501], ["the same", 1]])("makes a new shoot when the pulled card comes back with a later event under %s names", async (_names, first) => {
+  const library = await pulledCard();
+  for (let i = 0; i < 8; i++) await library.shot(`NIKON/DCIM/${String(first + i).padStart(3, "0")}.jpg`, { taken: at(WEEK + i), pad: 5 });
+  await library.start();
+  const before = library.state.photos.length;
+  await library.commands.close();
+  expect(await resumed(library)).toEqual([["Gala", before], ["19 May 2026", 8]]);
+});
+
+it("goes on into the shoot a person chose for a card, whatever is on it", async () => {
+  const library = await pulledCard("Festival");
+  await library.start();
+  const before = library.state.photos.length;
+  await library.commands.close();
+  for (let i = 0; i < 8; i++) await library.shot(`NIKON/DCIM/${501 + i}.jpg`, { taken: at(WEEK + i) });
+  expect(await resumed(library)).toEqual([["Festival", before + 8]]);
+});
+
+it("takes a new photo at the place of a removed one for a new one", async () => {
+  const library = await pulledCard();
+  await library.start();
+  await library.run("remove_photos_from_library", { ids: [library.named("001.jpg").id] });
+  await library.commands.close();
+  await library.shot("NIKON/DCIM/001.jpg", { taken: at(WEEK), pad: 5 });
+  await resumed(library);
+  expect(library.named("001.jpg").capturedAt).toBe(at(WEEK));
+});
+
+/** Two imports, the first of which has photos in and waits for the gate. */
+async function twoImports() {
+  const { library, stopAfter, go } = await gated();
+  const first = await photos(library, "A", 1, 30), second = await photos(library, "B", 101, 110);
+  stopAfter(12);
+  const one = library.run("import_photos", { paths: [first] });
+  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  return { library, go, first, second, one };
+}
+
+it("reads one import at a time, also when one of them could not be noted", async () => {
+  const { library, go, first, one } = await twoImports();
+  vi.spyOn(library.commands.service, "noteImport").mockRejectedValueOnce(new Error("ENOSPC"));
+  const failed = expect(library.run("import_photos", { paths: [first] })).rejects.toThrow("ENOSPC");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const three = library.run("import_photos", { paths: [first] });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  go();
+  await Promise.all([one, failed, three]);
+  expect(names(library)).toHaveLength(30);
+  expect(shoots(library)).toEqual(["A"]);
+});
+
+it("takes back the import that runs, not the one behind it", async () => {
+  const { library, go, second, one } = await twoImports();
+  const two = library.run("import_photos", { paths: [second] });
+  // Neither this nor a removal waits for the files the engine is at, and those do not come in afterwards.
+  expect((await library.run("undo"))?.label).toBe("Import");
+  go();
+  expect(shoots(library)).not.toContain("A");
+  expect(await one).toMatchObject({ cancelled: true });
+  await two;
+  expect(shoots(library)).toEqual(["B"]);
+  expect(names(library)).toHaveLength(10);
+});
+
+it.each(["undo", "remove_shoot"] as const)("starts the next import only when what stopped the one before is done: %s", async (command) => {
+  const { library, go, first, one } = await twoImports();
+  await cp(first, library.file("copy"), { recursive: true, preserveTimestamps: true });
+  const two = library.run("import_photos", { paths: [library.file("copy")] });
+  const { service } = library.commands, method = command === "undo" ? "step" : "removeShoot", real = service[method].bind(service) as (...args: unknown[]) => Promise<never>;
+  vi.spyOn(service, method).mockImplementation(async (...args: unknown[]) => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return real(...args);
+  });
+  const done = library.run(command as "remove_shoot", (command === "undo" ? {} : { id: library.state.shoots[0]!.id }) as { id: string });
+  go();
+  await Promise.all([one, two, done]);
+  expect(shoots(library)).toEqual(["copy"]);
+  expect(names(library)).toHaveLength(30);
+});
+
+it("stops the imports into a shoot that is removed, and only those", async () => {
+  const { library, go, first, second, one } = await twoImports();
+  const { id } = library.state.shoots[0]!;
+  const more = library.run("import_photos", { paths: [first], shootId: id }), two = library.run("import_photos", { paths: [second] });
+  await library.run("remove_shoot", { id });
+  go();
+  expect(shoots(library)).not.toContain("A");
+  expect([(await one).cancelled, (await more).cancelled, (await two).cancelled]).toEqual([true, true, undefined]);
+  await resumed((await library.commands.close(), library));
+  expect(shoots(library)).toEqual(["B"]);
+  expect(names(library)).toHaveLength(10);
 });
 
 it("reads again after a quit what it could not place yet", async () => {
@@ -241,15 +377,35 @@ it("reads again after a quit what it could not place yet", async () => {
   expect(shoots(library)).toHaveLength(2);
 });
 
-it("looks for a shoot that is away until it is back", async () => {
+it("notices without being told when another drive goes and comes, and does not hold on to it", async () => {
+  // No system drive to be found makes every folder one on another drive.
+  for (const name of ["HOME", "USERPROFILE"]) vi.stubEnv(name, "/nowhere at all");
+  try {
+    const library = await Library.create();
+    await mkdir(library.file("drive"));
+    await library.run("import_photos", { paths: [await photos(library, "drive/Gala", 1, 5)] });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Windows refuses this while a folder inside is watched, as it refuses to eject the drive.
+    expect(library.commands.originals["watchers"].size).toBe(0);
+    const missing = (count: number) => vi.waitFor(() => expect(library.state.photos.filter((photo) => photo.missing)).toHaveLength(count), 2000);
+    for (let i = 0; i < 2; i++) {
+      await rename(library.file("drive"), library.file("unplugged"));
+      await missing(5);
+      await rename(library.file("unplugged"), library.file("drive"));
+      await missing(0);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("looks for a shoot on the system's drive until it is back", async () => {
   const library = await Library.create();
-  await mkdir(library.file("drive"));
-  const folder = await photos(library, "drive/Gala", 1, 5);
+  const folder = await photos(library, "Gala", 1, 5);
   await library.run("import_photos", { paths: [folder] });
-  // Nothing is told about a folder above the watched one.
-  await rename(library.file("drive"), library.file("unplugged"));
+  await rename(folder, library.file("away"));
   await library.commands.originals.check();
   expect(library.state.photos.every((photo) => photo.missing)).toBe(true);
-  await rename(library.file("unplugged"), library.file("drive"));
+  await rename(library.file("away"), folder);
   await vi.waitFor(() => expect(library.state.photos.some((photo) => photo.missing)).toBe(false), 2000);
 });

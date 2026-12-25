@@ -573,9 +573,8 @@ export class PhotoService extends EventEmitter {
   unfinishedImports(): readonly ImportNote[] {
     return this.imports;
   }
-  /** Where the photos were that have been removed since. */
-  removedSince(time: string): Set<string> {
-    return this.trash.pathsSince(time);
+  removedSince(time: string): Photo[] {
+    return this.trash.since(time);
   }
   /** Notes an import, in place of the ones it covers. */
   async noteImport(note: ImportNote, covered: readonly string[] = []) {
@@ -593,9 +592,9 @@ export class PhotoService extends EventEmitter {
       draft.imports = without(draft.imports, (note) => note.id === id);
     });
   }
-  /** The group of the step Undo would take back: for an import, its id. */
-  get undoGroup(): string | undefined {
-    return this.undoStack.top("undo")?.group;
+  /** The step Undo would take back. The group of an import's is its id. */
+  get nextUndo(): { id: string; group?: string } | undefined {
+    return this.undoStack.top("undo");
   }
 
   async renameShoot(id: string, name: string, source = "UI") {

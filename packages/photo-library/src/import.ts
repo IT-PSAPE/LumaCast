@@ -30,8 +30,8 @@ const READ_AT_ONCE = 6;
 const ADD_EVERY_MS = 250;
 /** Photos of a card that is not emptied belong to a shoot on it only when taken this close to one of its photos. */
 const SAME_EVENT_MS = 12 * 3600_000;
-/** Folder names cameras give; the date says more. */
-const CAMERA_FOLDER = /^(dcim|\d{3}[a-z0-9_]{5})$/i;
+/** Folder names cameras give; the date says more. A person's 20261225 is none. */
+const CAMERA_FOLDER = /^(dcim|(?!20\d{6})\d{3}[a-z0-9_]{5})$/i;
 
 const dateName = (iso: string | null) =>
   new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(iso ? new Date(iso) : new Date());
@@ -49,15 +49,30 @@ async function awayOf(paths: readonly string[]): Promise<string[]> {
   return paths.filter((_, i) => away[i]);
 }
 
+/** An import at work, or waiting for its turn. */
+type Job = {
+  readonly id: string;
+  /** Where its photos go, as far as that is known. */
+  shootId: string | null;
+  /** Given up by a person. */
+  stopped: boolean;
+  /** Ends the reading now. */
+  leave: () => void;
+  /** Settles when it has ended, however that was. */
+  over: Promise<unknown>;
+  /** What stopped it still has to do; the next import waits for that too. */
+  readonly after: Promise<unknown>[];
+};
+
 /**
- * Brings photos in. An import is noted before it starts and forgotten when it
+ * Brings photos in, one import at a time. An import is noted before it starts and forgotten when it
  * is over, so one cut short goes on later, into the same shoot.
  */
 export class Importer {
-  private tail: Promise<unknown> = Promise.resolve();
-  private readonly cancelled = new Set<string>();
+  /** In the order they run; the first is at work. */
+  private readonly jobs = new Map<string, Job>();
+  private last: Promise<unknown> = Promise.resolve();
   private closing = false;
-  private leave = () => {};
   constructor(
     private readonly service: PhotoService,
     private readonly engine: Pick<PhotoEngine, "inspect">,
@@ -67,7 +82,7 @@ export class Importer {
 
   /** Resolves when no import is going on. */
   async idle() {
-    await this.tail;
+    await this.last;
   }
   /** The one at work. */
   progress() {
@@ -76,12 +91,33 @@ export class Importer {
   }
   /** Stops all imports, or one. What has arrived stays; the rest is given up. */
   cancel(id?: string) {
-    for (const one of id ? [id] : this.service.importing.keys()) this.cancelled.add(one);
+    for (const job of this.jobs.values()) if (!id || job.id === id) this.giveUp(job);
+  }
+  /** Stops one, then takes it back, or whatever `act` does, before the next one looks at the library. */
+  stop<T>(id: string, act: () => Promise<T>): Promise<T> {
+    this.cancel(id);
+    return this.followedBy(this.jobs.get(id), act);
+  }
+  /** Stops those that bring photos into this shoot, then removes it. */
+  stopInto<T>(shootId: string, act: () => Promise<T>): Promise<T> {
+    const [now] = this.jobs.values();
+    for (const job of this.jobs.values()) if (job.shootId === shootId) this.giveUp(job);
+    return this.followedBy(now?.stopped ? now : undefined, act);
+  }
+  private followedBy<T>(job: Job | undefined, act: () => Promise<T>): Promise<T> {
+    if (!job) return act();
+    const acted = job.over.then(act);
+    job.after.push(acted.catch(() => {}));
+    return acted;
+  }
+  private giveUp(job: Job) {
+    job.stopped = true;
+    job.leave();
   }
   /** Stops for a quit. What is left goes on at the next start. */
   async close() {
     this.closing = true;
-    this.leave();
+    for (const job of this.jobs.values()) job.leave();
     await this.idle();
   }
 
@@ -89,16 +125,16 @@ export class Importer {
   run(request: ImportRequest, source = "UI", signal?: AbortSignal): Promise<ImportResult> {
     if (request.shootId) this.service.shoot(request.shootId);
     const id = randomUUID();
-    return this.queue(id, { done: 0, total: 0 }, this.note(id, request), (note) => this.read(note, request, source, signal));
+    return this.enter(id, { done: 0, total: 0, shootId: request.shootId ?? null }, this.note(id, request), (job, note) => this.read(job, note, request, source, signal));
   }
   /** Goes on with an unfinished import. */
   async continue(id: string, source = "UI"): Promise<ImportResult> {
     const note = this.service.unfinishedImports().find((one) => one.id === id);
     if (!note) throw new Error("NOT_FOUND: This import is over");
     if (this.service.importing.has(id)) throw new Error("BUSY: This import is already running");
-    return this.queue(id, { done: note.done, total: note.total }, Promise.resolve(note), async () => {
+    return this.enter(id, note, Promise.resolve(note), async (job) => {
       if ((await awayOf(note.paths)).length === note.paths.length) throw new Error(`SOURCE_AWAY: ${note.folder} cannot be reached`);
-      return this.read(note, note, source);
+      return this.read(job, note, note, source);
     });
   }
   /** Goes on with what an earlier session left, where it can be reached. */
@@ -108,14 +144,20 @@ export class Importer {
         void this.continue(id).catch((error: Error) => { if (!error.message.startsWith("SOURCE_AWAY")) console.error("Import could not go on:", error.message); });
   }
 
-  private queue(id: string, progress: { done: number; total: number }, noted: Promise<ImportNote | null>, read: (note: ImportNote | null) => Promise<ImportResult>) {
-    this.service.importing.set(id, progress);
-    const run = Promise.all([noted, this.tail]).then(([note]) => read(note)).finally(() => {
+  /** The only way in and out: an import starts when all before it have ended, and every ending passes here. */
+  private enter(id: string, { done, total, shootId }: Pick<ImportNote, "done" | "total" | "shootId">, noted: Promise<ImportNote | null>, read: (job: Job, note: ImportNote | null) => Promise<ImportResult>) {
+    const job: Job = { id, shootId, stopped: false, leave: () => {}, over: this.last, after: [] };
+    this.jobs.set(id, job);
+    this.service.importing.set(id, { done, total });
+    // A failure to note it is told when its turn comes.
+    noted.then((note) => (job.shootId ??= note?.shootId ?? null), () => {});
+    const run = this.last.then(async () => read(job, await noted)).finally(() => {
+      this.jobs.delete(id);
       this.service.importing.delete(id);
-      this.cancelled.delete(id);
       this.tell();
     });
-    this.tail = run.catch(() => {});
+    job.over = run.catch(() => {});
+    this.last = job.over.then(() => Promise.all(job.after));
     this.tell();
     return run;
   }
@@ -130,29 +172,33 @@ export class Importer {
     const covered = this.service.unfinishedImports().filter((old) => !this.service.importing.has(old.id) && old.paths.every((file) => paths.some((mine) => isInside(file, mine))));
     const [only] = paths;
     const folder = paths.length === 1 && (await stat(only!)).isDirectory() ? only! : sharedFolder(paths.map((file) => path.dirname(file)));
+    const before = name ? undefined : covered.find((old) => old.shootId);
     const note: ImportNote = {
       id, paths, folder, ...(name?.trim() && { name: name.trim() }),
-      shootId: shootId ?? (name ? null : (covered.find((old) => old.shootId)?.shootId ?? null)),
+      shootId: shootId ?? before?.shootId ?? null, ...((shootId || before?.chosen) && { chosen: true }),
       startedAt: new Date().toISOString(), done: 0, total: 0,
     };
     await this.service.noteImport(note, covered.map((old) => old.id));
     return note;
   }
 
-  private async read(note: ImportNote | null, request: Pick<ImportNote, "paths" | "name">, source: string, signal?: AbortSignal): Promise<ImportResult> {
-    const id = note?.id ?? randomUUID();
-    const given = () => this.cancelled.has(id) || signal?.aborted === true;
+  private async read(job: Job, note: ImportNote | null, request: Pick<ImportNote, "paths" | "name">, source: string, signal?: AbortSignal): Promise<ImportResult> {
+    const { id } = job;
+    const given = () => job.stopped || signal?.aborted === true;
     const stopped = () => this.closing || given();
     const { candidates, errors } = await collectImportCandidates(request.paths, stopped);
     const unread = errors.length;
     const known = new Originals(this.service.allPhotos());
     const result: ImportResult = { shootId: note?.shootId ?? null, imported: [], found: [], already: [], errors };
-    const folder = candidates.some((file) => /[\\/]dcim[\\/]/i.test(file)) ? null : await eventFolder(note?.paths ?? []);
-    const name = request.name?.trim();
+    const isCard = [...candidates, ...(note?.paths ?? [])].some((file) => /[\\/]dcim([\\/]|$)/i.test(file)) || CAMERA_FOLDER.test(path.basename(note?.folder ?? ""));
+    const folder = isCard ? null : await eventFolder(note?.paths ?? []);
     // Undefined when it was removed while this import waited.
-    let shoot: Shoot | undefined = this.service.state().shoots.find((one) => one.id === note?.shootId);
+    const begun: Shoot | undefined = this.service.state().shoots.find((one) => one.id === note?.shootId);
+    // A card may hold another event by now, so the shoot it was read into before has to fit.
+    let shoot = isCard && !note?.chosen ? undefined : begun;
+    const name = begun ? undefined : request.name?.trim();
     // Photos of this import that a person has removed since it began stay out.
-    const removed = note?.done ? this.service.removedSince(note.startedAt) : new Set<string>();
+    const removed = new Map((note?.done ? this.service.removedSince(note.startedAt) : []).map((photo) => [photo.path, photo]));
     // Files that may be here already are read first: they tell which shoot the others belong to.
     const maybe = candidates.filter((file) => known.at(file).length || known.mayHave(path.basename(file)));
     const likely = new Set(maybe);
@@ -166,17 +212,19 @@ export class Importer {
     }
     let waiting: Photo[] = [];
     /**
-     * The shoot the new photos belong to: the one that came from this folder, or the one of the photos already
-     * here if all new ones were taken close to it. Null for a new one, undefined while too few files are read to tell.
+     * The shoot the new photos belong to: the one that came from this very folder; or, if all of them were taken
+     * close to it, the one a card was read into before, the one of the photos already here, or the one that came
+     * from a folder around this one. Null for a new one, undefined while too few files are read to tell.
      */
     const home = (): Shoot | null | undefined => {
       const all = done === candidates.length || given();
       if (undecided && !all) return undefined;
-      const from = reused || note?.paths.length !== 1 ? undefined : this.shootFrom(note.paths[0]!, folder !== null);
+      if (begun && reused) return null;
+      const from = begun || reused || note?.paths.length !== 1 ? undefined : this.shootFrom(note.paths[0]!, folder !== null);
       const ids = new Set([...result.found, ...result.already].flatMap((one) => (this.service.has(one) ? this.service.photo(one).shootId : [])));
-      const one = from ?? (ids.size === 1 ? this.service.state().shoots.find((shoot) => ids.has(shoot.id)) : undefined);
+      const one = begun ?? (from?.same || !ids.size ? from?.shoot : ids.size === 1 ? this.service.state().shoots.find((shoot) => ids.has(shoot.id)) : undefined);
       if (!one || (name && one.name !== name)) return null;
-      if (from) return from;
+      if (from?.same) return one;
       const times = this.service.allPhotos().filter((photo) => photo.shootId === one.id).map((photo) => Date.parse(takenAt(photo)));
       const near = (photo: Photo) => times.some((time) => Math.abs(time - Date.parse(takenAt(photo))) <= SAME_EVENT_MS);
       if (!waiting.every(near)) return null;
@@ -189,9 +237,10 @@ export class Importer {
     const add = () => {
       if (!shoot && waiting.length) {
         shoot = home() ?? undefined;
-        if (shoot) result.joined = shoot.name;
-        else shoot = { ...newShoot(name || (folder ? path.basename(folder) : dateName(waiting[0]!.capturedAt))), ...(folder && { folder }) };
+        if (shoot && shoot !== begun) result.joined = shoot.name;
+        shoot ??= { ...newShoot(name || (folder ? path.basename(folder) : dateName(waiting[0]!.capturedAt))), ...(folder && { folder }) };
       }
+      job.shootId = shoot?.id ?? job.shootId;
       const batch = waiting, lost = replaced, at = progress.done;
       waiting = [];
       replaced = new Map();
@@ -199,7 +248,6 @@ export class Importer {
         if (lost.size) await this.service.learn(lost.keys(), (photo) => (photo.missing || photo.path !== lost.get(photo.id) ? null : { missing: true }));
         if (!batch.length) return;
         const first = !result.imported.length, into = shoot!;
-        // A shoot removed while photos were still arriving comes back with them.
         await this.service.add(batch.map((photo) => ({ ...photo, shootId: into.id })), into, { source, import: { id, done: at }, ...(first && { action: `Import into ${into.name}` }) });
         result.shootId = into.id;
         result.imported.push(...batch.map((photo) => photo.id));
@@ -207,13 +255,20 @@ export class Importer {
       });
       return adding;
     };
-    // Files being read when the app quits are left for the next start: the engine may take seconds for them.
-    const left = new Promise<void>((resolve) => (this.leave = resolve));
+    // Files being read when it is stopped, or the app quits, are left behind: the engine may take seconds for them.
+    let left = false;
+    const leaving = new Promise<void>((resolve) => {
+      job.leave = () => {
+        left = true;
+        resolve();
+      };
+    });
     const take = async (file: string) => {
       try {
-        if (removed.has(file)) return;
         const info = await stat(file);
         const original = { path: file, name: path.basename(file), size: info.size, modifiedAt: info.mtime.toISOString() };
+        const out = removed.get(file);
+        if (out?.size === original.size && out.modifiedAt === original.modifiedAt) return;
         // A file not touched since it was imported need not be read again.
         const untouched = known.at(file).find((photo) => photo.size === original.size && photo.modifiedAt === original.modifiedAt);
         const details = untouched ?? (await this.engine.inspect(file));
@@ -253,7 +308,7 @@ export class Importer {
       } catch (error) {
         errors.push({ path: file, message: (error as Error).message });
       } finally {
-        if (!this.closing) {
+        if (!left) {
           progress.done = Math.max(progress.done, ++done);
           if (likely.has(file)) undecided--;
           if (Date.now() - lastTry >= ADD_EVERY_MS) {
@@ -263,7 +318,7 @@ export class Importer {
         }
       }
     };
-    await each([...maybe, ...candidates.filter((file) => !likely.has(file))], READ_AT_ONCE, (file) => Promise.race([take(file), left]), stopped);
+    await each([...maybe, ...candidates.filter((file) => !likely.has(file))], READ_AT_ONCE, (file) => Promise.race([take(file), leaving]), stopped);
     if (this.closing && !shoot && home() === undefined) {
       // Not known yet where they belong, so they are read again at the next start.
       done = Math.max(0, done - waiting.length);
@@ -296,8 +351,8 @@ export class Importer {
     if (early) await this.service.importIsAt(id, { done: Math.max(note.done, end.done) });
     else if (end.candidates) await this.service.forgetImport(id);
   }
-  /** The shoot that came from this folder or from one around it; of several, the one with the closest folder. */
-  private shootFrom(folder: string, isEvent: boolean): Shoot | undefined {
+  /** The shoot that came from this same folder or from one around it; of several, the one with the closest folder. */
+  private shootFrom(folder: string, isEvent: boolean): { shoot: Shoot; same: boolean } | undefined {
     const folders = new Map<string, Set<string>>();
     for (const photo of this.service.allPhotos()) {
       const known = folders.get(photo.shootId);
@@ -311,6 +366,6 @@ export class Importer {
       const from = origin(shoot);
       if (from && isInside(folder, from) && from.length > (closest?.origin.length ?? 0)) closest = { shoot, origin: from };
     }
-    return closest?.shoot;
+    return closest && { shoot: closest.shoot, same: closest.origin === folder };
   }
 }
