@@ -164,7 +164,8 @@ function planFor(app, graph, options) {
     add('runtime', `${app}: provision Electron`, process.execPath, ['tool/ci/prepare-electron.mjs', '--app', app]);
   }
   if (stepEnabled('typecheck', options, app)) {
-    add('typecheck', `${app}: root typecheck`, 'npx', ['tsc', '--noEmit']);
+    // The whole repo needs about 2 GB, which is Node's own limit on the macOS runner.
+    add('typecheck', `${app}: root typecheck`, 'node', ['--max-old-space-size=4096', 'node_modules/typescript/bin/tsc', '--noEmit']);
     add('typecheck', `${app}: workspace typecheck`, 'npm', ['run', 'typecheck', '--workspace', `apps/${app}`, '--if-present']);
   }
   if (app === 'flux' && stepEnabled('native', options, app)) {
