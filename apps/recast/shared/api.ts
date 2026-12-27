@@ -60,6 +60,8 @@ export interface Intake {
   unreadable: string[];
   /** Files that main already knew. The window may have let some of them go. */
   alreadyOpen: FileInfo[];
+  /** The number of the reading message sent for these files, if any. The answer can overtake it. */
+  reading?: number;
 }
 
 /** Changes that belong to one file. */
@@ -175,8 +177,8 @@ export interface RecastApi {
   openInstallPage(tool: 'ffmpeg' | 'ghostscript'): Promise<void>;
   /** Without a kind the chosen files replace the open ones, so those do not count towards the limit. */
   pickFiles(kind?: Kind): Promise<Intake>;
-  /** Files were chosen or dropped and are being read. The first one's name and size, and how many there are. */
-  onReadingFiles(listener: (reading: { name: string; bytes: number; count: number }) => void): () => void;
+  /** Files were chosen or dropped and are being read. The first one's name and size, how many there are, and the message's number, which goes up. */
+  onReadingFiles(listener: (reading: { name: string; bytes: number; count: number; number: number }) => void): () => void;
   onDroppedFiles(listener: (intake: Intake) => void, onFailure: () => void): () => void;
   removeFiles(ids: string[]): Promise<void>;
   /** Files that moved, changed or came back since they were opened. */

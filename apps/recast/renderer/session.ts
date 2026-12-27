@@ -30,6 +30,8 @@ export function createSession({ store, api, ask, notify }: Desk) {
   /** Export was pressed and the folder is still being chosen. */
   let starting = false;
   let expecting: ReturnType<typeof setTimeout> | undefined;
+  /** The latest reading message whose files have already arrived. */
+  let arrived = 0;
 
   function close(files: readonly { id: string }[]) {
     const known = files.filter((file) => file.id !== waitingId);
@@ -37,7 +39,7 @@ export function createSession({ store, api, ask, notify }: Desk) {
   }
 
   function take(intake: Intake, replace = false) {
-    stopWaiting();
+    stopWaiting(intake);
     const before = state();
     const { state: next, rejected } = openFiles(before, intake, replace);
     store.set(() => next);
@@ -79,7 +81,8 @@ export function createSession({ store, api, ask, notify }: Desk) {
   }
 
   /** Shows the first file while files are read, when that takes a moment. Next to open files it only gets a tile where it would fit. */
-  function expect(name: string, bytes: number) {
+  function expect(name: string, bytes: number, number: number) {
+    if (number <= arrived) return;
     const extension = /\.([^.]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
     const kind = kindFor(extension);
     const waiting = { ...newItem({ id: waitingId, name, bytes, extension, kind, playable: false }), opening: true };
@@ -91,7 +94,8 @@ export function createSession({ store, api, ask, notify }: Desk) {
       return fits ? { ...now, reading: true, items: [...now.items, waiting], selected: first ? waitingId : now.selected } : { ...now, reading: true };
     }), noticeable);
   }
-  function stopWaiting() {
+  function stopWaiting(intake?: Intake) {
+    arrived = Math.max(arrived, intake?.reading ?? 0);
     clearTimeout(expecting);
     store.set((now) => now.reading ? { ...removeItem(now, waitingId), reading: false } : now);
   }
@@ -107,7 +111,7 @@ export function createSession({ store, api, ask, notify }: Desk) {
       }
       const intake = await api.pickFiles(kind);
       if (isExporting(state())) {
-        stopWaiting();
+        stopWaiting(intake);
         close(intake.files);
         return;
       }
@@ -207,13 +211,13 @@ export function createSession({ store, api, ask, notify }: Desk) {
         api.onExportEvent((event) => store.set((now) => exportEvent(now, event))),
         api.onDroppedFiles((intake) => {
           if (isExporting(state())) {
-            stopWaiting();
+            stopWaiting(intake);
             return void close(intake.files);
           }
           store.set(backToEditing);
           take(intake);
-        }, stopWaiting),
-        api.onReadingFiles(({ name, bytes }) => expect(name, bytes)),
+        }, () => stopWaiting()),
+        api.onReadingFiles(({ name, bytes, number }) => expect(name, bytes, number)),
       ];
       return () => ends.forEach((end) => end());
     },

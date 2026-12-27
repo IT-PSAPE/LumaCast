@@ -352,7 +352,7 @@ describe('the session', () => {
   it('shows a file that takes a moment to read, and takes it away when reading fails', async () => {
     vi.useFakeTimers();
     try {
-      let reading: (file: { name: string; bytes: number; count: number }) => void = () => undefined;
+      let reading: (file: { name: string; bytes: number; count: number; number: number }) => void = () => undefined;
       let fail: () => void = () => undefined;
       const { session, store } = desk(firstState, {
         tools: async () => tools, onExportEvent: () => () => undefined,
@@ -360,7 +360,7 @@ describe('the session', () => {
         onDroppedFiles: (_listener, onFailure) => { fail = onFailure; return () => undefined; },
       });
       session.start();
-      reading({ name: 'long.mov', bytes: 9, count: 1 });
+      reading({ name: 'long.mov', bytes: 9, count: 1, number: 1 });
       expect(store.get().items).toHaveLength(0);
       vi.advanceTimersByTime(1000);
       expect(store.get().items).toMatchObject([{ opening: true, file: { name: 'long.mov', kind: 'video' } }]);
@@ -368,10 +368,27 @@ describe('the session', () => {
       expect(store.get().items).toHaveLength(0);
     } finally { vi.useRealTimers(); }
   });
+  it('does not wait for files that have already arrived', async () => {
+    vi.useFakeTimers();
+    try {
+      let reading: (file: { name: string; bytes: number; count: number; number: number }) => void = () => undefined;
+      const { session, store } = desk(firstState, {
+        tools: async () => tools, onExportEvent: () => () => undefined, onDroppedFiles: () => () => undefined,
+        onReadingFiles: (listener) => { reading = listener; return () => undefined; },
+        pickFiles: async () => ({ ...intake([picture('a')]), reading: 1 }),
+      });
+      session.start();
+      await session.open();
+      reading({ name: 'a.jpg', bytes: 9, count: 1, number: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(store.get().reading).toBe(false);
+      expect(ids(store.get())).toEqual(['a']);
+    } finally { vi.useRealTimers(); }
+  });
   it('shows what is being read next to the open files, and waits with Export', () => {
     vi.useFakeTimers();
     try {
-      let reading: (file: { name: string; bytes: number; count: number }) => void = () => undefined;
+      let reading: (file: { name: string; bytes: number; count: number; number: number }) => void = () => undefined;
       let drop: (dropped: Intake) => void = () => undefined;
       const { session, store, api } = desk(opened(picture('a')), {
         tools: async () => tools, onExportEvent: () => () => undefined,
@@ -379,7 +396,7 @@ describe('the session', () => {
         onDroppedFiles: (listener) => { drop = listener; return () => undefined; },
       });
       session.start();
-      reading({ name: 'b.jpg', bytes: 9, count: 1 });
+      reading({ name: 'b.jpg', bytes: 9, count: 1, number: 1 });
       vi.advanceTimersByTime(1000);
       expect(store.get()).toMatchObject({ reading: true, selected: 'a', items: [{ file: { id: 'a' } }, { opening: true, file: { name: 'b.jpg' } }] });
       expect(blocked(store.get())).toBe('opening');
@@ -389,7 +406,7 @@ describe('the session', () => {
       expect(store.get()).toMatchObject({ reading: false, selected: 'b' });
       expect(ids(store.get())).toEqual(['a', 'b']);
       // Another kind gets no tile between the pictures, but is waited for all the same.
-      reading({ name: 'long.mov', bytes: 9, count: 1 });
+      reading({ name: 'long.mov', bytes: 9, count: 1, number: 2 });
       vi.advanceTimersByTime(1000);
       expect(store.get().reading).toBe(true);
       expect(ids(store.get())).toEqual(['a', 'b']);

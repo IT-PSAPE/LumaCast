@@ -39,13 +39,17 @@ export interface Workspace {
   folder: FolderMemory;
 }
 
-/** Tells the window what is about to be read, which can take a while for a large drop. */
-async function announce(owner: BrowserWindow, paths: readonly string[]) {
+let announced = 0;
+
+/** Tells the window what is about to be read, which can take a while for a large drop. Answers with the message's number. */
+async function announce(owner: BrowserWindow, paths: readonly string[]): Promise<number | undefined> {
   for (const file of paths) {
     const found = await stat(file).catch(() => undefined);
     if (!found?.isFile()) continue;
-    if (!owner.isDestroyed()) owner.webContents.send(channels.reading, { name: path.basename(file), bytes: found.size, count: paths.length });
-    return;
+    if (owner.isDestroyed()) return;
+    announced += 1;
+    owner.webContents.send(channels.reading, { name: path.basename(file), bytes: found.size, count: paths.length, number: announced });
+    return announced;
   }
 }
 
@@ -94,14 +98,14 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   handle(channels.pick, async (owner, kind) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(owner, pickerOptions(kind));
     if (canceled) return nothing;
-    await announce(owner, filePaths);
-    return files.add(filePaths, kind === undefined);
+    const reading = await announce(owner, filePaths);
+    return { ...await files.add(filePaths, kind === undefined), reading };
   });
   handle(channels.drop, async (owner, paths) => {
     if (!Array.isArray(paths) || !paths.every((file) => typeof file === 'string' && path.isAbsolute(file))) throw new Error('Not a list of files.');
     const dropped = paths.slice(0, mostDropped) as string[];
-    await announce(owner, dropped);
-    return files.add(dropped);
+    const reading = await announce(owner, dropped);
+    return { ...await files.add(dropped), reading };
   });
   handle(channels.remove, (_owner, ids) => files.remove(checkIds(ids)));
   handle(channels.recheck, () => files.recheck());
