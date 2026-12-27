@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "productName": "Recast",
   "description": "A desktop workbench for converting, compressing, and editing local files.",
+  "homepage": "https://github.com/IT-PSAPE/LumaCast#readme",
   "main": "out/main/index.js",
   "scripts": {
     "predev": "node ../../tool/separate-glib.mjs",
