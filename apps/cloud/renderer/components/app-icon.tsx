@@ -4,11 +4,13 @@ import type { SuiteAppId } from "@lumacast/suite";
 import castIcon from "../assets/app-icons/cast.svg";
 import cloudIcon from "../assets/app-icons/cloud.svg";
 import fluxIcon from "../assets/app-icons/flux.svg";
+import recastIcon from "../assets/app-icons/recast.svg";
 
 const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
   cast: castIcon,
   cloud: cloudIcon,
   flux: fluxIcon,
+  recast: recastIcon,
 };
 
 /** A suite app's icon, or a neutral placeholder for apps without one yet. */

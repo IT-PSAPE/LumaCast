@@ -3,7 +3,7 @@ import { compareVersions, isSafeArtifactName, parseReleaseCatalog, selectInstall
 import type { AppRelease, GitHubRelease, UpdateMetadata } from '@lumacast/suite';
 
 it('lists LumaCloud first, then the apps it manages', () => {
-  expect(SUITE_APP_IDS).toEqual(['cloud', 'cast', 'flux']);
+  expect(SUITE_APP_IDS).toEqual(['cloud', 'cast', 'flux', 'recast']);
 });
 
 describe('release selection', () => {

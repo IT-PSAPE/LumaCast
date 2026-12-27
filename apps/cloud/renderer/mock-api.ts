@@ -69,6 +69,7 @@ const RELEASES_BY_APP: Record<SuiteAppId, AppRelease[]> = {
     release("flux", "0.11.0+1", "flux-v0.11.0+1", false, daysAgo(3), "- Agent automations can be paused and resumed\n- **Exports** keep their colour profile"),
     release("flux", "0.10.0", "flux-v0.10.0", false, daysAgo(30)),
   ],
+  recast: [release("recast", "0.1.0", "recast-v0.1.0", false, daysAgo(2))],
   cloud: [release("cloud", "0.1.0", "cloud-v0.1.0", false, daysAgo(14))],
 };
 
@@ -154,6 +155,7 @@ export function createMockApi(): CloudDesktopAPI {
       buildInitialAppState("cloud", host.cloudVersion, host),
       buildInitialAppState("cast", "0.1.26", host),
       buildInitialAppState("flux", null, host),
+      buildInitialAppState("recast", null, host),
     ],
     selfUpdate: {
       status: "up-to-date",

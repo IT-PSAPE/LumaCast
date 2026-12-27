@@ -93,7 +93,7 @@ describe('LumaCloud shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     expect(screen.getByText('No apps selected')).toBeTruthy();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(4);
     expect(within(card('LumaCloud')).getByRole('checkbox').getAttribute('aria-disabled')).toBe('true');
     expect(within(card('LumaCast')).queryByRole('button', { name: /More actions/ })).toBeNull();
 

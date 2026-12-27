@@ -26,8 +26,7 @@ export function updaterCacheDir(
 
 /**
  * electron-builder's `publish.updaterCacheDirName`, one per app's own
- * electron-builder.yml (apps/cast/electron-builder.yml,
- * apps/flux/electron-builder.yml, apps/cloud/electron-builder.yml). Not
+ * electron-builder.yml. Not
  * derivable from `SuiteAppDescriptor`, so hardcoded here; keep in sync if a
  * yml's `updaterCacheDirName` ever changes.
  */
@@ -35,6 +34,7 @@ export const UPDATER_CACHE_DIR_NAMES: Record<SuiteAppId, string> = {
   cast: 'lumacast-updater',
   flux: 'lumaflux-updater',
   cloud: 'lumacloud-updater',
+  recast: 'recast-updater',
 };
 
 /**

@@ -68,6 +68,19 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     win: { executableName: 'Lumaflux.exe', displayName: 'Lumaflux' },
     linux: { executableName: 'lumaflux', debPackageName: 'lumaflux' },
   },
+  {
+    id: 'recast',
+    productName: 'Recast',
+    bundleId: 'com.lumacast.recast',
+    summary: 'File conversion and compression',
+    versionScheme: 'semver',
+    releaseTagPrefix: 'recast-v',
+    legacyTagPrefix: null,
+    feedTag: 'recast-feed',
+    mac: { bundleName: 'Recast.app' },
+    win: { executableName: 'Recast.exe', displayName: 'Recast' },
+    linux: { executableName: 'recast', debPackageName: 'recast' },
+  },
 ]);
 
 export const SUITE_APP_IDS: readonly SuiteAppId[] = Object.freeze(SUITE_APPS.map((app) => app.id));
