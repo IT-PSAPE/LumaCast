@@ -60,7 +60,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   if (status.state === 'error') {
     detail = { tone: 'error', text: providerErrorMessage('YouTube', status.message, 'YouTube streaming failed.') };
   } else if (status.state === 'connecting') {
-    detail = { tone: 'default', text: status.reconnectAttempt !== undefined ? `Reconnecting · attempt ${status.reconnectAttempt}` : 'Waiting for YouTube to receive the stream' };
+    detail = { tone: 'default', text: status.reconnectAttempt !== undefined ? `Reconnecting · attempt ${status.reconnectAttempt}` : status.message ?? 'Waiting for YouTube to receive the stream' };
   } else if (status.state === 'live') {
     const health = details && details.health !== 'waiting' ? HEALTH_LABELS[details.health] : null;
     const viewers = details?.currentViewers;

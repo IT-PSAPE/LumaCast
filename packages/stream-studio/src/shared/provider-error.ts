@@ -75,6 +75,15 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
       'This YouTube stream has ended. Choose another stream.',
       'YouTube has not received video yet. Check the encoder connection, then try again.',
       'YouTube returned an unexpected response. Refresh the stream list and try again.',
+      'LumaCast has reached its daily YouTube limit. Try again tomorrow, or stream with a stream key.',
+      'This channel already has as many live streams as YouTube allows. End one in YouTube Studio, then try again.',
+      'This YouTube stream does not accept RTMPS video. Choose another stream.',
+      'This YouTube stream requires at least 720p for 60fps ingest. Select a higher output resolution or another stream.',
+      'LumaCast cannot use the stream key YouTube gave.',
+      'YouTube did not finish starting the stream. Check YouTube Studio and try again.',
+      'YouTube stream start timed out. Try again.',
+      'The YouTube account changed. Try again.',
+      'A YouTube stream is already active or still stopping.',
     );
   }
   if (canonicalMessages.some((canonical) => lower === canonical.toLowerCase())) return message;
@@ -136,6 +145,8 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
       return 'Zoom output could not start. Check the selected meeting and output settings, then try again.';
     }
   } else {
+    // What YouTube or its address says is the only clue to these, so it is shown as it is.
+    if (/^(?:YouTube refused the request|LumaCast cannot stream to the address YouTube gave): \S/.test(message)) return message;
     const configurationError = youtubeClientErrorMessage(message);
     if (configurationError) return configurationError;
     if (/^Google token (exchange|refresh) failed/i.test(message)) {
@@ -166,7 +177,7 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
     if (/youtube did not detect an incoming video stream/i.test(message)) {
       return 'YouTube has not received video yet. Check the encoder connection, then try again.';
     }
-    if (/youtube (?:did not finish|could not finish|ended|returned|request failed|service returned)/i.test(message)) {
+    if (/youtube (?:returned|service returned|did not create|broadcast)/i.test(message)) {
       return 'YouTube returned an unexpected response. Refresh the stream list and try again.';
     }
   }
