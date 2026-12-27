@@ -395,19 +395,24 @@ describe('stopping', () => {
   });
 
   it('does not pile up encodes that were stopped', async () => {
-    const encoding = vi.spyOn(sharp.prototype, 'toBuffer');
+    let running = 0;
+    let most = 0;
+    const { toBuffer } = sharp.prototype as { toBuffer: (...args: unknown[]) => Promise<unknown> };
+    const encoding = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementation(function counted(this: unknown, ...args: unknown[]) {
+      most = Math.max(most, ++running);
+      return toBuffer.apply(this, args).finally(() => { running -= 1; }) as never;
+    });
     const controllers = Array.from({ length: 6 }, () => new AbortController());
     for (const controller of controllers) {
-      const running = measureImage(large, settings({ format: 'avif' }), controller.signal);
+      const work = measureImage(large, settings({ format: 'avif' }), controller.signal);
       await new Promise((resolve) => { setTimeout(resolve, 100); });
       controller.abort();
-      await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+      await expect(work).rejects.toMatchObject({ name: 'AbortError' });
     }
-    const stopped = encoding.mock.results.length;
     expect((await measureImage(photo, settings({ format: 'jpg' }))).bytes).toBeGreaterThan(0);
     await Promise.all(encoding.mock.results.map((result) => result.value));
     encoding.mockRestore();
-    expect(stopped).toBeLessThanOrEqual(3);
+    expect(most).toBeLessThanOrEqual(2);
   });
 });
 
