@@ -81,7 +81,9 @@ async function online(machines: Machine[]): Promise<SessionService[]> {
         each.session.shown = (payload as SessionState).phase !== 'off';
         if (!each.session.shown) each.project.openLibrary();
       },
-      bindAddress: '127.0.0.1', port: 0, localAddresses: () => ['127.0.0.1'], timing: FAST,
+      bindAddress: '127.0.0.1', port: 0, localAddresses: () => ['127.0.0.1'],
+      // The app's own limit: a busy machine can go quiet for longer than FAST allows, with the project's real files behind it.
+      timing: { ...FAST, lostMs: 4_000 },
       connect: (port) => net.connect(port, '127.0.0.1'),
       discovery: {
         listen: (receive) => { receivers.set(index, receive); },
