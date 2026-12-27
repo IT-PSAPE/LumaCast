@@ -455,12 +455,13 @@ export class StreamOutput {
   }
 
   /**
-   * Asks for less than what just got through. When that has not been enough, the picture gets smaller too: a lower
+   * Asks for less than what just got through, though never for less than a third at once: a still picture takes little,
+   * whatever the connection could carry. When that has not been enough, the picture gets smaller too, because a lower
    * bitrate alone hardly helps a computer that cannot keep up.
    */
   private reduceQuality(session: StreamingSession, throughputKbps: number): void {
     const { settings } = session;
-    const target = Math.max(MIN_REDUCED_BITRATE_KBPS, Math.min(settings.videoBitrateKbps * 0.7, throughputKbps * 0.85 - settings.audioBitrateKbps));
+    const target = Math.max(MIN_REDUCED_BITRATE_KBPS, settings.videoBitrateKbps / 3, Math.min(settings.videoBitrateKbps * 0.7, throughputKbps * 0.85 - settings.audioBitrateKbps));
     const scale = session.reducedBitrateKbps === null ? 1 : Math.min(1, REDUCED_LINES / Math.min(settings.width, settings.height));
     session.reducedBitrateKbps = Math.min(settings.videoBitrateKbps, Math.round(target / 50) * 50);
     session.settings = {
@@ -574,7 +575,7 @@ export class StreamOutput {
     if (!session.reconnecting) return;
     this.sendStatus({
       state: 'connecting',
-      ...(session.retryCount > 0 ? { reconnectAttempt: session.retryCount } : {}),
+      ...(session.retryCount > 0 ? this.attempt(session) : {}),
       message: 'Video sent during reconnection was discarded.',
     }, session.outputId, session);
   }

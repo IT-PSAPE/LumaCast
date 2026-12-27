@@ -172,6 +172,20 @@ describe('a YouTube stream that is over', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('takes Retry back when ending a stream in preview ended it for good', async () => {
+    const setup = setUp(SUNDAY.id);
+    await setup.goLive();
+    let ended!: (over: boolean) => void;
+    setup.stopStreaming.mockImplementationOnce(() => new Promise((resolve) => { ended = resolve; }));
+    await setup.report({ state: 'error', message: 'The streaming server could not be reached.' });
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    await act(async () => { ended(true); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
+    expect(messages()).toHaveLength(1);
+    expect(setup.result.current.streamServiceSettings.youtube.broadcastId).toBe('');
+  });
+
   it('can be started again when it never went live', async () => {
     const setup = setUp(SUNDAY.id);
     await setup.goLive();

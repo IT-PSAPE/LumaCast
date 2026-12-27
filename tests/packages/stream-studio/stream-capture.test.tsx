@@ -119,6 +119,17 @@ it('leaves no old capture running when the new one cannot start', async () => {
   await report({ state: 'connecting', captureGeneration: 1 });
   expect(recorders.map(({ state }) => state)).toEqual(['inactive', 'inactive']);
   expect(restart.mock.calls).toEqual([['stream', 1, false]]);
+  await report({ state: 'connecting', captureGeneration: 2 });
+  expect(recorders[2]).toMatchObject({ state: 'recording', options: { mimeType: 'video/webm;codecs=vp8,opus' } });
+});
+
+it('goes live with another kind of capture when the first cannot start at all', async () => {
+  vi.spyOn(FakeRecorder.prototype, 'start').mockImplementationOnce(() => { throw new Error('No encoder.'); });
+  const { restart, stop, report } = await startStream();
+  expect(restart.mock.calls).toEqual([['stream', 0, false]]);
+  await report({ state: 'connecting', captureGeneration: 1 });
+  expect(recorders[1]).toMatchObject({ state: 'recording', options: { mimeType: 'video/webm;codecs=vp8,opus' } });
+  expect(stop).not.toHaveBeenCalled();
 });
 
 it('ends the stream when it cannot be started again, and says so', async () => {

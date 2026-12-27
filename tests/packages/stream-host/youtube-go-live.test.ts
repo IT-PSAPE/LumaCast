@@ -62,6 +62,7 @@ function setup({ address = 'rtmps://a.rtmps.youtube.com/live2', contentDetails =
   const connection = (connected: boolean) => (output.start.mock.lastCall![4] as (connected: boolean) => void)(connected);
   const goLive = async () => {
     await service.startBroadcast('broadcast', settings);
+    connection(true);
     await vi.advanceTimersByTimeAsync(3000);
     expect(shown()).toBe('live');
   };
@@ -288,16 +289,29 @@ describe('keeping and ending a YouTube stream', () => {
     expect(calls).toEqual(['live']);
   });
 
+  it('ends the stream even when YouTube first answers without it', async () => {
+    const { service, fetcher, goLive, calls } = setup();
+    await goLive();
+    fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
+    const stopping = service.stopStreaming('output');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await stopping).toBe(true);
+    expect(calls).toEqual(['live', 'complete']);
+  });
+
   it('leaves a stream that was live already alone until it is live from here', async () => {
-    const { service, calls, goLive, setState, setStreamStatus } = setup();
+    const { service, calls, goLive, setState, setStreamStatus, shown } = setup();
     setState('live');
-    setStreamStatus('inactive');
-    await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(await service.stopStreaming('output')).toBe(false);
-    expect(calls).toEqual([]);
-    expect(await offered(service)).toEqual(['broadcast']);
-    setStreamStatus('active');
+    // Active: another encoder sends to it, or YouTube has not noticed yet that the last one is gone.
+    for (const status of ['inactive', 'active']) {
+      setStreamStatus(status);
+      await service.startBroadcast('broadcast', settings);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(shown()).not.toBe('live');
+      expect(await service.stopStreaming('output')).toBe(false);
+      expect(calls).toEqual([]);
+      expect(await offered(service)).toEqual(['broadcast']);
+    }
     await goLive();
     expect(await service.stopStreaming('output')).toBe(true);
     expect(calls).toEqual(['complete']);

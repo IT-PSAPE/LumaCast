@@ -150,11 +150,24 @@ it('keeps its quality through interruptions, however long the server takes to an
   } finally { run.done(); }
 });
 
+it('does not take a still picture for a connection that carries next to nothing', async () => {
+  const run = external();
+  try {
+    await run.sending(12, 400);
+    run.output.restart(run.id, 0, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.argument('-b:v')).toBe('2000k');
+  } finally { run.done(); }
+});
+
 it('is still connecting, not reconnecting, until it has been live, and asks for another kind of capture when it cannot read one', async () => {
   const run = external();
   try {
     run.breaks('Error opening input: Invalid data found when processing input\n');
     expect(run.last()).toMatchObject({ state: 'connecting' });
+    expect(run.last()).not.toHaveProperty('reconnectAttempt');
+    await run.output.write(run.id, Buffer.from('lost'), 0);
+    expect(run.last()).toMatchObject({ message: 'Video sent during reconnection was discarded.' });
     expect(run.last()).not.toHaveProperty('reconnectAttempt');
     await vi.advanceTimersByTimeAsync(1000);
     expect(run.last()).toMatchObject({ captureGeneration: 1, captureUnreadable: true });

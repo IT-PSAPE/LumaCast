@@ -419,7 +419,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     };
     try {
       const over = await waitForStreamTask(api.stopStreaming(id), STREAM_STOP_TIMEOUT_MS, 'The streaming encoder did not stop in time.');
-      if (over) forgetBroadcast(active.broadcastId);
+      if (over) {
+        forgetBroadcast(active.broadcastId);
+        // Its notification may still offer to start it again, which would now go to a saved stream key.
+        const failed = outputStatusRef.current[outputId];
+        if (failed?.state === 'error' && failed.message && !active.stopRequested && !endsForGood(active) && !saysItEnded(failed.message)) reportFailure(outputId, failed.message, null);
+      }
       if (!streaming.current.has(outputId)) settle({ state: 'stopped', outputId });
     } catch (error) {
       const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
@@ -566,6 +571,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
           replacement.start(STREAM_TIMESLICE_MS);
         } catch (error) {
           if (stream && stream !== active.captureStream) stopProgramCapture(stream);
+          skipCaptureType();
           recover(error);
         }
         if (active.recorder === previous.recorder) return;
@@ -574,7 +580,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         stopProgramCapture(previous.stream);
       };
       bindRecorder(recorder, 0);
-      recorder.start(STREAM_TIMESLICE_MS);
+      try { recorder.start(STREAM_TIMESLICE_MS); }
+      catch (error) {
+        skipCaptureType();
+        recover(error);
+      }
       setStreamingStartedAt((current) => current === null ? active.startedAt : Math.min(current, active.startedAt));
       setStreamDialogOpen(false);
     } catch (error) {
