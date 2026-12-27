@@ -23,8 +23,8 @@ function windowsProcessReader(): SystemFiguresDeps['readWindowsProcesses'] {
 
 export function createShellHandlers(ctx: IpcContext) {
   const { getDialogWindow } = ctx;
-  // Free disk space is reported for the recording folder once the stream runtime has one.
-  const readSystemFigures = createSystemFiguresReader({ app, readWindowsProcesses: windowsProcessReader(), diskPath: () => ctx.options.getRecordingDirectory?.() ?? null });
+  // Free disk space is that of the recording folder, or where projects are kept until the stream runtime has one.
+  const readSystemFigures = createSystemFiguresReader({ app, readWindowsProcesses: windowsProcessReader(), diskPath: () => ctx.options.getRecordingDirectory?.() ?? app.getPath('userData') });
   return defineHandlers({
     readClipboardText: () => clipboard.readText(),
     writeClipboardText: async (_event, text: string) => {

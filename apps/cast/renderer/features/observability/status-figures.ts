@@ -18,11 +18,8 @@ export interface PublishedStreamFigures {
   /** Outgoing kbps. Present only while streaming. */
   bitrateKbps?: number | null;
   droppedFrames?: number | null;
-  droppedPercent?: number | null;
-  /** Missed NDI send intervals and the highest encoder repetition count among live destinations. */
+  /** Pictures that reached recordings and streams too late to be used. */
   captureMissedFrames?: number;
-  ndiMissedFrames?: number;
-  repeatedFrames?: number;
   /** New live-video pictures a second in Stream Program. */
   fps?: number;
   /** Free space of the recording volume. Left out of the bar when absent. */
@@ -113,7 +110,7 @@ function useOnline(): boolean {
 }
 
 /** Everything the status bar's `StatusFigures` shows. Figures not measured yet are `undefined`. */
-export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'ndiMissedFrames' | 'repeatedFrames' | 'captureMissedFrames'> {
+export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'captureMissedFrames' | 'droppedFrames'> {
   const [system, setSystem] = useState<SystemFigures | null>(null);
   const online = useOnline();
   const published = usePublishedFigures((state) => state.published);
@@ -124,10 +121,7 @@ export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFig
     network: online ? 'online' : 'offline',
     bitrateKbps: published?.bitrateKbps,
     droppedFrames: published?.droppedFrames,
-    droppedPercent: published?.droppedPercent,
     captureMissedFrames: published?.captureMissedFrames,
-    repeatedFrames: published?.repeatedFrames,
-    ndiMissedFrames: published?.ndiMissedFrames,
     cpuPercent: system?.cpuPercent,
     memoryBytes: system?.memoryBytes,
     memoryEstimated: system?.memoryEstimated,

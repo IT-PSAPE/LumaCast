@@ -82,15 +82,15 @@ function NdiOutput({ channel, sender }: { channel: OutputChannel; sender: keyof 
     void ndiRef.current.startSending(senderName, 1, owner);
   }, [owner, senderName, ndi.sendOwner, ndi.sendRevision]);
 
-  const { sending, sendOwner, sendErrors } = ndi;
+  const { sending, sendOwner, sendErrors, missedFrames } = ndi;
   const blocked = sendOwner !== null && sendOwner !== owner;
   const error = sendErrors.get(owner);
   useEffect(() => {
     if (blocked) report(id, { kind: 'unavailable', message: 'Stream NDI is in use by another output. Stop it to retry.' });
     else if (error) report(id, { kind: 'unavailable', message: error });
-    else if (sendOwner === owner && sending) report(id, { kind: 'live' });
+    else if (sendOwner === owner && sending) report(id, { kind: 'live', missedFrames });
     else report(id, null);
-  }, [blocked, error, id, owner, report, sendOwner, sending]);
+  }, [blocked, error, id, missedFrames, owner, report, sendOwner, sending]);
   useEffect(() => () => report(id, null), [id, report]);
   return null;
 }

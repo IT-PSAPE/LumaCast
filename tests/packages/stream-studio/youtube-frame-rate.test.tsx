@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { useStreaming } from '../../../packages/stream-studio/src/features/streaming/use-streaming';
 import { aggregateOutputStatuses, buildStreamOutputSettings } from '../../../packages/stream-studio/src/features/streaming/output-status';
-import { computeStreamFigures } from '../../../packages/stream-studio/src/features/status/stream-figures';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -55,15 +54,12 @@ it('captures at the bound YouTube rate while leaving other outputs at the projec
   expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('Could not start'));
 });
 
-it('uses the selected encoder rate and its own start time for dropped-frame percentages', () => {
+it('reports the live output that dropped the most frames', () => {
   const status = aggregateOutputStatuses({
     twitch: { state: 'live', outputId: 'twitch', frameRate: 120, droppedFrames: 3 },
     youtube: { state: 'live', outputId: 'youtube', frameRate: 30, droppedFrames: 6 },
   });
   expect(status).toMatchObject({ outputId: 'youtube', frameRate: 30, droppedFrames: 6 });
-  const figures = computeStreamFigures({ streamStatus: status, streamingStartedAt: 1000, frameRate: 120,
-    recordingActive: false, runtimeStats: null, now: 3000 });
-  expect(figures.droppedPercent).toBe(10);
 });
 
 it.each(['timeout', 'cancel'])('stops the host session on %s while waiting for the YouTube encoder rate', async (reason) => {

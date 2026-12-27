@@ -27,7 +27,7 @@ describe('status figures', () => {
     expect(hook.result.current.figures).toMatchObject({ network: 'online', cpuPercent: 12, memoryBytes: 2048, diskFreeBytes: 4096 });
     expect(hook.result.current.figures.fps).toBeUndefined();
     act(() => {
-      publishStreamFigures({ fps: 25, bitrateKbps: 5000, droppedFrames: 2, droppedPercent: 1, diskFreeBytes: 1024 });
+      publishStreamFigures({ fps: 25, bitrateKbps: 5000, droppedFrames: 2, diskFreeBytes: 1024 });
       publishStreamSummary({ text: 'Recording', tone: 'success' });
       online.mockReturnValue(false);
       window.dispatchEvent(new Event('offline'));

@@ -175,14 +175,13 @@ describe('embedded Stream runtime', () => {
     fixture.workbench.state.workbenchMode = 'stream';
     fixture.figures.bitrateKbps = 2500;
     fixture.figures.captureMissedFrames = 2;
-    fixture.context.features.ndi = { sending: true, missedFrames: 4 };
     fixture.context.features.streaming = { outputStatuses: { a: { state: 'live', repeatedFrames: 7 }, b: { state: 'stopped', repeatedFrames: 10 } }, streamStatus: { state: 'live' }, streamHealth: { output: { stalled: true, backpressure: false } } };
     fixture.context.features.recording.recordingStartedAt = 5;
     fixture.context.features.replayBuffer.replayBufferStartedAt = 7;
     const view = render(host());
     await screen.findByText('Open audio settings');
     await waitFor(() => {
-      expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500, captureMissedFrames: 2, ndiMissedFrames: 4, repeatedFrames: 7 }));
+      expect(fixture.figuresPublished).toHaveBeenCalledWith(expect.objectContaining({ bitrateKbps: 2500, captureMissedFrames: 2 }));
       expect(fixture.summaryPublished).toHaveBeenCalledWith({ text: 'Live · stream unstable · Recording · Replay buffer on', tone: 'warning' });
     });
     fixture.workbench.overlayStack.stack = ['dialog'];

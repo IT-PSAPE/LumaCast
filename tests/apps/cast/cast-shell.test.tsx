@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useEffect } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLayoutContent } from '../../../apps/cast/renderer/shell/app-layout-content';
 import { StatusBar } from '../../../apps/cast/renderer/shell/status-bar';
@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   snapshot: null as object | null, loading: true, error: null as string | null, retry: vi.fn(),
   menu: vi.fn(), mounted: vi.fn(), unmounted: vi.fn(),
   status: { isRunningOperation: false, operationText: null as string | null, statusText: 'Ready', statusSeq: 1 },
-  figures: {} as { repeatedFrames?: number; ndiMissedFrames?: number; captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
+  figures: {} as { captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; diskFreeBytes?: number; fps?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
   summary: null as { text: string; tone: string } | null,
   outputs: [{ channel: { name: 'Audience' }, status: { kind: 'off' } }] as object[],
 }));
@@ -41,7 +41,8 @@ vi.mock('../../../apps/cast/renderer/application/stream', () => ({
   },
 }));
 vi.mock('../../../apps/cast/renderer/contexts/output-channels', () => ({ useOutputChannels: () => fixture.outputs }));
-vi.mock('../../../apps/cast/renderer/features/observability', () => ({
+vi.mock('../../../apps/cast/renderer/features/observability', async () => ({
+  useFrameProblems: (await import('../../../apps/cast/renderer/features/observability/frame-problems')).useFrameProblems,
   useStatusFigures: () => ({ network: 'online', ...fixture.figures }),
   useStreamSummary: () => fixture.summary,
 }));
@@ -97,48 +98,56 @@ describe('cast application shell', () => {
     isLast();
   });
 
-  it('separates display and NDI misses from frames repeated by the encoder', () => {
-    fixture.figures = { repeatedFrames: 8, ndiMissedFrames: 3 };
-    fixture.outputs = [{ channel: { name: 'Audience' }, status: { kind: 'live', missedFrames: 2 } }];
-    const view = render(<StatusBar />);
-    expect(screen.getByTitle('Audience missed 2 display frames').textContent).toBe('Display missed 2');
-    expect(screen.getByText('NDI missed 3')).toBeTruthy();
-    expect(screen.getByText('Repeated 8')).toBeTruthy();
-    fixture.figures = {};
-    fixture.outputs = [];
-    view.rerender(<StatusBar />);
-    expect(screen.queryByText(/missed|Repeated/)).toBeNull();
+  it('keeps the figures in place and shows missed frames only while they happen, behind an icon', () => {
+    vi.useFakeTimers();
+    try {
+      fixture.figures = { bitrateKbps: 6000, droppedFrames: 0, cpuPercent: 64.2, memoryBytes: 1.6 * 1024 ** 3, diskFreeBytes: 301e9, fps: 18 };
+      const ndi = (missedFrames: number) => ({ channel: { id: 'ndi', name: 'Lobby NDI' }, status: { kind: 'live', missedFrames } });
+      const audience = { channel: { id: 'audience', name: 'Audience' }, status: { kind: 'live', missedFrames: 5 } };
+      fixture.outputs = [audience, ndi(0)];
+      const view = render(<StatusBar />);
+      const pass = (seconds: number) => { view.rerender(<StatusBar />); act(() => { vi.advanceTimersByTime(seconds * 1000); }); };
+      const icon = () => screen.queryByRole('button', { name: 'Missed frames' });
+      pass(1);
+      // A few late pictures are not worth a warning.
+      expect(icon()).toBeNull();
+      for (const text of ['6,000 kbps', 'CPU 64.2%', 'Memory 1.6 GB', '301 GB free', '18 FPS']) expect(screen.getByText(text)).toBeTruthy();
+      expect(screen.queryByText(/missed|dropped/i)).toBeNull();
+
+      fixture.outputs = [audience, ndi(29112)];
+      pass(1);
+      fireEvent.click(icon()!);
+      const details = screen.getByRole('dialog', { name: 'Missed frames' });
+      const row = (name: string) => [...within(details).getByRole('row', { name: new RegExp(name) }).children].map((cell) => cell.textContent);
+      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '29,112', '29,112']);
+      expect(row('Audience')).toEqual(['Audience', '5', '5']);
+      expect(within(details).queryByText('Stream upload')).toBeNull();
+
+      // Recovered: the open details stay readable, then the icon goes with them.
+      pass(62);
+      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '0', '29,112']);
+      fireEvent.keyDown(details, { key: 'Escape' });
+      expect(icon()).toBeNull();
+      // Started again: counted from nothing.
+      fixture.outputs = [audience, ndi(12)];
+      pass(1);
+      fireEvent.click(icon()!);
+      expect(within(screen.getByRole('dialog', { name: 'Missed frames' })).getByRole('row', { name: /Lobby NDI/ }).textContent).toBe('Lobby NDI1212');
+    } finally { vi.useRealTimers(); }
   });
 
-  it('exposes frame warnings and system figures in the status disclosure', () => {
-    fixture.figures = { bitrateKbps: 6000, droppedFrames: 12, cpuPercent: 64.2, memoryBytes: 741.1 * 1024 ** 2, ndiMissedFrames: 3, captureMissedFrames: 6, repeatedFrames: 4 };
-    fixture.outputs = [{ channel: { id: 'audience', name: 'Audience' }, status: { kind: 'live', missedFrames: 2 } }];
-    render(<StatusBar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Frame warnings' }));
-    const details = screen.getByRole('dialog', { name: 'Status details' });
-    expect(within(details).getByText('Audience missed 2 display frames')).toBeTruthy();
-    expect(within(details).getByText('NDI missed 3')).toBeTruthy();
-    expect(within(details).getByText('Capture missed 6')).toBeTruthy();
-    expect(within(details).getByText('Repeated 4')).toBeTruthy();
-    expect(within(details).getByText('Dropped 12')).toBeTruthy();
-    expect(within(details).getByText('CPU 64.2%')).toBeTruthy();
-    expect(within(details).getByText('Memory 741.1 MB')).toBeTruthy();
+  it('keeps a place for the frame rate while no video plays', () => {
+    const view = render(<StatusBar />);
+    expect(screen.getByText('– FPS')).toBeTruthy();
+    fixture.figures = { fps: 0 };
+    view.rerender(<StatusBar />);
+    expect(screen.getByText('0 FPS')).toBeTruthy();
   });
 
   it('marks fallback memory estimates in the status bar', () => {
     fixture.figures = { memoryBytes: 512 * 1024 ** 2, memoryEstimated: true };
     render(<StatusBar />);
     expect(screen.getByText('Memory ≈512 MB').title).toContain('Estimated memory');
-  });
-
-  it('shortens large inline counters while keeping exact values in the disclosure', () => {
-    fixture.figures = { ndiMissedFrames: 1200000, captureMissedFrames: 2500000 };
-    render(<StatusBar />);
-    expect(screen.getByText('NDI missed 1.2M')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Frame warnings' }));
-    const details = screen.getByRole('dialog', { name: 'Status details' });
-    expect(within(details).getByText('NDI missed 1200000')).toBeTruthy();
-    expect(within(details).getByText('Capture missed 2500000')).toBeTruthy();
   });
 
   it('announces output state and replaces idle status with stream and operation updates', () => {
