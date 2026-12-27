@@ -18,6 +18,8 @@ export type NdiReceiverOptions = {
   receiverName?: string;
   /** I422 is half the size and needs no conversion. A source with an alpha channel still arrives as BGRA. Default BGRA. */
   videoFormat?: 'BGRA' | 'I422';
+  /** `lowest` asks for the sender's small picture. An addon built before this option ignores it. Default highest. */
+  bandwidth?: 'highest' | 'lowest';
 };
 
 export type NdiReceivedVideoFrame = {

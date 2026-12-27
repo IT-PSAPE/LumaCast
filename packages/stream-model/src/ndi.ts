@@ -52,12 +52,17 @@ export type NdiSendPortReply = { type: 'video-sent' } | { type: 'error'; message
 /** Received pictures that may await acknowledgement. */
 export const NDI_MAX_RECEIVE_IN_FLIGHT = 2;
 /** A sent picture takes about two 60 fps frames to read back and convert, so a third keeps the rate. */
+/** `lowest` is the sender's small picture, for a preview. A live source always takes `highest`. */
+export type NdiReceiveBandwidth = 'highest' | 'lowest';
+
+/** Receivers that may run at a time. Counted apart, so a preview can never keep a live source from starting. */
+export const NDI_MAX_RECEIVERS: Record<NdiReceiveBandwidth, number> = { highest: 8, lowest: 2 };
 export const NDI_MAX_SEND_IN_FLIGHT = 3;
 
 /** Optional native feature. Camera and streaming functions do not depend on NDI. */
 export interface StreamNdiAPI {
   discover(): Promise<NdiSource[]>;
-  startReceive(source: NdiSource, includeAudio?: boolean): Promise<string>;
+  startReceive(source: NdiSource, includeAudio?: boolean, bandwidth?: NdiReceiveBandwidth): Promise<string>;
   stopReceive(id: string): Promise<void>;
   startSend(settings: NdiSendSettings): Promise<string>;
   sendAudio(id: string, frame: { data: Float32Array; sampleRate: number; channels: number; samplesPerChannel: number }): Promise<void>;

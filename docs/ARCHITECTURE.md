@@ -200,6 +200,12 @@ thread handles only audio and signal state. For NDI output, another worker
 reads Program back each time it finishes a picture the output needs, with
 at most three in flight. Both fall back to running inline.
 
+Add Source shows a still of each NDI sender and camera. It opens at most two
+senders, without sound and at NDI's lowest bandwidth, or one camera at a time,
+and closes each once it has a picture. These receivers have their own limit, so
+they never use up a live source's place. A camera that a source already runs is
+read from that stream.
+
 ## Loading ahead
 
 `MediaResidencyBoundary` loads what the next slide needs, then what an operator

@@ -172,6 +172,8 @@ constexpr int32_t kNdiRecvColorFormatBgrxBgra = 0;
 // What NDI decodes to: 4:2:2 without alpha, BGRA with it.
 constexpr int32_t kNdiRecvColorFormatUyvyBgra = 1;
 constexpr int32_t kNdiRecvBandwidthHighest = 100;
+// The sender's own small picture, about 640 pixels wide.
+constexpr int32_t kNdiRecvBandwidthLowest = 0;
 constexpr uint32_t kFourCCFltp = MakeFourCC('F', 'L', 'T', 'p');
 constexpr uint32_t kFourCCUyvy = MakeFourCC('U', 'Y', 'V', 'Y');
 
@@ -1140,11 +1142,11 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
  public:
   CreateReceiverWorker(Napi::Env env, std::string id, std::string sourceName,
                        std::string urlAddress, std::string receiverName,
-                       bool includeAudio, bool planar, uint64_t shutdownGeneration)
+                       bool includeAudio, bool planar, int32_t bandwidth, uint64_t shutdownGeneration)
       : Napi::AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)),
         id_(std::move(id)), sourceName_(std::move(sourceName)),
         urlAddress_(std::move(urlAddress)), receiverName_(std::move(receiverName)),
-        includeAudio_(includeAudio), planar_(planar), shutdownGeneration_(shutdownGeneration) {}
+        includeAudio_(includeAudio), planar_(planar), bandwidth_(bandwidth), shutdownGeneration_(shutdownGeneration) {}
 
   Napi::Promise Promise() { return deferred_.Promise(); }
 
@@ -1169,7 +1171,7 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
       settings.source_to_connect_to.p_ndi_name = sourceName_.c_str();
       settings.source_to_connect_to.p_url_address = urlAddress_.empty() ? nullptr : urlAddress_.c_str();
       settings.color_format = planar_ ? kNdiRecvColorFormatUyvyBgra : kNdiRecvColorFormatBgrxBgra;
-      settings.bandwidth = kNdiRecvBandwidthHighest;
+      settings.bandwidth = bandwidth_;
       settings.allow_video_fields = false;
       settings.p_ndi_name = receiverName_.c_str();
       const NDIlib_recv_instance_t nativeReceiver = symbols.recvCreate(&settings);
@@ -1229,6 +1231,7 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
   bool planar_;
   uint64_t shutdownGeneration_;
   std::shared_ptr<ReceiverInstance> receiver_;
+  int32_t bandwidth_;
   bool finished_ = false;
 };
 
@@ -1561,6 +1564,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
   bool planar = false;
   std::string receiverName = "Lumacast NDI Receiver";
   if (info.Length() == 2) {
+  int32_t bandwidth = kNdiRecvBandwidthHighest;
     const Napi::Object options = info[1].As<Napi::Object>();
     if (options.Has("includeAudio")) {
       if (!options.Get("includeAudio").IsBoolean()) {
@@ -1580,6 +1584,15 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
     }
     if (options.Has("receiverName")) {
       if (!options.Get("receiverName").IsString()) {
+    if (options.Has("bandwidth")) {
+      const Napi::Value level = options.Get("bandwidth");
+      const std::string name = level.IsString() ? level.As<Napi::String>().Utf8Value() : "";
+      if (name != "highest" && name != "lowest") {
+        Napi::TypeError::New(env, "bandwidth must be highest or lowest").ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      if (name == "lowest") bandwidth = kNdiRecvBandwidthLowest;
+    }
         Napi::TypeError::New(env, "receiverName must be a string").ThrowAsJavaScriptException();
         return env.Undefined();
       }
@@ -1600,7 +1613,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
     shutdownGeneration = state.receiverShutdownGeneration;
     ++state.activeAsyncWorkers;
   }
-  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, planar, shutdownGeneration);
+  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, planar, bandwidth, shutdownGeneration);
   const Napi::Promise promise = worker->Promise();
   try {
     worker->Queue();

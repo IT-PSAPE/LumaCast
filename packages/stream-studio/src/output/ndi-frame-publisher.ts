@@ -42,7 +42,7 @@ export function createNdiFramePublisher(writer: WritableStreamDefaultWriter<Vide
     let frame: VideoFrame;
     try {
       timestamp = Math.max(timestamp + 1, Math.round(performance.now() * 1000));
-      frame = videoFrame(picture, timestamp);
+      frame = ndiVideoFrame(picture, timestamp);
     } catch (error) { fail(error); return; }
     writing = true;
     inFlight = frame;
@@ -73,7 +73,7 @@ export function createNdiFramePublisher(writer: WritableStreamDefaultWriter<Vide
   };
 }
 
-function videoFrame(picture: Picture, timestamp: number): VideoFrame {
+export function ndiVideoFrame(picture: Picture, timestamp: number): VideoFrame {
   if (picture.kind === 'black') {
     const data = new Uint8Array(picture.width * picture.height * 4);
     for (let i = 3; i < data.length; i += 4) data[i] = 255;

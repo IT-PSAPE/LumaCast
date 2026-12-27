@@ -11,10 +11,26 @@ import type { AddSourceMenuActions } from '../../../packages/stream-studio/src/d
 import { useSourceCreation } from '../../../packages/stream-studio/src/features/sources/use-source-creation';
 import { createSource } from '../../../packages/stream-studio/src/shared/source-factory';
 
+type Attempt = { name: string; running?: unknown[]; signal: AbortSignal; show: (picture: string | null) => void };
+/** Stills being taken. Like the real ones, each ends when it is shown or stopped. */
+const taking = vi.hoisted(() => ({ attempts: [] as Attempt[] }));
+const take = vi.hoisted(() => (name: string, signal: AbortSignal, running?: unknown[]) => new Promise((resolve) => {
+  taking.attempts.push({ name, signal, running, show: resolve });
+  signal.addEventListener('abort', () => resolve(null));
+}));
+vi.mock('../../../packages/stream-studio/src/output/ndi-still', () => ({ takeNdiStill: (_api: unknown, sender: { name: string }, signal: AbortSignal) => take(sender.name, signal) }));
 // The capture feature's index also loads the audio mixer, which needs a real browser.
-vi.mock('../../../packages/stream-studio/src/features/capture', () => import('../../../packages/stream-studio/src/features/capture/helpers'));
+vi.mock('../../../packages/stream-studio/src/features/capture', async () => ({
+  ...await import('../../../packages/stream-studio/src/features/capture/helpers'),
+  takeCameraStill: (device: { label: string }, running: Iterable<unknown>, signal: AbortSignal) => take(device.label, signal, [...running]),
+}));
 
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  // The queues outlive a pane, so let the last ones close.
+  await vi.waitFor(() => expect(taking.attempts.every(({ signal }) => signal.aborted)).toBe(true));
+  taking.attempts.length = 0;
+});
 
 const project = createDefaultProject('win32');
 const camera = createSource('ndi', project.output, 'Stage camera', { ndiSourceName: 'STUDIO (Stage)' });
@@ -57,6 +73,85 @@ it('says so when the NDI search fails or finds nothing', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByText('No NDI senders were found on this network.')).toBeTruthy();
+});
+
+const openPane = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+const picture = (name: string) => within(screen.getByRole('button', { name })).queryByRole('presentation')?.getAttribute('src') ?? null;
+const names = () => taking.attempts.map(({ name }) => name);
+
+it('shows what each NDI sender sends, two at a time, and marks one that sends nothing', async () => {
+  const addToActiveScene = vi.fn();
+  const discover = vi.fn(async () => ['A', 'B', 'C'].map((name) => ({ name: `STUDIO (${name})` })));
+  render(<Dialog workbench={{ working: false, api: { ndi: { discover } }, features: { sources: { addToActiveScene } }, runtime: { project } }} />);
+  await openPane('NDI Source');
+  expect(names()).toEqual(['STUDIO (A)', 'STUDIO (B)']);
+  // Loading is only drawn, so a screen reader does not hear it from every tile.
+  expect(within(screen.getByRole('region', { name: 'Available' })).queryByRole('status')).toBeNull();
+  await act(async () => { taking.attempts[0]!.show('data:a'); taking.attempts[1]!.show(null); });
+  expect(picture('STUDIO (A)')).toBe('data:a');
+  expect(screen.getByRole('button', { name: 'STUDIO (B)' }).textContent).toContain('No picture');
+  expect(names()).toEqual(['STUDIO (A)', 'STUDIO (B)', 'STUDIO (C)']);
+  fireEvent.click(screen.getByRole('button', { name: 'STUDIO (B)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'STUDIO (C)' }));
+  expect(addToActiveScene.mock.calls.map(([source]) => source.ndiSourceName)).toEqual(['STUDIO (B)', 'STUDIO (C)']);
+});
+
+it('stops the NDI pictures on Refresh, for another type and when the dialog closes', async () => {
+  let finish!: (senders: object[]) => void;
+  const discover = vi.fn().mockResolvedValueOnce([{ name: 'STUDIO (A)' }, { name: 'STUDIO (B)' }])
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue([{ name: 'STUDIO (B)' }]);
+  render(<Dialog workbench={{ working: false, api: { ndi: { discover } }, features: { sources: {} }, runtime: { project } }} />);
+  await openPane('NDI Source');
+  await act(async () => { taking.attempts[0]!.show('data:a'); });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(taking.attempts[1]!.signal.aborted).toBe(true);
+  expect(picture('STUDIO (A)')).toBeNull();
+  expect(taking.attempts).toHaveLength(2);
+  await act(async () => { finish([{ name: 'STUDIO (A)' }]); });
+  expect(names()).toEqual(['STUDIO (A)', 'STUDIO (B)', 'STUDIO (A)']);
+
+  await openPane('Image');
+  expect(taking.attempts[2]!.signal.aborted).toBe(true);
+  await openPane('NDI Source');
+  expect(taking.attempts[3]).toMatchObject({ name: 'STUDIO (B)', signal: { aborted: false } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close dialog' })); });
+  expect(taking.attempts[3]!.signal.aborted).toBe(true);
+  expect(taking.attempts).toHaveLength(4);
+});
+
+function deviceCapture(kind: 'camera' | 'microphone') {
+  const running = {};
+  return { running, capture: {
+    openInputDevicePicker: vi.fn(async () => undefined), setInputDevicePicker: vi.fn(), inputDevicePicker: kind, chooseInputDevice: vi.fn(async () => undefined),
+    inputDeviceOptions: { camera: [{ deviceId: '1', label: 'Stage' }, { deviceId: '2', label: 'Balcony' }], microphone: [{ deviceId: '3', label: 'Pulpit' }] },
+    cameraAudioEnabled: false, runtimes: { current: new Map([['source', running]]) },
+  } };
+}
+
+it('shows cameras one at a time, and frees the camera before a source opens it', async () => {
+  const { capture, running } = deviceCapture('camera');
+  capture.chooseInputDevice.mockImplementation(async () => { expect(taking.attempts[1]!.signal.aborted).toBe(true); });
+  render(<Dialog workbench={{ working: false, api: {}, features: { capture, sources: {} }, runtime: { project } }} />);
+  await openPane('Video Capture Device');
+  expect(names()).toEqual(['Stage']);
+  expect(taking.attempts[0]!.running).toEqual([running]);
+  await act(async () => { taking.attempts[0]!.show('data:stage'); });
+  expect(picture('Stage')).toBe('data:stage');
+  expect(names()).toEqual(['Stage', 'Balcony']);
+
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Balcony' })); });
+  expect(capture.chooseInputDevice).toHaveBeenCalledExactlyOnceWith(capture.inputDeviceOptions.camera[1]);
+  // The choice was refused and the pane is still open: only the missing picture is taken again.
+  expect(names()).toEqual(['Stage', 'Balcony', 'Balcony']);
+  expect(picture('Stage')).toBe('data:stage');
+});
+
+it('lists microphones without opening them', async () => {
+  const { capture } = deviceCapture('microphone');
+  render(<Dialog workbench={{ working: false, api: {}, features: { capture, sources: {} }, runtime: { project } }} />);
+  await openPane('Audio Input Capture');
+  expect(screen.getByRole('button', { name: 'Pulpit' }).textContent).toBe('Pulpit');
+  expect(taking.attempts).toEqual([]);
 });
 
 it('ends a device search when another type is chosen', async () => {

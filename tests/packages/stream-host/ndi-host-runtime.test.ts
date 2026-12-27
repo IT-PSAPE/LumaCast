@@ -5,7 +5,7 @@ const settings = { senderName: 'test', width: 2, height: 2, frameRateN: 120, fra
 const picture = { type: 'video', frame: { width: 2, height: 2, data: new Uint8Array(16) } };
 const audio = { requestId: '3', type: 'sendAudio' as const, senderName: 'test', sampleRate: 48000, channels: 2,
   samplesPerChannel: 1, data: new Float32Array(2) };
-const startReceive = { requestId: '1', type: 'startReceive' as const, source: { name: 'camera' }, includeAudio: true };
+const startReceive = { requestId: '1', type: 'startReceive' as const, source: { name: 'camera' }, includeAudio: true, bandwidth: 'highest' as const };
 
 function mediaPort() {
   const listeners: Record<string, (event: { data: unknown }) => void> = {};
@@ -39,7 +39,7 @@ describe('Stream NDI host', () => {
     await vi.waitFor(() => expect(native.receiveFrame.mock.calls.length).toBeGreaterThan(8));
     const sent = () => port.postMessage.mock.calls.map(([message]) => message.frame?.id);
     expect(sent()).toEqual([1, 2, 3, 5]);
-    expect(native.createReceiver).toHaveBeenCalledExactlyOnceWith(startReceive.source, { includeAudio: true, videoFormat: 'I422' });
+    expect(native.createReceiver).toHaveBeenCalledExactlyOnceWith(startReceive.source, { includeAudio: true, videoFormat: 'I422', bandwidth: 'highest' });
     port.receive({ type: 'video-received' });
     expect(sent()).toEqual([1, 2, 3, 5, 6]);
     port.receive({ type: 'video-received' });
@@ -60,6 +60,22 @@ describe('Stream NDI host', () => {
     await host.handle(startReceive, port);
     await vi.waitFor(() => expect(port.postMessage.mock.calls.map(([message]) => message.frame?.id)).toEqual([1, 2]));
     await host.handle({ requestId: '2', type: 'stopReceive', receiverId: 'native' });
+  });
+
+  it('counts previews apart from live receivers and asks for them small', async () => {
+    let opened = 0;
+    const native = { ...receiver([]), createReceiver: vi.fn(async () => `native-${++opened}`) };
+    const host = createNdiHostRuntime(() => native as unknown as NdiNativeApi);
+    const start = (bandwidth: 'highest' | 'lowest') => host.handle({ ...startReceive, includeAudio: false, bandwidth }, mediaPort());
+    await start('lowest');
+    await start('lowest');
+    expect(native.createReceiver).toHaveBeenLastCalledWith(startReceive.source, { includeAudio: false, videoFormat: 'I422', bandwidth: 'lowest' });
+    await expect(start('lowest')).rejects.toThrow('Too many');
+    for (let live = 0; live < 8; live++) await start('highest');
+    await expect(start('highest')).rejects.toThrow('Too many');
+    await host.handle({ requestId: '2', type: 'stopReceive', receiverId: 'native-1' });
+    await expect(start('lowest')).resolves.toBe('native-11');
+    await host.handle({ requestId: '3', type: 'destroy' });
   });
 
   it('stops reading when the window goes away without stopping the session', async () => {

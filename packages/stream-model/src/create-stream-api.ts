@@ -1,5 +1,5 @@
 import { ApplicationAudioRelay } from './application-audio-relay';
-import type { NdiSendSettings, NdiSource } from './ndi';
+import type { NdiReceiveBandwidth, NdiSendSettings, NdiSource } from './ndi';
 import type { StreamAPI } from './desktop-api';
 import { IPC_CHANNELS } from './ipc-channels';
 import { toStreamPlatform } from './platform-capabilities';
@@ -110,7 +110,7 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
     ndi: {
       discover: () => ipcRenderer.invoke(IPC_CHANNELS.ndiDiscover),
-      startReceive: (source: NdiSource, includeAudio?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio),
+      startReceive: (source: NdiSource, includeAudio?: boolean, bandwidth?: NdiReceiveBandwidth) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio, bandwidth),
       stopReceive: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ndiStopReceive, id),
       startSend: (settings: NdiSendSettings) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartSend, settings),
       sendAudio: (id, frame) => ipcRenderer.invoke(IPC_CHANNELS.ndiSendAudio, id, frame),

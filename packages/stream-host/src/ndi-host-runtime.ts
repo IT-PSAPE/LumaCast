@@ -1,11 +1,10 @@
 import {
-  NDI_MAX_RECEIVE_IN_FLIGHT, NDI_MAX_SEND_IN_FLIGHT, type NdiProgramFrame, type NdiReceivePortMessage, type NdiReceivePortReply,
+  NDI_MAX_RECEIVE_IN_FLIGHT, NDI_MAX_RECEIVERS, NDI_MAX_SEND_IN_FLIGHT, type NdiProgramFrame, type NdiReceiveBandwidth, type NdiReceivePortMessage, type NdiReceivePortReply,
   type NdiSendPortMessage, type NdiSendPortReply, type NdiSendSettings,
 } from '@lumacast/stream-model';
 import type { NdiReceivedFrame } from '@lumacast/ndi-native';
 import type { NdiHostCommand } from './ndi-host-protocol';
 
-const MAX_RECEIVERS = 8;
 // Keep native receive polls nonblocking and wait between empty ones, so
 // offline sources don't occupy the addon worker pool.
 const MAX_RECEIVE_WAIT_MS = 0;
@@ -26,7 +25,8 @@ export interface NdiMediaPort {
   start(): void;
   close(): void;
 }
-interface SenderSession { port: NdiMediaPort; video: Promise<void>; queued: number }
+interface ReceiverSession { port: NdiMediaPort; bandwidth: NdiReceiveBandwidth }
+interface SenderSession { port: NdiMediaPort; video: Promise<void>; queued: number; receivers?: ReturnType<typeof setInterval> }
 
 export type NdiNativeApi = Pick<
   typeof import('@lumacast/ndi-native'),
@@ -43,7 +43,7 @@ export type NdiNativeApi = Pick<
 
 export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
   let native: NdiNativeApi | null = null;
-  const receivers = new Map<string, NdiMediaPort>();
+  const receivers = new Map<string, ReceiverSession>();
   const senders = new Map<string, SenderSession>();
   const stoppingSenders = new Map<string, Promise<void>>();
   let closing = false;
@@ -153,18 +153,20 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
         return getNative().discoverSources(2000);
       case 'startReceive': {
         if (!port) throw new Error('The NDI receiver has no media port.');
-        if (receivers.size >= MAX_RECEIVERS) throw new Error('Up to eight NDI receivers can run at a time.');
-        const receiverId = await getNative().createReceiver(command.source, { includeAudio: command.includeAudio, videoFormat: 'I422' });
-        receivers.set(receiverId, port);
+        const { source, includeAudio, bandwidth } = command;
+        const running = [...receivers.values()].filter((receiver) => receiver.bandwidth === bandwidth).length;
+        if (running >= NDI_MAX_RECEIVERS[bandwidth]) throw new Error('Too many NDI receivers are running.');
+        const receiverId = await getNative().createReceiver(source, { includeAudio, videoFormat: 'I422', bandwidth });
+        receivers.set(receiverId, { port, bandwidth });
         void pumpReceiver(receiverId, port);
         return receiverId;
       }
       case 'stopReceive': {
-        const receiverPort = receivers.get(command.receiverId);
-        if (!receiverPort) return undefined;
+        const receiver = receivers.get(command.receiverId);
+        if (!receiver) return undefined;
         await getNative().destroyReceiver(command.receiverId);
         receivers.delete(command.receiverId);
-        receiverPort.close();
+        receiver.port.close();
         return undefined;
       }
       case 'startSend': {

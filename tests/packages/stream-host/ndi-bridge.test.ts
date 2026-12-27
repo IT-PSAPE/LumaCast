@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { IPC_CHANNELS } from '@lumacast/stream-model';
+import { createStreamApi, IPC_CHANNELS } from '@lumacast/stream-model';
 
 const channels = vi.hoisted(() => [] as { port1: { close: () => void }; port2: { close: () => void } }[]);
 vi.mock('electron', () => ({
@@ -48,6 +48,63 @@ describe('Stream NDI bridge', () => {
     const stopping = call(stop, id);
     hosts[0]!.emit('exit', 1);
     await expect(stopping).resolves.toBeUndefined();
+  });
+
+  it('starts every live receiver while previews run, and refuses only a third preview', async () => {
+    const { hosts, call } = setup();
+    const start = (bandwidth?: string) => call(IPC_CHANNELS.ndiStartReceive, { name: 'camera' }, false, bandwidth);
+    // Nothing is answered yet, so this also covers receivers that are still starting.
+    const starting = [start('lowest'), start('lowest'), ...Array.from({ length: 8 }, () => start())];
+    const sent = hosts[0]!.sent.map(({ command }) => command);
+    expect(sent.map((command) => (command as unknown as { bandwidth: string }).bandwidth)).toEqual(['lowest', 'lowest', ...Array(8).fill('highest')]);
+    await expect(start('lowest')).rejects.toThrow('two NDI previews');
+    await expect(start('highest')).rejects.toThrow('eight NDI receivers');
+    sent.forEach(({ requestId }) => hosts[0]!.emit('message', { requestId, ok: true, value: `native-${requestId}` }));
+    const [preview] = await Promise.all(starting);
+    await expect(start('lowest')).rejects.toThrow('two NDI previews');
+    await expect(start()).rejects.toThrow('eight NDI receivers');
+    const stopping = call(IPC_CHANNELS.ndiStopReceive, preview);
+    hosts[0]!.answer(undefined);
+    await stopping;
+    const again = start('lowest');
+    hosts[0]!.answer('native-again');
+    await expect(again).resolves.toEqual(expect.any(String));
+  });
+
+  it('keeps the NDI process while a preview closes slowly, but not for a live receiver', async () => {
+    vi.useFakeTimers();
+    try {
+      const { hosts, call } = setup();
+      const open = async (bandwidth: string) => {
+        const starting = call(IPC_CHANNELS.ndiStartReceive, { name: 'camera' }, false, bandwidth);
+        hosts[0]!.answer(`native-${bandwidth}`);
+        return starting;
+      };
+      const [preview, live] = [await open('lowest'), await open('highest')];
+      const closing = call(IPC_CHANNELS.ndiStopReceive, preview);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(hosts[0]!.kill).not.toHaveBeenCalled();
+      hosts[0]!.answer(undefined);
+      await closing;
+      const stopping = call(IPC_CHANNELS.ndiStopReceive, live);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await stopping;
+      expect(hosts[0]!.kill).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('is asked for a preview through the window API', () => {
+    const invoke = vi.fn();
+    const ipcRenderer = { invoke, on: vi.fn(), send: vi.fn(), removeListener: vi.fn() };
+    const api = createStreamApi({ ipcRenderer: ipcRenderer as never, getPathForFile: () => '', platform: 'win32' });
+    void api.ndi!.startReceive({ name: 'camera' }, false, 'lowest');
+    expect(invoke).toHaveBeenCalledExactlyOnceWith(IPC_CHANNELS.ndiStartReceive, { name: 'camera' }, false, 'lowest');
+  });
+
+  it.each(['low', 0, null, {}])('refuses the receive bandwidth %j before it reaches the host', async (bandwidth) => {
+    const { hosts, call } = setup();
+    await expect(call(IPC_CHANNELS.ndiStartReceive, { name: 'camera' }, false, bandwidth)).rejects.toThrow('bandwidth must be highest or lowest');
+    expect(hosts).toEqual([]);
   });
 
   it('closes both ports when the host refuses or exits during a start', async () => {

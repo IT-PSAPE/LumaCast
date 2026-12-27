@@ -41,6 +41,14 @@ async function loopback(runtime) {
       }
     } finally { await ndi.destroyReceiver(planar); }
 
+    for (const [bandwidth, height] of [['highest', 2], ['lowest', 1]]) {
+      const sized = await ndi.createReceiver({ name: 'synthetic' }, { includeAudio: false, bandwidth });
+      try {
+        ndi.sendBgraFrame('synthetic', new Uint8Array(16), 2, 2, 8);
+        assert.equal((await ndi.receiveFrame(sized, 100)).height, height, bandwidth);
+      } finally { await ndi.destroyReceiver(sized); }
+    }
+
     ndi.sendAudioFrame('synthetic', Float32Array.of(0.25, 0.5, -0.25, -0.5), 48000, 2, 2);
     const deadline = Date.now() + 2000;
     let audio = null;
