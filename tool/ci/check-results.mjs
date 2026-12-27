@@ -31,7 +31,7 @@ export function checkCiResults(needs, checkInstallers = false) {
     if (needs[app]?.result !== 'success') {
       throw new Error(`Selected application '${app}' validation ended with '${needs[app]?.result ?? 'missing'}'.`);
     }
-    if (checkInstallers && (app === 'cast' || app === 'cloud') && needs[app].outputs?.package_result !== 'success') {
+    if (checkInstallers && ['cast', 'cloud', 'recast'].includes(app) && needs[app].outputs?.package_result !== 'success') {
       throw new Error(`Installer checks for '${app}' ended with '${needs[app].outputs?.package_result ?? 'missing'}'.`);
     }
   }

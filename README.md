@@ -82,7 +82,7 @@ A status describes a difference. It does not authorize a change.
 
 ## Releases
 
-CI selects affected apps. Cast, Cloud, and Flux can publish when their
+CI selects affected apps. Each app can publish when its
 workspace version increases on `main`. See [release setup](docs/release-setup.md)
 for signing, Stream resources, and updater feeds. Use the root lockfile for
 all workspaces.

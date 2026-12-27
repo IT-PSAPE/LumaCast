@@ -90,7 +90,7 @@ jobs:
       (inputs.app != 'cast' || needs.native-gpu.result == 'success') &&
       ((github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))) ||
-        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && contains(fromJSON('["cast","cloud","flux"]'), inputs.app)))
+        (github.event_name == 'workflow_dispatch' && inputs.preflight && !inputs.release && contains(fromJSON('["cast","cloud","flux","recast"]'), inputs.app)))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -133,7 +133,7 @@ jobs:
           # A Flux version may carry a numeric build revision (`0.11.0+1`); the
           # gate below compares it as a fourth component, so the tag and the
           # published-version max are revision-aware for Flux and stay strict
-          # plain SemVer for Cast and Cloud.
+          # plain SemVer for the others.
           APP_MANIFEST="apps/$APP/package.json"
           CURRENT_VERSION="$(node -p "require('./$APP_MANIFEST').version")"
           PREVIOUS_VERSION=""
@@ -141,7 +141,7 @@ jobs:
 
           # The baseline is the app manifest as it stood before this push. Cast
           # moved out of the repository root, so its first pushes fall back to the
-          # root manifest version; Cloud and Flux have no such history, so their
+          # root manifest version; the others have no such history, so their
           # first push has no baseline and cannot auto-release.
           if [ -n "${BEFORE_SHA:-}" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
             if git cat-file -e "$BEFORE_SHA:$APP_MANIFEST" 2>/dev/null; then
@@ -347,7 +347,7 @@ jobs:
           import os, pathlib, stat, zipfile
           app = os.environ['APP']
           archive, = (pathlib.Path('apps') / app / 'dist').glob('*.zip')
-          product = {'cast': 'LumaCast', 'cloud': 'LumaCloud', 'flux': 'Lumaflux'}[app]
+          product = {'cast': 'LumaCast', 'cloud': 'LumaCloud', 'flux': 'Lumaflux', 'recast': 'Recast'}[app]
           frameworks = ['Electron Framework']
           if app == 'cast':
               frameworks.append('ZoomSDK')

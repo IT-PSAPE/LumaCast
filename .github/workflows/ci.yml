@@ -34,7 +34,7 @@ on:
         default: all
         type: string
       cast_resources:
-        description: Build Cast engines or check selected Cast, Cloud and Flux installers without publishing.
+        description: Build Cast engines or check selected installers without publishing.
         required: false
         type: choice
         default: none
@@ -43,7 +43,7 @@ on:
           - build-engines
           - package
       release:
-        description: Publish eligible selected apps on main (Cast, Cloud, Flux).
+        description: Publish eligible selected apps on main.
         required: false
         default: false
         type: boolean
@@ -254,17 +254,18 @@ jobs:
       group: app-flux-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-  # Recast shares validation, while its packaging and release stay outside
-  # the automatic publishing pipeline.
   recast:
     name: Recast
     needs: detect
     if: needs.detect.outputs.recast == 'true'
-    uses: ./.github/workflows/ci-validate.yml
+    uses: ./.github/workflows/ci-release.yml
     with:
       app: recast
+      preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
+      release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
     permissions:
-      contents: read
+      contents: write
+    secrets: inherit
     concurrency:
       group: app-recast-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

@@ -3,7 +3,7 @@
 [CI](../.github/workflows/ci.yml) selects affected apps on pull requests and
 pushes to `main`. A manual run accepts `all`, `affected`, or a comma-separated
 list of apps. All four use [shared validation](../.github/workflows/ci-validate.yml).
-Only Cast, Cloud, and Flux use the [publishing workflow](../.github/workflows/ci-release.yml).
+All four use the [publishing workflow](../.github/workflows/ci-release.yml).
 
 ## Validation
 
@@ -35,8 +35,8 @@ than its baseline (the same file before the push). Flux may additionally carry
 a numeric build revision (`major.minor.patch+<number>`).
 
 - An unchanged version stops after validation.
-- A missing baseline never auto-releases. Cloud and Flux have no history, so
-  their first push cannot publish. Cast falls back to the previous root
+- A missing baseline never auto-releases. Cloud, Flux and Recast have no history,
+  so their first push cannot publish. Cast falls back to the previous root
   `package.json` version left by the repository-to-apps migration.
 - A downgrade or prerelease string fails the gate.
 - The current version must also exceed the highest already published
@@ -60,7 +60,7 @@ Release-enabled apps publish from the same `IT-PSAPE/LumaCast` repository:
   only. Every artifact URL is rewritten to an absolute URL on the immutable
   version release that produced it. Installers live in the version release.
 - Only Cast takes the repository latest slot (`--latest=true`), preserving the
-  legacy Cast GitHub updater. Cloud, Flux, and every feed release publish with
+  legacy Cast GitHub updater. Cloud, Flux, Recast, and every feed release publish with
   `--latest=false`.
 - The feed only moves forward. Its guard requires a published version release
   and refuses any incoming version below the highest version the feed serves.
@@ -192,7 +192,7 @@ For a manual preparation run, leave publishing unchecked.
 - Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from
   [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
   the media engine and its source and build materials for bundle assembly.
-- Select `cast,cloud,flux` and `cast_resources=package` to check their installers
+- Select `cast,cloud,flux,recast` and `cast_resources=package` to check their installers
   on all three platforms without signing, uploading or publishing them.
 
 For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,
@@ -229,8 +229,7 @@ YAML with `js-yaml`, which is a root devDependency.
 The reusable workflow defaults to `contents: read` and grants `contents: write`
 only to the version-release and feed jobs. Each release-enabled app wrapper grants
 `contents: write` on its reusable-call job and passes `secrets: inherit` so
-optional signing secrets reach packaging. Recast calls only the
-read-only validation workflow. The repository-level default may remain read-only.
+optional signing secrets reach packaging. The repository-level default may remain read-only.
 
 Check the current setting with:
 
