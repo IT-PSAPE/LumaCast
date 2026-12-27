@@ -231,6 +231,7 @@ if (!app.requestSingleInstanceLock()) {
         },
         onRefresh: () => {
           void manager?.refresh();
+          void selfUpdater?.check();
         },
         onOpenSettings: () => {
           windowLifecycle.showWindow();
@@ -254,6 +255,8 @@ if (!app.requestSingleInstanceLock()) {
         onQuit: () => app.quit(),
       });
 
+      // Apps can be removed or installed outside LumaCloud while it is in the background.
+      app.on('browser-window-focus', () => void manager?.recheckInstalls());
       app.on('activate', windowLifecycle.onActivate);
       app.on('window-all-closed', windowLifecycle.onAllWindowsClosed);
 

@@ -7,9 +7,8 @@ import { useWorkbenchContext } from '../../application/workbench-context';
 import { friendlyError } from '../../shared/friendly-error';
 import { CHANNEL_ICONS } from './channel-icons';
 import { CHANNEL_LABELS, useChannelVisibility, type ChannelKind } from './channel-visibility';
-import { CustomServerChannelCard, NdiChannelCard, RecordingChannelCard, ReplayBufferChannelCard } from './local-channel-cards';
+import { RecordingChannelCard, ReplayBufferChannelCard } from './local-channel-cards';
 import type { StreamSettingsPageId } from './settings-page-id';
-import { NDI_NAME_STORAGE_KEY, useRememberedText } from './use-remembered-text';
 import { YouTubeChannelCard } from './youtube-channel-card';
 import { ZoomChannelCard } from './zoom-channel-card';
 
@@ -22,17 +21,16 @@ export interface ChannelListProps {
 }
 
 /**
- * One card per output: YouTube, Zoom, Recording, NDI, Replay buffer and a custom server. Each starts and stops on its
- * own, even while the others run. Reads the studio from the provider; which cards show is remembered per computer.
+ * One card per output: YouTube, Zoom, Recording and Replay buffer. Each starts and stops on its own, even while the
+ * others run. Reads the studio from the provider; which cards show is remembered per computer.
  */
 export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
-  const { appName, registerChannelList } = useStreamStudio();
+  const { registerChannelList } = useStreamStudio();
   useEffect(() => registerChannelList(), [registerChannelList]);
   const { api, working, features, runtime, actions } = useWorkbenchContext();
-  const { streaming, recording, replayBuffer, ndi, workspace } = features;
+  const { streaming, recording, replayBuffer, workspace } = features;
   const programOutput = features.program.programProject?.output ?? runtime.project.output;
   const visibility = useChannelVisibility();
-  const [ndiName, setNdiName] = useRememberedText(NDI_NAME_STORAGE_KEY, `${appName} Program`);
   const { clockNow: now, recordingDuration, runtimeStats } = useLiveFigures();
   const status = (id: string) => streaming.outputStatuses[id] ?? STOPPED;
   const remove = (kind: ChannelKind) => () => visibility.remove(kind);
@@ -100,23 +98,6 @@ export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
           onOpenSettings={onOpenSettings}
           onRemove={remove(kind)}
         />;
-      case 'ndi':
-        return <NdiChannelCard
-          key={kind}
-          name={ndiName}
-          onNameChange={setNdiName}
-          unavailable={!api.ndi}
-          inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender}
-          sending={ndi.studioOwnsSender && ndi.sending}
-          starting={ndi.studioOwnsSender && ndi.starting}
-          stopping={ndi.studioOwnsSender && ndi.stopping}
-          output={programOutput}
-          activeFormat={ndi.studioOwnsSender ? ndi.activeFormat : null}
-          error={ndi.sendError}
-          onStart={(name) => void ndi.startSending(name, 1)}
-          onStop={() => void ndi.stopSending()}
-          onRemove={remove(kind)}
-        />;
       case 'replay':
         return <ReplayBufferChannelCard
           key={kind}
@@ -129,19 +110,6 @@ export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
           onStart={() => void replayBuffer.startReplayBuffer()}
           onStop={replayBuffer.stopReplayBuffer}
           onSave={() => void replayBuffer.saveReplay()}
-          onOpenSettings={onOpenSettings}
-          onRemove={remove(kind)}
-        />;
-      case 'custom':
-        return <CustomServerChannelCard
-          key={kind}
-          settings={streaming.streamServiceSettings}
-          status={status('custom')}
-          outputActive={streaming.isOutputActive('custom')}
-          startedAt={streaming.outputStartedAt.custom ?? null}
-          now={now}
-          onGoLive={() => streaming.goLiveForService('custom')}
-          onStop={() => streaming.stopStreaming('custom')}
           onOpenSettings={onOpenSettings}
           onRemove={remove(kind)}
         />;
@@ -162,10 +130,7 @@ export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
 /** The Add channel menu: the kinds that have no card yet. Put it in a tab row or a header; it shares the list's state. */
 export function ChannelAddMenu() {
   const { available, add } = useChannelVisibility();
-  const entries: MenuEntry[] = available.flatMap((kind): MenuEntry[] => {
-    const item: MenuEntry = { id: `channel.add.${kind}`, label: kind === 'custom' ? `${CHANNEL_LABELS[kind]}…` : CHANNEL_LABELS[kind], icon: CHANNEL_ICONS[kind], onSelect: () => add(kind) };
-    return kind === 'custom' && available.length > 1 ? [{ separator: true }, item] : [item];
-  });
+  const entries = available.map((kind): MenuEntry => ({ id: `channel.add.${kind}`, label: CHANNEL_LABELS[kind], icon: CHANNEL_ICONS[kind], onSelect: () => add(kind) }));
   return (
     <DropdownMenu
       disabled={available.length === 0}

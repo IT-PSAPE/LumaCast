@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { _electron as electron, type ElectronApplication } from 'playwright';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
@@ -423,6 +425,30 @@ test('slide view shortcuts work from a focused slide and appear in Settings', as
   }
 });
 
+test('a video plays on past a damaged spot and can still be scrubbed', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-recovery-'));
+  try {
+    await withCast(directory, async (page) => {
+      await page.getByRole('tab', { name: 'Videos', exact: true }).click();
+      await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/damaged-middle.mp4'));
+      const clip = page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'damaged-middle.mp4' });
+      const transport = page.getByRole('region', { name: 'Video transport' });
+      const slider = transport.getByRole('slider', { name: 'Video scrubber' });
+      const seconds = async () => Number(await slider.getAttribute('aria-valuenow') ?? await slider.inputValue());
+      await clip.click();
+      await transport.getByRole('button', { name: 'Loop video', exact: true }).click();
+      await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThan(5);
+      await expect(slider).toBeEnabled();
+      await expect(transport.getByRole('alert')).toHaveCount(0);
+      await transport.getByRole('button', { name: 'Pause', exact: true }).click();
+      await slider.press('Home');
+      await expect.poll(seconds).toBeLessThan(0.1);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('video markers follow a deck outside the playlist and keep Detach visible while scrolling', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-sync-'));
   try {
@@ -729,9 +755,9 @@ test('system shortcuts register before Studio, suspend while recording and work 
   try {
     await withCast(directory, async (page, instance) => {
       await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
-      // Use a local feed with no network or projector output.
+      // A display that is not connected: the output turns on without a network or a window.
       await page.evaluate(() => localStorage.setItem('lumacast.output-channels', JSON.stringify([{
-        id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'stream' }, autoStart: false,
+        id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'display', displayId: 'not-connected' }, autoStart: false,
       }])));
       await page.reload();
       await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
@@ -818,6 +844,8 @@ test('the recovery notice shares one bottom-right stack above the status bar in 
       await page.keyboard.press('ControlOrMeta+2');
       await expect(page.locator('[data-stream-preview]')).toBeVisible();
       await checkPlacement();
+      // The notice about NDI outputs lies on top. Pointing at the pile opens it.
+      await stack.getByText('NDI outputs were left off', { exact: true }).hover();
       await stack.getByRole('status').filter({ hasText: 'Cast recovered' }).getByRole('button', { name: 'Dismiss' }).click();
       await expect(notice).toHaveCount(0);
     });
@@ -1008,6 +1036,131 @@ test('page keys, focused Stream commands and Space cancellation stay local in El
       await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
     });
   } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('the Transition keys swap Preview and Program from anywhere on the Stream page, except while typing', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-transition-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      const names = page.locator('[data-stage-scene]');
+      await expect(names).toHaveCount(2);
+      const monitors = (preview: string, program: string) => expect(names).toHaveText([preview, program]);
+      const scenes = page.locator('[data-shortcut-panel="stream-scenes"]');
+      const scene = (name: string) => scenes.locator('[data-stream-row="scene"]').filter({ hasText: name }).first();
+      const transition = page.getByRole('button', { name: 'Transition scene', exact: true });
+      const settled = () => expect(page.locator('[data-stream-preview]')).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+n');
+      await monitors('Scene 2', 'Scene 1');
+      await settled();
+
+      // The scene keeps the focus it got from the click.
+      await scene('Scene 2').click();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 2');
+      // Nothing has focus.
+      await expect(transition).toBeEnabled();
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 2', 'Scene 1');
+      // The button itself must not count twice.
+      await expect(transition).toBeEnabled();
+      await transition.focus();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 2');
+      await expect(transition).toBeEnabled();
+      await transition.click();
+      await monitors('Scene 2', 'Scene 1');
+
+      await expect(transition).toBeEnabled();
+      const message = page.getByPlaceholder('Message the stage');
+      await message.fill('Two minutes left');
+      await message.press('ControlOrMeta+Enter');
+      await monitors('Scene 2', 'Scene 1');
+
+      // The scene on Program is changed in Preview, so both keep their place and only its changes go out.
+      await scene('Scene 1').click();
+      await monitors('Scene 1', 'Scene 1');
+      await expect(transition).toBeDisabled();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 1');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
+      await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+      await expect(transition).toBeEnabled();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 1');
+      await expect(transition).toBeDisabled();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('an online video plays in Program like a media file and is still there after a restart', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-online-video-'));
+  const clip = await readFile(path.resolve('tests/apps/cast/fixtures/media/sync-playback.webm'));
+  // A page as a platform has it: the video among other things, with its own controls.
+  const server = createServer((request, response) => {
+    if (request.url !== '/clip.webm') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<h1>Watch next</h1><video src="/clip.webm" controls muted width="96"></video>');
+      return;
+    }
+    const [from, to] = (/bytes=(\d+)-(\d*)/.exec(request.headers.range ?? '')?.slice(1) ?? ['0', '']).map(Number);
+    const last = Math.min(to || clip.length - 1, clip.length - 1);
+    response.writeHead(206, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${last}/${clip.length}`, 'content-length': last - from + 1 });
+    response.end(clip.subarray(from, last + 1));
+  });
+  try {
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    const link = `http://127.0.0.1:${(server.address() as AddressInfo).port}/watch`;
+    await withCast(directory, async (page, instance) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await button('Stream').first().click();
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
+      await button('Add source').first().click();
+      await button('Online Video').click();
+      await page.getByRole('textbox', { name: 'Video link' }).fill(link);
+      await page.keyboard.press('Enter');
+      // It waits at its start in Preview.
+      await expect(button('Play video')).toBeEnabled({ timeout: 20000 });
+      const time = page.getByTestId('stage-media-time');
+      await expect(time).toHaveText('0:00 / 0:02');
+      const video = () => instance.evaluate(async ({ webContents }, address) => {
+        const page = webContents.getAllWebContents().find((contents) => contents.getURL() === address);
+        return await page?.executeJavaScript(`(() => {
+          const video = document.querySelector('video');
+          const { width, height } = video.getBoundingClientRect();
+          return { controls: video.controls, muted: video.muted, paused: video.paused, fills: width === innerWidth && height === innerHeight };
+        })()`) as unknown;
+      }, link);
+      expect(await video()).toEqual({ controls: false, muted: false, paused: true, fills: true });
+
+      await button('Transition scene').click();
+      await expect(button('Pause video')).toBeVisible();
+      await expect(button('Replay video')).toBeVisible();
+      await expect(time).toHaveText('0:02 / 0:02');
+      await button('Replay video').click();
+      await button('Pause video').click();
+      await expect(button('Play video')).toBeVisible();
+      await expect.poll(video).toMatchObject({ paused: true });
+      await button('Stop video').click();
+      await expect(time).toHaveText('0:00 / 0:02');
+      await page.getByRole('tab', { name: 'Mixer', exact: true }).click();
+      await expect(page.getByText('127.0.0.1 video').first()).toBeVisible();
+    });
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      await expect(page.getByRole('button', { name: /^(Play|Pause) video$/ })).toBeEnabled({ timeout: 20000 });
+    });
+  } finally {
+    server.close();
     await rm(directory, { force: true, recursive: true });
   }
 });

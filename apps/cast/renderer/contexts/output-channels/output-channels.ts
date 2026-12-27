@@ -14,9 +14,7 @@ export type OutputDestination =
   /** The sender's name and alpha live with the NDI configuration in main, under this sender. */
   | { kind: 'ndi'; sender: NdiOutputName }
   /** The name is kept so an unplugged display can still be identified in settings. */
-  | { kind: 'display'; displayId: string | null; displayName: string | null }
-  /** Offered in Stream as a source. */
-  | { kind: 'stream' };
+  | { kind: 'display'; displayId: string | null; displayName: string | null };
 export type OutputDestinationKind = OutputDestination['kind'];
 
 export interface OutputChannel {
@@ -57,10 +55,9 @@ export function usesNativeNdi(channel: OutputChannel): channel is OutputChannel 
   return channel.destination.kind === 'ndi' && !isStreamInput(channel.input);
 }
 
-/** Stream cannot be fed to itself, and its NDI sender carries Program only. */
+/** Stream's NDI sender carries Program only. */
 export function destinationsFor(input: OutputInput): readonly OutputDestinationKind[] {
-  if (input === 'stream-preview') return ['display'];
-  return input === 'stream-program' ? ['ndi', 'display'] : ['ndi', 'display', 'stream'];
+  return input === 'stream-preview' ? ['display'] : ['ndi', 'display'];
 }
 
 /** The NDI sender a channel would use, or null when every sender for added channels is taken. */
@@ -108,7 +105,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readDestination(value: unknown): OutputDestination | null {
   if (!isRecord(value)) return null;
   if (value.kind === 'ndi') return isNdiOutputName(value.sender) ? { kind: 'ndi', sender: value.sender } : null;
-  if (value.kind === 'stream') return { kind: 'stream' };
   if (value.kind !== 'display') return null;
   return {
     kind: 'display',

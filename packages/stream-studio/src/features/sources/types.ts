@@ -1,7 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { type SelectionModifiers } from '@lumacast/selection';
 import { type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapGuide } from '../../source/source-transform';
-import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type SourceTransform, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
+import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type OnlineVideoCommand, type PresentationProgress, type SourceCrop, type SourceFilters, type StreamProject, type SourceTransform, type StreamScene, type StreamSource, type StreamTextStyle, StreamAPI } from '@lumacast/stream-model';
 import type { LibrarySource } from '../../library/source-library-model';
 import type { SceneHistoryOptions } from '../../shared/scene-history';
 import type { SourceAlignment, SourceDistribution, SourceOrder } from '../../source/source-arrange';
@@ -12,6 +12,7 @@ import type { CanvasEdit } from './use-canvas-edit';
 export type SourceSelectionEvent = Pick<SelectionModifiers, 'shiftKey' | 'metaKey' | 'ctrlKey'> & { type?: string };
 
 export interface UseSourcesParams {
+  controlOnlineVideo: (runtimeId: string, command: OnlineVideoCommand | { type: 'toggle' }) => void;
   api: StreamAPI;
   project: StreamProject | null;
   projectRef: RefObject<StreamProject | null>;
@@ -73,6 +74,7 @@ export interface UseSourcesResult extends SourceShortcutActions {
   sourceActionsTriggerRef: RefObject<HTMLButtonElement | null>;
 
   addBrowserSource: (url: string) => void;
+  addOnlineVideo: (link: string) => void;
   /** Set while a presentation is being converted; `total` is 0 until its slides are counted. */
   presentationProgress: PresentationProgress | null;
 

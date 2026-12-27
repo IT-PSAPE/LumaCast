@@ -14,7 +14,7 @@ import {
   type DecisionPath,
   type LifecycleAction,
   type LifecycleTarget,
-  type StreamOutput,
+  type SavedStreamOutput,
   type StreamSceneTarget,
   type StreamSourceTarget,
   type TimeCondition,
@@ -107,7 +107,7 @@ export function hasCompletePayload(kind: CueKind, payload: CuePayload): boolean 
       return isSourceTarget(payload as Partial<StreamSourceTarget>);
     case 'output.start':
     case 'output.stop':
-      return filled((payload as { output?: StreamOutput }).output);
+      return filled((payload as { output?: SavedStreamOutput }).output);
     case 'flow.lifecycle': {
       const { action, target } = payload as { action?: LifecycleAction; target?: LifecycleTarget };
       return (action === 'cancel' || action === 'revert') && filled(target);

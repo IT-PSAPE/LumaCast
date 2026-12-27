@@ -38,7 +38,8 @@ export type ManagedActionOwner = ReturnType<typeof useManagedActionOwner>;
 export interface ActionFailure<Action> {
   key: string;
   action: Action;
-  message: string;
+  title: string;
+  detail: string;
 }
 
 export function useActionFeedback<Action>(api: CloudDesktopAPI) {
@@ -86,7 +87,7 @@ export function useActionFeedback<Action>(api: CloudDesktopAPI) {
       } catch (error) {
         if (isCurrent()) {
           const detail = error instanceof Error && error.message ? error.message : "Try again.";
-          session.failures.set(key, { key, action, message: `${label} ${detail}` });
+          session.failures.set(key, { key, action, title: label, detail });
         }
       } finally {
         if (isCurrent()) { session.pending.delete(key); publish(); }

@@ -121,7 +121,7 @@ function decodeSourceValue(value: unknown, groupDepth: number): StreamSource {
     || typeof value.restartPlaybackWhenActive !== 'boolean')) {
     throw new Error('Project contains an invalid playback restart setting.');
   }
-  if (value.showNothingWhenPlaybackEnds !== undefined && (value.kind !== 'media' || typeof value.showNothingWhenPlaybackEnds !== 'boolean')) {
+  if (value.showNothingWhenPlaybackEnds !== undefined && ((value.kind !== 'media' && value.kind !== 'online-video') || typeof value.showNothingWhenPlaybackEnds !== 'boolean')) {
     throw new Error('Project contains an invalid media end-frame setting.');
   }
   let slideshowImages: StreamSource['slideshowImages'];
@@ -157,15 +157,16 @@ function decodeSourceValue(value: unknown, groupDepth: number): StreamSource {
     || typeof value.assetExtension !== 'string' || !MEDIA_EXTENSIONS.image.includes(assetExtension));
   const incompleteMedia = value.kind === 'media' && ((value.mediaKind !== 'video' && value.mediaKind !== 'audio')
     || typeof value.assetId !== 'string' || typeof value.assetExtension !== 'string' || !mediaKindExtensions?.includes(assetExtension));
-  let incompleteBrowser = value.kind === 'browser';
-  if (value.kind === 'browser' && typeof value.url === 'string') {
+  const pageSource = value.kind === 'browser' || value.kind === 'online-video';
+  let incompletePage = pageSource;
+  if (pageSource && typeof value.url === 'string') {
     try {
       const url = new URL(value.url);
-      incompleteBrowser = (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || Boolean(url.username || url.password);
-    } catch { incompleteBrowser = true; }
+      incompletePage = (url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname || Boolean(url.username || url.password);
+    } catch { incompletePage = true; }
   }
   const incompleteSlideshow = value.kind === 'slideshow' && !slideshowImages;
-  if (incompleteImage || incompleteMedia || incompleteSlideshow || (value.kind === 'presentation' && !presentationSlides) || incompleteBrowser || (value.kind !== 'browser' && value.url !== undefined)) {
+  if (incompleteImage || incompleteMedia || incompleteSlideshow || (value.kind === 'presentation' && !presentationSlides) || incompletePage || (!pageSource && value.url !== undefined)) {
     throw new Error('Project contains an incomplete or invalid source.');
   }
   if (value.text !== undefined && (typeof value.text !== 'string' || value.text.length > MAX_SOURCE_TEXT_LENGTH)) throw new Error('Project contains invalid text.');
@@ -361,7 +362,7 @@ function decodeSourceValue(value: unknown, groupDepth: number): StreamSource {
     ...(typeof value.assetId === 'string' ? { assetId: value.assetId } : {}),
     ...(typeof value.assetExtension === 'string' ? { assetExtension: value.assetExtension } : {}),
     ...(typeof value.mediaKind === 'string' ? { mediaKind: value.mediaKind as StreamSource['mediaKind'] } : {}),
-    ...(value.kind === 'media' && typeof value.loop === 'boolean' ? { loop: value.loop } : {}),
+    ...((value.kind === 'media' || value.kind === 'online-video') && typeof value.loop === 'boolean' ? { loop: value.loop } : {}),
     ...(typeof value.restartPlaybackWhenActive === 'boolean' ? { restartPlaybackWhenActive: value.restartPlaybackWhenActive } : {}),
     ...(typeof value.showNothingWhenPlaybackEnds === 'boolean' ? { showNothingWhenPlaybackEnds: value.showNothingWhenPlaybackEnds } : {}),
     ...(slideshowImages ? { slideshowImages } : {}),

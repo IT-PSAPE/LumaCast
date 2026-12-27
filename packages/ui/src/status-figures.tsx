@@ -1,8 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 import { StatusBar } from './status-bar';
 
-// Live figures for the end of a status bar: network, dropped frames, CPU,
-// memory, free disk and frame rate. Presentational: the caller measures and
+// Live figures for the end of a status bar: network, CPU, memory, free disk
+// and frame rate. Presentational: the caller measures and
 // passes plain numbers. A figure that is `undefined`, `null` or not finite is
 // left out (never shown as zero), and dividers only sit between figures that
 // are shown. Compose it inside `StatusBar.End`.
@@ -17,10 +17,6 @@ export interface StatusFiguresProps {
   bitrateKbps?: number | null;
   /** Lit signal bars, 0 to 4. Defaults to 4 when online and 0 when offline. */
   signalBars?: 0 | 1 | 2 | 3 | 4;
-  /** Dropped frame count. Shown only while streaming and above zero. */
-  droppedFrames?: number | null;
-  /** Dropped frames as a percentage of all frames, shown beside the count. */
-  droppedPercent?: number | null;
   cpuPercent?: number | null;
   memoryBytes?: number | null;
   memoryEstimated?: boolean;
@@ -65,8 +61,6 @@ export function StatusFigures({
   network,
   bitrateKbps,
   signalBars,
-  droppedFrames,
-  droppedPercent,
   cpuPercent,
   memoryBytes,
   memoryEstimated,
@@ -88,13 +82,6 @@ export function StatusFigures({
           {offline ? 'Offline' : streaming ? `${kbpsFormat.format(bitrateKbps)} kbps` : 'Online'}
         </StatusBar.Item>
       ),
-    });
-  }
-  if (streaming && known(droppedFrames) && droppedFrames > 0) {
-    const percent = known(droppedPercent) ? ` (${droppedPercent.toFixed(1)}%)` : '';
-    figures.push({
-      key: 'dropped',
-      node: <StatusBar.Item tone="warning" className="shrink-0 tabular-nums">{`Dropped ${kbpsFormat.format(droppedFrames)}${percent}`}</StatusBar.Item>,
     });
   }
   if (known(cpuPercent)) {

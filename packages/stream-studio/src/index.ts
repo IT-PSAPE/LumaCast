@@ -4,7 +4,7 @@ export { MonitorStage, ProgramPicture, SceneEditorCanvas } from './application/m
 export type { MonitorView } from './application/monitor-stage';
 export { subscribeToCanvasFrames } from './canvas/canvas-frames';
 export { PreviewOutputCanvas } from './application/preview-output-canvas';
-export { StreamStudioProvider } from './application/stream-studio-provider';
+export { StreamStudioProvider, type StreamStudioProviderProps } from './application/stream-studio-provider';
 export { useLiveFigures, useStreamFigures } from './application/live-figures';
 export { useStreamStudio } from './application/stream-studio-context';
 export { useStreamShortcuts } from './application/use-stream-shortcuts';

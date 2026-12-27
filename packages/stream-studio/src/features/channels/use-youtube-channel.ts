@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   StreamAPI,
   StreamRuntimeStatus,
@@ -11,7 +11,9 @@ import type {
 } from '@lumacast/stream-model';
 import { toWallTime, updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
 import { useToast } from '@lumacast/ui';
+import { asksToReconnect } from '../../shared/problem';
 import { providerErrorMessage } from '../../shared/provider-error';
+import { providerSessions, useProviderState } from '../../shared/provider-session';
 import { computerTimeZone, describeFailedParts, formatMoment } from './setup-text';
 
 const DETAILS_POLL_INTERVAL_MS = 30_000;
@@ -33,6 +35,8 @@ export interface UseYouTubeChannelParams {
   /** An extra lock the caller owns (for example a provider operation running elsewhere). */
   selectionLocked?: boolean;
   onOperationStart?: () => () => void;
+  /** Something on screen shows the stream's health or viewers. YouTube is asked for them only then. */
+  detailsShown?: boolean;
 }
 
 export interface YouTubeDetailsResult {
@@ -49,8 +53,8 @@ export interface YouTubeChannel {
   /** Broadcasts that are not complete: the ones that can be streamed to. */
   scheduledBroadcasts: YouTubeBroadcast[];
   broadcastsLoading: boolean;
-  broadcastsError: string;
-  settingsError: string;
+  /** Why the last sign-in or request failed, or ''. */
+  error: string;
   /** The open stream dialog. */
   dialog: 'create' | 'edit' | null;
   /** YouTube no longer accepts this sign-in. */
@@ -72,10 +76,8 @@ export interface YouTubeChannel {
   outputIsRunning: boolean;
   selectionLocked: boolean;
   refreshBusy: boolean;
-  refreshStreams(): Promise<void>;
   /** Reloads the stream list and the selected stream's live details. */
   refresh(): void;
-  reloadDetails(): void;
   connectAccount(): Promise<void>;
   disconnectAccount(): Promise<void>;
   /** Creates and selects a stream. Rejects only when there is no stream; a part that failed is offered again in a notification. */
@@ -90,21 +92,15 @@ export interface YouTubeChannel {
   /** Also while live: YouTube takes most changes then. */
   openEdit(): void;
   closeDialog(): void;
-  resetSettingsError(): void;
 }
 
 /**
  * The YouTube account, stream list, selection, creation and live-details polling. One source of truth for the
  * YouTube dock and the YouTube channel card; they differ only in what they draw.
  */
-export function useYouTubeChannel({ api, settings, onChange, status, outputActive, selectionLocked: selectionLockedProp, onOperationStart }: UseYouTubeChannelParams): YouTubeChannel {
-  const [account, setAccount] = useState<YouTubeAccount | null>(null);
-  const [accountLoading, setAccountLoading] = useState(true);
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [broadcasts, setBroadcasts] = useState<YouTubeBroadcast[]>([]);
-  const [broadcastsLoading, setBroadcastsLoading] = useState(false);
-  const [broadcastsError, setBroadcastsError] = useState('');
-  const [settingsError, setSettingsError] = useState('');
+export function useYouTubeChannel({ api, settings, onChange, status, outputActive, selectionLocked: selectionLockedProp, onOperationStart, detailsShown = false }: UseYouTubeChannelParams): YouTubeChannel {
+  const session = providerSessions(api).youtube;
+  const { account, items: broadcasts, error, accountLoading, loading: broadcastsLoading, accountBusy } = useProviderState(session);
   const [dialog, setDialog] = useState<'create' | 'edit' | null>(null);
   const { toast } = useToast();
   const [detailsResult, setDetailsResult] = useState<YouTubeDetailsResult | null>(null);
@@ -115,7 +111,6 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   // settings captured when the call began.
   const latestSettings = useRef(settings);
   latestSettings.current = settings;
-  const broadcastRequestId = useRef(0);
   const knownBroadcastRef = useRef<YouTubeBroadcast | null>(null);
   const detailsRequestInFlight = useRef(false);
   const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
@@ -126,40 +121,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
     return () => document.removeEventListener('visibilitychange', updateVisibility);
   }, []);
 
-  const refreshStreams = useCallback(async () => {
-    const requestId = ++broadcastRequestId.current;
-    setAccountLoading(true);
-    setBroadcastsLoading(true);
-    setBroadcastsError('');
-    setSettingsError('');
-    try {
-      const connectedAccount = await api.getYouTubeAccount();
-      if (requestId !== broadcastRequestId.current) return;
-      setAccount(connectedAccount);
-      if (!connectedAccount) {
-        setBroadcasts([]);
-        return;
-      }
-      const nextBroadcasts = await api.listYouTubeBroadcasts();
-      if (requestId === broadcastRequestId.current) setBroadcasts(nextBroadcasts);
-    } catch (error) {
-      if (requestId === broadcastRequestId.current) {
-        const message = providerErrorMessage('YouTube', error, 'Could not load YouTube streams.');
-        setBroadcastsError(message);
-        setSettingsError(message);
-      }
-    } finally {
-      if (requestId === broadcastRequestId.current) {
-        setAccountLoading(false);
-        setBroadcastsLoading(false);
-      }
-    }
-  }, [api]);
-
-  useEffect(() => {
-    void refreshStreams();
-    return () => { broadcastRequestId.current += 1; };
-  }, [refreshStreams]);
+  useEffect(() => { void session.check(); }, [session]);
 
   const youtubeSettings = updateStreamServiceSettings(settings, { service: 'youtube' });
   const accountChannelId = account?.channelId ?? '';
@@ -183,7 +145,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   const hasStaleSelection = Boolean(settings.youtube.broadcastId && !selectedBroadcast);
 
   useEffect(() => {
-    const broadcastId = accountChannelId && pageVisible ? settings.youtube.broadcastId : '';
+    const broadcastId = accountChannelId && pageVisible && detailsShown ? settings.youtube.broadcastId : '';
     let active = true;
     let timer: number | undefined;
 
@@ -225,7 +187,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [accountChannelId, api, detailsReload, outputIsRunning, pageVisible, settings.youtube.broadcastId, status.state]);
+  }, [accountChannelId, api, detailsReload, detailsShown, outputIsRunning, pageVisible, settings.youtube.broadcastId, status.state]);
 
   useEffect(() => {
     if (settings.youtube.broadcastId) return;
@@ -244,42 +206,15 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   async function connectAccount(): Promise<void> {
     if (selectionLocked) return;
     const finishOperation = onOperationStart?.();
-    setAccountBusy(true);
-    setSettingsError('');
-    try {
-      const connectedAccount = await api.connectYouTubeAccount();
-      setAccount(connectedAccount);
-      setBroadcastsLoading(true);
-      const nextBroadcasts = await api.listYouTubeBroadcasts();
-      setBroadcasts(nextBroadcasts);
-      setBroadcastsError('');
-    } catch (error) {
-      setSettingsError(providerErrorMessage('YouTube', error, 'Could not connect YouTube account.'));
-    } finally {
-      setAccountBusy(false);
-      setAccountLoading(false);
-      setBroadcastsLoading(false);
-      finishOperation?.();
-    }
+    await session.connect();
+    finishOperation?.();
   }
 
   async function disconnectAccount(): Promise<void> {
     if (selectionLocked) return;
     const finishOperation = onOperationStart?.();
-    setAccountBusy(true);
-    setSettingsError('');
-    try {
-      await api.disconnectYouTubeAccount();
-      setAccount(null);
-      setBroadcasts([]);
-      setBroadcastsError('');
-      updateYoutubeDraft({ broadcastId: '' });
-    } catch (error) {
-      setSettingsError(providerErrorMessage('YouTube', error, 'Could not disconnect YouTube account.'));
-    } finally {
-      setAccountBusy(false);
-      finishOperation?.();
-    }
+    if (await session.disconnect(() => void disconnectAccount())) updateYoutubeDraft({ broadcastId: '' });
+    finishOperation?.();
   }
 
   /** Sets the parts that go with a stream. What fails is named, with a button that repeats only that. */
@@ -294,7 +229,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
           void applyParts(done, broadcastId, draft, failed, previousPlaylistId).then((left) => {
             if (left.length > 0) return;
             toast({ id, title: 'Stream updated', description: `${draft.title} now has everything.`, tone: 'success' });
-            void refreshStreams();
+            void session.check(true);
           });
         } },
       });
@@ -307,7 +242,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
     try {
       const created = await api.createYouTubeStream(draft);
       const failed = await applyParts('created', created.id, draft, partsToSet(draft), '');
-      setBroadcasts((previous) => [created, ...previous.filter((broadcast) => broadcast.id !== created.id)]);
+      session.setItems((previous) => [created, ...previous.filter((broadcast) => broadcast.id !== created.id)]);
       if (!selectionLockedRef.current) {
         knownBroadcastRef.current = created;
         updateYoutubeDraft({
@@ -337,7 +272,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
     const updated = await api.updateYouTubeStream(broadcastId, draft);
     const failed = await applyParts('saved', broadcastId, draft, parts, previousPlaylistId);
     knownBroadcastRef.current = updated;
-    setBroadcasts((previous) => previous.map((broadcast) => (broadcast.id === updated.id ? updated : broadcast)));
+    session.setItems((previous) => previous.map((broadcast) => (broadcast.id === updated.id ? updated : broadcast)));
     if (!selectionLockedRef.current && latestSettings.current.youtube.broadcastId === broadcastId) {
       updateYoutubeDraft({ title: updated.title, description: updated.description, scheduledStartTime: updated.scheduledStartTime });
     }
@@ -376,19 +311,16 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   }
 
   return {
-    account, accountLoading, accountBusy, broadcasts, scheduledBroadcasts, broadcastsLoading, broadcastsError,
-    settingsError, dialog, needsReconnect: Boolean(account) && /\breconnect\b/i.test(broadcastsError), youtubeSettings, validationMessage,
+    account, accountLoading, accountBusy, broadcasts, scheduledBroadcasts, broadcastsLoading, error,
+    dialog, needsReconnect: Boolean(account) && asksToReconnect(error), youtubeSettings, validationMessage,
     details, detailsResult, detailsLoading, detailsError, selectedBroadcast, displayedBroadcast,
     hasManagedSelection, hasStaleSelection, canUseManualOutput, outputIsRunning, selectionLocked,
     refreshBusy: accountLoading || broadcastsLoading || accountBusy,
-    refreshStreams,
-    refresh: () => { void refreshStreams(); setDetailsReload((current) => current + 1); },
-    reloadDetails: () => setDetailsReload((current) => current + 1),
+    refresh: () => { void session.check(true); setDetailsReload((current) => current + 1); },
     connectAccount, disconnectAccount, createStream, updateStream, selectBroadcast, clearSelection, updateYoutubeDraft,
     openCreate,
     openEdit: () => { if (settings.youtube.broadcastId) setDialog('edit'); },
     closeDialog: () => setDialog(null),
     copyLink: () => copyBroadcastLink(settings.youtube.broadcastId),
-    resetSettingsError: () => setSettingsError(''),
   };
 }

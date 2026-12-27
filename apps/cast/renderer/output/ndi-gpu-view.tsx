@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool, useImageStandby } from '@lumacast/canvas';
+import { BindingProvider, SceneOutputStage, retainVideoSource, retryLayerVideo, getLayerVideoElement, subscribeToVideoPool, useImageStandby } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
 import { SceneVideoPlayback } from '../rendering/scene-video-playback';
@@ -50,6 +50,10 @@ export function NdiGpuView() {
     const handle = retainVideoSource(current.src, { autoplay: false, muted: true, loop: current.loop, playbackRate: current.playbackRate });
     return () => handle.release();
   }, [videoSrc]);
+  const videoPlaying = video?.playing ?? false;
+  useEffect(() => {
+    if (videoSrc && videoPlaying) retryLayerVideo(videoSrc);
+  }, [videoPlaying, videoSrc]);
   useEffect(() => {
     if (!video) return;
     let element: HTMLVideoElement | null = null;

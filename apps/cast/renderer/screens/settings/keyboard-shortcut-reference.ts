@@ -118,7 +118,7 @@ export function shortcutReference(mac: boolean): ShortcutGroup[] {
       row('Live / Edit layout', `${alt}+1 / ${alt}+2`),
       { ...file('file.newScene', 'New scene'), live: true }, file('file.newPlaylist', 'New playlist'),
       row('Search Stream library', 'Mod+F'),
-      row('Transition focused Preview to Program', 'Mod+Enter', true),
+      row('Transition Preview to Program', 'Mod+Enter', true),
       row('Play / pause focused media', 'Space', true),
     ] },
     { title: 'Stream scenes and sources', scope: 'Focused Stream list or source canvas · Edits can go live with Studio off', rows: [

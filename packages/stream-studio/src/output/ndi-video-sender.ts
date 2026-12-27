@@ -9,6 +9,8 @@ const STALL_TIMEOUT_MS = 3_000;
 export interface NdiVideoSender {
   /** Queue the Program picture. False means the previous ones are still being sent. */
   send(program: HTMLCanvasElement): boolean;
+  /** Whether anyone takes the output. True until the NDI process knows better. */
+  readonly receiving: boolean;
   close(): void;
 }
 
@@ -18,11 +20,13 @@ export async function createNdiVideoSender(port: MessagePort, size: VideoSize, o
     ? await startNdiWorker(() => new Worker(new URL('./ndi-video-worker.ts', import.meta.url), { type: 'module' })) : null;
   let closed = false;
   let inFlight = 0;
+  let receiving = true;
   let lastResultAt = 0;
   const fail = (message: string) => { if (!closed) { close(); onError(new Error(message)); } };
   const close = () => { closed = true; worker?.terminate(); port.close(); };
   const onResult = (result: NdiFrameResult) => {
     if (result.type === 'error') { fail(result.message); return; }
+    if (result.type === 'receivers') { receiving = result.connected; return; }
     inFlight = Math.max(0, inFlight - 1);
     lastResultAt = performance.now();
   };
@@ -36,9 +40,13 @@ export async function createNdiVideoSender(port: MessagePort, size: VideoSize, o
       try { worker.postMessage({ type: 'frame', frame } satisfies NdiVideoWorkerRequest, [frame]); }
       catch (error) { frame.close(); throw error; }
     };
-  } else write = createNdiFrameWriter(port, document.createElement('canvas'), size, onResult);
+  } else {
+    const writeFrame = createNdiFrameWriter(port, document.createElement('canvas'), size, onResult);
+    write = (program) => { writeFrame(program).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error))); };
+  }
   return {
     close,
+    get receiving() { return receiving; },
     send(program) {
       if (closed || program.width < 1 || program.height < 1) return true;
       const now = performance.now();

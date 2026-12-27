@@ -39,12 +39,15 @@ describe('output session restoration', () => {
     const state = fresh.useOutputChannelsStore.getState();
     expect(state.launching).toBe(false);
     state.report('screen', { kind: 'live' });
-    const stream = {} as MediaStream;
-    state.setStreamFeed('screen', stream);
-    expect(fresh.useOutputChannelsStore.getState().streamFeeds.screen).toBe(stream);
-    state.setStreamFeed('screen', null);
     state.report('screen', null);
     expect(fresh.useOutputChannelsStore.getState().reports.screen).toBeUndefined();
-    expect(fresh.useOutputChannelsStore.getState().streamFeeds.screen).toBeUndefined();
+  });
+
+  it('keeps an output that went into Stream as a feed after the outputs are saved again', async () => {
+    localStorage.setItem(channelsKey, JSON.stringify([...DEFAULT_OUTPUT_CHANNELS, { ...screen, id: 'lyrics', name: 'Lyrics', destination: { kind: 'stream' } }]));
+    const store = await loadStore();
+    expect(store.channels).toEqual(DEFAULT_OUTPUT_CHANNELS);
+    store.saveChannels([...DEFAULT_OUTPUT_CHANNELS, screen]);
+    expect((await loadStore()).savedFeeds).toEqual([{ id: 'lyrics', name: 'Lyrics', input: 'show-program', hiddenLayers: [] }]);
   });
 });

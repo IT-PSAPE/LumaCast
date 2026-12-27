@@ -5,6 +5,7 @@ import {
   type StreamAPI, type StreamServiceSettings, type YouTubeLatency, type YouTubePrivacy, type YouTubeStreamDetails, type YouTubeStreamDraft,
   type YouTubeStreamOptions, type YouTubeStreamPart, type YouTubeThumbnail,
 } from '@lumacast/stream-model';
+import { describeProblem, type Problem } from '../../shared/problem';
 import { providerErrorMessage } from '../../shared/provider-error';
 import { ROW_CONTROL, SetupDialog, SetupEssentials, SetupField, SetupRow, SetupSection, SetupSections, SetupStart, SetupSwitch, useSetupProblems, type SetupFailure, type SetupProblems } from './setup-dialog';
 import { computerTimeZone, describePlayback, describeStartAndStop, describeStreamDetails, nextStart } from './setup-text';
@@ -23,7 +24,6 @@ export interface YouTubeStreamDialogProps {
   api: StreamAPI;
   channel: YouTubeChannel;
   settings: StreamServiceSettings;
-  onOpenDashboard(): void;
 }
 
 /** The New and Edit YouTube Stream dialogs. The channel decides which one is open. */
@@ -45,7 +45,7 @@ function languageName(code: string): string {
   try { return new Intl.DisplayNames(undefined, { type: 'language' }).of(code) ?? code; } catch { return code; }
 }
 
-function StreamForm({ api, channel, settings, onOpenDashboard, broadcastId }: YouTubeStreamDialogProps & { broadcastId: string | null }) {
+function StreamForm({ api, channel, settings, broadcastId }: YouTubeStreamDialogProps & { broadcastId: string | null }) {
   const timeZone = computerTimeZone();
   const last = settings.youtube.lastStream;
   const [draft, setDraft] = useState(() => initialDraft(broadcastId ? null : last));
@@ -58,8 +58,9 @@ function StreamForm({ api, channel, settings, onOpenDashboard, broadcastId }: Yo
   const [optionsFailed, setOptionsFailed] = useState(false);
   const [loaded, setLoaded] = useState<YouTubeStreamDetails | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<(SetupFailure & { notEnabled?: boolean }) | null>(null);
+  const [failure, setFailure] = useState<(SetupFailure & { link?: Problem['link'] }) | null>(null);
   const [reload, setReload] = useState(0);
+  const link = failure?.link;
   const loading = broadcastId !== null && !loaded;
   const started = loaded?.started ?? false;
   const lastPlaylistId = last?.playlistId ?? '';
@@ -129,10 +130,10 @@ function StreamForm({ api, channel, settings, onOpenDashboard, broadcastId }: Yo
       await channel.updateStream(broadcastId, next, parts, before.playlistId);
     } catch (error) {
       const reason = providerErrorMessage('YouTube', error, 'Try again in a moment.');
-      const notEnabled = reason.startsWith('This YouTube channel is not enabled for live streaming');
+      const { title, description, link } = describeProblem(reason);
       setFailure({
         title: broadcastId ? 'YouTube did not save the stream' : 'YouTube did not create the stream',
-        reason: notEnabled ? 'Live streaming is not turned on for this YouTube channel.' : reason, notEnabled,
+        reason: link ? [title, description].filter(Boolean).join('. ') : reason, link,
       });
     } finally {
       setBusy(false);
@@ -155,7 +156,7 @@ function StreamForm({ api, channel, settings, onOpenDashboard, broadcastId }: Yo
       busy={busy}
       loading={loading && !failure}
       failure={failure}
-      failureAction={failure?.notEnabled ? <Button onClick={onOpenDashboard}>Open YouTube Studio</Button> : null}
+      failureAction={link ? <Button onClick={() => void api.openExternal(link.url)}>{link.label}</Button> : null}
       bodyRef={body}
       onClose={channel.closeDialog}
       onSubmit={() => void submit()}

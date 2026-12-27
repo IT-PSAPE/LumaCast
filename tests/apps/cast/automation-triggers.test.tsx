@@ -26,7 +26,7 @@ vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({ useWo
 const binding = (id: string, triggerType: TriggerBinding['triggerType'], sourceId: string | null, config: TriggerBinding['config'] = {}): TriggerBinding => ({
   id, triggerType, sourceId, targetType: 'automation', targetId: 'show', config, enabled: true, createdAt: '', updatedAt: '',
 });
-const off = { youtube: 'off', zoom: 'off', custom: 'off', recording: 'off', replay: 'off', ndi: 'off' } as const;
+const off = { youtube: 'off', zoom: 'off', recording: 'off', replay: 'off' } as const;
 const studio = (change: Partial<StudioLiveState> = {}): StudioLiveState => ({ collectionId: 'c', programSceneId: 'wide', channels: off, destinationsReady: true, ...change });
 
 let fired: AutomationTriggerEventDetail[] = [];
@@ -90,15 +90,15 @@ it('follows Stream from when it loads, and leaves out a change of collection', (
   app.triggerBindings = [binding('wide', 'scene.live', 'wide', { name: 'Wide' }), binding('close', 'scene.live', 'close', { name: 'Close' })];
   mount();
   const say = (live: StudioLiveState | null) => act(() => useStreamControl.setState({ live }));
-  say(studio({ channels: { ...off, ndi: 'on' } }));
+  say(studio({ channels: { ...off, recording: 'on' } }));
   expect(take()).toEqual([]);
-  say(studio({ programSceneId: 'close', channels: { ...off, ndi: 'on', youtube: 'on' } }));
+  say(studio({ programSceneId: 'close', channels: { ...off, recording: 'on', youtube: 'on' } }));
   expect(take()).toEqual([
     { triggerType: 'output.started', sourceId: 'youtube' }, { triggerType: 'output.started', sourceId: 'stream' },
     { triggerType: 'scene.live', sourceId: 'close', bindingId: 'close' },
   ]);
   say(studio({ collectionId: 'other', programSceneId: 'wide', channels: { ...off, youtube: 'on' } }));
-  expect(take()).toEqual([{ triggerType: 'output.stopped', sourceId: 'ndi' }]);
+  expect(take()).toEqual([{ triggerType: 'output.stopped', sourceId: 'recording' }]);
   say(null);
   say(studio());
   expect(take()).toEqual([]);

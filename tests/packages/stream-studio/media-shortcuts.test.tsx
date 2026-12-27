@@ -58,7 +58,7 @@ function mediaFixture() {
           playbackStates={{}}
           previewElements={auditioning ? new Map([[source.id, video]]) : new Map()}
           previewPlaybackStates={{ [source.id]: { ready, paused: false, ended: false } }}
-          onStartPreview={start} onTogglePreview={toggle} onRestartPreview={vi.fn()} onStopPreview={vi.fn()}
+          onStartPreview={start} onTogglePreview={toggle} onRestartPreview={vi.fn()} onStopPreview={vi.fn()} onControlOnlineVideo={vi.fn()}
           resourceStatuses={{ [runtime.id]: { state: ready ? 'ready' : 'starting' } }}
           onError={vi.fn()} slides={{ sources: [], selected: null, onSelect: vi.fn() }}
         />

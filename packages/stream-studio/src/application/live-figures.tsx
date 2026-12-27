@@ -24,12 +24,11 @@ const LiveFiguresContext = createContext<LiveFigures | null>(null);
  * Owns the clock and the stats poll. They tick for as long as the studio is mounted, so they live below the studio
  * provider: `children` keeps its identity across a tick and only components that call `useLiveFigures` render.
  */
-export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, frameRate, programCanvasRef, children }: {
+export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, programCanvasRef, children }: {
   api: StreamAPI;
   statsEnabled: boolean;
   recording: Pick<ReturnType<typeof useRecording>, 'recordingStartedAt' | 'recordingPausedAt' | 'recordingAccumulatedPauseMs'>;
-  streaming: Pick<ReturnType<typeof useStreaming>, 'streamStatus' | 'streamingStartedAt' | 'outputStartedAt'>;
-  frameRate: number;
+  streaming: Pick<ReturnType<typeof useStreaming>, 'streamStatus' | 'streamingStartedAt'>;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   children: ReactNode;
 }) {
@@ -41,7 +40,7 @@ export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, f
   const { runtimeStats } = useRuntimeStats({ api, enabled: statsEnabled });
 
   const { recordingStartedAt, recordingPausedAt, recordingAccumulatedPauseMs } = recording;
-  const { streamStatus, streamingStartedAt, outputStartedAt } = streaming;
+  const { streamStatus, streamingStartedAt } = streaming;
   const value: LiveFigures = {
     clockNow,
     recordingDuration: formatElapsed(recordingStartedAt === null ? 0 : recordingElapsedTime(clockNow, recordingPausedAt, recordingAccumulatedPauseMs) - recordingStartedAt, 'full'),
@@ -50,9 +49,7 @@ export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, f
     figures: computeStreamFigures({
       captureMissedFrames: getProgramCaptureMisses(programCanvasRef.current).total,
       fps: readPictureRate(programCanvasRef.current),
-      streamStatus,
-      streamingStartedAt: streamStatus.outputId ? outputStartedAt[streamStatus.outputId] ?? streamingStartedAt : streamingStartedAt,
-      frameRate, recordingActive: recordingStartedAt !== null, runtimeStats, now: clockNow,
+      streamStatus, recordingActive: recordingStartedAt !== null, runtimeStats,
     }),
   };
   return <LiveFiguresContext.Provider value={value}>{children}</LiveFiguresContext.Provider>;

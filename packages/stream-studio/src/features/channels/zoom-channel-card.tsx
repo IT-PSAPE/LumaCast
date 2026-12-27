@@ -48,8 +48,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
   else if (status.state === 'error') detail = { tone: 'error', text: channel.statusMessage };
   else if (status.state === 'connecting') detail = { tone: 'default', text: status.message ?? 'Connecting to Zoom.' };
   else if (status.state === 'live') detail = { tone: 'default', text: joinDetail([formatKbps(status.bitrateKbps)]) };
-  else if (channel.accountError) detail = { tone: 'error', text: channel.accountError };
-  else if (channel.meetingsError) detail = { tone: 'error', text: channel.meetingsError };
+  else if (channel.error) detail = { tone: 'error', text: channel.error };
   else if (selected) detail = { tone: 'default', text: formatScheduledFor(selected.startTime, now) };
 
   const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : undefined;
@@ -71,7 +70,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
   ];
 
   const signIn = (state === 'disconnected' || channel.needsReconnect) && !running;
-  const nothingScheduled = Boolean(account) && !accountLoading && !loading && !running && !meetingId && options.length === 0 && !channel.meetingsError;
+  const nothingScheduled = Boolean(account) && !accountLoading && !loading && !running && !meetingId && options.length === 0 && !channel.error;
 
   return (
     <ChannelCard.Root state={state} aria-label="Zoom">
@@ -104,7 +103,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
             <ChannelRunActions name="Zoom" state={state} canStart={Boolean(meetingId) && !meetingChangesLocked && !interactionBusy} onStart={onGoLive} onStop={onStop} cancelsConnect />
           </ChannelCard.Actions>
         </>}
-      {detail && detail.text ? <ChannelCard.Detail tone={detail.tone}>{detail.text}</ChannelCard.Detail> : null}
+      {detail?.text ? detail.tone === 'error' ? <ChannelCard.Problem message={detail.text} /> : <ChannelCard.Detail>{detail.text}</ChannelCard.Detail> : null}
       {status.state === 'live' && status.zoomSpotlightWarning && <ChannelCard.Detail tone="warning">{status.zoomSpotlightWarning}</ChannelCard.Detail>}
       <ZoomMeetingDialog api={api} channel={channel} settings={settings} />
     </ChannelCard.Root>

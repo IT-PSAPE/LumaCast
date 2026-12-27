@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactM
 import { resolveSelection, type ResolvedSelection } from '@lumacast/selection';
 import { hitTestSource, hitTestSources } from '../../canvas/hit-test';
 import { canvasPointFromOutputPoint, fitCanvasToOutput } from '../../canvas/output-scaling';
-import { canTransformSource, resizeSourceFromPointer, rotationFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPan, sourceCropFromPointer, sourceResizeHandlePosition, transformWithoutCrop, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapTolerance } from '../../source/source-transform';
+import { canTransformSource, pictureTransform, resizeSourceFromPointer, rotationFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPan, sourceCropFromPointer, sourceResizeHandlePosition, transformWithoutCrop, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapTolerance } from '../../source/source-transform';
 import { flattenSourceNodes, mapSourceTreeById, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { DEFAULT_SOURCE_CROP } from '../../shared/source-factory';
 import { isSourceTransformableInTree, selectedSourceRoots, sourceCanvasSelectionOrder, sourceRowOrder, sourceSelectionBox, transformSourceSelection, translateSourceSelection } from '../../source/source-selection';
@@ -97,8 +97,9 @@ export function useStagePointer(
   };
 
   const resizeSource = (drag: SourceCanvasDrag, targets: ReturnType<typeof snapTargetsForScene>, dx: number, dy: number) => {
-    const { origin, originCrop, tolerance, resizeHandle: handle } = drag;
+    const { originCrop, tolerance, resizeHandle: handle } = drag;
     const cropSize = primaryHeld(drag.keys) || drag.cropMode ? drag.cropSize : null;
+    const origin = cropSize ? drag.cropOrigin : drag.origin;
     const historyLabel = cropSize ? 'crop source' : 'resize source';
     if (dx === 0 && dy === 0) {
       publishSnapGuides([]);
@@ -136,7 +137,7 @@ export function useStagePointer(
 
   const panPicture = (drag: SourceCanvasDrag, dx: number, dy: number) => {
     if (!drag.cropSize) return;
-    const crop = sourceCropFromPan(drag.origin, drag.originCrop, drag.cropSize, dx, dy);
+    const crop = sourceCropFromPan(drag.cropOrigin, drag.originCrop, drag.cropSize, dx, dy);
     if (crop.left === drag.originCrop.left && crop.top === drag.originCrop.top) applyStep(drag, 'crop source', null);
     else applyStep(drag, 'crop source', JSON.stringify(crop), (sources) => mapSourceTreeById(sources, drag.sourceId, (source) => ({ ...source, crop })));
   };
@@ -258,11 +259,12 @@ export function useStagePointer(
       if (!box) return;
       const only = box.sourceIds.length === 1 ? flatSources.find((source) => source.id === box.sourceIds[0]) : undefined;
       const affectedIds = sourceIdsAffectedBySelection(scene.sources, box.sourceIds);
+      const cropSize = only ? cropDimensionsForSource(only, videoElements.current, imageElements.current) : null;
       startDrag(event, {
         ...drag, kind: rotateSide ? 'rotate' : 'resize', sourceId: box.sourceIds[0]!, sourceIds: box.sourceIds,
         origin: box.transform, originBounds: sourceBounds(box.transform), originCrop: { ...DEFAULT_SOURCE_CROP, ...only?.crop },
         origins: sourceOrigins(scene.sources, affectedIds), snapExcludedSourceIds: [...affectedIds],
-        cropSize: only ? cropDimensionsForSource(only, videoElements.current, imageElements.current) : null,
+        cropSize, cropOrigin: only && cropSize ? pictureTransform(only, cropSize) : box.transform,
       });
       return;
     }
@@ -307,6 +309,7 @@ export function useStagePointer(
     // starting a drag that would implicitly select it again.
     if (!nextSelected.includes(source.id)) return;
     const affectedIds = sourceIdsAffectedBySelection(scene.sources, nextSelected);
+    const cropSize = cropDimensionsForSource(source, videoElements.current, imageElements.current);
     startDrag(event, {
       ...drag,
       kind: source.id === croppingSourceId ? 'pan' : 'move',
@@ -319,7 +322,8 @@ export function useStagePointer(
       originBounds: sourceBoundsForSelection(selectedMovableTransforms(scene.sources, nextSelected, drag.movableSourceIds)),
       origins: sourceOrigins(scene.sources, affectedIds),
       snapExcludedSourceIds: [...affectedIds],
-      cropSize: cropDimensionsForSource(source, videoElements.current, imageElements.current),
+      cropSize,
+      cropOrigin: cropSize ? pictureTransform(source, cropSize) : source.transform,
     });
   };
 
@@ -381,7 +385,7 @@ export function useStagePointer(
     if (!(croppingSourceId || primaryHeld(event)) || !source?.crop || !Object.values(source.crop).some((edge) => edge > 0)) return;
     const size = cropDimensionsForSource(source, videoElements.current, imageElements.current);
     if (!size) return;
-    const transform = transformWithoutCrop(source.transform, source.crop, size);
+    const transform = transformWithoutCrop(pictureTransform(source, size), source.crop, size);
     setProjectValue((current) => ({
       ...current,
       scenes: current.scenes.map((candidate) => candidate.id === scene.id

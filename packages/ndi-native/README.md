@@ -42,7 +42,7 @@ Typical library names searched:
 
 - `initializeSender({ senderName, width, height, withAlpha, frameRateN?, frameRateD? })`
 - `sendBgraFrame(senderName, frame, width, height, stride)`
-- `sendRgbaFrameAsync(senderName, frame, width, height)` copies the input and converts and sends it on a native worker. It rejects a second asynchronous submission while the sender is busy.
+- `sendRgbaFrameAsync(senderName, frame, width, height, format?)` copies the input and converts and sends it on a native worker. `format` is `'RGBA'` or `'BGRA'`. It rejects a second asynchronous submission while the sender is busy.
 - `getSenderConnections(senderName, timeoutMs?)`
 - `destroySender(senderName?)`
 - `discoverSources(timeoutMs?)`
@@ -59,5 +59,6 @@ Typical library names searched:
 - Sender frame rate defaults to `30000/1001`; Stream can provide a positive rational rate from 1 to 120 fps for program output. Both rate fields must be supplied together.
 - Discovery and receive calls run on Node-API workers. Receive waits are capped at 100 ms, copied video is limited to 8,294,400 pixels, and planar FLTP audio is copied into a `Float32Array`.
 - Received video is tightly packed BGRA by default. With `videoFormat: 'I422'`, a source without alpha arrives as limited-range 4:2:2 planes instead, which is what NDI decodes to and half the bytes; a source with alpha still arrives as BGRA. Each frame names its `format`.
+- `createReceiver` receives at full bandwidth by default. `bandwidth: 'lowest'` asks the sender for its small picture instead.
 - Discovery collects source announcements for the requested time budget (up to 5 seconds); `0` requests an immediate snapshot. It does not stop on the first source update.
 - Source discovery and receiver creation require the corresponding optional functions in the installed NDI runtime; `getRuntimeInfo().receive` reports whether the core receive symbols are available.

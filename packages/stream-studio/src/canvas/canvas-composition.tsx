@@ -1,11 +1,13 @@
 import { forwardRef, useCallback, useEffect, useRef } from 'react';
-import { flattenSourceNodes, type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
+import { flattenSourceNodes, isPageSource, type SourceCrop, type StreamProject, type StreamScene, type StreamSource, MAX_SCENE_REFERENCE_DEPTH } from '@lumacast/stream-model';
 import { isParked, startCompositionClock } from './composition-clock';
 import type { LiveFrames } from './live-frames';
 import { canMirrorCapture, publishCanvasFrame } from './canvas-frames';
 import { countPicture } from './picture-rate';
 import { ChromaKeyProcessor } from './chroma-key';
 import { shouldShowMediaFrame } from '../source/media-playback';
+import { isOnlineVideoUnavailable, onlineVideoState } from '../source/online-video-playback';
+import { pictureTransform } from '../source/source-transform';
 import { currentSourceSlideIndex, isSlideSource, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
 import type { SceneTransition } from './scene-transition';
 import { drawCameraColorBars, drawUnavailablePlaceholder } from './source-placeholders';
@@ -121,25 +123,28 @@ function drawSources(
     } else if (source.kind === 'text') {
       rotateSourceContext(context, source);
       drawTextSource(context, source);
-    } else if (source.kind === 'image' || source.kind === 'browser' || isSlideSource(source)) {
+    } else if (source.kind === 'image' || isPageSource(source) || isSlideSource(source)) {
       const slideshowImages = sourceSlideImages(source);
       const slideIndex = isSlideSource(source) ? currentSourceSlideIndex(source) : -1;
       const imageKey = slideshowImageElementKey(runtimeSourceId, slideshowImages, slideIndex);
       const image = images.get(imageKey);
-      if (image?.complete && image.naturalWidth > 0) {
+      if (source.kind === 'online-video' && !shouldShowMediaFrame(onlineVideoState(runtimeSourceId)?.ended === true, source.showNothingWhenPlaybackEnds ?? true)) {
+        // Played to its end.
+      } else if (image?.complete && image.naturalWidth > 0) {
         const crop = clampCrop(source.crop, image.naturalWidth, image.naturalHeight);
         const cropWidth = image.naturalWidth - crop.left - crop.right;
         const cropHeight = image.naturalHeight - crop.top - crop.bottom;
         if (cropWidth > 0 && cropHeight > 0) {
+          const frame = pictureTransform(source, { width: image.naturalWidth, height: image.naturalHeight });
           let keyed: HTMLCanvasElement | null = null;
           if (source.chromaKey?.enabled) {
-            try { keyed = keyProcessor.render(image, source.transform, source.chromaKey, crop, image.naturalWidth, image.naturalHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
+            try { keyed = keyProcessor.render(image, frame, source.chromaKey, crop, image.naturalWidth, image.naturalHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
           }
           try {
             if (keyed) context.drawImage(keyed, 0, 0, canvasWidth, canvasHeight);
             else {
               rotateSourceContext(context, source);
-              context.drawImage(image, crop.left, crop.top, cropWidth, cropHeight, x, y, boxWidth, boxHeight);
+              context.drawImage(image, crop.left, crop.top, cropWidth, cropHeight, frame.x, frame.y, frame.width, frame.height);
             }
           } catch { /* The image may become unavailable while it decodes. */ }
         }
@@ -149,6 +154,9 @@ function drawSources(
       } else if (source.kind === 'browser' && (!image || image.dataset.sourceUnavailable === 'true')) {
         rotateSourceContext(context, source);
         drawUnavailablePlaceholder(context, x, y, boxWidth, boxHeight, 'Browser unavailable');
+      } else if (source.kind === 'online-video' && isOnlineVideoUnavailable(runtimeSourceId)) {
+        rotateSourceContext(context, source);
+        drawUnavailablePlaceholder(context, x, y, boxWidth, boxHeight, 'Video unavailable');
       } else if (isSlideSource(source) && (slideIndex < 0 || !image || image.dataset.sourceUnavailable === 'true')) {
         rotateSourceContext(context, source);
         drawUnavailablePlaceholder(context, x, y, boxWidth, boxHeight, source.kind === 'presentation' ? 'Presentation unavailable' : 'Image unavailable');

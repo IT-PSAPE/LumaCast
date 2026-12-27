@@ -10,6 +10,8 @@ import { addNdiAudioElement, removeNdiAudioElement } from '../../../apps/cast/re
 
 const pool = vi.hoisted(() => ({
   elements: new Map<string, HTMLVideoElement>(),
+  broken: new Set<string>(),
+  resuming: false,
   listeners: new Set<() => void>(),
   handles: [] as { release: ReturnType<typeof vi.fn>; setOptions: ReturnType<typeof vi.fn> }[],
 }));
@@ -21,6 +23,13 @@ vi.mock('../../../apps/cast/renderer/runtime/ndi-audio-capture', () => ({
 
 vi.mock('@lumacast/canvas', () => ({
   getLayerVideoElement: (src: string) => pool.elements.get(src) ?? null,
+  isLayerVideoBroken: (src: string) => pool.broken.has(src),
+  isVideoResuming: () => pool.resuming,
+  retryLayerVideo: (src: string) => {
+    if (!pool.broken.delete(src)) return;
+    pool.elements.set(src, document.createElement('video'));
+    for (const listener of pool.listeners) listener();
+  },
   subscribeToVideoPool: (listener: () => void) => {
     pool.listeners.add(listener);
     return () => { pool.listeners.delete(listener); };
@@ -57,6 +66,8 @@ beforeEach(() => {
   vi.mocked(removeNdiAudioElement).mockClear();
   status.mockClear();
   pool.elements.clear();
+  pool.broken.clear();
+  pool.resuming = false;
   pool.listeners.clear();
   pool.handles.length = 0;
   vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
@@ -410,5 +421,56 @@ describe('video transport', () => {
       replacement.dispatchEvent(new Event('pause'));
     });
     expect(hook.result.current.video.isPlaying).toBe(false);
+  });
+
+  function renderVideo() {
+    const hook = renderHook(() => {
+      const [id, setId] = useState<string | null>(null);
+      return useVideoPlayback({
+        mediaAssets: assets, videoLayerAsset: assets.find((asset) => asset.id === id) ?? null,
+        videoLayerAssetId: id, setVideoLayerAssetId: setId, setStatusText: status,
+      });
+    });
+    act(() => hook.result.current.video.armVideo('v'));
+    return hook;
+  }
+  function breakVideo() {
+    act(() => {
+      pool.elements.delete('/v');
+      pool.broken.add('/v');
+      for (const listener of pool.listeners) listener();
+    });
+  }
+
+  it('keeps the length and the play intent while the pool loads a file again to get past an error', async () => {
+    let rejectPlay!: (reason: Error) => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(function (this: HTMLMediaElement) {
+      paused.set(this, false);
+      return new Promise<void>((_resolve, reject) => { rejectPlay = reject; });
+    });
+    const hook = renderVideo();
+    const element = pool.elements.get('/v')!;
+    mediaProperties(element, 100);
+    act(() => { element.dispatchEvent(new Event('durationchange')); });
+    mediaProperties(element, NaN, 0);
+    await act(async () => {
+      element.dispatchEvent(new Event('durationchange'));
+      rejectPlay(new DOMException('Interrupted by a load', 'AbortError'));
+    });
+    expect(hook.result.current.video).toMatchObject({ duration: 100, requestedPlay: true, failed: false });
+  });
+
+  it('says when a file cannot be played, and reads it again from Play or its tile', () => {
+    const hook = renderVideo();
+    breakVideo();
+    expect(hook.result.current.video).toMatchObject({ failed: true, isPlaying: false, requestedPlay: false, duration: 0 });
+    act(() => hook.result.current.video.togglePlayback());
+    expect(hook.result.current.video).toMatchObject({ failed: false, isPlaying: true });
+    breakVideo();
+    act(() => hook.result.current.video.armVideo('v'));
+    expect(hook.result.current.video).toMatchObject({ failed: false, isPlaying: true });
+    breakVideo();
+    act(() => hook.result.current.video.armVideo('w'));
+    expect(hook.result.current.video).toMatchObject({ failed: false, isPlaying: true });
   });
 });

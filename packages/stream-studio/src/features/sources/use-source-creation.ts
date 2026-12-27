@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { currentSourceSlideIndex } from '../../source/slideshow';
-import { canReferenceScene, flattenSourceNodes, type ImportedPresentation, type MediaKind, type MediaAsset, type PresentationProgress, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { canReferenceScene, flattenSourceNodes, resolveOnlineVideo, type ImportedPresentation, type MediaKind, type MediaAsset, type PresentationProgress, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { createSource } from '../../shared/source-factory';
 import { createMediaSource, createPresentationSource, createSlideshowSource } from '../../shared/source-import-factory';
@@ -94,6 +94,13 @@ export function useSourceCreation(
       return;
     }
     addToActiveScene(createSource('browser', project.output, url.hostname, { url: url.toString() }));
+  };
+
+  const addOnlineVideo = (link: string) => {
+    if (!project) return;
+    const video = resolveOnlineVideo(link);
+    if (!video) { setActionError('Enter a valid video link.'); return; }
+    addToActiveScene(createSource('online-video', project.output, `${video.site} video`, { url: video.url }));
   };
 
   const addMedia = async (kind: MediaKind) => {
@@ -269,7 +276,7 @@ export function useSourceCreation(
   });
 
   return {
-    presentationProgress, addBrowserSource,
+    presentationProgress, addBrowserSource, addOnlineVideo,
     addToActiveScene, addSceneReference, addText, addColor, addMedia, addSlideshow, addPresentation, addDroppedFiles, addSlideshowImage,
     moveSlideshowImage, removeSlideshowImage,
   };

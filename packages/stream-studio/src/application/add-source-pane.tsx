@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Body, Button, Field, Label, ListRow, Progress, ScrollArea, Spinner, TextField } from '@lumacast/ui';
-import type { NdiSource } from '@lumacast/stream-model';
+import { Body, Button, Field, Label, Progress, ScrollArea, Spinner, TextField } from '@lumacast/ui';
+import { NDI_MAX_RECEIVERS, type NdiSource } from '@lumacast/stream-model';
 import { presentationProgressLabel } from '../action-notifications';
 import type { AddSourceType } from '../docks/sources-dock-model';
-import { ApplicationAudioList, CameraAudioSettings, CaptureSettings, CaptureTiles, InputDeviceList } from '../dialogs/pickers';
+import { ApplicationAudioList, CameraAudioSettings, CaptureSettings, CaptureTiles, InputDeviceList, PictureTiles, inputDeviceKey } from '../dialogs/pickers';
+import { takeCameraStill, type InputDeviceOption } from '../features/capture';
+import { takeNdiStill } from '../output/ndi-still';
 import { createSource } from '../shared/source-factory';
 import { friendlyError } from '../shared/friendly-error';
+import { createStillQueue } from '../shared/stills';
+import { useStills } from './use-stills';
 import { useWorkbenchContext } from './workbench-context';
+
+const ndiStills = createStillQueue(NDI_MAX_RECEIVERS.lowest);
+const cameraStills = createStillQueue(1);
+const NO_CAMERAS: InputDeviceOption[] = [];
+const NO_SENDERS: NdiSource[] = [];
+const ndiSenderKey = (sender: NdiSource) => `${sender.name}:${sender.urlAddress ?? ''}`;
 
 interface PaneProps<Type extends AddSourceType = AddSourceType> {
   type: Type;
@@ -40,8 +50,8 @@ function useListing(list: () => Promise<unknown>, end: () => void) {
   const [listed, setListed] = useState(false);
   const latest = useRef({ list, end });
   latest.current = { list, end };
-  const refresh = useCallback(() => { setListed(true); void latest.current.list(); }, []);
-  useEffect(() => { if (!working && !listed) refresh(); }, [working, listed, refresh]);
+  const refresh = useCallback(() => { setListed(true); return latest.current.list(); }, []);
+  useEffect(() => { if (!working && !listed) void refresh(); }, [working, listed, refresh]);
   useEffect(() => () => latest.current.end(), []);
   return { looking: working || !listed, refresh };
 }
@@ -58,7 +68,7 @@ function CapturePane({ type, existing }: PaneProps<'screen' | 'window' | 'audio'
   const { working, features: { capture } } = useWorkbenchContext();
   const { looking, refresh } = useListing(() => capture.openCapturePicker(type), capture.resetPicker);
   const options = capture.captureKind === type && capture.captureTargetSourceId === null ? capture.captureOptions : null;
-  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={refresh} />}
+  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={() => void refresh()} />}
     footer={options && <CaptureSettings kind={type} capture={capture} working={working} />}>
     {options ? <CaptureTiles kind={type} capture={capture} options={options} working={working} />
       : looking && <Looking label={type === 'window' ? 'Looking for windows…' : 'Looking for displays…'} />}
@@ -69,9 +79,12 @@ function InputDevicePane({ type, existing }: PaneProps<'camera' | 'microphone'>)
   const { working, features: { capture } } = useWorkbenchContext();
   const { looking, refresh } = useListing(() => capture.openInputDevicePicker(type), () => capture.setInputDevicePicker(null));
   const ready = capture.inputDevicePicker === type;
-  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={refresh} />}
+  const { stills, during, renewAfter } = useStills(cameraStills, ready && type === 'camera' ? capture.inputDeviceOptions.camera : NO_CAMERAS, inputDeviceKey,
+    (camera, signal) => takeCameraStill(camera, capture.runtimes.current.values(), signal));
+  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={() => renewAfter(refresh)} />}
     footer={ready && type === 'camera' && <CameraAudioSettings capture={capture} working={working} />}>
-    {ready ? <InputDeviceList devices={capture.inputDeviceOptions[type]} working={working} onChoose={(device) => void capture.chooseInputDevice(device)} />
+    {ready ? <InputDeviceList devices={capture.inputDeviceOptions[type]} stills={type === 'camera' ? stills : undefined} working={working}
+      onChoose={(device) => during(() => capture.chooseInputDevice(device))} />
       : looking && <Looking label={type === 'camera' ? 'Looking for cameras…' : 'Looking for microphones…'} />}
   </Pane>;
 }
@@ -79,7 +92,7 @@ function InputDevicePane({ type, existing }: PaneProps<'camera' | 'microphone'>)
 function ApplicationAudioPane({ existing }: PaneProps<'application-audio'>) {
   const { working, features: { capture } } = useWorkbenchContext();
   const { looking, refresh } = useListing(() => capture.openApplicationAudioPicker(), () => capture.setApplicationAudioOptions(null));
-  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={refresh} />}>
+  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={() => void refresh()} />}>
     {capture.applicationAudioOptions
       ? <ApplicationAudioList options={capture.applicationAudioOptions} working={working} onChoose={(application) => void capture.chooseAudioApplication(application)} />
       : looking && <Looking label="Looking for applications…" />}
@@ -112,13 +125,15 @@ function NdiPane({ existing }: PaneProps<'ndi'>) {
     void discover();
     return () => { requests.current += 1; };
   }, [discover]);
+  const { stills, renewAfter } = useStills(ndiStills, found ?? NO_SENDERS, ndiSenderKey, async (sender, signal) => ndi ? takeNdiStill(ndi, sender, signal) : null);
   if (!ndi) return <Pane existing={existing} title="Available"><Body.sm tone="secondary">NDI is unavailable in this build.</Body.sm></Pane>;
   const add = (sender: NdiSource) => sources.addToActiveScene(createSource('ndi', project.output, sender.name.slice(0, 120),
     { ndiSourceName: sender.name, ndiUrlAddress: sender.urlAddress, captureAudioEnabled: true }));
-  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={() => void discover()} />}>
-    {found?.map((sender) => <ListRow key={`${sender.name}:${sender.urlAddress ?? ''}`} as="button" title={sender.name} className="min-h-row-lg border border-primary bg-secondary" onClick={() => add(sender)}>
-      <ListRow.Content><Label.sm tone="primary">{sender.name}</Label.sm></ListRow.Content>
-    </ListRow>)}
+  return <Pane existing={existing} title="Available" action={<RefreshButton disabled={looking} onClick={() => renewAfter(discover)} />}>
+    {found && found.length > 0 && <PictureTiles choices={found.map((sender) => {
+      const id = ndiSenderKey(sender);
+      return { id, name: sender.name, picture: stills.get(id), onChoose: () => add(sender) };
+    })} />}
     {error ? <Body.sm role="alert" tone="error">{error}</Body.sm>
       : looking && !found?.length ? <Looking label="Looking for NDI senders…" />
         : found?.length === 0 && <Body.sm tone="secondary">No NDI senders were found on this network.</Body.sm>}
@@ -147,19 +162,23 @@ function FilePane({ type, existing }: PaneProps<keyof typeof FILE_BUTTONS>) {
   </Pane>;
 }
 
-function BrowserPane({ existing }: PaneProps<'browser'>) {
+/** A source that is only a web address. */
+function LinkPane({ type, existing }: PaneProps<'browser' | 'online-video'>) {
   const { features: { sources } } = useWorkbenchContext();
   const [url, setUrl] = useState('');
   const urlId = useId();
   useEffect(() => { document.getElementById(urlId)?.focus(); }, [urlId]);
   return <Pane existing={existing} title="New">
-    <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); sources.addBrowserSource(url); }}>
+    <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); (type === 'browser' ? sources.addBrowserSource : sources.addOnlineVideo)(url); }}>
       <Field id={urlId} className="min-w-0 flex-1">
-        <Field.Label>URL</Field.Label>
-        <TextField type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} />
+        <Field.Label>{type === 'browser' ? 'URL' : 'Video link'}</Field.Label>
+        {type === 'browser'
+          ? <TextField type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} />
+          : <TextField placeholder="https://www.youtube.com/watch?v=…" value={url} onValueChange={setUrl} />}
       </Field>
       <Button size="md" variant="primary" type="submit" disabled={!url.trim()}>Add source</Button>
     </form>
+    {type === 'online-video' && <Label.sm tone="muted">Videos and live streams from YouTube, Instagram, TikTok, Facebook, Vimeo and Twitch, or a direct link to a video.</Label.sm>}
   </Pane>;
 }
 
@@ -170,7 +189,7 @@ export function AddSourcePane({ type, existing }: PaneProps) {
     case 'camera': case 'microphone': return <InputDevicePane key={type} type={type} existing={existing} />;
     case 'application-audio': return <ApplicationAudioPane type={type} existing={existing} />;
     case 'ndi': return <NdiPane type={type} existing={existing} />;
-    case 'browser': return <BrowserPane type={type} existing={existing} />;
+    case 'browser': case 'online-video': return <LinkPane key={type} type={type} existing={existing} />;
     default: return <FilePane type={type} existing={existing} />;
   }
 }

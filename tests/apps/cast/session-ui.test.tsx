@@ -66,7 +66,7 @@ function App() {
       {(['navigation', 'slide', 'playback', 'timers', 'schedules', 'automation'] as const).map((name) => <Live key={name} name={name} />)}
       <SessionPopover />
       <SessionNotices />
-      <Toaster max={3} />
+      <Toaster />
     </ConfirmProvider></OverlayStackProvider>
   );
 }

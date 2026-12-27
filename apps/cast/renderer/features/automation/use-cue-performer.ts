@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { IDLE_TIMER_RUN_STATE, getSlideItemRef, resolveTimerReading } from '@lumacast/composition';
 import {
-  findNamed, findSource, isSourceTarget,
-  type AutomationCuePerformer, type CuePayload, type StreamOutput, type StreamSceneTarget, type StreamSourceTarget,
+  STREAM_OUTPUT_LABELS, findNamed, findSource, isSourceTarget, isStreamOutput,
+  type AutomationCuePerformer, type CuePayload, type SavedStreamOutput, type StreamOutput, type StreamSceneTarget, type StreamSourceTarget,
 } from '@lumacast/automation';
 import { performLiveIntent, readLiveState } from '@renderer/contexts/session/live-ports';
 import { useSlides } from '@renderer/contexts/slide-context';
@@ -12,7 +12,7 @@ import { useProjectContent } from '@renderer/contexts/use-project-content';
 
 type TimerCommand = 'timer.start' | 'timer.pause' | 'timer.reset';
 
-const SERVICES: readonly StreamOutput[] = ['youtube', 'zoom', 'custom'];
+const SERVICES: readonly StreamOutput[] = ['youtube', 'zoom'];
 
 function sceneOf(payload: CuePayload): Id {
   const { sceneId, name } = payload as Partial<StreamSceneTarget>;
@@ -103,8 +103,9 @@ export function useCuePerformer(): AutomationCuePerformer {
         return runStreamCommand(() => ({ type: 'setMixer', sourceId: sourceOf(payload).sourceId, muted: kind === 'source.mute' }));
       case 'output.start':
       case 'output.stop': {
-        const { output } = payload as { output?: StreamOutput };
+        const { output } = payload as { output?: SavedStreamOutput };
         if (!output) throw new Error('No output was chosen');
+        if (!isStreamOutput(output)) throw new Error(`Stream no longer has ${STREAM_OUTPUT_LABELS[output]} as a channel`);
         if (kind === 'output.start') {
           return runStreamCommand(() => ({ type: 'startChannel', channelId: output }), { needsDestinations: SERVICES.includes(output) });
         }

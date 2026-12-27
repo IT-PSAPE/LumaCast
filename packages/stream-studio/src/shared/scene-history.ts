@@ -1,4 +1,4 @@
-import { flattenSourceNodes, type StreamPlaylist, type StreamProject, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, type SourceKind, type StreamPlaylist, type StreamProject, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { createProgramSnapshot } from './program-state';
 
 export interface SceneEditorState {
@@ -33,6 +33,9 @@ const RESOURCE_FIELDS = [
   'audioDeviceId', 'applicationPath', 'captureAudioApplicationPath', 'ndiUrlAddress', 'ndiSourceName',
   'assetId', 'assetExtension', 'hostFeedId', 'slideshowImages', 'presentationSlides',
 ] as const;
+
+/** Sources that begin to play when they are shown. */
+const PLAYING_KINDS: readonly SourceKind[] = ['browser', 'online-video', 'media', 'slideshow', 'presentation'];
 
 export function sourcesById(scenes: StreamScene[]): Map<string, StreamSource> {
   return new Map(scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).map((source) => [source.id, source]));
@@ -80,8 +83,7 @@ export function sceneHistoryBlockReason(current: StreamProject, next: StreamProj
     const previous = before.get(id);
     if (!previous) {
       if (RESOURCE_FIELDS.some((field) => source[field] !== undefined)
-        || (source.visible && (source.kind === 'browser' || source.kind === 'media'
-          || source.kind === 'slideshow' || source.kind === 'presentation'))) {
+        || (source.visible && PLAYING_KINDS.includes(source.kind))) {
         return 'This action could restore credentials or start playback.';
       }
       continue;
@@ -89,7 +91,7 @@ export function sceneHistoryBlockReason(current: StreamProject, next: StreamProj
     if (RESOURCE_FIELDS.some((field) => !equal(source[field], previous[field]))) {
       return 'This action could restore credentials or change a resource.';
     }
-    if (source.visible && !previous.visible && ['browser', 'media', 'slideshow', 'presentation'].includes(source.kind)) {
+    if (source.visible && !previous.visible && PLAYING_KINDS.includes(source.kind)) {
       return 'This action could start playback.';
     }
     if (source.restartPlaybackWhenActive !== previous.restartPlaybackWhenActive

@@ -26,7 +26,8 @@ export interface RemoteStudioMixerInput {
   muted: boolean;
 }
 
-export const REMOTE_CHANNEL_IDS = ['youtube', 'zoom', 'custom', 'recording', 'replay', 'ndi'] as const;
+/** Where Stream can send its Program picture, plus the two files it can write. */
+export const REMOTE_CHANNEL_IDS = ['youtube', 'zoom', 'recording', 'replay'] as const;
 export type RemoteChannelId = (typeof REMOTE_CHANNEL_IDS)[number];
 
 export interface RemoteStudioChannel {
@@ -114,7 +115,7 @@ export function parseRemoteStudioCommand(value: unknown): RemoteStudioCommand | 
   }
 }
 
-/** Returns null when a host sends something this version cannot show. */
+/** Returns null when a host sends something this version cannot show. Channels only another version has are left out. */
 export function parseRemoteStudioState(value: unknown): RemoteStudioState | null {
   if (!isShape(value) || !isShape(value.transition)) return null;
   const { transition } = value;
@@ -127,10 +128,12 @@ export function parseRemoteStudioState(value: unknown): RemoteStudioState | null
         && isFlag(source.visible) && isNumber(source.depth, 0, 64)))
     && isListOf(value.mixer, 1000, (input) => isId(input.sourceId) && isText(input.name)
       && isNumber(input.volume, 0, REMOTE_MIXER_MAX_VOLUME) && isFlag(input.muted))
-    && isListOf(value.channels, 64, (channel) => isChannelId(channel.id) && isText(channel.name)
+    && isListOf(value.channels, 64, (channel) => isId(channel.id) && isText(channel.name)
       && ['off', 'starting', 'on', 'paused', 'error'].includes(channel.state as string)
       && (channel.message === null || isText(channel.message, 2000))
       && (channel.startedAtMs === null || isNumber(channel.startedAtMs, 0, Number.MAX_SAFE_INTEGER)) && isFlag(channel.canStart)
       && (channel.canSave === undefined || isFlag(channel.canSave)));
-  return valid ? value as unknown as RemoteStudioState : null;
+  if (!valid) return null;
+  const state = value as unknown as RemoteStudioState;
+  return { ...state, channels: state.channels.filter(({ id }) => isChannelId(id)) };
 }

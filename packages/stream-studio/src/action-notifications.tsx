@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useToast, type ToastTone } from '@lumacast/ui';
 import type { PresentationProgress } from '@lumacast/stream-model';
+import { describeProblem } from './shared/problem';
 
 const PRESENTATION_IMPORT_TOAST = 'presentation-import';
 
@@ -15,7 +16,8 @@ export function ActionNotifications({ message, sequence }: { message: string; se
   const { toast } = useToast();
   useEffect(() => {
     if (!message.trim()) return;
-    toast({ description: message, tone: actionNotificationTone(message), duration: 6000 });
+    const { title, description } = describeProblem(message);
+    toast({ title, description, tone: actionNotificationTone(message), duration: 6000 });
   }, [message, sequence, toast]);
   return null;
 }

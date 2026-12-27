@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
+import { Toaster } from '@lumacast/ui';
 import { useStreaming } from '../../../packages/stream-studio/src/features/streaming/use-streaming';
 import { aggregateOutputStatuses, buildStreamOutputSettings } from '../../../packages/stream-studio/src/features/streaming/output-status';
-import { computeStreamFigures } from '../../../packages/stream-studio/src/features/status/stream-figures';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -33,10 +33,11 @@ it('captures at the bound YouTube rate while leaving other outputs at the projec
   project.output.frameRate = 120;
   const captureStream = vi.fn(() => new Stream());
   const canvas = { current: { captureStream } as unknown as HTMLCanvasElement };
-  const errors = vi.fn();
+  render(<Toaster />);
+  const setActionError = vi.fn();
   const { result } = renderHook(() => useStreaming({ api, project, programCanvasRef: canvas,
     ensureMixer: () => ({ resume: async () => undefined, destinationFor: () => ({ stream: { getAudioTracks: () => [] } }) }) as never,
-    setActionError: errors,
+    setActionError,
   }));
   const settings = buildStreamOutputSettings(project.output);
   let youtube!: Promise<void>;
@@ -52,18 +53,15 @@ it('captures at the bound YouTube rate while leaving other outputs at the projec
   expect(captureStream.mock.calls).toEqual([[30], [120]]);
   expect(start.mock.calls[1]![1]).toMatchObject({ frameRate: 120 });
   expect(project.output.frameRate).toBe(120);
-  expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('Could not start'));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('uses the selected encoder rate and its own start time for dropped-frame percentages', () => {
+it('reports the live output that dropped the most frames', () => {
   const status = aggregateOutputStatuses({
     twitch: { state: 'live', outputId: 'twitch', frameRate: 120, droppedFrames: 3 },
     youtube: { state: 'live', outputId: 'youtube', frameRate: 30, droppedFrames: 6 },
   });
   expect(status).toMatchObject({ outputId: 'youtube', frameRate: 30, droppedFrames: 6 });
-  const figures = computeStreamFigures({ streamStatus: status, streamingStartedAt: 1000, frameRate: 120,
-    recordingActive: false, runtimeStats: null, now: 3000 });
-  expect(figures.droppedPercent).toBe(10);
 });
 
 it.each(['timeout', 'cancel'])('stops the host session on %s while waiting for the YouTube encoder rate', async (reason) => {
@@ -78,10 +76,11 @@ it.each(['timeout', 'cancel'])('stops the host session on %s while waiting for t
   } as unknown as StreamAPI;
   const project = createDefaultProject('darwin');
   const captureStream = vi.fn();
-  const errors = vi.fn();
+  render(<Toaster />);
+  const setActionError = vi.fn();
   const { result } = renderHook(() => useStreaming({ api, project,
     programCanvasRef: { current: { captureStream } as unknown as HTMLCanvasElement },
-    ensureMixer: () => ({ resume: async () => undefined }) as never, setActionError: errors,
+    ensureMixer: () => ({ resume: async () => undefined }) as never, setActionError,
   }));
   let starting!: Promise<void>;
   await act(async () => {
@@ -98,7 +97,8 @@ it.each(['timeout', 'cancel'])('stops the host session on %s while waiting for t
   expect(captureStream).not.toHaveBeenCalled();
   expect(listeners.size).toBe(1);
   if (reason === 'timeout') {
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining('Could not start YouTube output'));
+    expect(screen.getByRole('alert').textContent).toContain('YouTube output could not start');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(result.current.outputStatuses.youtube?.state).toBe('error');
   } else expect(result.current.outputStatuses.youtube?.state).toBe('stopped');
 });

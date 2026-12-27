@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
-import { getLayerVideoElement, retainVideoSource, subscribeToVideoPool, type VideoLayerHandle } from '@lumacast/canvas';
+import { getLayerVideoElement, isLayerVideoBroken, retainVideoSource, retryLayerVideo, subscribeToVideoPool, type VideoLayerHandle } from '@lumacast/canvas';
 import { addNdiAudioElement, removeNdiAudioElement } from '../../runtime/ndi-audio-capture';
 import { resolveAdjacentAssetAllowingUnset } from '@lumacast/playback';
 import type { HostTransportControls, VideoValue } from './playback-types';
@@ -31,6 +31,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     [mediaAssets],
   );
   const [layerVideoElement, setLayerVideoElement] = useState<HTMLVideoElement | null>(null);
+  const [videoFailed, setVideoFailed] = useState(false);
   const [videoCurrentTime, setVideoCurrentTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoIsPlaying, setVideoIsPlaying] = useState(false);
@@ -86,6 +87,9 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     function refresh() {
       const next = videoLayerAsset ? getLayerVideoElement(videoLayerAsset.src) : null;
       setLayerVideoElement((prev) => (prev === next ? prev : next));
+      const failed = isLayerVideoBroken(videoLayerAsset?.src ?? null);
+      setVideoFailed(failed);
+      if (failed && !followsHost()) setVideoRequestedPlay(false);
     }
     refresh();
     const unsubscribe = subscribeToVideoPool(refresh);
@@ -118,7 +122,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     const el = layerVideoElement;
     function handleTimeUpdate() { setVideoCurrentTime(el.currentTime); }
     function handleDurationChange() {
-      setVideoDuration(Number.isFinite(el.duration) ? el.duration : 0);
+      // There is none for a moment while the pool loads the file again to get past an error.
+      if (Number.isFinite(el.duration)) setVideoDuration(el.duration);
     }
     function handlePlay() { setVideoIsPlaying(true); }
     function handlePause() { setVideoIsPlaying(false); }
@@ -163,7 +168,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
       if (layerVideoElement.paused) {
         let currentRequest = true;
         void layerVideoElement.play().catch(() => {
-          if (currentRequest && !followsHost()) setVideoRequestedPlay(false);
+          // Still playing means that the pool loaded the file again and went on.
+          if (currentRequest && layerVideoElement.paused && !followsHost()) setVideoRequestedPlay(false);
         });
         return () => { currentRequest = false; };
       }
@@ -192,6 +198,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   const armVideo = useCallback((assetId: Id) => {
     const asset = videoAssets.find((a) => a.id === assetId);
     if (!asset) return;
+    retryLayerVideo(asset.src);
     setVideoLayerAssetId(asset.id);
     setVideoRequestedPlay(true);
     setStatusText(`Video layer: ${asset.name}`);
@@ -204,6 +211,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
 
   const playVideo = useCallback(() => {
     if (!videoLayerAsset) return;
+    retryLayerVideo(videoLayerAsset.src);
     setVideoRequestedPlay(true);
   }, [videoLayerAsset]);
 
@@ -213,6 +221,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
 
   const toggleVideoPlayback = useCallback(() => {
     if (!videoLayerAsset) return;
+    retryLayerVideo(videoLayerAsset.src);
     setVideoRequestedPlay((prev) => !prev);
   }, [videoLayerAsset]);
 
@@ -264,6 +273,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     currentVideoAssetId: videoLayerAsset?.id ?? null,
     currentTime: videoCurrentTime,
     duration: videoDuration,
+    failed: videoFailed,
     requestedPlay: videoRequestedPlay,
     isPlaying: follows ? videoRequestedPlay && videoLayerAsset !== null : videoIsPlaying,
     loopEnabled: videoLoopEnabled,
@@ -280,7 +290,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     toggleLoop: toggleVideoLoop,
     toggleMuted: toggleVideoMuted,
     togglePlayback: toggleVideoPlayback,
-  }), [follows, videoRequestedPlay, getCurrentTime, isPlaybackRunning, armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
+  }), [follows, videoRequestedPlay, getCurrentTime, isPlaybackRunning, armVideo, changeVideoVolume, videoVolume, clearVideo, pauseVideo, playNextVideo, playPreviousVideo, playVideo, seekVideo, toggleVideoLoop, toggleVideoMuted, toggleVideoPlayback, videoAssets, videoCurrentTime, videoDuration, videoFailed, videoIsPlaying, videoLayerAsset, videoLoopEnabled, videoMuted]);
 
   const host = useMemo<HostTransportControls>(() => ({
     setLoop: setVideoLoopEnabled,

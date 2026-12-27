@@ -1,7 +1,7 @@
 import type { ResolvedSelection } from '@lumacast/selection';
 import { sourceBounds, type RotateHandleSide, type SourceBounds, type SourcePoint, type SourceSnapGuide, type SourceSnapTargets, type SourceSnapTolerance } from '../../source/source-transform';
 import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../source/slideshow';
-import { flattenSourceNodes, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, isPageSource, type SourceCrop, type SourceTransform, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { movableSelection } from '../../source/source-arrange';
 import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source/source-selection';
 
@@ -41,6 +41,8 @@ export interface SourceCanvasDrag {
   rotateSide: RotateHandleSide;
   /** Null when the source's picture cannot be cropped. */
   cropSize: { width: number; height: number } | null;
+  /** Where the visible part of the picture was at the press. */
+  cropOrigin: SourceTransform;
   /** Crop mode was on at the press, so the handles crop without a key. */
   cropMode: boolean;
   /** Identifies the step in the project now; null while that is still the origin. */
@@ -157,7 +159,7 @@ export function pictureForSource(
   videoElements: ReadonlyMap<string, HTMLVideoElement>,
   imageElements: ReadonlyMap<string, HTMLImageElement>,
 ): HTMLImageElement | HTMLVideoElement | undefined {
-  if (source.kind === 'image' || source.kind === 'browser') return imageElements.get(source.id);
+  if (source.kind === 'image' || isPageSource(source)) return imageElements.get(source.id);
   if (source.kind === 'slideshow' || source.kind === 'presentation') {
     return imageElements.get(slideshowImageElementKey(source.id, sourceSlideImages(source), currentSourceSlideIndex(source)));
   }

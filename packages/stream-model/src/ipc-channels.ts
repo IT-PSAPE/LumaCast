@@ -85,6 +85,8 @@ export const IPC_CHANNELS = {
   closeBrowserSource: 'stream:close-browser-source',
   browserSourceFrame: 'stream:browser-source-frame',
   ackBrowserSourceFrame: 'stream:ack-browser-source-frame',
+  controlOnlineVideo: 'stream:control-online-video',
+  onlineVideoState: 'stream:online-video-state',
   loadStreamServiceSettings: 'stream:load-stream-service-settings',
   saveStreamServiceSettings: 'stream:save-stream-service-settings',
   openExternal: 'stream:open-external',

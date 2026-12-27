@@ -10,7 +10,7 @@ import { ShowFeedOutput } from '../../../apps/cast/renderer/features/playback/sh
 import { useStageScene, useLiveBindingValue, useProgramBindingValue } from '../../../apps/cast/renderer/features/playback/use-stage-scene';
 import { useOutputChannelsStore } from '../../../apps/cast/renderer/contexts/output-channels/output-channels-store';
 import type { RenderScene } from '@lumacast/composition';
-import type { OutputChannel } from '../../../apps/cast/renderer/contexts/output-channels/output-channels';
+import type { ShowPicture } from '../../../apps/cast/renderer/contexts/output-channels/show-feeds';
 
 const fixture = vi.hoisted(() => ({
   program: { slide: { background: { type: 'color', color: 'black' } }, nodes: [{ id: 'slide', element: { payload: {} } }, { id: 'overlay::0::text', element: { payload: {} } }], width: 1920, height: 1080 },
@@ -95,7 +95,7 @@ class TestStream {
 }
 const videoTrack = { kind: 'video', stop: vi.fn() } as unknown as MediaStreamTrack;
 const audioTrack = Object.assign(new EventTarget(), { kind: 'audio', readyState: 'live', stop: vi.fn() }) as unknown as MediaStreamTrack;
-const channel: OutputChannel = { id: 'feed', name: 'Feed', input: 'show-program', hiddenLayers: [], destination: { kind: 'stream' }, autoStart: false };
+const picture: ShowPicture = { id: 'feed', input: 'show-program', hiddenLayers: [], destination: { kind: 'stream' } };
 let capture: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -188,21 +188,20 @@ describe('show surfaces', () => {
     vi.useFakeTimers();
     const close = vi.fn();
     fixture.audio.mockResolvedValue({ stream: new TestStream([audioTrack]), close });
-    const view = render(<ShowFeedOutput channel={{ ...channel, hiddenLayers: ['overlays'] }} />);
+    const view = render(<ShowFeedOutput picture={{ ...picture, hiddenLayers: ['overlays'] }} />);
     const canvas = view.container.querySelector('canvas')!;
     expect(canvas.getAttribute('data-surface')).toBe('show');
     expect(canvas.getAttribute('data-nodes')).toBe('slide');
     expect(capture).toHaveBeenCalledWith();
     await act(async () => {});
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack, audioTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed).toEqual({ kind: 'live' });
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack, audioTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toBeUndefined();
     act(() => vi.advanceTimersByTime(1000));
     expect(canvas.getAttribute('data-repaint')).toBe('1');
     view.unmount();
     expect(videoTrack.stop).toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBeUndefined();
-    expect(useOutputChannelsStore.getState().reports.feed).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -217,26 +216,24 @@ describe('show surfaces', () => {
       .mockResolvedValueOnce({ stream: new TestStream([audioTrack]), close })
       .mockResolvedValueOnce(null);
 
-    const view = render(<ShowFeedOutput channel={channel} />);
+    const view = render(<ShowFeedOutput picture={picture} />);
     await act(async () => {});
     const pictureOnly = useOutputChannelsStore.getState().streamFeeds.feed;
-    expect(pictureOnly.getTracks()).toEqual([videoTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed).toEqual({
-      kind: 'unavailable', message: 'The picture is live, but program audio is unavailable. Retrying automatically.',
-    });
+    expect(pictureOnly.stream.getTracks()).toEqual([videoTrack]);
+    expect(pictureOnly.warning).toBe('The picture is live, but program audio is unavailable. Retrying automatically.');
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBe(pictureOnly);
     await act(async () => { vi.advanceTimersByTime(5000); });
     expect(closeEmpty).toHaveBeenCalledOnce();
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBe(pictureOnly);
     await act(async () => { vi.advanceTimersByTime(5000); });
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack, audioTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed).toEqual({ kind: 'live' });
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack, audioTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toBeUndefined();
 
     act(() => audioTrack.dispatchEvent(new Event('ended')));
     expect(close).toHaveBeenCalledOnce();
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed.kind).toBe('unavailable');
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toContain('program audio is unavailable');
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => { vi.advanceTimersByTime(5000); });
@@ -252,20 +249,20 @@ describe('show surfaces', () => {
       .mockResolvedValueOnce({ stream: new TestStream([audioTrack]), close: firstClose })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ stream: new TestStream([replacementTrack]), close: nextClose });
-    const view = render(<ShowFeedOutput channel={channel} />);
+    const view = render(<ShowFeedOutput picture={picture} />);
     await act(async () => {});
     const unavailable = fixture.audio.mock.calls[0]?.[0] as () => void;
     act(unavailable);
     expect(firstClose).toHaveBeenCalledOnce();
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed.kind).toBe('unavailable');
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toContain('program audio is unavailable');
     await act(async () => { vi.advanceTimersByTime(4999); });
     expect(fixture.audio).toHaveBeenCalledOnce();
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(fixture.audio).toHaveBeenCalledTimes(2);
     await act(async () => { vi.advanceTimersByTime(5000); });
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack, replacementTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed.kind).toBe('live');
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack, replacementTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toBeUndefined();
     act(unavailable);
     expect(nextClose).not.toHaveBeenCalled();
     view.unmount();
@@ -282,11 +279,11 @@ describe('show surfaces', () => {
       return Promise.resolve({ stream: new TestStream([audioTrack]), close });
     });
     fixture.audio.mockResolvedValueOnce(null);
-    const view = render(<ShowFeedOutput channel={channel} />);
+    const view = render(<ShowFeedOutput picture={picture} />);
     await act(async () => {});
     expect(close).toHaveBeenCalledOnce();
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack]);
-    expect(useOutputChannelsStore.getState().reports.feed.kind).toBe('unavailable');
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.warning).toContain('program audio is unavailable');
     await act(async () => { vi.advanceTimersByTime(4999); });
     expect(fixture.audio).toHaveBeenCalledOnce();
     view.unmount();
@@ -296,18 +293,18 @@ describe('show surfaces', () => {
   it('keeps preview and stage feeds silent and closes audio that arrives after unmount', async () => {
     let resolveAudio!: (value: { stream: TestStream; close: () => void }) => void;
     fixture.audio.mockReturnValue(new Promise((resolve) => { resolveAudio = resolve; }));
-    const program = render(<ShowFeedOutput channel={channel} />);
+    const program = render(<ShowFeedOutput picture={picture} />);
     program.unmount();
     const close = vi.fn();
     await act(async () => resolveAudio({ stream: new TestStream([audioTrack]), close }));
     expect(close).toHaveBeenCalledOnce();
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBeUndefined();
-    const preview = render(<ShowFeedOutput channel={{ ...channel, input: 'show-preview' }} />);
+    const preview = render(<ShowFeedOutput picture={{ ...picture, input: 'show-preview' }} />);
     expect(preview.container.querySelector('canvas')?.getAttribute('data-surface')).toBe('monitor');
-    expect(useOutputChannelsStore.getState().streamFeeds.feed.getTracks()).toEqual([videoTrack]);
+    expect(useOutputChannelsStore.getState().streamFeeds.feed.stream.getTracks()).toEqual([videoTrack]);
     preview.unmount();
     capture.mockClear();
-    const stage = render(<ShowFeedOutput channel={{ ...channel, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
+    const stage = render(<ShowFeedOutput picture={{ ...picture, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
     expect(stage.container.querySelector('canvas')?.getAttribute('data-surface')).toBe('stage');
     expect(useOutputChannelsStore.getState().streamFeeds.feed).toBeUndefined();
     expect(fixture.audio).toHaveBeenCalledOnce();
@@ -317,7 +314,7 @@ describe('show surfaces', () => {
     expect(ref.current).toBe(canvas);
     const draw = vi.fn();
     const unsubscribe = subscribe(canvas, draw);
-    stage.rerender(<ShowFeedOutput channel={{ ...channel, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
+    stage.rerender(<ShowFeedOutput picture={{ ...picture, input: 'show-stage', destination: { kind: 'display', displayId: 'x', displayName: null } }} />);
     expect(draw).toHaveBeenCalled();
     unsubscribe();
     stage.unmount();

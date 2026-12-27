@@ -6,22 +6,28 @@ import { formatBytes } from "@lumacast/kernel";
 import {
   compareVersions,
   isValidVersion,
+  suiteApp,
   type AppRelease,
   type AppState,
   type HostPlatform,
   type SuiteAppId,
   type VersionScheme,
 } from "@lumacast/suite";
-import type {
-  OperationSnapshot,
-  OperationStatus,
-  SelfUpdateState,
+import {
+  UNSIGNED_REFUSAL,
+  type OperationSnapshot,
+  type OperationStatus,
+  type SelfUpdateState,
 } from "../shared/desktop-api";
+
+/** The apps the Apps screen lists, in registry order. LumaCloud's own version and update are in the status bar. */
+export function companionApps(apps: readonly AppState[]): AppState[] {
+  return apps.filter((state) => state.app !== "cloud");
+}
 
 /**
  * Companion apps with a newer release that nothing is working on yet: what
- * "Update N Apps" in the header runs, one after another. LumaCloud updates
- * itself from its own card, so it is never in this list.
+ * "Update N Apps" in the header runs, one after another.
  */
 export function updatableApps(
   apps: readonly AppState[],
@@ -29,7 +35,6 @@ export function updatableApps(
 ): AppState[] {
   return apps.filter(
     (state) =>
-      state.app !== "cloud" &&
       state.status === "update-available" &&
       state.latest !== null &&
       !activeOperationFor(state.app, operations),
@@ -57,14 +62,7 @@ const OPERATION_STATUS_WORDS: Record<OperationStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export type PrimaryActionKind =
-  | "install"
-  | "update"
-  | "open"
-  | "self-check"
-  | "self-install"
-  | "self-restart"
-  | "none";
+export type PrimaryActionKind = "install" | "update" | "open" | "none";
 
 export interface PrimaryAction {
   label: string;
@@ -101,44 +99,11 @@ export function operationStatusLabel(operation: OperationSnapshot): string {
   return parts.join(" · ");
 }
 
-function selfPrimaryAction(
-  selfUpdate: SelfUpdateState | undefined,
-): PrimaryAction {
-  switch (selfUpdate?.status) {
-    case "available":
-      return {
-        label: selfUpdate.availableVersion
-          ? `Update to ${selfUpdate.availableVersion} & Restart`
-          : "Update & Restart",
-        action: "self-install",
-      };
-    case "ready":
-      return { label: "Restart to Update", action: "self-restart" };
-    case "checking":
-      return { label: "Checking for Updates…", action: "none" };
-    case "downloading":
-      return { label: "Downloading Update…", action: "none" };
-    case "unavailable":
-      return { label: "Development Build", action: "none" };
-    case "idle":
-    case "up-to-date":
-    case "error":
-    case undefined:
-    default:
-      return { label: "Check for Updates", action: "self-check" };
-  }
-}
-
-/** Installed companions can launch without a catalog response. Cloud manages its own updater. */
+/** Installed companions can launch without a catalog response. */
 export function primaryAction(
   state: AppState,
   operations: readonly OperationSnapshot[],
-  selfUpdate?: SelfUpdateState,
 ): PrimaryAction {
-  if (state.app === "cloud") {
-    return selfPrimaryAction(selfUpdate);
-  }
-
   const active = activeOperationFor(state.app, operations);
   if (active) {
     return { label: operationStatusLabel(active), action: "none" };
@@ -162,9 +127,9 @@ export function primaryAction(
   }
 }
 
-/** Whether a card can be ticked in select mode: a released or installed companion app. */
+/** Whether a card can be ticked in select mode: a released or installed app. */
 export function isSelectable(state: AppState): boolean {
-  return state.app !== "cloud" && (state.latest !== null || state.installed !== null);
+  return state.latest !== null || state.installed !== null;
 }
 
 /** `"12.3 MB/s"`, or `""` for an unknown/zero rate (callers omit the segment). */
@@ -263,6 +228,7 @@ const KIND_VERB: Record<OperationSnapshot["kind"], string> = {
 
 /** "Could not install LumaCast 1.2.0" — the headline of a failed operation. */
 export function failureHeadline(operation: OperationSnapshot, productName: string): string {
+  if (operation.errorCode === "user-data") return `Could not delete ${productName}'s data`;
   const what = operation.kind === "uninstall" ? `remove ${productName}` : `${operation.kind} ${productName} ${operation.version}`;
   return `Could not ${what}`;
 }
@@ -274,6 +240,8 @@ export function failureAdvice(operation: OperationSnapshot): string | null {
       return "Quit the app, then retry.";
     case "signature":
       return "The release could not be verified as published by LumaCast, so nothing was installed.";
+    case "user-data":
+      return "The app itself was removed.";
     case "untrusted-url":
       return "The release points somewhere LumaCloud does not download from.";
     default:
@@ -295,20 +263,118 @@ export function verificationLabel(operation: OperationSnapshot): string | null {
   }
 }
 
+/** One message shown as an icon beside the button it belongs to, with the details in its tooltip. */
+export interface Notice {
+  tone: "error" | "warning" | "info";
+  title: string;
+  detail: string | null;
+}
+
+/** Whether what is on disk now already answers `operation`, however it ended. */
+function isAnswered(operation: OperationSnapshot, installedVersion: string | null): boolean {
+  if (operation.kind === "uninstall") return installedVersion === null && operation.errorCode !== "user-data";
+  if (operation.status !== "failed") return installedVersion !== operation.version;
+  const scheme = suiteApp(operation.app).versionScheme;
+  if (!installedVersion || ![installedVersion, operation.version].every((version) => isValidVersion(version, scheme))) return false;
+  const difference = compareVersions(installedVersion, operation.version, scheme);
+  return operation.kind === "downgrade" ? difference === 0 : difference >= 0;
+}
+
 /**
- * The newest finished operation for `app` (operations are newest first), when
+ * The newest finished operation for `state` (operations are newest first), when
  * it is worth surfacing on the card: a failure, or a completed install whose
- * publisher could not be verified.
+ * publisher could not be verified. It goes once the disk says otherwise: the app
+ * that could not be removed is gone with the data it should take along, or the version that failed, or a newer one,
+ * is installed.
  */
 export function latestOutcomeFor(
-  app: SuiteAppId,
+  state: AppState,
   operations: readonly OperationSnapshot[],
 ): OperationSnapshot | undefined {
-  const latest = operations.find((operation) => operation.app === app);
-  if (!latest) return undefined;
+  const latest = operations.find((operation) => operation.app === state.app);
+  if (!latest || isAnswered(latest, state.installed?.version ?? null)) return undefined;
   if (latest.status === "failed") return latest;
   if (latest.status === "done" && latest.verification?.trust === "unverified") return latest;
   return undefined;
+}
+
+export function outcomeNotice(operation: OperationSnapshot, productName: string): Notice {
+  if (operation.status !== "failed") {
+    return {
+      tone: "info",
+      title: `${productName} isn't signed yet`,
+      detail: "This is expected for now. The download matched its published release.",
+    };
+  }
+  return {
+    tone: "error",
+    title: failureHeadline(operation, productName),
+    detail: [operation.error ?? "The operation failed.", failureAdvice(operation)].filter(Boolean).join(" "),
+  };
+}
+
+function isUnsignedRefusal(selfUpdate: SelfUpdateState): boolean {
+  return selfUpdate.status === "error" && UNSIGNED_REFUSAL.test(selfUpdate.error ?? "");
+}
+
+export type SelfUpdateAction = "check" | "download" | "open-download-page" | "restart";
+
+export interface SelfUpdateView {
+  label: string;
+  /** What the label does when it is a button; null for plain text. */
+  action: SelfUpdateAction | null;
+  busy?: boolean;
+  /** Spoken when the label alone does not say it to a screen reader. */
+  announcement?: string;
+}
+
+/** LumaCloud's own update, as the one state or button beside its version in the status bar. */
+export function selfUpdateView(selfUpdate: SelfUpdateState): SelfUpdateView {
+  const { status, availableVersion, percent } = selfUpdate;
+  switch (status) {
+    case "unavailable":
+      return { label: "Development build", action: null };
+    case "idle":
+      return { label: "Check for Updates", action: "check" };
+    case "checking":
+      return { label: "Checking…", action: null, busy: true };
+    case "up-to-date":
+      return { label: "Up to date", action: null };
+    case "available":
+      return { label: "Download Update", action: "download", announcement: `LumaCloud ${availableVersion ?? "update"} is available.` };
+    case "downloading":
+      return {
+        label: percent === null ? "Downloading update" : `Downloading update ${Math.round(percent)}%`,
+        action: null,
+        busy: true,
+        announcement: "Downloading LumaCloud update.",
+      };
+    case "ready":
+      return { label: "Restart to Update", action: "restart", announcement: `LumaCloud ${availableVersion ?? "update"} is ready. Restart to update.` };
+    case "error":
+      if (!availableVersion) return { label: "Check for Updates", action: "check" };
+      return isUnsignedRefusal(selfUpdate)
+        ? { label: "Open Download Page", action: "open-download-page" }
+        : { label: "Download Update", action: "download" };
+  }
+}
+
+/** What went wrong with LumaCloud's own update. */
+export function selfUpdateNotice(selfUpdate: SelfUpdateState): Notice | null {
+  if (selfUpdate.status !== "error") return null;
+  if (isUnsignedRefusal(selfUpdate)) {
+    return {
+      tone: "info",
+      title: "LumaCloud can't update itself yet",
+      detail: "It isn't signed yet, which macOS needs for this. Download the new version instead.",
+    };
+  }
+  return {
+    tone: "error",
+    title: selfUpdate.availableVersion ? `Could not update LumaCloud to ${selfUpdate.availableVersion}` : "Could not check for LumaCloud updates",
+    // electron-updater appends the whole HTTP response below the first line.
+    detail: selfUpdate.error?.split("\n")[0] ?? null,
+  };
 }
 
 /**

@@ -1,7 +1,9 @@
 import { useCallback, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AlignBottomSimple, AlignCenterVerticalSimple, AlignTopSimple, Pause, Play, SpeakerHigh, SpeakerSlash, Square, Trash } from '@phosphor-icons/react';
 import { Button, Checkbox, ColorField, FieldPrefix, FieldSuffix, InspectorField, InspectorHeading, InspectorSection, InspectorSections, Label, NumberField, Body, SegmentedControl, Select, Slider, Textarea, TextField, ToggleGroup, Tooltip, ArrowCounterClockwise, Plus, TextAlignCenter, TextAlignLeft, TextAlignRight, TextB, TextItalic } from '@lumacast/ui';
-import { canReferenceScene, MAX_SOURCE_TEXT_LENGTH, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform, AUDIO_TRACKS, CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, type AudioFilters, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, defaultAudioMonitoring } from '@lumacast/stream-model';
+import { canReferenceScene, MAX_SOURCE_TEXT_LENGTH, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource, isPageSource, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform, AUDIO_TRACKS, CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, type AudioFilters, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, defaultAudioMonitoring } from '@lumacast/stream-model';
+import { useOnlineVideoState } from '../source/online-video-playback';
+import { getSourceRuntimeId } from '../source/source-runtime';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { getSlidePlaybackRevision, isSlidePlaybackManuallyPaused, setSourceSlideshowAutoAdvance, subscribeSlidePlayback } from '../source/slideshow';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
@@ -36,17 +38,18 @@ function sourceTypeLabel(source: StreamSource): string {
   if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio file' : 'Video file';
   if (source.kind === 'host-feed') return 'App output';
   if (source.kind === 'ndi') return 'NDI';
+  if (source.kind === 'online-video') return 'Online video';
   const label = source.kind.replace('-', ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 function supportsChromaKey(source: StreamSource): boolean {
-  return ['display', 'window', 'camera', 'image', 'slideshow', 'presentation', 'browser'].includes(source.kind)
+  return ['display', 'window', 'camera', 'image', 'slideshow', 'presentation', 'browser', 'online-video'].includes(source.kind)
     || (source.kind === 'media' && source.mediaKind === 'video');
 }
 
 function supportsPlaybackRestart(source: StreamSource): boolean {
-  return source.kind === 'media' || source.kind === 'browser' || source.kind === 'slideshow' || source.kind === 'presentation';
+  return source.kind === 'media' || isPageSource(source) || source.kind === 'slideshow' || source.kind === 'presentation';
 }
 
 function supportsColorCorrection(source: StreamSource): boolean {
@@ -55,7 +58,7 @@ function supportsColorCorrection(source: StreamSource): boolean {
 }
 
 function hasSourceConfiguration(source: StreamSource): boolean {
-  return ['group', 'scene', 'camera', 'microphone', 'ndi', 'desktop-audio', 'application-audio', 'display', 'window', 'browser'].includes(source.kind);
+  return ['group', 'scene', 'camera', 'microphone', 'ndi', 'desktop-audio', 'application-audio', 'display', 'window', 'browser', 'online-video'].includes(source.kind);
 }
 
 export interface SourcePropertiesProps {
@@ -118,6 +121,30 @@ function ValueSlider({ display, onChange, ...slider }: {
   return <Slider {...slider} onValueChange={onChange}><Slider.Value>{display}</Slider.Value></Slider>;
 }
 
+interface PlaybackActions {
+  onToggle: () => void;
+  onRestart: () => void;
+  onStop: () => void;
+}
+
+/** Null while there is nothing to play. */
+function PlaybackButtons({ playback, onToggle, onRestart, onStop }: PlaybackActions & { playback: { paused: boolean; ended: boolean } | null }) {
+  const disabled = playback === null;
+  const paused = playback === null || playback.paused || playback.ended;
+  return <InspectorSection.Row>
+    <Button className="flex-1" disabled={disabled} onClick={onToggle}>
+      {paused ? <Play className="size-icon-sm" /> : <Pause className="size-icon-sm" />}{playback?.ended ? 'Replay' : paused ? 'Play' : 'Pause'}
+    </Button>
+    <Button className="flex-1" disabled={disabled} onClick={onRestart}><ArrowCounterClockwise className="size-icon-sm" />Restart</Button>
+    <Button className="flex-1" disabled={disabled} onClick={onStop}><Square className="size-icon-sm" />Stop</Button>
+  </InspectorSection.Row>;
+}
+
+/** Its own component, because the position changes several times a second. */
+function OnlineVideoButtons({ source, ...actions }: PlaybackActions & { source: StreamSource }) {
+  return <PlaybackButtons playback={useOnlineVideoState(getSourceRuntimeId(source))} {...actions} />;
+}
+
 function SlideshowAutoAdvance({ source, onUpdate }: { source: StreamSource; onUpdate: SourcePropertiesProps['onUpdateSource'] }) {
   const subscribe = useCallback((listener: () => void) => subscribeSlidePlayback(source, listener), [source]);
   const snapshot = useCallback(() => getSlidePlaybackRevision(source), [source]);
@@ -177,7 +204,7 @@ export function SourceProperties({
 }: SourcePropertiesProps) {
   const af = selectedSource.audioFilters;
   const textStyle = selectedTextStyle;
-  const audioSettingsVisible = hasAudioMeter || (selectedSource.kind === 'media'
+  const audioSettingsVisible = hasAudioMeter || selectedSource.kind === 'online-video' || (selectedSource.kind === 'media'
     && (selectedSource.mediaKind === 'video' || selectedSource.mediaKind === 'audio'));
   const audioMonitoring = selectedSource.audioMonitoring ?? defaultAudioMonitoring(selectedSource.kind,
     selectedSource.kind === 'media' ? selectedSource.mediaKind : undefined);
@@ -203,8 +230,9 @@ export function SourceProperties({
   const lastBackgroundOpacity = useRef(new Map<string, number>());
   const gateOpen = af?.noiseGateOpenThresholdDb ?? -26;
   const mediaPlayback = selectedSource.kind === 'media' ? mediaPlaybackStates[selectedSource.id] : undefined;
-  const programPlaybackPaused = mediaPlayback?.paused !== false || mediaPlayback?.ended === true;
-  const programPlaybackToggleLabel = mediaPlayback?.ended ? 'Replay' : programPlaybackPaused ? 'Play' : 'Pause';
+  const playbackActions: PlaybackActions = {
+    onToggle: () => onTogglePlayback(selectedSource.id), onRestart: () => onRestartPlayback(selectedSource.id), onStop: () => onStopPlayback(selectedSource.id),
+  };
 
   const slideshowImages = selectedSource.slideshowImages ?? [];
   const setBackgroundVisible = (visible: boolean) => {
@@ -358,12 +386,11 @@ export function SourceProperties({
               </Select>
             </InspectorField>
           </>}
-          {selectedSource.kind === 'browser' && <>
-            <InspectorField label="URL">
-              <TextField readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />
-            </InspectorField>
-            <Checkbox label="Capture audio" checked={selectedSource.browserAudioEnabled ?? false} onCheckedChange={(enabled) => updateBrowserAudio(selectedSource.id, enabled)} />
-          </>}
+          {isPageSource(selectedSource) && <InspectorField label={selectedSource.kind === 'browser' ? 'URL' : 'Video link'}>
+            <TextField readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />
+          </InspectorField>}
+          {selectedSource.kind === 'browser'
+            && <Checkbox label="Capture audio" checked={selectedSource.browserAudioEnabled ?? false} onCheckedChange={(enabled) => updateBrowserAudio(selectedSource.id, enabled)} />}
         </InspectorSection.Body>
       </InspectorSection>}
       {selectedSource.kind === 'text' && textStyle && <InspectorSection id="text">
@@ -595,11 +622,10 @@ export function SourceProperties({
         <InspectorSection.Body>
           {selectedSource.kind === 'media' && <>
             <Label.sm tone="muted" role="status" aria-live="polite">{playbackInProgram ? 'Program playback' : 'Starts in Program'}</Label.sm>
-            <InspectorSection.Row>
-              <Button className="flex-1" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onTogglePlayback(selectedSource.id)}>{programPlaybackPaused ? <Play className="size-icon-sm" /> : <Pause className="size-icon-sm" />}{programPlaybackToggleLabel}</Button>
-              <Button className="flex-1" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onRestartPlayback(selectedSource.id)}><ArrowCounterClockwise className="size-icon-sm" />Restart</Button>
-              <Button className="flex-1" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onStopPlayback(selectedSource.id)}><Square className="size-icon-sm" />Stop</Button>
-            </InspectorSection.Row>
+            <PlaybackButtons playback={playbackInProgram && mediaElements.has(selectedSource.id) ? mediaPlayback ?? { paused: true, ended: false } : null} {...playbackActions} />
+          </>}
+          {selectedSource.kind === 'online-video' && <OnlineVideoButtons source={selectedSource} {...playbackActions} />}
+          {(selectedSource.kind === 'media' || selectedSource.kind === 'online-video') && <>
             <Checkbox label="Loop" checked={selectedSource.loop ?? false} onCheckedChange={(loop) => patchSource({ loop })} />
             <Checkbox label="Show nothing when playback ends" checked={selectedSource.showNothingWhenPlaybackEnds ?? true} onCheckedChange={(showNothingWhenPlaybackEnds) => patchSource({ showNothingWhenPlaybackEnds })} />
           </>}

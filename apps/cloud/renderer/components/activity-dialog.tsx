@@ -9,11 +9,12 @@ import {
   activityDay,
   activityTime,
   activityTitle,
-  failureAdvice,
   operationStatusLabel,
+  outcomeNotice,
   verificationLabel,
 } from "../presentation";
 import { AppIcon } from "./app-icon";
+import { NoticeButton } from "./notice-button";
 
 interface ActivityDialogProps {
   open: boolean;
@@ -97,6 +98,7 @@ export function ActivityDialog({ open, onClose, operations, grants, loading, fai
                         operation={event.operation}
                         canRetry={recovery.canRetry(event.operation) && !activeOperationFor(event.operation.app, operations)}
                         onRetry={() => recovery.retry(event.operation)}
+                        onOpenLogs={recovery.openLogs}
                       />
                     ),
                   )}
@@ -110,7 +112,7 @@ export function ActivityDialog({ open, onClose, operations, grants, loading, fai
   );
 }
 
-function OperationRow({ operation, canRetry, onRetry }: { operation: OperationSnapshot; canRetry: boolean; onRetry: () => void }) {
+function OperationRow({ operation, canRetry, onRetry, onOpenLogs }: { operation: OperationSnapshot; canRetry: boolean; onRetry: () => void; onOpenLogs: () => void }) {
   const productName = suiteApp(operation.app).productName;
   const title = activityTitle(operation, productName);
   const time = activityTime(operation.finishedAt ?? operation.startedAt);
@@ -128,16 +130,22 @@ function OperationRow({ operation, canRetry, onRetry }: { operation: OperationSn
             <Progress size="sm" value={operation.progress.percent} label={title} />
             <Label.sm tone="muted">{operationStatusLabel(operation)}</Label.sm>
           </>
-        ) : operation.status === "failed" ? (
-          <Body.sm tone="error">{[operation.error ?? "The operation failed.", failureAdvice(operation)].filter(Boolean).join(" ")}</Body.sm>
         ) : (
           <Label.sm tone="muted">{detail}</Label.sm>
         )}
       </div>
       {operation.status === "failed" ? (
-        <Button size="sm" disabled={!canRetry} aria-label={`Retry: ${title}`} onClick={onRetry}>Retry</Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" disabled={!canRetry} aria-label={`Retry: ${title}`} onClick={onRetry}>Retry</Button>
+          <NoticeButton
+            notice={outcomeNotice(operation, productName)}
+            size="sm"
+            announce={false}
+            actions={[{ id: "logs", label: "Open Logs", onSelect: onOpenLogs }]}
+          />
+        </div>
       ) : trust === "unverified" && operation.status === "done" ? (
-        <Badge tone="warning">Unverified publisher</Badge>
+        <Badge tone="neutral">Not signed</Badge>
       ) : null}
     </li>
   );

@@ -6,7 +6,7 @@ import type { NdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { NdiGpuView, synchronizeLayerVideo } from '../../../apps/cast/renderer/output/ndi-gpu-view';
 
 const bridge = vi.hoisted(() => ({
-  stage: vi.fn(), standby: vi.fn(), playback: vi.fn(), retain: vi.fn(), release: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), ready: vi.fn(), remove: vi.fn(), onScene: vi.fn(),
+  stage: vi.fn(), standby: vi.fn(), playback: vi.fn(), retain: vi.fn(), retry: vi.fn(), release: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), ready: vi.fn(), remove: vi.fn(), onScene: vi.fn(),
   video: null as HTMLVideoElement | null,
 }));
 vi.mock('@lumacast/canvas', () => ({
@@ -14,6 +14,7 @@ vi.mock('@lumacast/canvas', () => ({
   SceneOutputStage: (props: unknown) => { bridge.stage(props); return <div data-testid="stage" />; },
   retainVideoSource: (...args: unknown[]) => { bridge.retain(...args); return { release: bridge.release }; },
   getLayerVideoElement: () => bridge.video,
+  retryLayerVideo: bridge.retry,
   useImageStandby: bridge.standby,
   subscribeToVideoPool: (callback: unknown) => { bridge.subscribe(callback); return bridge.unsubscribe; },
 }));
@@ -72,6 +73,16 @@ describe('NDI output window', () => {
     expect(bridge.standby).toHaveBeenLastCalledWith(['lower.png']);
     act(() => onScene(snapshot('rev-2')));
     expect(bridge.standby).toHaveBeenLastCalledWith([]);
+  });
+
+  it('reads a video again when Program starts to play it, as it may have been unreadable before', () => {
+    render(<NdiGpuView />);
+    const onScene = bridge.onScene.mock.lastCall?.[0] as (scene: NdiGpuSceneSnapshot) => void;
+    act(() => onScene({ ...snapshot(), layerVideo: { ...clock, playing: false } }));
+    expect(bridge.retry).not.toHaveBeenCalled();
+    act(() => onScene({ ...snapshot('rev-2'), layerVideo: { ...clock, playing: true } }));
+    act(() => onScene({ ...snapshot('rev-3'), layerVideo: { ...clock, playing: true, currentTime: 9 } }));
+    expect(bridge.retry).toHaveBeenCalledExactlyOnceWith('clip.mp4');
   });
 
   it('retains sources across clock updates, redraws after seeks, and releases on shutdown', () => {

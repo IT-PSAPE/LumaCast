@@ -11,7 +11,7 @@ import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
 import { OperatorAnnouncer } from '../chrome/operator-announcer';
 import { RecoveryDialog } from '../dialogs/recovery-dialog';
 import { useCapture, useHostFeeds, type HostFeed } from '../features/capture';
-import { usePreviewAudition } from '../features/media';
+import { useOnlineVideos, usePreviewAudition } from '../features/media';
 import { useMultiview } from '../features/multiview';
 import { usePlaylists } from '../features/playlists';
 import { useRecording } from '../features/recording';
@@ -21,6 +21,7 @@ import { useFileDrop, useSources } from '../features/sources';
 import { useStreaming } from '../features/streaming';
 import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
+import { providerSessions } from '../shared/provider-session';
 import { createSource } from '../shared/source-factory';
 import { multiviewTileCapacityFor } from '../popout/multiview-window';
 import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
@@ -48,8 +49,6 @@ export interface StreamStudioProviderProps {
   appName?: string;
   /** Called instead of the provider's own Settings state when an app shows settings itself. */
   onOpenSettings?: () => void;
-  /** Return true for an output whose failure is already shown on its own card, so no global notification is raised for it. Default: none suppressed. */
-  suppressOutputErrorNotification?: (outputId: string) => boolean;
   /**
    * `always` (default) polls the runtime stats for as long as the provider is mounted. `on-demand` polls only while
    * something shows them: a mounted channel list or a recording in progress. For a host that has its own poller of
@@ -58,6 +57,8 @@ export interface StreamStudioProviderProps {
   runtimeStatsPolling?: 'always' | 'on-demand';
   /** The host app's own pictures, offered as sources under its name. */
   hostFeeds?: readonly HostFeed[];
+  /** The feeds that sources in use show. The app needs to send only these. */
+  onHostFeedsWanted?: (feedIds: readonly string[]) => void;
   /** A local display shows Program. Program then runs at a display's rate, whatever rate streams and recordings use. */
   programOnDisplay?: boolean;
   /**
@@ -80,7 +81,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -95,7 +96,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const providerOperations = useProviderOperations();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const windowShortcutsEnabled = useRef(false);
-  const [ndiOutputDialogOpen, setNdiOutputDialogOpen] = useState(false);
   const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
 
   const settingsOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -220,10 +220,13 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
     programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
-  useHostFeeds({ scopeKey: workspaceKey, feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopHostFeedRuntime: capture.stopHostFeedRuntime, onStatus: reportResourceStatus });
+  useHostFeeds({ scopeKey: workspaceKey, feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopHostFeedRuntime: capture.stopHostFeedRuntime, onStatus: reportResourceStatus, onWanted: onHostFeedsWanted });
   const previewAudition = usePreviewAudition({
     sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
     previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
+  });
+  const controlOnlineVideo = useOnlineVideos({
+    api, sources: runtimeSources, programSourceIds: retainedSourceIds, previewSourceIds: previewMediaSourceIds, onError: setActionError,
   });
   const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, {
     videoElements, mediaElements, imageElements,
@@ -236,7 +239,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
     applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
     startApplicationAudioRuntime: capture.startApplicationAudioRuntime, startSystemAudioRuntime: capture.startSystemAudioRuntime,
-    clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference,
+    clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference, controlOnlineVideo,
   });
   const { isDragActive, ...fileDropHandlers } = useFileDrop({
     target: activeScene ? { sceneId: activeScene.id, workspaceKey } : null,
@@ -263,34 +266,27 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     multiviewWindowOpen, setMultiviewWindowOpen, appName,
   });
 
-  // A channel card shows its own output's failure, so the host's suppression applies only while a list is mounted.
-  const channelListMounts = useRef(0);
-  const [channelListMounted, setChannelListMounted] = useState(false);
+  // Channel cards show the runtime stats, so a host that polls on demand has to while a list is mounted.
+  const [channelLists, setChannelLists] = useState(0);
   const registerChannelList = useCallback(() => {
-    channelListMounts.current += 1;
-    setChannelListMounted(true);
-    return () => {
-      channelListMounts.current -= 1;
-      setChannelListMounted(channelListMounts.current > 0);
-    };
+    setChannelLists((count) => count + 1);
+    return () => setChannelLists((count) => count - 1);
   }, []);
-  const suppressWhenCardMounted = useCallback(
-    (outputId: string) => channelListMounts.current > 0 && suppressOutputErrorNotification?.(outputId) === true,
-    [suppressOutputErrorNotification],
-  );
-  const recording = useRecording({ api, isClosing: workspace.isClosing, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const recording = useRecording({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  // A sign-in started from a notification has no card that would register it.
+  const hasProviderOperations = () => providerOperations.hasOperations() || Object.values(providerSessions(api)).some((session) => session.getState().accountBusy);
   const streaming = useStreaming({
     api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError,
-    suppressOutputErrorNotification: suppressWhenCardMounted, isClosing: workspace.isClosing, hasProviderOperations: providerOperations.hasOperations,
+    isClosing: workspace.isClosing, hasProviderOperations, mayControl: lock.mayControl,
   });
   const startSelectedDestinations = () => {
-    if (providerOperations.hasOperations()) {
+    if (hasProviderOperations()) {
       setActionError('Finish connecting or creating destinations before starting.');
       return;
     }
     streaming.startSelectedDestinations();
   };
-  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
 
   const ownFeatures: WorkbenchDockFeatures = {
     workspace: { ...workspace, setProjectValue }, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists,
@@ -347,26 +343,25 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     },
     actions: {
       openSettings: (event) => openSettings(event.currentTarget),
-      hostFeeds: { label: appName, feeds: hostFeeds, onAdd: (id) => {
+      hostFeeds: { label: appName, feeds: hostFeeds.filter((feed) => feed.offered), onAdd: (id) => {
         const feed = hostFeeds.find((candidate) => candidate.id === id);
         if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },
-      openNdiOutput: () => setNdiOutputDialogOpen(true),
       openSourceProperties,
       startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
-      hasProviderOperations: providerOperations.hasOperations,
+      hasProviderOperations,
       setActionError,
       startPreviewPlayback: previewAudition.start,
       togglePreviewPlayback: previewAudition.toggle,
       restartPreviewPlayback: previewAudition.restart,
       stopPreviewPlayback: previewAudition.stop,
+      controlOnlineVideo,
     },
   } : null;
 
   const remoteSource: RemoteStudioSourceValue | null = workbenchContext && {
     ...workbenchContext, features: ownFeatures, programCanvasRef, runInternal,
-    ndiAvailable: Boolean(api.ndi), defaultNdiName: `${appName} Program`,
   };
 
   const studio: StreamStudioContextValue = {
@@ -400,7 +395,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!} minFrameRate={displayFrameRate}
-              sending={ndi.sending || streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
+              sending={streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
                 || (recording.recordingStartedAt !== null && recording.recordingPausedAt === null)}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}
               outgoingProject={runtimeOutgoingProject ?? undefined}
@@ -436,14 +431,12 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
             onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
           <AppDialogs
-            appName={appName} ndiOutputDialogOpen={ndiOutputDialogOpen} setNdiOutputDialogOpen={setNdiOutputDialogOpen}
             videoEncoderOptions={videoEncoderOptions}
             systemVideoEncoder={systemVideoEncoder}
           />
         </>}
         <LiveFiguresProvider api={api} programCanvasRef={programCanvasRef} recording={recording} streaming={streaming}
-          statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}
-          frameRate={program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30}>
+          statsEnabled={runtimeStatsPolling === 'always' || channelLists > 0 || recording.recordingStartedAt !== null}>
           <RemoteStudioSourceContext.Provider value={remoteSource}>{children}</RemoteStudioSourceContext.Provider>
         </LiveFiguresProvider>
       </WorkbenchProvider>

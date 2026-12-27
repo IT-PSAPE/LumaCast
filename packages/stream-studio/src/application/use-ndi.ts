@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { StreamNdiAPI, AudioTrack, StreamProject, StreamSource } from '@lumacast/stream-model';
 import type { UseCaptureResult } from '../features/capture';
 import { subscribeToCanvasFrames } from '../canvas/canvas-frames';
-import { ndiAudioChannels, ndiOutputFormat, type NdiAudio, type NdiOutputFormat } from '../output/ndi-media';
+import { ndiAudioChannels, ndiOutputFormat, type NdiAudio } from '../output/ndi-media';
 import { createNdiVideoReceiver, type NdiVideoReceiver } from '../output/ndi-video-receiver';
 import { discardNdiMediaPort, waitForNdiMediaPort } from '../output/ndi-media-port';
 import { createNdiVideoSender, type NdiVideoSender } from '../output/ndi-video-sender';
@@ -11,6 +11,8 @@ import { createOutputSlots } from '../output/output-slots';
 import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
 const PROGRAM_CHECK_MS = 100;
+/** How often an output nobody takes still gets a picture. */
+const UNWATCHED_INTERVAL_MS = 1000;
 
 type ReceiveSession = { cancelled: boolean; signalTimer?: ReturnType<typeof setInterval>; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
 type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; stopVideo?: () => void; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode; audioQueue?: NdiAudioQueue; video?: NdiVideoSender };
@@ -29,12 +31,10 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   const receivers = useRef(new Map<string, ReceiveSession>());
   const receiverTeardowns = useRef(new Set<Promise<void>>());
   const sender = useRef<SendSession | null>(null);
-  const studioOwner = useRef(Symbol('Stream NDI control'));
   const [sendOwner, setSendOwner] = useState<symbol | null>(null);
   const [sendRevision, setSendRevision] = useState(0);
   const [sendErrors, setSendErrors] = useState<ReadonlyMap<symbol, string>>(() => new Map());
   const [sending, setSending] = useState(false);
-  const [activeFormat, setActiveFormat] = useState<NdiOutputFormat | null>(null);
   const [missedFrames, setMissedFrames] = useState(0);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -49,7 +49,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       const next = new Map(errors); next.delete(owner); return next;
     });
   }, []);
-  const stopSending = useCallback(async (owner = studioOwner.current) => {
+  const stopSending = useCallback(async (owner: symbol) => {
     const session = sender.current;
     if (!session || session.owner !== owner) return;
     if (session.stopTask) return session.stopTask;
@@ -71,7 +71,6 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       if (id) await api?.stopSend(id).catch((error) => current.current.onError(`NDI output: ${String(error)}`));
       if (sender.current === session) {
         sender.current = null;
-        setActiveFormat(null);
         setSendOwner(null);
         // Notify waiters even when React batches acquisition and release.
         setSendRevision((revision) => revision + 1);
@@ -204,7 +203,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     current.current.onError(message);
   };
 
-  const startSending = async (senderName: string, audioTrack: AudioTrack, owner = studioOwner.current) => {
+  const startSending = async (senderName: string, audioTrack: AudioTrack, owner: symbol) => {
     if (sender.current) return;
     clearSendError(owner);
     if (!api || !current.current.project || !programCanvas.current) {
@@ -219,7 +218,6 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     try {
       const output = current.current.project.output;
       const format = ndiOutputFormat(output);
-      setActiveFormat(format);
       const size = { width: format.width, height: format.height };
       const fps = format.frameRateN / format.frameRateD;
       session.creation = api.startSend({ senderName: senderName.trim(), ...format });
@@ -256,15 +254,18 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       let lastSentAt = -Infinity;
       let lastReportAt = performance.now();
       const send = () => {
-        if (session.cancelled || !canvas) return;
+        if (session.cancelled || !programCanvas.current) return;
         lastSentAt = performance.now();
-        try { if (!session.video!.send(canvas)) missed += 1; }
+        try { if (!session.video!.send(programCanvas.current)) missed += 1; }
         catch (error) { failSend(error); }
       };
       const follow = () => {
-        if (canvas !== programCanvas.current) {
+        // Composing and reading every picture back is wasted work while no receiver is connected.
+        const watched = session.video!.receiving;
+        const wanted = watched ? programCanvas.current : null;
+        if (canvas !== wanted) {
           unsubscribe?.();
-          canvas = programCanvas.current;
+          canvas = wanted;
           slots.reset();
           unsubscribe = canvas ? subscribeToCanvasFrames(canvas, (_track, skipped = 0, rate = fps) => {
             const slot = slots.next(rate, skipped);
@@ -273,7 +274,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           }) : undefined;
         }
         const now = performance.now();
-        if (now - lastSentAt >= PROGRAM_CHECK_MS) send();
+        if (now - lastSentAt >= (watched ? PROGRAM_CHECK_MS : UNWATCHED_INTERVAL_MS)) send();
         if (now - lastReportAt < 1000) return;
         if (missed > 0) setMissedFrames(missed);
         lastReportAt = now;
@@ -294,10 +295,8 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     receivers.current.delete(runtimeId);
     setRetry((value) => value + 1);
   };
-  const studioOwnsSender = sendOwner === studioOwner.current;
   return {
-    sending, starting, stopping, activeFormat, missedFrames, sendOwner, sendRevision, studioOwnsSender,
-    sendError: sendErrors.get(studioOwner.current) ?? null, sendErrors,
+    sending, starting, stopping, missedFrames, sendOwner, sendRevision, sendErrors,
     sourceErrors, startSending, stopSending, getSendOwner, clearSendError, retrySource,
   };
 }

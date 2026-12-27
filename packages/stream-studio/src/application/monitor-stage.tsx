@@ -126,6 +126,7 @@ export function MonitorFrame({ view, centered = false, labelled = true, header, 
     ...transform, x: transform.x + (sources.copyOffset?.x ?? 0), y: transform.y + (sources.copyOffset?.y ?? 0),
   });
   const selectedSourceFrames = visibleSelectedSourceRoots(activeScene.sources, sources.selectedSourceIds)
+    .map((source) => (sources.canvasEdit?.source.id === source.id ? sources.canvasEdit.source : source))
     .map((source) => ({ source, rect: outlineRect(source.transform) }));
   const stageSnapGuides = sources.snapGuides.map((guide) => {
     const rect = outputRect(guide.axis === 'x'
@@ -163,7 +164,7 @@ export function MonitorFrame({ view, centered = false, labelled = true, header, 
   const displayScale = fitCanvasToOutput(canvasSize, project.output).scale * editingSize.width / project.output.width;
   const box = canvasEdit?.kind === 'text' ? null : sourceSelectionBox(activeScene.sources, sources.selectedSourceIds);
   const onlySource = box?.sourceIds.length === 1 ? selectedSourceFrames.find((frame) => frame.source.id === box.sourceIds[0])?.source : undefined;
-  const boxTransform = rotating?.transform ?? box?.transform;
+  const boxTransform = rotating?.transform ?? (canvasEdit?.kind === 'crop' ? canvasEdit.source.transform : box?.transform);
   const handles: SelectionHandles | null = box && boxTransform ? {
     transform: { ...outlineRect(boxTransform), rotation: boxTransform.rotation },
     sourceId: onlySource?.id ?? null,

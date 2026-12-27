@@ -3,7 +3,7 @@ import { BindingProvider, SceneOutputStage } from '@lumacast/canvas';
 import type { RenderScene, SceneSurface } from '@lumacast/composition';
 import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH } from '@lumacast/protocol';
 import { useShowScene } from '../../contexts/canvas/canvas-context';
-import { useDisplayOutput, useOutputChannelsStore, withoutLayers, type OutputChannel } from '../../contexts/output-channels';
+import { useDisplayOutput, useOutputChannelsStore, withoutLayers, type ShowPicture } from '../../contexts/output-channels';
 import { openProgramAudioFeed } from '../../runtime/ndi-audio-capture';
 import { useProgramOutput } from './use-program-output';
 import { useLiveBindingValue, useProgramBindingValue, useStageBindingValue, useStageScene } from './use-stage-scene';
@@ -12,33 +12,33 @@ import { useLiveBindingValue, useProgramBindingValue, useStageBindingValue, useS
 const STILL_REPAINT_MS = 1000;
 const AUDIO_RETRY_MS = 5000;
 
-/** One Show feed drawn off screen for a channel that goes to a display or into Stream. NDI has its own route in main. */
-export function ShowFeedOutput({ channel }: { channel: OutputChannel }) {
-  if (channel.input === 'show-preview') return <PreviewFeed channel={channel} />;
-  if (channel.input === 'show-stage') return <StageFeed channel={channel} />;
-  return <ProgramFeed channel={channel} />;
+/** One Show picture drawn off screen for a display or for a source in Stream. NDI has its own route in main. */
+export function ShowFeedOutput({ picture }: { picture: ShowPicture }) {
+  if (picture.input === 'show-preview') return <PreviewFeed picture={picture} />;
+  if (picture.input === 'show-stage') return <StageFeed picture={picture} />;
+  return <ProgramFeed picture={picture} />;
 }
 
-function ProgramFeed({ channel }: { channel: OutputChannel }) {
+function ProgramFeed({ picture }: { picture: ShowPicture }) {
   const { scene } = useProgramOutput();
-  const visible = useMemo(() => withoutLayers(scene, channel.hiddenLayers), [channel.hiddenLayers, scene]);
+  const visible = useMemo(() => withoutLayers(scene, picture.hiddenLayers), [picture.hiddenLayers, scene]);
   const binding = useProgramBindingValue(visible);
-  return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={visible} surface="show" /></BindingProvider>;
+  return <BindingProvider value={binding}><FeedCanvas picture={picture} scene={visible} surface="show" /></BindingProvider>;
 }
 
-function PreviewFeed({ channel }: { channel: OutputChannel }) {
+function PreviewFeed({ picture }: { picture: ShowPicture }) {
   const scene = useShowScene();
   const binding = useLiveBindingValue(scene);
-  return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={scene} surface="monitor" /></BindingProvider>;
+  return <BindingProvider value={binding}><FeedCanvas picture={picture} scene={scene} surface="monitor" /></BindingProvider>;
 }
 
-function StageFeed({ channel }: { channel: OutputChannel }) {
+function StageFeed({ picture }: { picture: ShowPicture }) {
   const scene = useStageScene();
   const binding = useStageBindingValue(scene);
-  return <BindingProvider value={binding}><FeedCanvas channel={channel} scene={scene} surface="stage" /></BindingProvider>;
+  return <BindingProvider value={binding}><FeedCanvas picture={picture} scene={scene} surface="stage" /></BindingProvider>;
 }
 
-function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene: RenderScene; surface: SceneSurface }) {
+function FeedCanvas({ picture, scene, surface }: { picture: ShowPicture; scene: RenderScene; surface: SceneSurface }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mirror = useRef<(() => void) | null>(null);
   const present = useCallback((canvas: HTMLCanvasElement) => {
@@ -54,7 +54,7 @@ function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || channel.destination.kind !== 'stream') return;
+    if (!canvas || picture.destination.kind !== 'stream') return;
     // Let each new Konva paint drive the feed, including high-rate video.
     const captured = canvas.captureStream();
     setStream(captured);
@@ -64,10 +64,10 @@ function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene
       for (const track of captured.getTracks()) track.stop();
       setStream(null);
     };
-  }, [channel.destination.kind]);
+  }, [picture.destination.kind]);
 
-  useDisplayOutput(channel, canvasRef, subscribe);
-  useStreamFeed(channel, stream);
+  useDisplayOutput(picture, canvasRef, subscribe);
+  useStreamFeed(picture, stream);
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed -left-px -top-px size-px overflow-hidden opacity-0">
@@ -77,29 +77,27 @@ function FeedCanvas({ channel, scene, surface }: { channel: OutputChannel; scene
 }
 
 /** Offers the picture, and Program's sound, to Stream. */
-function useStreamFeed({ id, destination, input }: OutputChannel, picture: MediaStream | null): void {
+function useStreamFeed({ id, destination, input }: ShowPicture, video: MediaStream | null): void {
   const setStreamFeed = useOutputChannelsStore((state) => state.setStreamFeed);
-  const report = useOutputChannelsStore((state) => state.report);
   const enabled = destination.kind === 'stream';
   const audible = input === 'show-program';
 
   useEffect(() => {
-    if (!enabled || !picture) return;
+    if (!enabled || !video) return;
     let closed = false;
     let closeAudio: (() => void) | null = null;
     let retry: number | null = null;
     let videoOnlyOffered = false;
-    const offer = (audioTracks: readonly MediaStreamTrack[]) => {
-      setStreamFeed(id, new MediaStream([...picture.getVideoTracks(), ...audioTracks]));
+    const offer = (audioTracks: readonly MediaStreamTrack[], warning?: string) => {
+      setStreamFeed(id, { stream: new MediaStream([...video.getVideoTracks(), ...audioTracks]), ...(warning && { warning }) });
     };
     function audioUnavailable() {
       if (closed) return;
       // Keep the picture available without claiming that its sound is live.
       // Avoid replacing the stream on each retry while it remains video-only.
       if (!videoOnlyOffered) {
-        offer([]);
+        offer([], 'The picture is live, but program audio is unavailable. Retrying automatically.');
         videoOnlyOffered = true;
-        report(id, { kind: 'unavailable', message: 'The picture is live, but program audio is unavailable. Retrying automatically.' });
       }
       if (retry === null) retry = window.setTimeout(() => { void connectAudio(); }, AUDIO_RETRY_MS);
     }
@@ -136,20 +134,13 @@ function useStreamFeed({ id, destination, input }: OutputChannel, picture: Media
       };
       videoOnlyOffered = false;
       offer(tracks);
-      report(id, { kind: 'live' });
     }
-    if (!audible) {
-      offer([]);
-      report(id, { kind: 'live' });
-    } else {
-      void connectAudio();
-    }
+    if (audible) void connectAudio(); else offer([]);
     return () => {
       closed = true;
       if (retry !== null) window.clearTimeout(retry);
       closeAudio?.();
       setStreamFeed(id, null);
-      report(id, null);
     };
-  }, [audible, enabled, id, picture, report, setStreamFeed]);
+  }, [audible, enabled, id, setStreamFeed, video]);
 }

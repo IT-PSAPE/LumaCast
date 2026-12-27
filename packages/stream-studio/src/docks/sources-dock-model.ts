@@ -42,7 +42,7 @@ export function reusableSourceCategory(source: StreamSource): ReusableSourceCate
 
 /** Source types with something to choose first. The Add Source dialog shows each in its own pane. */
 export type AddSourceType = 'screen' | 'window' | 'audio' | 'application-audio' | 'camera' | 'microphone' | 'ndi'
-  | 'image' | 'slideshow' | 'presentation' | 'video' | 'audio-file' | 'browser';
+  | 'image' | 'slideshow' | 'presentation' | 'video' | 'audio-file' | 'online-video' | 'browser';
 
 const SOURCE_KIND_BY_TYPE: Partial<Record<AddSourceType, StreamSource['kind']>> = { screen: 'display', audio: 'desktop-audio', video: 'media', 'audio-file': 'media' };
 

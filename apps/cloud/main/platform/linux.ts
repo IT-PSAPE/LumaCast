@@ -8,6 +8,7 @@ import { compareVersions, isValidVersion, type InstalledApp, type SuiteAppDescri
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 import {
   AppRunningError,
+  PermissionDeclinedError,
   type InstallRequest,
   type PlatformAdapter,
   type PlatformAdapterDeps,
@@ -15,7 +16,7 @@ import {
   type UninstallRequest,
 } from './adapter';
 import { assertInside, assertNotSelf, assertPlainFileName } from './safety';
-import { updaterCacheDir, userDataDirCandidates } from './user-data-names';
+import { removeUserDataDir, updaterCacheDirs, userDataDirCandidates } from './user-data-names';
 
 function installLocations(env: PlatformEnv): Record<InstallScope, string> {
   return {
@@ -28,18 +29,8 @@ function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Matches an AppImage electron-builder's `artifactName` produces
- * (`${productName}-${version}-${arch}-linux.AppImage`), and — since a
- * version may itself be built without an arch token — the same shape
- * without one.
- */
-function appImagePattern(productName: string, withArch: boolean): RegExp {
-  const escaped = escapeForRegExp(productName);
-  return withArch
-    ? new RegExp(`^${escaped}-(.+)-(x64|arm64)-linux\\.AppImage$`)
-    : new RegExp(`^${escaped}-(.+)-linux\\.AppImage$`);
-}
+/** The architecture as electron-builder writes it into an AppImage name (x64 is `x86_64`). */
+const APP_IMAGE_ARCH: Record<string, 'x64' | 'arm64'> = { x64: 'x64', x86_64: 'x64', arm64: 'arm64' };
 
 interface AppImageName {
   version: string;
@@ -51,12 +42,17 @@ interface AppImageCandidate {
   arch: AppImageName['arch'];
 }
 
+/**
+ * Reads `${productName}-${version}-${arch}-linux.AppImage`. An app whose builds
+ * all carry the architecture is never matched without one: that is how
+ * `Recast-0.1.4-linux.AppImage`, the retired "Recast", differs from today's.
+ */
 function matchAppImage(app: SuiteAppDescriptor, fileName: string): AppImageName | null {
-  const specific = appImagePattern(app.productName, true).exec(fileName);
-  if (specific) {
-    return { version: specific[1]!, arch: specific[2] as 'x64' | 'arm64' };
-  }
-  const generic = appImagePattern(app.productName, false).exec(fileName);
+  const prefix = escapeForRegExp(app.productName);
+  const specific = new RegExp(`^${prefix}-(.+)-(x64|x86_64|arm64)-linux\\.AppImage$`).exec(fileName);
+  if (specific) return { version: specific[1]!, arch: APP_IMAGE_ARCH[specific[2]!]! };
+  if (app.linux.appImageArch) return null;
+  const generic = new RegExp(`^${prefix}-(.+)-linux\\.AppImage$`).exec(fileName);
   return generic ? { version: generic[1]!, arch: null } : null;
 }
 
@@ -231,21 +227,31 @@ function sortAppImages(candidates: AppImageCandidate[], deps: PlatformAdapterDep
   );
 }
 
+interface DebPackage {
+  version: string;
+  /** Whether the package is this app's: another program can have the same package name. */
+  ours: boolean;
+}
+
+/** The installed package with this app's name. A removed one that only kept its settings does not count. */
+async function readDeb(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<DebPackage | null> {
+  const format = '${db:Status-Status}\\t${Version}\\t${Homepage}\\n';
+  // Rejects where there is no dpkg at all (Fedora, Arch).
+  const result = await deps.exec('dpkg-query', ['-W', `-f=${format}`, app.linux.debPackageName]).catch(() => null);
+  if (result?.code !== 0) return null;
+  for (const line of result.stdout.split('\n')) {
+    const [status, version, homepage] = line.split('\t');
+    if (status !== 'installed' || !version) continue;
+    return { version, ours: app.linux.debHomepages.includes(homepage?.trim() ?? '') };
+  }
+  return null;
+}
+
 async function discoverDeb(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
-  const result = await deps.exec('dpkg-query', ['-W', '-f=${Version}', app.linux.debPackageName]);
-  if (result.code !== 0) {
-    return null;
-  }
-  const version = result.stdout.trim();
-  if (!version) {
-    return null;
-  }
-  return {
-    app: app.id,
-    version,
-    location: path.posix.join('/opt', app.productName),
-    scope: 'system',
-  };
+  const deb = await readDeb(deps, app);
+  const location = path.posix.join('/opt', app.productName);
+  if (!deb?.ours || !(await deps.fs.exists(path.posix.join(location, app.linux.executableName)))) return null;
+  return { app: app.id, version: deb.version, location, scope: 'system' };
 }
 
 async function discoverAppImage(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
@@ -261,10 +267,12 @@ async function discoverAppImage(deps: PlatformAdapterDeps, app: SuiteAppDescript
 
 async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
   const deb = await discoverDeb(deps, app);
-  if (deb) {
-    return deb;
-  }
-  return discoverAppImage(deps, app);
+  const appImage = await discoverAppImage(deps, app);
+  if (!deb || !appImage) return deb ?? appImage;
+  // Both kinds can be installed. The newer one is the app's state, or an update
+  // installed as an AppImage would be offered again forever.
+  if (!isValidVersion(deb.version, app.versionScheme)) return appImage;
+  return compareVersions(appImage.version, deb.version, app.versionScheme) > 0 ? appImage : deb;
 }
 
 /** AppImage and deb have no OS code-signing the platform can check. */
@@ -350,6 +358,9 @@ export const PRIVILEGED_DEB_INSTALL_SCRIPT = [
   'dpkg -i "$work/package.deb"',
 ].join('\n');
 
+/** pkexec's exit code when the user closes its password prompt. */
+const PKEXEC_DISMISSED = 126;
+
 /** The release metadata carries SHA-512 as base64; sha512sum prints hex. */
 function sha512Hex(base64: string): string {
   const bytes = Buffer.from(base64, 'base64');
@@ -370,6 +381,11 @@ async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): P
       `Refusing to install: the package is "${packageName || 'unknown'}", expected "${app.linux.debPackageName}"`,
     );
   }
+  // dpkg would replace another program's package of the same name without asking.
+  const present = await readDeb(deps, app);
+  if (present && !present.ours) {
+    throw new Error(`An older program is installed as the package "${app.linux.debPackageName}" (${present.version}). Remove it first, then install ${app.productName}.`);
+  }
   // The artifact sits in a user-writable directory, so anything checked there
   // can be swapped before root reads it. The privileged step therefore copies
   // it into a root-owned (0700) temp dir and re-verifies the SHA-512 and the
@@ -381,6 +397,7 @@ async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): P
     ['/bin/sh', '-c', PRIVILEGED_DEB_INSTALL_SCRIPT, 'lumacloud-install', artifactPath, app.linux.debPackageName, expectedHex],
     { signal },
   );
+  if (result.code === PKEXEC_DISMISSED) throw new PermissionDeclinedError();
   if (result.code !== 0) {
     throw new Error(`dpkg install failed (${result.code}): ${result.stderr}`);
   }
@@ -449,10 +466,11 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   const { app, installed, removeUserData, signal } = request;
   assertNotSelf(app);
 
-  if (installed.location.endsWith('.AppImage')) {
+  if (installed?.location.endsWith('.AppImage')) {
     await uninstallAppImage(deps, app, installed);
-  } else {
+  } else if (installed) {
     const result = await deps.exec('pkexec', ['dpkg', '-r', app.linux.debPackageName], { signal });
+    if (result.code === PKEXEC_DISMISSED) throw new PermissionDeclinedError();
     if (result.code !== 0) {
       throw new Error(`dpkg remove failed (${result.code}): ${result.stderr}`);
     }
@@ -462,12 +480,12 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
     for (const name of userDataDirCandidates(app, 'linux')) {
       const dir = path.posix.join(deps.env.appDataDir, name);
       assertInside(deps.env.appDataDir, dir);
-      await deps.fs.remove(dir);
+      await removeUserDataDir(deps.fs, app, dir);
     }
-    const updater = updaterCacheDir(app, 'linux', deps.env);
-    assertInside(updater.root, updater.dir);
-    if (await deps.fs.exists(updater.dir)) {
-      await deps.fs.remove(updater.dir);
+    const updater = updaterCacheDirs(app, 'linux', deps.env);
+    for (const dir of updater.dirs) {
+      assertInside(updater.root, dir);
+      await deps.fs.remove(dir);
     }
   }
 }

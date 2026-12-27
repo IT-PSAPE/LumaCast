@@ -18,6 +18,8 @@ export type NdiReceiverOptions = {
   receiverName?: string;
   /** I422 is half the size and needs no conversion. A source with an alpha channel still arrives as BGRA. Default BGRA. */
   videoFormat?: 'BGRA' | 'I422';
+  /** `lowest` asks for the sender's small picture. An addon built before this option ignores it. Default highest. */
+  bandwidth?: 'highest' | 'lowest';
 };
 
 export type NdiReceivedVideoFrame = {
@@ -76,7 +78,7 @@ export function sendBgraFrame(senderName: string, frame: Uint8Array, width: numb
 
 export function sendRgbaFrame(senderName: string, frame: Uint8Array, width: number, height: number): void;
 /** Copies the input before returning and converts/sends it on a native worker. */
-export function sendRgbaFrameAsync(senderName: string, frame: Uint8Array, width: number, height: number): Promise<void>;
+export function sendRgbaFrameAsync(senderName: string, frame: Uint8Array, width: number, height: number, format?: 'RGBA' | 'BGRA'): Promise<void>;
 
 export function getSharedTextureSupport(): boolean;
 // Trusted Electron main-process pointer. Keep the original texture lease

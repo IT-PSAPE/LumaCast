@@ -39,9 +39,10 @@ struct AudioV3 {
   const char* metadata;
   int64_t timestamp;
 };
-struct ReceiverCreate { const char* name; const char* url; int32_t colorFormat; };
+struct ReceiverCreate { const char* name; const char* url; int32_t colorFormat; int32_t bandwidth; };
 struct Receiver {
   bool uyvy;
+  bool small;
   std::vector<uint8_t> video;
   std::vector<float> audio;
 };
@@ -64,7 +65,10 @@ void NDIlib_destroy() {}
 void* NDIlib_send_create(const void* config) { return new Sender{static_cast<const SendCreate*>(config)->name}; }
 void NDIlib_send_destroy(void* sender) { delete static_cast<Sender*>(sender); }
 int32_t NDIlib_send_get_no_connections(void*, uint32_t) { return 1; }
-void* NDIlib_recv_create_v3(const void* config) { return new Receiver{static_cast<const ReceiverCreate*>(config)->colorFormat == 1, {}, {}}; }
+void* NDIlib_recv_create_v3(const void* config) {
+  const auto& create = *static_cast<const ReceiverCreate*>(config);
+  return new Receiver{create.colorFormat == 1, create.bandwidth == 0, {}, {}};
+}
 void NDIlib_recv_destroy(void* receiver) { delete static_cast<Receiver*>(receiver); }
 
 void NDIlib_send_send_video_v2(void* sender, const Video* frame) {
@@ -117,6 +121,7 @@ int32_t NDIlib_recv_capture_v3(void* instance, Video* outVideo, AudioV3* outAudi
     receiver.video = videoBytes;
     *outVideo = video;
     outVideo->data = receiver.video.data();
+    if (receiver.small) outVideo->height /= 2;
     if (receiver.uyvy) {
       // The same bytes as 4:2:2, two to a pixel. One pixel short, so rows end in padding and the width is odd.
       outVideo->fourcc = 'U' | ('Y' << 8) | ('V' << 16) | ('Y' << 24);

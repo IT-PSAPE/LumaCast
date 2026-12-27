@@ -1,6 +1,6 @@
 // What a trigger needs besides its source, read out of its stored `config`.
 import type { Id } from '@lumacast/kernel';
-import { STREAM_OUTPUTS, type ClockTime, type TriggerBinding, type TriggerType } from './model';
+import { FORMER_STREAM_OUTPUTS, STREAM_OUTPUTS, type ClockTime, type TriggerBinding, type TriggerType } from './model';
 import { isClockTime } from './time-condition';
 
 type Config = TriggerBinding['config'];
@@ -46,7 +46,7 @@ export function triggerProblem(triggerType: TriggerType, sourceId: Id | null, co
     case 'output.started':
     case 'output.stopped':
     case 'output.failed':
-      return ([ANY_STREAM, ...STREAM_OUTPUTS] as (string | null)[]).includes(sourceId) ? null : `sourceId must be one of [${[ANY_STREAM, ...STREAM_OUTPUTS].join(', ')}]`;
+      return ([ANY_STREAM, ...STREAM_OUTPUTS, ...FORMER_STREAM_OUTPUTS] as (string | null)[]).includes(sourceId) ? null : `sourceId must be one of [${[ANY_STREAM, ...STREAM_OUTPUTS].join(', ')}]`;
     case 'timer.reached':
       if (reachedSeconds(config) === null) return 'config needs `seconds`, a whole number';
       break;

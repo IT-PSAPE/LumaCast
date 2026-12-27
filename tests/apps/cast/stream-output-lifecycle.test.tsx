@@ -61,7 +61,7 @@ beforeEach(() => {
   originalCapture = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'captureStream');
   Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', { configurable: true, value: fixture.capture });
   fixture.capture.mockImplementation(() => ({ getTracks: () => [{ stop: vi.fn() }] }));
-  useOutputChannelsStore.setState({ channels: [], activeIds: new Set(), displays: [screen], reports: {}, streamFeeds: {} });
+  useOutputChannelsStore.setState({ channels: [], activeIds: new Set(), displays: [screen], reports: {}, savedFeeds: [], streamFeeds: {} });
 });
 afterEach(() => {
   cleanup();
@@ -70,20 +70,20 @@ afterEach(() => {
 });
 
 describe('Stream output routes', () => {
-  it('selects only active Stream inputs and exposes Show feeds by destination', () => {
-    const feeds = {} as MediaStream;
+  it("selects only active Stream inputs, and offers Show's pictures beside the feeds older sources use", () => {
+    const picture = {} as MediaStream;
     const channels = [
-      channel('show', 'show-program', { kind: 'stream' }),
-      channel('preview', 'show-preview', { kind: 'stream' }),
       channel('program', 'stream-program', display),
       channel('off', 'stream-preview', display),
     ];
-    useOutputChannelsStore.setState({ channels, activeIds: new Set(['show', 'program']), streamFeeds: { show: feeds } });
+    useOutputChannelsStore.setState({ channels, activeIds: new Set(['program']), savedFeeds: [{ id: 'lyrics', name: 'Lyrics', input: 'show-preview', hiddenLayers: [] }], streamFeeds: { 'show-program': { stream: picture, warning: 'No sound' } } });
     const { result } = renderHook(() => ({ active: useActiveStreamOutputs(), feeds: useCastFeeds() }));
     expect(result.current.active.map(({ id }) => id)).toEqual(['program']);
     expect(result.current.feeds).toEqual([
-      { id: 'show', name: 'show', stream: feeds, audible: true },
-      { id: 'preview', name: 'preview', stream: null, audible: false },
+      { id: 'show-program', name: 'Show – Program', stream: picture, warning: 'No sound', audible: true, offered: true },
+      { id: 'show-preview', name: 'Show – Preview', stream: null, warning: undefined, audible: false, offered: true },
+      { id: 'show-stage', name: 'Show – Stage', stream: null, warning: undefined, audible: false, offered: true },
+      { id: 'lyrics', name: 'Lyrics', stream: null, warning: undefined, audible: false, offered: false },
     ]);
   });
 

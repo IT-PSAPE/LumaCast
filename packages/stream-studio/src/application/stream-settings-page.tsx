@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Banner } from '@lumacast/ui';
-import { getStreamKey, updateStreamServiceSettings } from '@lumacast/stream-model';
 import { STREAM_SETTINGS_PAGES, useYouTubeChannel, useZoomChannel, type StreamSettingsPageId } from '../features/channels';
 import { AdvancedPage, AudioPage, ChannelsPage, EncodingPage, HotkeysPage, RecordingPage, VideoPage } from '../dialogs/settings-pages';
 import type { SettingsDraftErrors } from '../dialogs/settings-draft';
-import { useSettingsDraft, type SettingsDraftController } from '../dialogs/use-settings-draft';
+import { useSettingsDraft } from '../dialogs/use-settings-draft';
 import { audioSettingsBundle, hotkeysBundle, recordingPreferencesBundle } from './settings-bundles';
 import { useStreamStudio } from './stream-studio-context';
 import { useWorkbenchContext } from './workbench-context';
@@ -25,7 +24,7 @@ export interface StreamSettingsPageProps {
 }
 
 /** Channels page: binds the account hooks, which must run on this page only. */
-function ChannelsSettings({ draft }: { draft: SettingsDraftController }) {
+function ChannelsSettings() {
   const { api, features, actions } = useWorkbenchContext();
   const { streaming } = features;
   const settings = streaming.streamServiceSettings;
@@ -39,14 +38,7 @@ function ChannelsSettings({ draft }: { draft: SettingsDraftController }) {
     selectionLocked: streaming.isOutputActive('zoom'), onOperationStart: actions.beginProviderOperation,
     onChange: (next) => streaming.setStreamServiceSettings((current) => ({ ...current, zoom: next.zoom })),
   });
-  return <ChannelsPage
-    youtube={youtube}
-    zoom={zoom}
-    settings={draft.draft.streamServiceSettings}
-    customLocked={streaming.isOutputActive('custom')}
-    saveError={streaming.streamSettingsSaveError}
-    onUpdate={draft.updateStreamService}
-  />;
+  return <ChannelsPage youtube={youtube} zoom={zoom} />;
 }
 
 /**
@@ -68,24 +60,12 @@ function SettingsPageContent({ page }: StreamSettingsPageProps) {
     audioSettings: capture.audioSettings,
     recordingPreferences: recording.recordingPreferences,
     replayBufferDurationSeconds: replayBuffer.replayBufferDurationSeconds,
-    streamServiceSettings: streaming.streamServiceSettingsLoaded ? streaming.streamServiceSettings : undefined,
-    streamLocked: false,
     platform,
   }, {
     setProjectValue: workspace.setProjectValue,
     onUpdateMonitoringDevice: capture.updateMonitoringDevice,
     onFilenameBlur: recording.handleRecordingFilenameBlur,
     setReplayBufferDurationSeconds: replayBuffer.setReplayBufferDurationSeconds,
-    // Only the custom server and key live here. Keep other destinations and account choices current.
-    onSaveStreamServiceSettings: (next) => {
-      // The fields are disabled while the output runs. Edits made before it
-      // started still need to be saved, even during another provider operation.
-      const custom = updateStreamServiceSettings(next, { service: 'custom' });
-      streaming.setStreamServiceSettings((current) => updateStreamServiceSettings(current, {
-        service: 'custom', customServer: custom.customServer, streamKey: getStreamKey(custom),
-        legacyKeyNeedsReentry: next.legacyKeyNeedsReentry,
-      }));
-    },
   });
 
   const { hasValidChanges, apply, flush } = draft;
@@ -119,7 +99,7 @@ function SettingsPageContent({ page }: StreamSettingsPageProps) {
 
   const renderPage = () => { switch (page) {
     case 'channels':
-      return <ChannelsSettings draft={draft} />;
+      return <ChannelsSettings />;
     case 'encoding':
       return <EncodingPage {...encoding} />;
     case 'recording':

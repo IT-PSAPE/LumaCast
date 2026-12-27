@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { flattenSourceNodes, mapSourceTreeById, type StreamSource } from '@lumacast/stream-model';
 import { isSourceTransformableInTree } from '../../source/source-selection';
-import type { SourceSize } from '../../source/source-transform';
+import { pictureTransform, type SourceSize } from '../../source/source-transform';
 import { cropDimensionsForSource, pictureForSource } from './source-stage-geometry';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';
@@ -31,7 +31,8 @@ export function useCanvasEdit(params: UseSourcesParams, selection: SourceSelecti
     if (open.kind === 'text') return { kind: 'text', source };
     const picture = pictureForSource(source, videoElements.current, imageElements.current);
     const pictureSize = cropDimensionsForSource(source, videoElements.current, imageElements.current);
-    return picture && pictureSize ? { kind: 'crop', source, picture, pictureSize } : null;
+    return picture && pictureSize
+      ? { kind: 'crop', source: { ...source, transform: pictureTransform(source, pictureSize) }, picture, pictureSize } : null;
   };
 
   const canvasEdit = readEdit();

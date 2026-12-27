@@ -9,14 +9,10 @@ export function StreamFiguresPublisher() {
 }
 
 function ReadyFiguresPublisher() {
-  const { features: { streaming, ndi } } = useWorkbenchContext();
-  const ndiMissedFrames = ndi.sending ? ndi.missedFrames : undefined;
-  const repeatedFrames = Object.values(streaming.outputStatuses).reduce((worst, status) =>
-    status.state === 'live' ? Math.max(worst, status.repeatedFrames ?? 0) : worst, 0);
-  const { bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, fps, diskFreeBytes } = useStreamFigures();
+  const { bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes } = useStreamFigures();
   useEffect(() => {
-    publishStreamFigures({ bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, fps, diskFreeBytes, ndiMissedFrames, repeatedFrames });
-  }, [bitrateKbps, droppedFrames, droppedPercent, captureMissedFrames, fps, diskFreeBytes, ndiMissedFrames, repeatedFrames]);
+    publishStreamFigures({ bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes });
+  }, [bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes]);
   useEffect(() => () => publishStreamFigures(null), []);
   return null;
 }

@@ -1,8 +1,9 @@
 import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents, type WebFrameMain } from 'electron';
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { IPC_CHANNELS } from '@lumacast/stream-model';
-import type { BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
+import type { BrowserSourceActivity, BrowserSourceInput, OnlineVideoCommand } from '@lumacast/stream-model';
 import { BrowserFramePump } from './browser-frame-pump';
+import { OnlineVideoPlayer } from './online-video-player';
 
 interface BrowserSourceSession {
   id: string;
@@ -18,6 +19,8 @@ interface BrowserSourceSession {
   window: BrowserWindow;
   ready: Promise<void>;
   frames: BrowserFramePump;
+  /** Set when the page only plays its video. */
+  video?: OnlineVideoPlayer;
   navigationEpoch: number;
   audioCaptureGrant?: BrowserSourceAudioGrant;
 }
@@ -150,10 +153,11 @@ function validateBrowserSourceActivity(rawActivity: unknown): BrowserSourceActiv
   if (!rawActivity || typeof rawActivity !== 'object' || Array.isArray(rawActivity)) {
     throw new Error('Invalid browser source activity.');
   }
-  const activity = rawActivity as Record<string, unknown>;
+  const { loop, ...activity } = rawActivity as Record<string, unknown>;
   const activityKeys = Object.keys(activity).sort();
   if (activityKeys.length !== 4 || activityKeys[0] !== 'active' || activityKeys[1] !== 'frameRate'
     || activityKeys[2] !== 'programActive' || activityKeys[3] !== 'resetOnEntry'
+    || (loop !== undefined && typeof loop !== 'boolean')
     || typeof activity.active !== 'boolean' || typeof activity.programActive !== 'boolean' || typeof activity.resetOnEntry !== 'boolean'
     || typeof activity.frameRate !== 'number' || !Number.isFinite(activity.frameRate) || activity.frameRate < 1 || activity.frameRate > 240) {
     throw new Error('Invalid browser source activity.');
@@ -163,7 +167,15 @@ function validateBrowserSourceActivity(rawActivity: unknown): BrowserSourceActiv
     programActive: activity.programActive,
     resetOnEntry: activity.resetOnEntry,
     frameRate: activity.frameRate,
+    ...(loop === undefined ? {} : { loop: loop as boolean }),
   };
+}
+
+function validateOnlineVideoCommand(raw: unknown): OnlineVideoCommand {
+  const { type, time } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  if (type === 'play' || type === 'pause' || type === 'restart' || type === 'stop') return { type };
+  if (type === 'seek' && typeof time === 'number' && Number.isFinite(time) && time >= 0) return { type, time };
+  throw new Error('Invalid video command.');
 }
 
 function validateBrowserSource(id: unknown, rawUrl: unknown, width: unknown, height: unknown): { id: string; url: string; width: number; height: number } {
@@ -190,14 +202,14 @@ export class BrowserSourceManager {
     private readonly createWindow: (options: BrowserWindowConstructorOptions) => BrowserWindow = (options) => new BrowserWindow(options),
   ) {}
 
-  async create(rawId: unknown, rawUrl: unknown, rawWidth: unknown, rawHeight: unknown, rawToken: unknown): Promise<void> {
+  async create(rawId: unknown, rawUrl: unknown, rawWidth: unknown, rawHeight: unknown, rawToken: unknown, video = false): Promise<void> {
     const config = validateBrowserSource(rawId, rawUrl, rawWidth, rawHeight);
     if (typeof rawToken !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawToken)) {
       throw new Error('Invalid browser source session.');
     }
     const existing = this.sources.get(config.id);
     if (existing && existing.frameToken === rawToken && existing.url === config.url
-      && existing.width === config.width && existing.height === config.height) {
+      && existing.width === config.width && existing.height === config.height && (existing.video !== undefined) === video) {
       await existing.ready;
       if (this.sources.get(config.id) === existing) {
         existing.frames.restart();
@@ -219,6 +231,7 @@ export class BrowserSourceManager {
       webPreferences: {
         ...createSecureWebPreferences(),
         offscreen: true,
+        ...(video ? { autoplayPolicy: 'no-user-gesture-required' } : {}),
         partition: 'persist:stream-browser-sources',
       },
     });
@@ -265,12 +278,31 @@ export class BrowserSourceManager {
     window.webContents.on('will-navigate', (event, url) => { if (!allowedUrl(url)) event.preventDefault(); });
     window.webContents.on('will-redirect', (event, url) => { if (!allowedUrl(url)) event.preventDefault(); });
     window.webContents.on('paint', (_event, _dirtyRect, image) => {
-      if (this.sources.get(config.id) === session) session.frames.paint(image);
+      if (this.sources.get(config.id) === session && session.video?.showing !== false) session.frames.paint(image);
     });
-    session.ready = window.loadURL(config.url).then(() => undefined).catch(() => {
+    if (video) {
+      session.video = new OnlineVideoPlayer(config.url, {
+        contents: window.webContents,
+        width: viewportWidth,
+        height: viewportHeight,
+        resize: (width, height) => {
+          if (window.isDestroyed()) return;
+          window.setContentSize(width, height);
+          // A window cannot always be larger than the display. The video's shape matters more than its size.
+          const [allowedWidth, allowedHeight] = window.getContentSize();
+          const scale = Math.min(allowedWidth / width, allowedHeight / height);
+          if (scale < 1) window.setContentSize(Math.round(width * scale), Math.round(height * scale));
+        },
+        onState: (state) => {
+          const contents = this.getContents();
+          if (contents && !contents.isDestroyed()) contents.send(IPC_CHANNELS.onlineVideoState, config.id, state, session.frameToken);
+        },
+      });
+    }
+    session.ready = (session.video?.open() ?? window.loadURL(config.url)).then(() => undefined).catch((error: Error) => {
       if (this.sources.get(config.id) !== session) return;
       this.close(config.id);
-      throw new Error('The browser source could not load.');
+      throw session.video ? error : new Error('The browser source could not load.');
     });
     await session.ready;
   }
@@ -321,6 +353,12 @@ export class BrowserSourceManager {
     });
   }
 
+  async controlVideo(rawId: unknown, rawCommand: unknown): Promise<void> {
+    const video = typeof rawId === 'string' ? this.sources.get(rawId)?.video : undefined;
+    if (!video) throw new Error('The video is not available.');
+    video.control(validateOnlineVideoCommand(rawCommand));
+  }
+
   async reset(rawId: unknown): Promise<void> {
     if (typeof rawId !== 'string' || !/^[0-9a-f-]{16,128}$/i.test(rawId)) throw new Error('Invalid browser source.');
     const source = this.sources.get(rawId);
@@ -341,7 +379,7 @@ export class BrowserSourceManager {
     const activity = validateBrowserSourceActivity(rawActivity);
     return this.enqueue(source, async () => {
       const enteringProgram = !source.programActive && activity.programActive;
-      const shouldReset = enteringProgram && activity.resetOnEntry;
+      const shouldReset = enteringProgram && activity.resetOnEntry && !source.video;
       const becameActive = !source.active && activity.active;
       source.active = activity.active;
       source.programActive = activity.programActive;
@@ -350,6 +388,7 @@ export class BrowserSourceManager {
       source.frames.setActive(source.active);
       source.window.webContents.setFrameRate(source.active ? Math.round(activity.frameRate) : 1);
       if (becameActive) source.window.webContents.invalidate();
+      source.video?.setActivity(activity);
       if (shouldReset) {
         try {
           await source.window.loadURL(source.url);
@@ -469,6 +508,7 @@ export class BrowserSourceManager {
     session.audioCaptureGrant?.revoke();
     session.frames.dispose();
     this.sources.delete(id);
+    session.video?.dispose();
     if (!session.window.isDestroyed()) session.window.destroy();
   }
 

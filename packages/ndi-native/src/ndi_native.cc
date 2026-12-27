@@ -172,6 +172,8 @@ constexpr int32_t kNdiRecvColorFormatBgrxBgra = 0;
 // What NDI decodes to: 4:2:2 without alpha, BGRA with it.
 constexpr int32_t kNdiRecvColorFormatUyvyBgra = 1;
 constexpr int32_t kNdiRecvBandwidthHighest = 100;
+// The sender's own small picture, about 640 pixels wide.
+constexpr int32_t kNdiRecvBandwidthLowest = 0;
 constexpr uint32_t kFourCCFltp = MakeFourCC('F', 'L', 'T', 'p');
 constexpr uint32_t kFourCCUyvy = MakeFourCC('U', 'Y', 'V', 'Y');
 
@@ -963,14 +965,14 @@ class GpuFrameWorker final : public Napi::AsyncWorker {
   size_t frameBytes_ = 0;
 };
 
-// Stream supplies CPU RGBA frames. Convert and submit them away from the
+// Stream supplies CPU RGBA or BGRA frames. Convert and submit them away from the
 // JavaScript thread, keeping a private copy until the worker completes.
 class RgbaFrameWorker final : public Napi::AsyncWorker {
  public:
   RgbaFrameWorker(Napi::Env env, std::string name, uint64_t generation,
-                  int32_t width, int32_t height, const uint8_t* data, size_t size)
+                  int32_t width, int32_t height, bool bgra, const uint8_t* data, size_t size)
       : Napi::AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)),
-        name_(std::move(name)), generation_(generation), width_(width), height_(height),
+        name_(std::move(name)), generation_(generation), width_(width), height_(height), bgra_(bgra),
         pixels_(data, data + size) {}
 
   Napi::Promise Promise() { return deferred_.Promise(); }
@@ -996,7 +998,8 @@ class RgbaFrameWorker final : public Napi::AsyncWorker {
       NDIlib_video_frame_v2_t frame{};
       frame.xres = width_;
       frame.yres = height_;
-      frame.FourCC = sender.withAlpha ? kFourCCRgba : kFourCCRgbx;
+      frame.FourCC = bgra_ ? (sender.withAlpha ? kFourCCBgra : kFourCCBgrx)
+                           : (sender.withAlpha ? kFourCCRgba : kFourCCRgbx);
       frame.frame_rate_N = sender.frameRateN;
       frame.frame_rate_D = sender.frameRateD;
       frame.picture_aspect_ratio = static_cast<float>(width_) / height_;
@@ -1026,6 +1029,7 @@ class RgbaFrameWorker final : public Napi::AsyncWorker {
   std::string name_;
   uint64_t generation_;
   int32_t width_, height_;
+  bool bgra_;
   std::vector<uint8_t> pixels_;
 };
 
@@ -1140,11 +1144,11 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
  public:
   CreateReceiverWorker(Napi::Env env, std::string id, std::string sourceName,
                        std::string urlAddress, std::string receiverName,
-                       bool includeAudio, bool planar, uint64_t shutdownGeneration)
+                       bool includeAudio, bool planar, int32_t bandwidth, uint64_t shutdownGeneration)
       : Napi::AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)),
         id_(std::move(id)), sourceName_(std::move(sourceName)),
         urlAddress_(std::move(urlAddress)), receiverName_(std::move(receiverName)),
-        includeAudio_(includeAudio), planar_(planar), shutdownGeneration_(shutdownGeneration) {}
+        includeAudio_(includeAudio), planar_(planar), bandwidth_(bandwidth), shutdownGeneration_(shutdownGeneration) {}
 
   Napi::Promise Promise() { return deferred_.Promise(); }
 
@@ -1169,7 +1173,7 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
       settings.source_to_connect_to.p_ndi_name = sourceName_.c_str();
       settings.source_to_connect_to.p_url_address = urlAddress_.empty() ? nullptr : urlAddress_.c_str();
       settings.color_format = planar_ ? kNdiRecvColorFormatUyvyBgra : kNdiRecvColorFormatBgrxBgra;
-      settings.bandwidth = kNdiRecvBandwidthHighest;
+      settings.bandwidth = bandwidth_;
       settings.allow_video_fields = false;
       settings.p_ndi_name = receiverName_.c_str();
       const NDIlib_recv_instance_t nativeReceiver = symbols.recvCreate(&settings);
@@ -1227,6 +1231,7 @@ class CreateReceiverWorker final : public Napi::AsyncWorker {
   std::string receiverName_;
   bool includeAudio_;
   bool planar_;
+  int32_t bandwidth_;
   uint64_t shutdownGeneration_;
   std::shared_ptr<ReceiverInstance> receiver_;
   bool finished_ = false;
@@ -1559,6 +1564,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
 
   bool includeAudio = true;
   bool planar = false;
+  int32_t bandwidth = kNdiRecvBandwidthHighest;
   std::string receiverName = "Lumacast NDI Receiver";
   if (info.Length() == 2) {
     const Napi::Object options = info[1].As<Napi::Object>();
@@ -1577,6 +1583,15 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
         return env.Undefined();
       }
       planar = name == "I422";
+    }
+    if (options.Has("bandwidth")) {
+      const Napi::Value level = options.Get("bandwidth");
+      const std::string name = level.IsString() ? level.As<Napi::String>().Utf8Value() : "";
+      if (name != "highest" && name != "lowest") {
+        Napi::TypeError::New(env, "bandwidth must be highest or lowest").ThrowAsJavaScriptException();
+        return env.Undefined();
+      }
+      if (name == "lowest") bandwidth = kNdiRecvBandwidthLowest;
     }
     if (options.Has("receiverName")) {
       if (!options.Get("receiverName").IsString()) {
@@ -1600,7 +1615,7 @@ Napi::Value CreateReceiver(const Napi::CallbackInfo& info) {
     shutdownGeneration = state.receiverShutdownGeneration;
     ++state.activeAsyncWorkers;
   }
-  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, planar, shutdownGeneration);
+  auto* worker = new CreateReceiverWorker(env, id, sourceName, urlAddress, receiverName, includeAudio, planar, bandwidth, shutdownGeneration);
   const Napi::Promise promise = worker->Promise();
   try {
     worker->Queue();
@@ -2225,10 +2240,10 @@ Napi::Value SendRgbaFrame(const Napi::CallbackInfo& info) {
 
 Napi::Value SendRgbaFrameAsync(const Napi::CallbackInfo& info) {
   const auto env = info.Env();
-  if (info.Length() != 4 || !info[0].IsString() || !info[1].IsTypedArray()
-      || !info[2].IsNumber() || !info[3].IsNumber()
+  if (info.Length() < 4 || info.Length() > 5 || !info[0].IsString() || !info[1].IsTypedArray()
+      || !info[2].IsNumber() || !info[3].IsNumber() || (info.Length() == 5 && !info[4].IsString())
       || info[1].As<Napi::TypedArray>().TypedArrayType() != napi_uint8_array) {
-    Napi::TypeError::New(env, "sendRgbaFrameAsync expects (senderName, Uint8Array, width, height)")
+    Napi::TypeError::New(env, "sendRgbaFrameAsync expects (senderName, Uint8Array, width, height, format?)")
         .ThrowAsJavaScriptException();
     return env.Undefined();
   }
@@ -2236,9 +2251,10 @@ Napi::Value SendRgbaFrameAsync(const Napi::CallbackInfo& info) {
   const auto pixels = info[1].As<Napi::Uint8Array>();
   const auto width = info[2].As<Napi::Number>().Int32Value();
   const auto height = info[3].As<Napi::Number>().Int32Value();
+  const std::string format = info.Length() == 5 ? info[4].As<Napi::String>().Utf8Value() : "RGBA";
   size_t size = 0;
   if (name.empty() || !DimensionsAreValid(width, height) || !TryComputeSize(width * 4, height, &size)
-      || pixels.ByteLength() < size) {
+      || pixels.ByteLength() < size || (format != "RGBA" && format != "BGRA")) {
     Napi::TypeError::New(env, "Invalid NDI RGBA frame").ThrowAsJavaScriptException();
     return env.Undefined();
   }
@@ -2251,7 +2267,8 @@ Napi::Value SendRgbaFrameAsync(const Napi::CallbackInfo& info) {
     return env.Undefined();
   }
   try {
-    auto* worker = new RgbaFrameWorker(env, name, found->second.generation, width, height, pixels.Data(), size);
+    auto* worker = new RgbaFrameWorker(env, name, found->second.generation, width, height, format == "BGRA",
+                                       pixels.Data(), size);
     auto promise = worker->Promise();
     found->second.rgbaFramePending = true;
     try { worker->Queue(); }

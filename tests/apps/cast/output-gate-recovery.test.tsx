@@ -2,6 +2,7 @@
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_OUTPUT_CHANNELS, type OutputChannel } from '../../../apps/cast/renderer/contexts/output-channels/output-channels';
+import type { ShowPicture } from '../../../apps/cast/renderer/contexts/output-channels/show-feeds';
 import { useOutputChannelsStore } from '../../../apps/cast/renderer/contexts/output-channels/output-channels-store';
 import { OutputChannelsGate } from '../../../apps/cast/renderer/features/playback/output-channels-gate';
 
@@ -21,7 +22,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({ useNdiOutputStatus: () => ({}) }));
 vi.mock('@lumacast/ui', () => ({ useToast: () => ({ toast: bridge.toast }) }));
 vi.mock('../../../apps/cast/renderer/features/playback/show-feed', () => ({
-  ShowFeedOutput: ({ channel }: { channel: OutputChannel }) => <div data-testid={'feed-' + channel.id}>{channel.input}</div>,
+  ShowFeedOutput: ({ picture }: { picture: ShowPicture }) => <div data-testid={'feed-' + picture.id}>{picture.destination.kind}</div>,
 }));
 
 const screen: OutputChannel = { id: 'screen', name: 'Screen', input: 'show-program', hiddenLayers: [], destination: { kind: 'display', displayId: 'one', displayName: 'One' }, autoStart: true };
@@ -35,11 +36,23 @@ beforeEach(() => {
   bridge.switch.mockReset().mockImplementation(async (name, enabled) => { bridge.state[name] = enabled; });
   bridge.list.mockResolvedValue([display]);
   bridge.subscribe.mockReturnValue(bridge.unsubscribe);
-  useOutputChannelsStore.setState({ channels: [...DEFAULT_OUTPUT_CHANNELS, screen, stream], activeIds: new Set(), reports: {}, displays: [], launching: true });
+  useOutputChannelsStore.setState({ channels: [...DEFAULT_OUTPUT_CHANNELS, screen, stream], activeIds: new Set(), reports: {}, displays: [], launching: true, savedFeeds: [], wantedFeedIds: [] });
 });
 afterEach(cleanup);
 
 describe('output gate recovery', () => {
+  it('draws a feed only while a Stream source shows it', async () => {
+    useOutputChannelsStore.setState({ channels: [...DEFAULT_OUTPUT_CHANNELS], savedFeeds: [{ id: 'lyrics', name: 'Lyrics', input: 'show-program', hiddenLayers: [] }] });
+    const view = render(<OutputChannelsGate />);
+    await waitFor(() => expect(store().launching).toBe(false));
+    expect(view.queryByTestId('feed-show-stage')).toBeNull();
+    act(() => store().setWantedFeedIds(['lyrics', 'show-stage', 'gone']));
+    expect((await view.findByTestId('feed-show-stage')).textContent).toBe('stream');
+    expect(view.getByTestId('feed-lyrics')).toBeTruthy();
+    act(() => store().setWantedFeedIds([]));
+    expect(view.queryByTestId('feed-lyrics')).toBeNull();
+  });
+
   it('starts configured outputs once and updates displays on hotplug', async () => {
     const view = render(<OutputChannelsGate />);
     await waitFor(() => expect(store().launching).toBe(false));

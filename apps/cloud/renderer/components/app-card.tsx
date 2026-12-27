@@ -2,7 +2,6 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { DotsThree } from '@phosphor-icons/react';
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
-  Banner,
   Body,
   Button,
   Checkbox,
@@ -15,32 +14,28 @@ import {
   type MenuEntry,
 } from "@lumacast/ui";
 import type { AppState, HostPlatform, SuiteAppDescriptor } from "@lumacast/suite";
-import type { OperationSnapshot, SelfUpdateState } from "../../shared/desktop-api";
+import type { OperationSnapshot } from "../../shared/desktop-api";
 import {
-  failureAdvice,
-  failureHeadline,
   isCancellable,
   operationStatusLabel,
   primaryAction,
   revealLabel,
+  type Notice,
   type PrimaryActionKind,
 } from "../presentation";
 import { AppIcon } from "./app-icon";
+import { NoticeButton } from "./notice-button";
 
 interface AppCardProps {
   descriptor: SuiteAppDescriptor;
   state: AppState;
-  isSelf: boolean;
-  /** The version shown beside the name: the installed one, or LumaCloud's own. */
-  version: string | null;
-  selfUpdate?: SelfUpdateState;
   activeOperation?: OperationSnapshot;
   platform: HostPlatform;
   /** No connection: Install and Update are disabled (the window's offline banner says why). */
   offline?: boolean;
   /** Select mode is on: the card shows a checkbox instead of More actions, and a click ticks it. */
   selectMode: boolean;
-  /** Whether this app can be ticked at all (released or installed, and not LumaCloud). */
+  /** Whether this app can be ticked at all (released or installed). */
   selectable: boolean;
   selected: boolean;
   selectionDisabled?: boolean;
@@ -54,12 +49,8 @@ interface AppCardProps {
   onUninstall: () => void;
   onCancel: () => void;
   cancelPending?: boolean;
-  /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
-  outcome?: OperationSnapshot;
-  retryDisabled?: boolean;
-  onRetryOutcome?: () => void;
-  onOpenLogs?: () => void;
-  onDismissOutcome?: () => void;
+  /** The one message about this app worth showing, and what can be done about it. */
+  notice?: { content: Notice; actions: MenuEntry[] } | null;
 }
 
 /** A plain click in select mode toggles; Shift extends a range; Cmd/Ctrl toggles as usual. */
@@ -75,9 +66,6 @@ const INTERACTIVE = "button, a, input, select, textarea, label, [role='checkbox'
 export function AppCard({
   descriptor,
   state,
-  isSelf,
-  version,
-  selfUpdate,
   activeOperation,
   platform,
   offline = false,
@@ -94,21 +82,16 @@ export function AppCard({
   onUninstall,
   onCancel,
   cancelPending = false,
-  outcome,
-  retryDisabled = false,
-  onRetryOutcome,
-  onOpenLogs,
-  onDismissOutcome,
+  notice,
 }: AppCardProps) {
-  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate);
+  const primary = primaryAction(state, activeOperation ? [activeOperation] : []);
   const menu = usePointContextMenu();
-  const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
+  const installs = primary.action === "install" || primary.action === "update";
   const canToggle = selectMode && selectable && !selectionDisabled;
   const isTicked = selectMode && selected;
-  const selfDownloading = isSelf && selfUpdate?.status === "downloading";
 
   const menuEntries: MenuEntry[] = [
-    ...(state.installed && !isSelf
+    ...(state.installed
       ? [
           { id: "open", label: "Open", onSelect: () => onPrimaryAction("open") },
           { id: "reveal", label: revealLabel(platform), onSelect: onReveal },
@@ -117,7 +100,7 @@ export function AppCard({
     ...(state.releases.length > 0 || state.latest
       ? [{ id: "versions", label: "Versions and Release Notes…", onSelect: onVersions }]
       : []),
-    ...(state.installed && !isSelf
+    ...(state.installed
       ? [
           { separator: true as const },
           { id: "uninstall", label: "Uninstall…", danger: true, onSelect: onUninstall },
@@ -163,7 +146,7 @@ export function AppCard({
           <AppIcon app={descriptor.id} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <Label.md tone="primary">{descriptor.productName}</Label.md>
-            {version ? <>{" "}<Label.sm tone="muted">{version}</Label.sm></> : null}
+            {state.installed ? <>{" "}<Label.sm tone="muted">{state.installed.version}</Label.sm></> : null}
           </span>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
@@ -208,16 +191,17 @@ export function AppCard({
       <Panel.Body padded className="flex flex-1 flex-col gap-3 pt-0">
         <Body.sm tone="muted">{descriptor.summary}</Body.sm>
 
-        <div className="mt-auto flex flex-col gap-3">
+        <div className="mt-auto flex items-center gap-2">
           {activeOperation ? (
-            <div className="flex items-center gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <>
+              <div className="mr-1 flex min-w-0 flex-1 flex-col gap-1.5">
                 <Label.sm tone="secondary">{operationStatusLabel(activeOperation)}</Label.sm>
                 <Progress size="sm" value={activeOperation.progress.percent} label={operationStatusLabel(activeOperation)} />
               </div>
               {isCancellable(activeOperation) ? (
                 <Button
                   size="sm"
+                  variant="outline"
                   disabled={cancelPending}
                   onClick={(event) => {
                     if (stopModified(event)) return;
@@ -227,19 +211,12 @@ export function AppCard({
                   {cancelPending ? "Cancelling…" : "Cancel"}
                 </Button>
               ) : null}
-            </div>
-          ) : selfDownloading ? (
-            <div className="flex flex-col gap-1.5">
-              <Label.sm tone="secondary">
-                {selfUpdate?.percent != null ? `Downloading update ${Math.round(selfUpdate.percent)}%` : "Downloading update"}
-              </Label.sm>
-              <Progress size="sm" value={selfUpdate?.percent ?? null} label="Downloading LumaCloud update" />
-            </div>
+            </>
           ) : (
             <Button
-              variant={primary.action === "install" || primary.action === "update" || primary.action === "self-install" || primary.action === "self-restart" ? "primary" : "default"}
+              variant={installs ? "primary" : "outline"}
               fullWidth
-              disabled={actionPending || primary.action === "none" || blockedByOffline}
+              disabled={actionPending || primary.action === "none" || (offline && installs)}
               onClick={(event) => {
                 if (stopModified(event)) return;
                 onPrimaryAction(primary.action);
@@ -248,28 +225,7 @@ export function AppCard({
               {primary.label}
             </Button>
           )}
-
-          {!activeOperation && outcome?.status === "failed" ? (
-            <Banner tone="error" size="sm">
-              <Banner.Icon />
-              <Banner.Content>
-                <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
-                <Banner.Description>{[outcome.error ?? "The operation failed.", failureAdvice(outcome)].filter(Boolean).join(" ")}</Banner.Description>
-              </Banner.Content>
-              <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
-              <Banner.Actions>
-                <Button size="sm" disabled={retryDisabled} onClick={(event) => { event.stopPropagation(); onRetryOutcome?.(); }}>
-                  Retry
-                </Button>
-                <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); onOpenLogs?.(); }}>
-                  Open Logs
-                </Button>
-              </Banner.Actions>
-            </Banner>
-          ) : null}
-          {!activeOperation && outcome?.status === "done" ? (
-            <Body.sm className="text-warning">{outcome.verification?.message ?? "Unverified publisher."}</Body.sm>
-          ) : null}
+          {notice ? <NoticeButton notice={notice.content} actions={notice.actions} size={activeOperation ? "sm" : "lg"} variant="outline" /> : null}
         </div>
       </Panel.Body>
     </Panel>

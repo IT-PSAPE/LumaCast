@@ -1,20 +1,18 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
 /** Every output a channel card can show, in the order the cards and the Add menu list them. */
-export const CHANNEL_KINDS = ['youtube', 'zoom', 'recording', 'ndi', 'replay', 'custom'] as const;
+export const CHANNEL_KINDS = ['youtube', 'zoom', 'recording', 'replay'] as const;
 export type ChannelKind = typeof CHANNEL_KINDS[number];
 
 export const CHANNEL_LABELS: Readonly<Record<ChannelKind, string>> = {
   youtube: 'YouTube',
   zoom: 'Zoom',
   recording: 'Recording',
-  ndi: 'NDI',
   replay: 'Replay buffer',
-  custom: 'Custom server',
 };
 
 /** Shown until the operator adds or removes a channel. */
-export const DEFAULT_CHANNEL_KINDS: readonly ChannelKind[] = ['youtube', 'zoom', 'recording', 'ndi', 'replay'];
+export const DEFAULT_CHANNEL_KINDS: readonly ChannelKind[] = CHANNEL_KINDS;
 
 /** Remembered per computer, the same way the workbench layout is. */
 export const CHANNELS_STORAGE_KEY = 'lumacast.stream.channels';

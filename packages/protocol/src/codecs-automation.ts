@@ -1,6 +1,6 @@
 // Cue payload, automation, trigger binding and playback schedule codecs.
 
-import { CUE_KINDS, MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, STREAM_OUTPUTS, TRIGGER_TYPES, isClockTime, mediaSyncScheduleId, triggerProblem } from '@lumacast/automation';
+import { CUE_KINDS, FORMER_STREAM_OUTPUTS, MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, STREAM_OUTPUTS, TRIGGER_TYPES, isClockTime, mediaSyncScheduleId, triggerProblem } from '@lumacast/automation';
 import type { AutomationStep, CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule, TimeCondition } from '@lumacast/automation';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys, decodePersisted, expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNonEmptyString, expectString, type CodecContext } from '@lumacast/kernel';
@@ -40,7 +40,7 @@ export function decodeCuePayload(value: unknown, context: CodecContext): CuePayl
 
   if (head === 'layer') expectEnum(value.layer, context, 'layer', CUE_CLEAR_LAYERS);
   else if (head === 'action') expectEnum(value.action, context, 'action', LIFECYCLE_ACTIONS);
-  else if (head === 'output') expectEnum(value.output, context, 'output', STREAM_OUTPUTS);
+  else if (head === 'output') expectEnum(value.output, context, 'output', [...STREAM_OUTPUTS, ...FORMER_STREAM_OUTPUTS]);
   else expectString(value[head], context, head);
   for (const key of companions) expectString(value[key], context, key);
   return promoteValidated<CuePayload>(value);

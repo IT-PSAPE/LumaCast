@@ -1,4 +1,4 @@
-import { flattenSourceNodes, type StreamProject, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, isPageSource, type StreamProject, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 
 /**
  * A source bound to one runtime resource configuration. `id` is an ephemeral,
@@ -57,6 +57,7 @@ function resourceDescriptor(source: SourceWithRuntimeMetadata, browserViewport?:
       presentationSlides: source.presentationSlides?.map(({ assetId, assetExtension }) => ({ assetId, assetExtension })) ?? null,
     };
   }
+  if (source.kind === 'online-video') return { kind: source.kind, url: normalizeBrowserUrl(source.url) };
   if (source.kind === 'browser') {
     return {
       kind: source.kind,
@@ -138,7 +139,7 @@ function isShareableStatefulResource(source: StreamSource): boolean {
   if (source.kind === 'media') return Boolean(source.assetId && source.mediaKind);
   if (source.kind === 'slideshow') return (source.slideshowImages?.length ?? 0) > 0;
   if (source.kind === 'presentation') return (source.presentationSlides?.length ?? 0) > 0;
-  if (source.kind === 'browser') return normalizeBrowserUrl(source.url) !== null;
+  if (isPageSource(source)) return normalizeBrowserUrl(source.url) !== null;
   return false;
 }
 

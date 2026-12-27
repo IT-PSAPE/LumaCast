@@ -3,7 +3,7 @@ import { FilmSlate } from '@phosphor-icons/react';
 import { ColorField, Field, NumberField, Select, Separator, Toolbar } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { MediaControls } from '../source/media-controls';
-import type { StreamSource } from '@lumacast/stream-model';
+import { primaryShortcutLabel, type StreamSource } from '@lumacast/stream-model';
 import { getOriginSourceId, getSourceRuntimeId, type RuntimeSource } from '../source/source-runtime';
 import type { SourceStatus } from '../source/source-availability';
 import type { SceneTransitionType } from '../canvas/scene-transition';
@@ -53,7 +53,7 @@ const NARROW_WITH_TRANSITION = 640;
 
 /** Transition controls on the left and the selected source transport on the right. */
 export function ProgramControls({ studioMode, showTransition = true, transition, media, slides }: ProgramControlsProps) {
-  const { runtime, actions, lockedReason, lockNotice } = useWorkbenchContext();
+  const { platform, runtime, actions, lockedReason, lockNotice } = useWorkbenchContext();
   const locked = Boolean(lockedReason);
   const barRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
@@ -77,7 +77,7 @@ export function ProgramControls({ studioMode, showTransition = true, transition,
     {locked && lockNotice}
     <div ref={barRef} className="min-w-0">
     <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar" className="min-w-0">
-      {showTransition && <Toolbar.Group label="Transition" className="shrink-0">
+      {showTransition && <Toolbar.Group label="Transition" data-transition-controls="" className="shrink-0">
         <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
           <Field labelPlacement="hidden">
             <Field.Label>Scene transition</Field.Label>
@@ -123,7 +123,13 @@ export function ProgramControls({ studioMode, showTransition = true, transition,
             <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">ms</span>
           </NumberField>
         </Field>
-        {studioMode && <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene" title="Transition scene" disabled={locked || !transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-md" /></Toolbar.Button>}
+        {studioMode && (
+          <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene"
+            title={`Transition scene (${primaryShortcutLabel(platform, 'Enter')})`} aria-keyshortcuts={platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter'}
+            disabled={locked || !transition.canTransition} onClick={() => transition.onTransition()}>
+            Transition <FilmSlate className="size-icon-md" />
+          </Toolbar.Button>
+        )}
       </Toolbar.Group>}
       <Toolbar.Spacer />
       <MediaControls
@@ -141,6 +147,7 @@ export function ProgramControls({ studioMode, showTransition = true, transition,
         onTogglePreview={actions.togglePreviewPlayback}
         onRestartPreview={actions.restartPreviewPlayback}
         onStopPreview={actions.stopPreviewPlayback}
+        onControlOnlineVideo={actions.controlOnlineVideo}
         resourceStatuses={media.resourceStatuses}
         onError={media.onError}
         programLocked={locked}

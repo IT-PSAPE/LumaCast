@@ -48,6 +48,7 @@ export interface IpcSuiteManager {
 export interface IpcSelfUpdater {
   state(): SelfUpdateState;
   check(): Promise<SelfUpdateState>;
+  download(): Promise<void>;
   installAndRestart(): Promise<void>;
   on(event: 'change', listener: (state: SelfUpdateState) => void): unknown;
 }
@@ -105,7 +106,10 @@ export function createIpcHandlers(
   return {
     [IPC_CHANNELS.overview]: async () => manager.overview(),
 
-    [IPC_CHANNELS.refresh]: async () => manager.refresh(),
+    [IPC_CHANNELS.refresh]: async () => {
+      void selfUpdater.check();
+      return manager.refresh();
+    },
 
     [IPC_CHANNELS.releases]: async (appArg: unknown) => manager.releases(parseAppId(appArg)),
 
@@ -146,6 +150,8 @@ export function createIpcHandlers(
     [IPC_CHANNELS.openLogs]: async () => effects.openLogs(),
 
     [IPC_CHANNELS.checkForSelfUpdate]: async () => selfUpdater.check(),
+
+    [IPC_CHANNELS.downloadSelfUpdate]: async () => selfUpdater.download(),
 
     [IPC_CHANNELS.installSelfUpdate]: async () => {
       await selfUpdater.installAndRestart();

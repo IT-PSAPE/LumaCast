@@ -1,5 +1,5 @@
 import { createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import type { StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
+import type { OnlineVideoCommand, StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
 import type { MeterLevels } from '../audio/meter-levels';
 import type { RuntimeProject } from '../source/source-runtime';
 import type { AddSourceMenuActions } from '../docks/sources-dock-model';
@@ -62,7 +62,6 @@ export interface WorkbenchDockRuntime {
 export interface WorkbenchDockActions {
   openSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
-  openNdiOutput: () => void;
   openSourceProperties: (sourceId: string) => void;
   startSelectedDestinations: () => void;
   beginProviderOperation: () => () => void;
@@ -73,6 +72,8 @@ export interface WorkbenchDockActions {
   togglePreviewPlayback: (sourceId: string) => void;
   restartPreviewPlayback: (sourceId: string) => void;
   stopPreviewPlayback: (sourceId: string) => void;
+  /** Plays an online video, which Program and Preview share. Takes a runtime source ID. */
+  controlOnlineVideo: (runtimeId: string, command: OnlineVideoCommand | { type: 'toggle' }) => void;
 }
 
 export interface WorkbenchContextValue {

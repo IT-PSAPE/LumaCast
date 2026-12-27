@@ -81,7 +81,7 @@ it('counts only missed target slots when the producer skips frames', async () =>
 
 it('keeps capture misses separate from encoder drops in the figures', () => {
   const figures = computeStreamFigures({ streamStatus: { state: 'live', droppedFrames: 2 },
-    streamingStartedAt: 1000, frameRate: 120, recordingActive: false, runtimeStats: null, now: 2000, captureMissedFrames: 5 });
+    recordingActive: false, runtimeStats: null, captureMissedFrames: 5 });
   expect(figures).toMatchObject({ droppedFrames: 2, captureMissedFrames: 5 });
 });
 

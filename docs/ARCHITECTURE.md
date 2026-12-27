@@ -163,9 +163,11 @@ encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
 
 ## Video delivery
 
-Show display windows copy completed Konva paints. A Show feed routed
-into Stream captures new paints and refreshes still images once a second
-for late subscribers. Stream Program and Preview share completed frames
+Show display windows copy completed Konva paints. Outputs go to displays
+and NDI only. Stream offers Show's Program, Preview and Stage as sources
+instead. Cast draws such a feed only while a source in use shows it,
+captures its new paints and refreshes still images once a second for
+late subscribers. Stream Program and Preview share completed frames
 with their displays. A single unmodified full-frame live source, NDI
 included, goes directly to a muted display player at up to 60 fps.
 Transitions, overlays and transforms always use the composition. While a
@@ -180,6 +182,14 @@ Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order and stop on sustained backpressure.
 Show NDI uses its own sender clocks and GPU frame leases.
 
+An online video is a browser source that opens the platform's own embedded
+player, or the page itself, and shows nothing but its video. A script in an
+isolated world finds the video, brings it to the front and is asked again
+four times a second to play, pause, seek or loop it, so the player's own
+code cannot take over. It never downloads or unpacks the media: adverts
+play, and videos that need a sign-in or forbid embedding do not. Program
+and Preview share one page, and so one position, for each video.
+
 Stream NDI frames travel on a port between the renderer and the NDI utility
 process. Main only opens and closes sessions. The utility process drains each
 receiver continuously, forwards audio in order and holds only the newest
@@ -188,7 +198,14 @@ decodes to, except those with alpha, which arrive as BGRA. A worker
 receives them and writes them to the source's track, so the interface
 thread handles only audio and signal state. For NDI output, another worker
 reads Program back each time it finishes a picture the output needs, with
-at most three in flight. Both fall back to running inline.
+at most three in flight. With no receiver connected, it sends one picture a
+second. Both fall back to running inline.
+
+Add Source shows a still of each NDI sender and camera. It opens at most two
+senders, without sound and at NDI's lowest bandwidth, or one camera at a time,
+and closes each once it has a picture. These receivers have their own limit, so
+they never use up a live source's place. A camera that a source already runs is
+read from that stream.
 
 ## Loading ahead
 

@@ -46,7 +46,7 @@ const CAPTURE_ACTIONS = ['switchInputDevice', 'updateCameraAudioSettings', 'upda
 const ON_AIR_SCENE_ACTIONS = ['deleteScenes', 'deleteActiveScene'] as const;
 const ON_AIR_SOURCE_ACTIONS = [
   'removeSelectedSource', 'cutSelectedSource', 'pasteSource', 'duplicateSelectedSource', 'deleteLibrarySource',
-  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'reuseSource', 'handleStageDoubleClick', 'editSelectedSource',
+  'addMedia', 'addSlideshow', 'addPresentation', 'addDroppedFiles', 'addSlideshowImage', 'addBrowserSource', 'addOnlineVideo', 'reuseSource', 'handleStageDoubleClick', 'editSelectedSource',
 ] as const;
 const ON_AIR_CAPTURE_ACTIONS = [
   'openCapturePicker', 'openApplicationAudioPicker', 'openInputDevicePicker', 'addSystemAudioCapture', 'addDesktopCapture', 'chooseInputDevice',
@@ -63,6 +63,8 @@ export interface OperatorLock {
   runInternal: <T>(run: () => T) => T;
   /** Tells the operator who holds the role. */
   refuse: () => void;
+  /** Whether this operator may use the controls now. Tells who holds the role if not. */
+  mayControl: () => boolean;
   /** The features as this operator may use them; the same objects while unlocked. */
   protect: (features: WorkbenchDockFeatures, studioMode: boolean) => WorkbenchDockFeatures;
 }
@@ -88,6 +90,11 @@ export function useOperatorLock({ reason, setProjectValue, setActionError }: {
     lastRefusal.current = { reason: current, at: now };
     setActionError(current);
   }, [setActionError]);
+
+  const mayControl = useCallback(() => {
+    refuse();
+    return reasonRef.current === null;
+  }, [refuse]);
 
   const runInternal = useCallback(<T,>(run: () => T): T => {
     internal.current += 1;
@@ -136,5 +143,5 @@ export function useOperatorLock({ reason, setProjectValue, setActionError }: {
     };
   }, [refuse]);
 
-  return useMemo(() => ({ reason, setProjectValue: gatedSetProjectValue, runInternal, refuse, protect }), [reason, gatedSetProjectValue, runInternal, refuse, protect]);
+  return useMemo(() => ({ reason, setProjectValue: gatedSetProjectValue, runInternal, refuse, mayControl, protect }), [reason, gatedSetProjectValue, runInternal, refuse, mayControl, protect]);
 }

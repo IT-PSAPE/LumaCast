@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, MagnifyingGlass, Microphone, Monitor, PresentationChart, AppWindow, StackSimple, Webcam } from '@phosphor-icons/react';
+import { Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, MagnifyingGlass, Microphone, Monitor, MonitorPlay, PresentationChart, AppWindow, StackSimple, Webcam } from '@phosphor-icons/react';
 import { Button, ContextMenu, DropdownMenu, EmptyState, Field, Label, ListRow, Modal, ScrollArea, Select, TextField, Tile, Heading, ArrowsOutCardinal, DotsThree, Plus, TextT, X } from '@lumacast/ui';
-import { mediaAssetUrl, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { isPageSource, mediaAssetUrl, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { filterReusableSources, isSourceOfType, type AddSourceMenuActions, type AddSourceType, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
 import { getSourceRuntimeId } from '../source/source-runtime';
@@ -68,6 +68,7 @@ function sourceTypeName(source: StreamSource): string {
   if (source.kind === 'slideshow') return 'Image Slideshow';
   if (source.kind === 'presentation') return 'Presentation';
   if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio File' : 'Media Source';
+  if (source.kind === 'online-video') return 'Online Video';
   if (source.kind === 'browser') return 'Browser Source';
   if (source.kind === 'text') return 'Text';
   if (source.kind === 'color') return 'Color Source';
@@ -79,7 +80,7 @@ function sourceTypeName(source: StreamSource): string {
 const ADD_SOURCE_TYPE_NAMES: Record<AddSourceType, string> = {
   screen: 'Display Capture', window: 'Window Capture', audio: 'Audio Output Capture', 'application-audio': 'Application Audio Capture',
   camera: 'Video Capture Device', microphone: 'Audio Input Capture', ndi: 'NDI Source', image: 'Image', slideshow: 'Image Slideshow',
-  presentation: 'Presentation', video: 'Media Source', 'audio-file': 'Audio File', browser: 'Browser Source',
+  presentation: 'Presentation', video: 'Media Source', 'audio-file': 'Audio File', 'online-video': 'Online Video', browser: 'Browser Source',
 };
 
 function SourceCreateButton({ icon, label, onSelect, thumbnail, selected }: { icon: ReactNode; label: string; onSelect: () => void; thumbnail?: ReactNode; selected?: boolean }) {
@@ -290,7 +291,7 @@ function SourcePreview({ source, menu }: { source: StreamSource; menu: AddSource
       image = imageElements?.get(slideshowImageElementKey(runtimeId, slides, index));
       imageAsset = slide;
     }
-  } else if (source.kind === 'browser') {
+  } else if (isPageSource(source)) {
     image = imageElements?.get(runtimeId);
   }
 
@@ -430,6 +431,7 @@ export function AddSourceDialog({ open, onOpenChange, triggerRef, menu }: {
                 {typeButton('presentation', <PresentationChart className="size-icon-md" />)}
                 {typeButton('video', <FileVideo className="size-icon-md" />)}
                 {typeButton('audio-file', <FileAudio className="size-icon-md" />)}
+                {typeButton('online-video', <MonitorPlay className="size-icon-md" />)}
                 {typeButton('browser', <Globe className="size-icon-md" />)}
               </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-graphics-title">

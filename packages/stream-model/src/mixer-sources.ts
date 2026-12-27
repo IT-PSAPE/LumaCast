@@ -1,6 +1,7 @@
 import { captureAudioModeForSource } from './capture-audio';
 import type { StreamScene, StreamSceneSummary, StreamSource } from './desktop-api';
 import type { StreamPlatform } from './platform-capabilities';
+import { carriesPageAudio } from './online-video';
 import { flattenSourceNodes } from './source-tree';
 
 /** Whether a source can carry audio into the mix: the sources Advanced Audio Properties lists. */
@@ -13,7 +14,7 @@ export function captureAudioEnabledForMixer(source: StreamSource, platform: Stre
     || ((source.kind === 'display' || source.kind === 'window') && captureAudioModeForSource(source, platform) !== 'off')
     || (source.kind === 'ndi' && source.captureAudioEnabled !== false)
     || (source.kind === 'host-feed' && source.captureAudioEnabled === true)
-    || (source.kind === 'browser' && source.browserAudioEnabled === true);
+    || carriesPageAudio(source);
 }
 
 export function summarizeScenes(scenes: readonly StreamScene[], platform: StreamPlatform): StreamSceneSummary[] {

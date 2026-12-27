@@ -7,7 +7,7 @@
 import { EventEmitter } from 'node:events';
 import { app } from 'electron';
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater';
-import type { SelfUpdateState, SelfUpdateStatus } from '../shared/desktop-api';
+import { UNSIGNED_REFUSAL, type SelfUpdateState, type SelfUpdateStatus } from '../shared/desktop-api';
 import type { SelfUpdateTrust } from './suite/release-trust';
 
 export interface SelfUpdaterOptions {
@@ -82,6 +82,8 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     });
     autoUpdater.on('update-downloaded', (info: UpdateInfo & { downloadedFile?: string }) => {
       this.downloadedFile = info.downloadedFile ?? null;
+      // macOS refuses an unsigned app while the update is handed over, just before this event.
+      if (this.status === 'error' && UNSIGNED_REFUSAL.test(this.error ?? '')) return;
       if (!this.trust?.required) {
         this.apply({ status: 'ready', availableVersion: info.version, percent: 100, error: null });
         return;
@@ -108,10 +110,12 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
 
   async check(): Promise<SelfUpdateState> {
     if (!app.isPackaged) return this.state();
+    // A check must not replace a download that is running or waits for a restart.
+    if (this.status === 'downloading' || this.status === 'ready') return this.state();
     this.initialize();
 
     this.checkedAt = this.now().toISOString();
-    this.apply({ status: 'checking', error: null });
+    this.apply({ status: 'checking', availableVersion: null, error: null });
 
     try {
       await autoUpdater.checkForUpdates();
@@ -129,6 +133,7 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
       await this.verification;
       if (this.verifiedVersion === null) throw new Error(this.error ?? 'Release signature missing or invalid: the update was not verified');
     }
+    this.apply({ status: 'downloading', percent: null, error: null });
     try {
       await autoUpdater.downloadUpdate();
       await this.verification;
@@ -145,14 +150,7 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     await this.trust.verifyDownloaded(version, this.downloadedFile);
   }
 
-  /**
-   * Installs Cloud's own pending update, downloading it first when it is
-   * merely `available` and only restarting once it is `ready`. Previously
-   * this called `quitAndInstall()` directly while `autoDownload` is false,
-   * so clicking "Install Update" on an update that had never downloaded
-   * always failed. A second call while a download is in flight joins it
-   * instead of starting another download.
-   */
+  /** Restarts into the downloaded update. A second call while the first still verifies joins it. */
   async installAndRestart(): Promise<void> {
     if (!app.isPackaged) return;
     this.initialize();
@@ -169,9 +167,6 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   }
 
   private async runInstallAndRestart(): Promise<void> {
-    if (this.status === 'available') {
-      await this.download();
-    }
     await this.verification;
     if (this.status !== 'ready') {
       throw new Error(this.error ?? 'No Cloud update is ready to install');

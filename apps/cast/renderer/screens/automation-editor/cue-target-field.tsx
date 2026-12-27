@@ -11,6 +11,7 @@ import {
   type CuePayload,
   type LifecycleAction,
   type LifecycleTarget,
+  type SavedStreamOutput,
   type StreamOutput,
   type StreamSceneChoice,
   type StreamSceneTarget,
@@ -90,7 +91,7 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
       return <SourceFields payload={payload as Partial<StreamSourceTarget>} scenes={options.scenes} prompt={prompt} audible onChange={onChange} />;
     case 'output.start':
     case 'output.stop':
-      return <ChoiceField label="Output" value={(payload as { output?: StreamOutput }).output} choices={OUTPUTS} prompt={prompt} onChange={(output) => onChange({ output: output as StreamOutput })} />;
+      return <ChoiceField label="Output" value={(payload as { output?: SavedStreamOutput }).output} choices={OUTPUTS} prompt={prompt} onChange={(output) => onChange({ output: output as StreamOutput })} />;
     case 'flow.lifecycle': {
       const { action = 'cancel', target = '*' } = payload as { action?: LifecycleAction; target?: LifecycleTarget };
       return (

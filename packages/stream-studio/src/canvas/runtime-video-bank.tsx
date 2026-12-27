@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { mediaAssetUrl, type StreamSource } from '@lumacast/stream-model';
+import { isPageSource, mediaAssetUrl, type StreamSource } from '@lumacast/stream-model';
 import type { SourceStatus } from '../source/source-availability';
 import { toRuntimeSource, type RuntimeSource } from '../source/source-runtime';
 import { pruneMediaPlaybackPositions, type MediaPlaybackPositionCache, type PreviewMediaPlaybackState } from '../source/media-playback';
@@ -63,7 +63,7 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, p
   return <div className="video-staging" aria-hidden="true">
     {sourceList.filter((source) => source.kind === 'image').map((source) => <StageImage key={source.id} sourceId={source.id} assetId={source.assetId} assetExtension={source.assetExtension} elements={images} onSourceStatus={onSourceStatus} />)}
     {sourceList.filter(isSlideSource).map((source) => <StageSlideshow key={source.id} source={source} elements={images} playbackSource={slideshowPlaybackVariants.get(source.id)} onSourceStatus={onSourceStatus} />)}
-    {sourceList.filter((source) => source.kind === 'browser').map((source) => <StageBrowser key={source.id} source={source} elements={images} onBrowserElement={onBrowserElement} onSourceStatus={onSourceStatus} />)}
+    {sourceList.filter(isPageSource).map((source) => <StageBrowser key={source.id} source={source} elements={images} onBrowserElement={onBrowserElement} onSourceStatus={onSourceStatus} />)}
     {previewElements && onPreviewMediaElement && onPreviewMediaPlaybackState && sourceList
       .filter((source) => source.kind === 'media' && (source.mediaKind === 'video' || source.mediaKind === 'audio')
         && previewVisibleSourceIds.has(source.id) && previewAuditionIds.has(source.id))

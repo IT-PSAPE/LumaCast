@@ -1,5 +1,5 @@
 import { ApplicationAudioRelay } from './application-audio-relay';
-import type { NdiSendSettings, NdiSource } from './ndi';
+import type { NdiReceiveBandwidth, NdiSendSettings, NdiSource } from './ndi';
 import type { StreamAPI } from './desktop-api';
 import { IPC_CHANNELS } from './ipc-channels';
 import { toStreamPlatform } from './platform-capabilities';
@@ -24,7 +24,7 @@ const INVOKE_METHODS = [
   'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'getZoomMeeting', 'updateZoomMeeting', 'startZoomStreaming',
   'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'stopStreaming',
   'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
-  'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'loadStreamServiceSettings',
+  'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'controlOnlineVideo', 'loadStreamServiceSettings',
   'saveStreamServiceSettings', 'openExternal',
 ] as const;
 type InvokeMethod = (typeof INVOKE_METHODS)[number];
@@ -102,10 +102,15 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
       return () => ipcRenderer.removeListener(IPC_CHANNELS.browserSourceFrame, handler);
     },
     ackBrowserSourceFrame: (id, sequence) => ipcRenderer.send(IPC_CHANNELS.ackBrowserSourceFrame, id, sequence),
+    onOnlineVideoState(listener) {
+      const handler = (_event: StreamIpcEvent, id: string, state: Parameters<typeof listener>[1], sessionToken: string) => listener(id, state, sessionToken);
+      ipcRenderer.on(IPC_CHANNELS.onlineVideoState, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.onlineVideoState, handler);
+    },
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
     ndi: {
       discover: () => ipcRenderer.invoke(IPC_CHANNELS.ndiDiscover),
-      startReceive: (source: NdiSource, includeAudio?: boolean) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio),
+      startReceive: (source: NdiSource, includeAudio?: boolean, bandwidth?: NdiReceiveBandwidth) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartReceive, source, includeAudio, bandwidth),
       stopReceive: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ndiStopReceive, id),
       startSend: (settings: NdiSendSettings) => ipcRenderer.invoke(IPC_CHANNELS.ndiStartSend, settings),
       sendAudio: (id, frame) => ipcRenderer.invoke(IPC_CHANNELS.ndiSendAudio, id, frame),

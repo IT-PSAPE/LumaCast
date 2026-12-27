@@ -35,11 +35,11 @@ export interface YouTubeChannelCardProps {
 
 /** The YouTube channel: pick a scheduled stream, start it, watch it. */
 export function YouTubeChannelCard({ api, settings, onChange, status, outputActive, startedAt, now, onGoLive, onStop, onOpenSettings, onOpenDashboard, onOperationStart, onRemove }: YouTubeChannelCardProps) {
-  const channel = useYouTubeChannel({ api, settings, onChange, status, outputActive, onOperationStart });
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const running = status.state === 'connecting' || status.state === 'live';
+  const channel = useYouTubeChannel({ api, settings, onChange, status, outputActive, onOperationStart, detailsShown: running || detailsOpen });
   const { account, accountLoading, scheduledBroadcasts, displayedBroadcast, details, selectionLocked, canUseManualOutput } = channel;
   const broadcastId = settings.youtube.broadcastId;
-  const running = status.state === 'connecting' || status.state === 'live';
   const loading = accountLoading || channel.broadcastsLoading;
   const manual = !account && canUseManualOutput;
   const notConnected = !account && !canUseManualOutput && !loading && !running && status.state !== 'error';
@@ -60,15 +60,13 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   if (status.state === 'error') {
     detail = { tone: 'error', text: providerErrorMessage('YouTube', status.message, 'YouTube streaming failed.') };
   } else if (status.state === 'connecting') {
-    detail = { tone: 'default', text: status.reconnectAttempt !== undefined ? `Reconnecting · attempt ${status.reconnectAttempt}` : 'Waiting for YouTube to receive the stream' };
+    detail = { tone: 'default', text: status.reconnectAttempt !== undefined ? `Reconnecting · attempt ${status.reconnectAttempt}` : status.message ?? 'Waiting for YouTube to receive the stream' };
   } else if (status.state === 'live') {
     const health = details && details.health !== 'waiting' ? HEALTH_LABELS[details.health] : null;
     const viewers = details?.currentViewers;
     detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, formatKbps(status.bitrateKbps)]) };
-  } else if (channel.broadcastsError && account) {
-    detail = { tone: 'error', text: channel.broadcastsError };
-  } else if (!account && (channel.settingsError || channel.broadcastsError)) {
-    detail = { tone: 'error', text: channel.settingsError || channel.broadcastsError };
+  } else if (channel.error) {
+    detail = { tone: 'error', text: channel.error };
   } else if (displayedBroadcast) {
     detail = { tone: 'default', text: formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
@@ -87,7 +85,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   ];
 
   const signIn = (state === 'disconnected' || channel.needsReconnect) && !running && !manual;
-  const nothingScheduled = Boolean(account) && !loading && !running && !broadcastId && options.length === 0 && !channel.broadcastsError;
+  const nothingScheduled = Boolean(account) && !loading && !running && !broadcastId && options.length === 0 && !channel.error;
 
   return (
     <ChannelCard.Root state={state} aria-label="YouTube">
@@ -121,9 +119,9 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
             <ChannelRunActions name="YouTube" state={state} canStart={canStart} onStart={onGoLive} onStop={onStop} cancelsConnect={status.reconnectAttempt === undefined} />
           </ChannelCard.Actions>
         </>}
-      {detail && detail.text ? <ChannelCard.Detail tone={detail.tone}>{detail.text}</ChannelCard.Detail> : null}
+      {detail?.text ? detail.tone === 'error' ? <ChannelCard.Problem message={detail.text} /> : <ChannelCard.Detail>{detail.text}</ChannelCard.Detail> : null}
 
-      <YouTubeStreamDialog api={api} channel={channel} settings={settings} onOpenDashboard={onOpenDashboard} />
+      <YouTubeStreamDialog api={api} channel={channel} settings={settings} />
       {detailsOpen ? (
         <Modal open onClose={() => setDetailsOpen(false)} size="sm">
           <Modal.Header><Modal.Title>Stream details</Modal.Title></Modal.Header>

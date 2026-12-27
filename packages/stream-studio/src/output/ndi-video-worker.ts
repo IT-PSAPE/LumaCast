@@ -10,13 +10,13 @@ const worker = self as unknown as {
 let write: ReturnType<typeof createNdiFrameWriter> | null = null;
 const fail = (error: unknown) => worker.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
 
-worker.onmessage = ({ data, ports }) => {
+worker.onmessage = async ({ data, ports }) => {
   if (data.type === 'open') {
     try { write = createNdiFrameWriter(ports[0]!, new OffscreenCanvas(1, 1), data.size, (result) => worker.postMessage(result)); }
     catch (error) { fail(error); }
     return;
   }
-  try { write?.(data.frame); }
+  try { await write?.(data.frame); }
   catch (error) { fail(error); }
   finally { data.frame.close(); }
 };

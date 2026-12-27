@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { PreviewOutputCanvas, subscribeToCanvasFrames, useStreamStudio, useWorkbenchContext, type HostFeed } from '@lumacast/stream-studio';
 import { useNdi } from '../../contexts/app-context';
-import { useDisplayOutput, useOutputChannelsStore, type OutputChannel } from '../../contexts/output-channels';
+import { SHOW_FEEDS, useDisplayOutput, useOutputChannelsStore, useShowFeeds, type OutputChannel } from '../../contexts/output-channels';
 import { StreamOutputsFailure } from './stream-outputs-failure';
 import { useActiveStreamOutputs } from './stream-outputs-wanted';
 
 export { StreamOutputsFailure };
 
-/** Outputs that go into Stream, as the sources it offers. */
+/** Show's pictures, as the sources Stream offers. */
 export function useCastFeeds(): readonly HostFeed[] {
-  const channels = useOutputChannelsStore((state) => state.channels);
+  const feeds = useShowFeeds();
   const streamFeeds = useOutputChannelsStore((state) => state.streamFeeds);
-  return useMemo(() => channels.filter(({ destination }) => destination.kind === 'stream')
-    .map(({ id, name, input }) => ({ id, name, stream: streamFeeds[id] ?? null, audible: input === 'show-program' })), [channels, streamFeeds]);
+  return useMemo(() => feeds.map((feed) => ({
+    id: feed.id, name: feed.name, stream: streamFeeds[feed.id]?.stream ?? null, warning: streamFeeds[feed.id]?.warning,
+    audible: feed.input === 'show-program', offered: SHOW_FEEDS.includes(feed),
+  })), [feeds, streamFeeds]);
 }
 
 /** Runs the outputs fed by Stream's Program or Preview. */
@@ -80,15 +82,15 @@ function NdiOutput({ channel, sender }: { channel: OutputChannel; sender: keyof 
     void ndiRef.current.startSending(senderName, 1, owner);
   }, [owner, senderName, ndi.sendOwner, ndi.sendRevision]);
 
-  const { sending, sendOwner, sendErrors } = ndi;
+  const { sending, sendOwner, sendErrors, missedFrames } = ndi;
   const blocked = sendOwner !== null && sendOwner !== owner;
   const error = sendErrors.get(owner);
   useEffect(() => {
     if (blocked) report(id, { kind: 'unavailable', message: 'Stream NDI is in use by another output. Stop it to retry.' });
     else if (error) report(id, { kind: 'unavailable', message: error });
-    else if (sendOwner === owner && sending) report(id, { kind: 'live' });
+    else if (sendOwner === owner && sending) report(id, { kind: 'live', missedFrames });
     else report(id, null);
-  }, [blocked, error, id, owner, report, sendOwner, sending]);
+  }, [blocked, error, id, missedFrames, owner, report, sendOwner, sending]);
   useEffect(() => () => report(id, null), [id, report]);
   return null;
 }

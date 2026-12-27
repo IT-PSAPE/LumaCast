@@ -107,7 +107,7 @@ describe('timers', () => {
 });
 
 describe('Stream', () => {
-  const OFF: SeenOutputs['states'] = { youtube: 'off', zoom: 'off', custom: 'off', recording: 'off', replay: 'off', ndi: 'off' };
+  const OFF: SeenOutputs['states'] = { youtube: 'off', zoom: 'off', recording: 'off', replay: 'off' };
   function follow(id: keyof typeof OFF, ...states: StreamOutputState[]) {
     let before = seeOutputs(null, OFF);
     return states.map((state) => {
@@ -130,9 +130,14 @@ describe('Stream', () => {
 
   it('counts several services as one stream', () => {
     const one = seeOutputs(null, { ...OFF, youtube: 'on' });
-    const two = seeOutputs(one, { ...OFF, youtube: 'on', custom: 'on' });
-    expect(outputTriggers(one, two).map(({ sourceId }) => sourceId)).toEqual(['custom']);
-    expect(outputTriggers(two, one).map(({ sourceId }) => sourceId)).toEqual(['custom']);
+    const two = seeOutputs(one, { ...OFF, youtube: 'on', zoom: 'on' });
+    expect(outputTriggers(one, two).map(({ sourceId }) => sourceId)).toEqual(['zoom']);
+    expect(outputTriggers(two, one).map(({ sourceId }) => sourceId)).toEqual(['zoom']);
+  });
+
+  it('still opens a trigger made for an output Stream no longer has', () => {
+    expect(triggerProblem('output.started', 'ndi', {})).toBeNull();
+    expect(triggerProblem('output.started', 'fax', {})).toMatch(/sourceId must be one of \[stream, youtube, zoom, recording, replay\]/);
   });
 
   it('finds a scene by its name when its id came from another computer', () => {

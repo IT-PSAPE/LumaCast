@@ -14,7 +14,7 @@ describe('remote studio contract', () => {
     { type: 'chooseScene', sceneId: 'a' }, { type: 'transition', sceneId: 'a' },
     { type: 'setTransition', transitionType: 'Fade', color: '#a0B1c2', durationMs: 300 }, { type: 'setStudioMode', enabled: false },
     { type: 'setSourceVisible', sceneId: 'a', sourceId: 's', visible: true }, { type: 'setMixer', sourceId: 's', volume: 1.5, muted: true },
-    { type: 'startChannel', channelId: 'youtube' }, { type: 'stopChannel', channelId: 'ndi' }, { type: 'saveReplay' },
+    { type: 'startChannel', channelId: 'youtube' }, { type: 'stopChannel', channelId: 'zoom' }, { type: 'saveReplay' },
   ])('keeps a $type command and drops what it does not know', (command) => {
     expect(parseRemoteStudioCommand({ ...command, extra: 'x' })).toEqual(command);
   });
@@ -31,5 +31,10 @@ describe('remote studio contract', () => {
     expect(parseRemoteStudioState(state({ channels: [channel({ canSave: 'yes' as never })] }))).toBeNull();
     expect(parseRemoteStudioState(state({ scenes: [{ id: 'a', name: 'n'.repeat(513), sources: [] }] }))).toBeNull();
     expect(parseRemoteStudioState(null)).toBeNull();
+  });
+
+  it('shows the rest of a host whose version has channels this one does not', () => {
+    const older = state({ channels: [channel(), channel({ id: 'ndi' as never, name: 'NDI' }), channel({ id: 'custom' as never, name: 'Custom server' })] });
+    expect(parseRemoteStudioState(older)?.channels.map(({ id }) => id)).toEqual(['replay']);
   });
 });

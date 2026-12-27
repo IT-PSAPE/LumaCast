@@ -5,8 +5,6 @@ import type { WorkbenchContextValue } from '../application/workbench-context';
 export interface RemoteStudioSourceValue extends WorkbenchContextValue {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   runInternal: <T>(run: () => T) => T;
-  ndiAvailable: boolean;
-  defaultNdiName: string;
 }
 
 /** Null until the project has loaded. */

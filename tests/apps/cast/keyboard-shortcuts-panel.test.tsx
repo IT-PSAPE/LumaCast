@@ -24,7 +24,7 @@ it('filters labels, scope and key sequences and restores the full reference', ()
   render(<KeyboardShortcutsPanel />);
   const search = screen.getByRole('searchbox', { name: 'Filter shortcuts' });
   fireEvent.change(search, { target: { value: 'stream transition' } });
-  expect(screen.getByText('Transition focused Preview to Program')).toBeTruthy();
+  expect(screen.getByText('Transition Preview to Program')).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Files' })).toBeNull();
   fireEvent.change(search, { target: { value: 'not a shortcut' } });
   expect(screen.getByRole('status').textContent).toBe('No matching shortcuts.');

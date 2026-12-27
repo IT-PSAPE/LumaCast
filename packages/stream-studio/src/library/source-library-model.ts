@@ -34,17 +34,18 @@ export function sourceGroupOf(source: StreamSource): SourceGroupId {
     case 'camera': return 'cameras';
     case 'ndi': return 'ndi';
     case 'host-feed': return 'outputs';
-    case 'image': case 'slideshow': case 'presentation': case 'text': case 'color': case 'browser': return 'media';
+    case 'image': case 'slideshow': case 'presentation': case 'text': case 'color': case 'browser': case 'online-video': return 'media';
     case 'media': return source.mediaKind === 'audio' ? 'audio' : 'media';
     case 'microphone': case 'desktop-audio': case 'application-audio': return 'audio';
     default: return 'other';
   }
 }
 
-/** What makes two placements the same source: the same capture input or file, else the same kind and name. */
+/** What makes two placements the same source: the same capture input, file or video link, else the same kind and name. */
 export function librarySourceKey(source: StreamSource): string {
   if (isCaptureResource(source.kind)) return `capture:${source.captureResourceId ?? getOriginSourceId(source)}`;
   if ((source.kind === 'media' || source.kind === 'image') && source.assetId) return `asset:${source.assetId}`;
+  if (source.kind === 'online-video') return `online-video:${source.url}`;
   return `${source.kind}:${source.name}`;
 }
 

@@ -69,9 +69,10 @@ function BannerRoot({ tone = 'info', children, live = tone === 'error' ? 'assert
   // Keep the simple text-only form convenient. Once a caller composes a region,
   // the caller owns the optional icon region too and can omit it entirely.
   const isComposed = childList.some((child) => isValidElement(child) && composedParts.has(child.type as typeof Icon));
+  const body = childList.filter((child) => !isValidElement(child) || child.type !== Dismiss);
   const messageChildren = isComposed
     ? childList
-    : <><Icon /><Content>{childList.filter((child) => !isValidElement(child) || child.type !== Dismiss)}</Content>
+    : <><Icon /><Content>{body.some(isValidElement) ? body : <Description>{body}</Description>}</Content>
         {childList.find((child) => isValidElement(child) && child.type === Dismiss)}</>;
 
   return <div role={live === 'assertive' ? 'alert' : live === 'polite' ? 'status' : undefined}

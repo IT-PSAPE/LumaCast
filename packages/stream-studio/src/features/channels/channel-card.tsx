@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { Badge, Button, DropdownMenu, Label, cn, type MenuEntry, type StatusTone, DotsThree } from '@lumacast/ui';
+import { Badge, Button, DropdownMenu, Label, Tooltip, cn, type MenuEntry, type StatusTone, DotsThree } from '@lumacast/ui';
+import { describeProblem } from '../../shared/problem';
 
 export type ChannelState = 'ready' | 'connecting' | 'live' | 'paused' | 'failed' | 'disconnected';
 
@@ -108,4 +109,14 @@ function Detail({ tone = 'default', children }: ChannelCardDetailProps) {
   );
 }
 
-export const ChannelCard = { Root, Header, Target, Actions, Detail };
+/** A failure in a few words. The notification said the rest, and pointing at it does again. */
+function Problem({ message }: { message: string }) {
+  const { title, description } = describeProblem(message);
+  return (
+    <Detail tone="error">
+      <Tooltip side="bottom" align="start" content={description} disabled={!description}><span>{title}</span></Tooltip>
+    </Detail>
+  );
+}
+
+export const ChannelCard = { Root, Header, Target, Actions, Detail, Problem };

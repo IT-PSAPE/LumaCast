@@ -1,9 +1,10 @@
 import { useId } from 'react';
 import { Field, Banner, Checkbox, Modal, NumberField, Button, Select, Slider } from '@lumacast/ui';
 import { StreamKeyField } from './stream-key-field';
-import { CustomServerField } from './custom-server-field';
 import { LegacyStreamKeyNotice } from './legacy-stream-key-notice';
 import { hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, getStreamKey, updateStreamServiceSettings, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type StreamProject, type StreamServiceSettings, type VideoEncoderFamily } from '@lumacast/stream-model';
+
+const OFFERED_SERVICES = STREAM_SERVICES.filter(({ id }) => id !== 'custom');
 
 export interface StreamDialogProps {
   project: StreamProject;
@@ -54,7 +55,7 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
                 value={settings.service}
                 onValueChange={updateService}
               >
-                {STREAM_SERVICES.map((service) => <Select.Option key={service.id} value={service.id}>{service.label}</Select.Option>)}
+                {OFFERED_SERVICES.map((service) => <Select.Option key={service.id} value={service.id}>{service.label}</Select.Option>)}
               </Select>
             </Field>
             {preset.servers.length > 0 && <Field>
@@ -67,7 +68,6 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
               </Select>
             </Field>}
             <StreamKeyField label={preset.keyLabel} value={getStreamKey(settings)} onValueChange={(streamKey) => update({ streamKey })} />
-            {settings.service === 'custom' && <CustomServerField value={settings.customServer} onValueChange={(customServer) => update({ customServer })} />}
             {settings.legacyKeyNeedsReentry
               ? <LegacyStreamKeyNotice onDiscard={() => update({ legacyKeyNeedsReentry: false })} />
               : validationMessage && <Banner tone="error" size="sm">{validationMessage}</Banner>}

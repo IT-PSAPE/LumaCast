@@ -6,7 +6,7 @@ import { suiteApp } from '@lumacast/suite';
 import { App } from '../../../apps/cloud/renderer/App';
 import { VersionsDialog } from '../../../apps/cloud/renderer/components/versions-dialog';
 import { createMockApi } from '../../../apps/cloud/renderer/mock-api';
-import type { CloudDesktopAPI } from '../../../apps/cloud/shared/desktop-api';
+import type { CloudDesktopAPI, SelfUpdateState } from '../../../apps/cloud/shared/desktop-api';
 
 beforeAll(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -26,7 +26,15 @@ function card(name: string): HTMLElement {
   return screen.getByRole('group', { name: new RegExp(`^${name}`) });
 }
 
+const statusBar = (): HTMLElement => screen.getByRole('contentinfo', { name: 'LumaCloud status' });
+
 describe('LumaCloud shell', () => {
+  it('lists LumaCast, Lumaflux and Recast, and no card for LumaCloud', async () => {
+    await renderShell();
+    const cards = within(screen.getByRole('group', { name: 'Apps' })).getAllByRole('group');
+    expect(cards.map((element) => element.getAttribute('aria-label'))).toEqual(['LumaCast', 'Lumaflux', 'Recast']);
+  });
+
   it('is one Apps screen with Activity and Settings opened as dialogs from the title bar', async () => {
     await renderShell();
     expect(screen.queryByRole('navigation')).toBeNull();
@@ -48,7 +56,6 @@ describe('LumaCloud shell', () => {
     await renderShell();
     expect(within(card('LumaCast')).getByRole('button', { name: 'Update to 0.1.27' })).toBeTruthy();
     expect(within(card('Lumaflux')).getByRole('button', { name: 'Install' })).toBeTruthy();
-    expect(within(card('LumaCloud')).getByRole('button', { name: 'Check for Updates' })).toBeTruthy();
     expect(screen.queryByText(/Applications\//)).toBeNull();
     expect(screen.queryByText(/Not released for/)).toBeNull();
   });
@@ -87,19 +94,21 @@ describe('LumaCloud shell', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   });
 
-  it('shows checkboxes only in select mode, and never lets LumaCloud be ticked', async () => {
+  it('shows checkboxes only in select mode', async () => {
     await renderShell();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
     expect(screen.getByText('No apps selected')).toBeTruthy();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(4);
-    expect(within(card('LumaCloud')).getByRole('checkbox').getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(within(card('LumaCast')).queryByRole('button', { name: /More actions/ })).toBeNull();
 
     fireEvent.click(within(card('LumaCast')).getByText('Presentation and NDI output'));
     expect(screen.getByText('1 app selected')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Install and Update' }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.keyDown(card('LumaCast'), { key: 'a', ctrlKey: true });
+    expect(screen.getByText('3 apps selected')).toBeTruthy();
 
     fireEvent.keyDown(card('LumaCast'), { key: 'Escape' });
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
@@ -108,7 +117,7 @@ describe('LumaCloud shell', () => {
 
   it('shows connection, CPU and memory in the status bar', async () => {
     await renderShell();
-    const status = screen.getByRole('contentinfo', { name: 'LumaCloud status' });
+    const status = statusBar();
     expect(within(status).getByText('LumaCloud 0.1.0')).toBeTruthy();
     expect(within(status).getByText('Up to date')).toBeTruthy();
     expect(within(status).getByText('Online')).toBeTruthy();
@@ -140,6 +149,58 @@ describe('LumaCloud shell', () => {
     platform.mockReturnValue('MacIntel');
     await renderShell();
     expect(screen.queryByRole('button', { name: 'Application menu' })).toBeNull();
+  });
+});
+
+describe("LumaCloud's own version and update, in the status bar", () => {
+  async function renderSelfUpdate(selfUpdate: Partial<SelfUpdateState>) {
+    const api = createMockApi();
+    const overview = await api.overview();
+    Object.assign(overview.selfUpdate, selfUpdate);
+    vi.spyOn(api, 'overview').mockResolvedValue(overview);
+    const calls = {
+      check: vi.spyOn(api, 'checkForSelfUpdate').mockResolvedValue(overview.selfUpdate),
+      download: vi.spyOn(api, 'downloadSelfUpdate').mockResolvedValue(),
+      restart: vi.spyOn(api, 'installSelfUpdate').mockResolvedValue(),
+    };
+    vi.stubGlobal('lumacloud', api);
+    await renderShell();
+    return calls;
+  }
+
+  it.each([
+    ['idle', 'Check for Updates', 'check'],
+    ['available', 'Download Update', 'download'],
+    ['ready', 'Restart to Update', 'restart'],
+  ] as const)('offers one button when %s: %s', async (status, name, call) => {
+    const calls = await renderSelfUpdate({ status, availableVersion: status === 'idle' ? null : '0.4.0' });
+    fireEvent.click(within(statusBar()).getByRole('button', { name }));
+    for (const [id, spy] of Object.entries(calls)) expect(spy).toHaveBeenCalledTimes(id === call ? 1 : 0);
+  });
+
+  it.each([
+    [{ status: 'checking' }, 'Checking…'],
+    [{ status: 'up-to-date' }, 'Up to date'],
+    [{ status: 'downloading', percent: 42 }, 'Downloading update 42%'],
+    [{ status: 'unavailable' }, 'Development build'],
+  ] as const)('is plain text when there is nothing to do: %o', async (selfUpdate, text) => {
+    await renderSelfUpdate(selfUpdate);
+    expect(within(statusBar()).getByText(text)).toBeTruthy();
+    expect(within(statusBar()).getAllByRole('button').map((button) => button.textContent)).toEqual(['LumaCloud 0.1.0']);
+  });
+
+  it('cannot download while offline', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await renderSelfUpdate({ status: 'available', availableVersion: '0.4.0' });
+    expect((within(statusBar()).getByRole('button', { name: 'Download Update' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('opens its versions and release notes, without an install button', async () => {
+    await renderShell();
+    fireEvent.click(within(statusBar()).getByRole('button', { name: 'LumaCloud 0.1.0' }));
+    const dialog = await screen.findByRole('dialog', { name: 'LumaCloud versions' });
+    await within(dialog).findByText('Installed');
+    expect(within(dialog).queryByRole('button', { name: /Install|Update/ })).toBeNull();
   });
 });
 

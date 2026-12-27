@@ -1,7 +1,7 @@
 // Turns operation status transitions into one sentence for a screen-reader
 // live region. History loaded at startup is never announced (an operation is
 // only spoken about once it has been seen in progress), progress ticks are not
-// announced, and failures are left to their role="alert" banners.
+// announced, and failures are spoken by the notice beside the app's button.
 import { useEffect, useRef, useState } from "react";
 import { suiteApp } from "@lumacast/suite";
 import type { OperationSnapshot } from "../../shared/desktop-api";

@@ -268,7 +268,7 @@ Without them, the workflow produces unsigned Windows artifacts, emits a CI warni
 ## Cloud trust policy and signing parity
 
 LumaCloud's own signature is the trust anchor for everything it installs. While Cloud
-ships unsigned, managed apps install with an "Unverified publisher" label.
+ships unsigned, managed apps install with an information icon saying they are not signed yet.
 **Once Cloud ships signed, the policy flips with no code change:**
 
 - Every managed app (Cast, Flux) must be signed by
@@ -361,6 +361,24 @@ gh run watch
 If a release run fails after the version reaches `main`, fix the failure and
 rerun the original workflow. A rerun never rebuilds an already published
 version; it only heals the `<app>-feed` from the published release.
+
+## How LumaCloud recognises an installed app
+
+LumaCloud never goes by an app's name or folder, because other programs can share
+them: the retired "Recast" of April 2026 (`com.recast.app`, 0.1.0 to 0.1.4) is
+not today's Recast. `packages/suite/src/registry.ts` lists what it checks:
+
+| Platform | Identity | Comes from |
+| --- | --- | --- |
+| macOS | Bundle identifier | `appId` |
+| Windows | Uninstall registry key, a UUID | `appId`, as long as `nsis.guid` is not set |
+| Linux deb | Package name and `Homepage` | `deb.packageName` and `homepage` in package.json |
+| Linux AppImage | File name | `artifactName`, with or without `${arch}` |
+
+Every published build already carries these. Changing one makes LumaCloud lose
+sight of existing installs, so `tests/packages/suite/identities.test.ts` fails
+when a build file and the registry differ. If a homepage has to change, add the
+new one to `debHomepages` and keep the old.
 
 ## Auto-update
 

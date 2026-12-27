@@ -9,7 +9,7 @@ import { visibleOutputStatus } from '../features/streaming';
 import { scrubText, secretsIn } from './scrub-text';
 import type { RemoteStudioSourceValue } from './remote-studio-source';
 
-export type RemoteService = 'youtube' | 'zoom' | 'custom';
+export type RemoteService = 'youtube' | 'zoom';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -41,7 +41,7 @@ function mixerSources({ platform, runtime: { project, activeScene, liveScene, al
 }
 
 export function channelStates(source: RemoteStudioSourceValue, safe: (text: string) => string): RemoteStudioChannel[] {
-  const { streaming, recording, replayBuffer, ndi } = source.features;
+  const { streaming, recording, replayBuffer } = source.features;
   const channel = (id: RemoteChannelId, rest: Omit<RemoteStudioChannel, 'id' | 'name' | 'message'> & { message?: string | null }): RemoteStudioChannel => ({
     id, name: CHANNEL_LABELS[id], ...rest, message: rest.message ? safe(rest.message).slice(0, 2000) : null,
   });
@@ -65,17 +65,11 @@ export function channelStates(source: RemoteStudioSourceValue, safe: (text: stri
     });
   };
   const replayOn = replayBuffer.replayBufferStartedAt !== null;
-  const inUse = ndi.sendOwner !== null && !ndi.studioOwnsSender;
   return [
-    service('youtube'), service('zoom'), service('custom'), recordingState(),
+    service('youtube'), service('zoom'), recordingState(),
     channel('replay', {
       state: replayOn ? 'on' : replayBuffer.replayBufferError ? 'error' : 'off', canStart: true, canSave: replayOn && replayBuffer.canSaveReplay,
       message: replayBuffer.replayBufferError, startedAtMs: replayBuffer.replayBufferStartedAt,
-    }),
-    channel('ndi', {
-      state: ndi.studioOwnsSender && ndi.sending ? 'on' : ndi.studioOwnsSender && ndi.starting ? 'starting' : ndi.sendError ? 'error' : 'off',
-      message: inUse ? 'NDI is in use by another output on the host' : ndi.sendError,
-      startedAtMs: null, canStart: source.ndiAvailable && !inUse,
     }),
   ];
 }

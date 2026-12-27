@@ -6,11 +6,12 @@ import type {
 import { defaultTextFontFamilyForPlatform, defaultVideoEncoderForPlatform, type StreamPlatform } from './platform-capabilities';
 import type { StreamServiceId } from './stream-services';
 import type { StreamNdiAPI } from './ndi';
+import type { OnlineVideoCommand, OnlineVideoState } from './online-video';
 import type { StreamPlaylist } from './playlists';
 import { DEFAULT_STREAM_APP_NAME } from './projector';
 export type CaptureKind = 'screen' | 'window';
 export type CaptureCursorMode = 'never' | 'motion' | 'always';
-export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'text' | 'color' | 'group' | 'scene' | 'ndi' | 'host-feed';
+export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'online-video' | 'text' | 'color' | 'group' | 'scene' | 'ndi' | 'host-feed';
 export type MediaKind = 'image' | 'video' | 'audio';
 export type RecordingContainer = 'webm' | 'mkv' | 'mp4';
 export type AudioMonitoring = 'off' | 'monitor-only' | 'monitor-and-output';
@@ -21,7 +22,7 @@ export type AudioMonitoring = 'off' | 'monitor-only' | 'monitor-and-output';
  * settings always take precedence over this creation/legacy fallback.
  */
 export function defaultAudioMonitoring(kind: SourceKind, mediaKind?: MediaKind): AudioMonitoring {
-  return kind === 'media' && (mediaKind === 'audio' || mediaKind === 'video') ? 'monitor-and-output' : 'off';
+  return kind === 'online-video' || (kind === 'media' && (mediaKind === 'audio' || mediaKind === 'video')) ? 'monitor-and-output' : 'off';
 }
 
 export interface StreamAudioSettings {
@@ -182,6 +183,8 @@ export interface BrowserSourceActivity {
   resetOnEntry: boolean;
   /** Requested output rate. Electron rounds its offscreen rate to whole frames. */
   frameRate: number;
+  /** Online videos only: begin again at the end. */
+  loop?: boolean;
 }
 
 export interface SourceCrop {
@@ -603,7 +606,10 @@ export interface StreamAPI {
   setGlobalHotkeys(hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>): Promise<void>;
   onGlobalHotkey(listener: (action: StreamHotkeyAction) => void): () => void;
   onStreamStatus(listener: (status: StreamRuntimeStatus) => void): () => void;
-  createBrowserSource(id: string, url: string, width: number, height: number, sessionToken: string): Promise<void>;
+  /** With `video`, opens the video behind the link and resolves once its picture can be shown. */
+  createBrowserSource(id: string, url: string, width: number, height: number, sessionToken: string, video?: boolean): Promise<void>;
+  controlOnlineVideo(id: string, command: OnlineVideoCommand): Promise<void>;
+  onOnlineVideoState(listener: (id: string, state: OnlineVideoState, sessionToken: string) => void): () => void;
   sendBrowserSourceInput(id: string, input: BrowserSourceInput): Promise<void>;
   setBrowserSourceActivity(id: string, activity: BrowserSourceActivity): Promise<void>;
   resetBrowserSource(id: string): Promise<void>;

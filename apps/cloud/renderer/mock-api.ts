@@ -19,6 +19,7 @@ import type {
   InstallScope,
   OperationSnapshot,
   PermissionGrant,
+  SelfUpdateState,
   SuiteOverview,
 } from "../shared/desktop-api";
 
@@ -348,12 +349,30 @@ export function createMockApi(): CloudDesktopAPI {
     timers.set(operation.id, timer);
   }
 
+  async function checkForSelfUpdate(): Promise<SelfUpdateState> {
+    if (overview.selfUpdate.status !== "downloading" && overview.selfUpdate.status !== "ready") {
+      overview.selfUpdate = { ...overview.selfUpdate, status: "checking" };
+      notifyOverview();
+      await delay(TICK_MS);
+      overview.selfUpdate = {
+        status: "up-to-date",
+        availableVersion: null,
+        percent: null,
+        error: null,
+        checkedAt: nowIso(),
+      };
+      notifyOverview();
+    }
+    return { ...overview.selfUpdate };
+  }
+
   return {
     async overview() {
       return cloneOverview();
     },
 
     async refresh() {
+      void checkForSelfUpdate();
       overview.catalog = { status: "ready", fetchedAt: nowIso(), error: null };
       notifyOverview();
       return cloneOverview();
@@ -472,22 +491,9 @@ export function createMockApi(): CloudDesktopAPI {
     async reveal() {},
     async openReleaseNotes() {},
 
-    async checkForSelfUpdate() {
-      overview.selfUpdate = { ...overview.selfUpdate, status: "checking" };
-      notifyOverview();
-      await delay(TICK_MS);
-      overview.selfUpdate = {
-        status: "up-to-date",
-        availableVersion: null,
-        percent: null,
-        error: null,
-        checkedAt: nowIso(),
-      };
-      notifyOverview();
-      return { ...overview.selfUpdate };
-    },
+    checkForSelfUpdate,
 
-    async installSelfUpdate() {
+    async downloadSelfUpdate() {
       if (overview.selfUpdate.status !== "available") return;
       overview.selfUpdate = {
         ...overview.selfUpdate,
@@ -503,6 +509,8 @@ export function createMockApi(): CloudDesktopAPI {
       };
       notifyOverview();
     },
+
+    async installSelfUpdate() {},
 
     onOverview(callback) {
       overviewListeners.add(callback);

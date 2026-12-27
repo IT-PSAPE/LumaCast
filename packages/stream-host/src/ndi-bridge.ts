@@ -1,11 +1,10 @@
 import { ipcMain, MessageChannelMain, utilityProcess, type IpcMainInvokeEvent, type MessagePortMain, type UtilityProcess, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
-import type { NdiSendSettings, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
-import { IPC_CHANNELS } from '@lumacast/stream-model';
+import type { NdiReceiveBandwidth, NdiSendSettings, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
+import { IPC_CHANNELS, NDI_MAX_RECEIVERS } from '@lumacast/stream-model';
 import { isTrustedInvocation } from './ipc';
 import type { NdiHostCommand, NdiHostReply } from './ndi-host-protocol';
 
-const MAX_RECEIVERS = 8;
 const MAX_VIDEO_WIDTH = 1920;
 const MAX_VIDEO_HEIGHT = 1080;
 const MAX_VIDEO_BYTES = MAX_VIDEO_WIDTH * MAX_VIDEO_HEIGHT * 4;
@@ -13,8 +12,12 @@ const MAX_AUDIO_CHANNELS = 8;
 const MAX_AUDIO_SAMPLES_PER_CHANNEL = 8192;
 const MAX_PENDING_REQUESTS = 256;
 const CONTROL_TIMEOUT_MS = 10_000;
+/** A late reply restarts the whole NDI process. A slow preview is no reason to interrupt live NDI. */
+const PREVIEW_TIMEOUT_MS = 60_000;
 const AUDIO_SEND_TIMEOUT_MS = 3_000;
 const HOST_CLOSE_TIMEOUT_MS = 1_000;
+
+const previewTimeout = (bandwidth: NdiReceiveBandwidth) => bandwidth === 'lowest' ? PREVIEW_TIMEOUT_MS : undefined;
 
 type HostCommand = NdiHostCommand extends infer Command
   ? Command extends { requestId: string }
@@ -28,6 +31,7 @@ type PendingRequest = {
 };
 type ReceiverSession = {
   nativeId: string;
+  bandwidth: NdiReceiveBandwidth;
   stopTask: Promise<void> | null;
 };
 type UtilityProcessFork = typeof utilityProcess.fork;
@@ -191,7 +195,7 @@ class NdiUtilityClient {
 /** Validated application API layered over the native host request protocol. */
 class NdiBridge {
   private readonly receivers = new Map<string, ReceiverSession>();
-  private receiverStarts = 0;
+  private readonly receiverStarts: Record<NdiReceiveBandwidth, number> = { highest: 0, lowest: 0 };
   private sender: { id: string; senderName: string; settings: NdiSendSettings } | null = null;
   private senderStarting = false;
 
@@ -213,25 +217,30 @@ class NdiBridge {
     return raw.map(validateSource);
   }
 
-  async startReceive(contents: WebContents, sourceValue: NdiSource, includeAudioValue?: unknown): Promise<string> {
+  async startReceive(contents: WebContents, sourceValue: NdiSource, includeAudioValue?: unknown, bandwidthValue?: unknown): Promise<string> {
     const source = validateSource(sourceValue);
     if (includeAudioValue !== undefined && typeof includeAudioValue !== 'boolean') {
       throw new Error('NDI receive audio setting must be a boolean.');
     }
-    const includeAudio = includeAudioValue ?? true;
-    if (this.receivers.size + this.receiverStarts >= MAX_RECEIVERS) {
-      throw new Error('Up to eight NDI receivers can run at a time.');
+    if (bandwidthValue !== undefined && bandwidthValue !== 'highest' && bandwidthValue !== 'lowest') {
+      throw new Error('NDI receive bandwidth must be highest or lowest.');
     }
-    this.receiverStarts += 1;
+    const includeAudio = includeAudioValue ?? true;
+    const bandwidth = bandwidthValue ?? 'highest';
+    const running = [...this.receivers.values()].filter((receiver) => receiver.bandwidth === bandwidth).length;
+    if (running + this.receiverStarts[bandwidth] >= NDI_MAX_RECEIVERS[bandwidth]) {
+      throw new Error(bandwidth === 'highest' ? 'Up to eight NDI receivers can run at a time.' : 'Up to two NDI previews can run at a time.');
+    }
+    this.receiverStarts[bandwidth] += 1;
     try {
-      const { id, value: nativeId } = await this.openSession(contents, { type: 'startReceive', source, includeAudio });
+      const { id, value: nativeId } = await this.openSession(contents, { type: 'startReceive', source, includeAudio, bandwidth }, previewTimeout(bandwidth));
       if (typeof nativeId !== 'string' || nativeId.length < 1 || nativeId.length > 256) {
         throw new Error('The NDI utility returned an invalid receiver ID.');
       }
-      this.receivers.set(id, { nativeId, stopTask: null });
+      this.receivers.set(id, { nativeId, bandwidth, stopTask: null });
       return id;
     } finally {
-      this.receiverStarts -= 1;
+      this.receiverStarts[bandwidth] -= 1;
     }
   }
 
@@ -240,7 +249,8 @@ class NdiBridge {
     const receiver = this.receivers.get(id);
     if (!receiver) return;
     if (receiver.stopTask) return receiver.stopTask;
-    const stopTask = this.host.request({ type: 'stopReceive', receiverId: receiver.nativeId }).then(
+    const timeoutMs = previewTimeout(receiver.bandwidth);
+    const stopTask = this.host.request({ type: 'stopReceive', receiverId: receiver.nativeId }, timeoutMs).then(
       () => {
         if (this.receivers.get(id) === receiver) this.receivers.delete(id);
       },
@@ -309,12 +319,12 @@ class NdiBridge {
   }
 
   /** Start a host session and hand the renderer the other end of its media port. */
-  private async openSession(contents: WebContents, command: HostCommand): Promise<{ id: string; value: unknown }> {
+  private async openSession(contents: WebContents, command: HostCommand, timeoutMs?: number): Promise<{ id: string; value: unknown }> {
     const id = randomUUID();
     const { port1, port2 } = new MessageChannelMain();
     let started = false;
     try {
-      const value = await this.host.request(command, undefined, [port2]);
+      const value = await this.host.request(command, timeoutMs, [port2]);
       started = true;
       contents.postMessage(IPC_CHANNELS.ndiMediaPort, id, [port1]);
       return { id, value };
@@ -354,7 +364,7 @@ export function registerNdiIpc(
   };
   const handlers: Array<[string, Parameters<typeof ipcMain.handle>[1]]> = [
     [IPC_CHANNELS.ndiDiscover, (event) => { authorize(event); return bridge.discover(); }],
-    [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown) => { authorize(event); return bridge.startReceive(event.sender, source, includeAudio); }],
+    [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown, bandwidth?: unknown) => { authorize(event); return bridge.startReceive(event.sender, source, includeAudio, bandwidth); }],
     [IPC_CHANNELS.ndiStopReceive, (event, id: string) => { authorize(event); return bridge.stopReceive(id); }],
     [IPC_CHANNELS.ndiStartSend, (event, settings: NdiSendSettings) => {
       authorize(event);

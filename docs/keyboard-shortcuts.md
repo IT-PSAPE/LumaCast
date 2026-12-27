@@ -65,9 +65,9 @@ With **Studio mode** on, scene choices go to Preview, and its sources are edited
 | Focus | Keys and actions |
 | --- | --- |
 | Workspace | Mod+N new scene · Mod+Shift+P new Stream playlist |
+| Anywhere on the page, except while typing | Mod+Enter presses **Transition** when Studio mode is on |
 | Library | Mod+F search |
 | Scenes and playlists | ↑ / ↓ move focus · Enter choose · F2 or double-click the title to rename |
-| Preview | Mod+Enter transition to Program when Studio mode and the scene allow it |
 | Sources | A add · ↑ / ↓ select · Shift extends · Mod+↑ / ↓ reorder siblings · F2 rename |
 | Source library | F2 or double-click title to rename · Delete asks before removing from all scenes · double-click thumbnail to add it to Preview |
 | Source selection | Mod+G / Mod+Shift+G group / ungroup · Delete remove · Mod+D duplicate |

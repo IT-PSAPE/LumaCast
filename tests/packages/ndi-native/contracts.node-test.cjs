@@ -62,6 +62,9 @@ test('receiver timeouts are bounded and destroying an unknown receiver is safe',
   for (const videoFormat of ['NV12', 1]) {
     assert.throws(() => ndi.createReceiver({ name: 'source' }, { videoFormat }), /videoFormat must be BGRA or I422/);
   }
+  for (const bandwidth of ['low', 0]) {
+    assert.throws(() => ndi.createReceiver({ name: 'source' }, { bandwidth }), /bandwidth must be highest or lowest/);
+  }
   await ndi.destroyReceiver('missing');
   ndi.destroySender('missing');
 });

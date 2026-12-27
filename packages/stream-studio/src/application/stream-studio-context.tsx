@@ -51,7 +51,7 @@ export interface StreamStudioContextValue {
   monitor: MonitorStageSources | null;
   /** Opens Settings: the provider's own state, or the app's `onOpenSettings` when it has one. */
   openSettings: (opener?: HTMLButtonElement | null) => void;
-  /** A mounted channel list calls this and calls the returned function when it unmounts; its cards then show output failures. */
+  /** A mounted channel list calls this and calls the returned function when it unmounts; the stats its cards show are read meanwhile. */
   registerChannelList: () => () => void;
   setWindowShortcutsEnabled: (enabled: boolean) => void;
 }

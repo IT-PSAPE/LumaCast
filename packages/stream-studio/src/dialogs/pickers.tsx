@@ -1,8 +1,9 @@
 import { Headphones } from '@phosphor-icons/react';
-import { Field, Checkbox, Label, ListRow, Modal, Button, ScrollArea, Select, Tile } from '@lumacast/ui';
+import { Field, Checkbox, Label, ListRow, Modal, Button, ScrollArea, Select, Spinner, TextBlock, Tile } from '@lumacast/ui';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '@lumacast/stream-model';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption } from '@lumacast/stream-model';
 import { explicitAudioInputDevices, type InputDeviceOption, type UseCaptureResult } from '../features/capture';
+import type { Still } from '../shared/stills';
 
 const CURSOR_MODE_OPTIONS: ReadonlyArray<{ value: CaptureCursorMode; label: string }> = [
   { value: 'always', label: 'Always' },
@@ -21,17 +22,33 @@ const SETTINGS = 'flex flex-none flex-col gap-3 border-t border-[var(--border-co
 
 const applicationOptionValue = (application: AudioApplicationOption): string => `${application.pid}:${application.path}`;
 
+export interface PictureChoice {
+  id: string;
+  name: string;
+  /** Undefined while it is still to come. */
+  picture: Still | undefined;
+  onChoose: () => void;
+}
+
+/** Things to choose from by what they show. */
+export function PictureTiles({ choices, disabled }: { choices: PictureChoice[]; disabled?: boolean }) {
+  return <div className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-width-xs),1fr))] gap-1">
+    {choices.map(({ id, name, picture, onChoose }) => <Tile key={id} title={name} disabled={disabled} onClick={onChoose}>
+      <Tile.Media aspect="16 / 9" className="bg-black">
+        {picture ? <img className="block size-full object-contain" src={picture} alt="" />
+          : <span className="grid size-full place-items-center text-label-sm text-tertiary" aria-hidden="true">{picture === undefined ? <Spinner size="md" /> : 'No picture'}</span>}
+      </Tile.Media>
+      <Tile.Caption className="p-2"><TextBlock className="text-label-sm line-clamp-2 min-w-0 break-words leading-[1.4] text-secondary">{name}</TextBlock></Tile.Caption>
+    </Tile>)}
+  </div>;
+}
+
 /** The displays or windows to choose from. */
 export function CaptureTiles({ kind, capture, options, working }: { kind: CaptureKind; capture: CapturePickerState; options: DesktopSourceOption[]; working: boolean }) {
   const canCapture = kind === 'window' || capture.captureAudioMode !== 'application' || capture.selectedCaptureAudioApplication !== null;
-  return <div className="grid grid-cols-[repeat(auto-fill,minmax(var(--spacing-width-xs),1fr))] gap-1">
-    {options.length === 0
-      ? <div className={EMPTY_NOTE}>No {kind === 'window' ? 'windows' : 'displays'} are available.</div>
-      : options.map((option) => <Tile key={option.id} title={option.name} disabled={working || !canCapture} onClick={() => void capture.addDesktopCapture(option)}>
-        <Tile.Media aspect="16 / 9" className="bg-black"><img className="block size-full object-contain" src={option.thumbnail} alt="" /></Tile.Media>
-        <Tile.Caption className="p-2">{option.name}</Tile.Caption>
-      </Tile>)}
-  </div>;
+  if (options.length === 0) return <div className={EMPTY_NOTE}>No {kind === 'window' ? 'windows' : 'displays'} are available.</div>;
+  return <PictureTiles disabled={working || !canCapture}
+    choices={options.map((option) => ({ id: option.id, name: option.name, picture: option.thumbnail, onChoose: () => void capture.addDesktopCapture(option) }))} />;
 }
 
 /** Sound and cursor settings for the display or window about to be captured. */
@@ -153,10 +170,22 @@ export function CapturePicker({ kind, connected, options, capture, working, onCl
 
 const CHOICE_ROW = 'min-h-row-lg border border-primary bg-secondary';
 
-export function InputDeviceList({ devices, working, onChoose }: { devices: InputDeviceOption[]; working: boolean; onChoose: (device: InputDeviceOption) => void }) {
+export const inputDeviceKey = (device: InputDeviceOption): string => device.deviceId || device.label;
+
+/** With `stills`, each device is shown by its picture. */
+export function InputDeviceList({ devices, stills, working, onChoose }: {
+  devices: InputDeviceOption[];
+  stills?: ReadonlyMap<string, Still>;
+  working: boolean;
+  onChoose: (device: InputDeviceOption) => void;
+}) {
   if (devices.length === 0) return <div className={EMPTY_NOTE}>No devices are available.</div>;
+  if (stills) return <PictureTiles disabled={working} choices={devices.map((device) => {
+    const id = inputDeviceKey(device);
+    return { id, name: device.label, picture: stills.get(id), onChoose: () => onChoose(device) };
+  })} />;
   return <div className="flex flex-col gap-1">
-    {devices.map((device) => <ListRow key={device.deviceId || device.label} as="button" title={device.label} disabled={working} className={CHOICE_ROW} onClick={() => onChoose(device)}>
+    {devices.map((device) => <ListRow key={inputDeviceKey(device)} as="button" title={device.label} disabled={working} className={CHOICE_ROW} onClick={() => onChoose(device)}>
       <ListRow.Content><Label.sm tone="primary">{device.label}</Label.sm></ListRow.Content>
     </ListRow>)}
   </div>;

@@ -3,7 +3,7 @@
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { TimerThreshold } from '@lumacast/composition';
 import type { CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, MediaSlideMarker, TimeCondition } from '@lumacast/automation';
-import { CUE_KINDS, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, STREAM_OUTPUTS, TRIGGER_TYPES } from '@lumacast/automation';
+import { CUE_KINDS, FORMER_STREAM_OUTPUTS, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, STREAM_OUTPUTS, TRIGGER_TYPES } from '@lumacast/automation';
 import { s } from './schema';
 import type { Schema } from './schema';
 import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SlideTagCreateInput, SlideTagUpdateInput, SlideTagAssignInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
@@ -44,7 +44,7 @@ const cuePayloadSchema = s.union([
   s.object({ action: lifecycleActionSchema, target: lifecycleTargetSchema }),
   s.object({ slideId: idSchema }),
   s.object({ timerId: idSchema }),
-  s.object({ output: s.enum(STREAM_OUTPUTS) }),
+  s.object({ output: s.enum([...STREAM_OUTPUTS, ...FORMER_STREAM_OUTPUTS]) }),
   s.object({ sceneId: idSchema, name: s.string().describe('The Stream scene\'s name') }),
   s.object({
     sourceId: idSchema, name: s.string().describe('The Stream source\'s name'),

@@ -25,7 +25,8 @@ export function AudioTransportControls() {
 export function VideoTransportControls() {
   const video = useVideo();
   const { clearLayer } = usePresentationLayerActions();
-  return <Transport kind="Video" player={video} asset={video.currentVideoAsset} onStop={() => clearLayer('video')} />;
+  return <Transport kind="Video" player={video} asset={video.currentVideoAsset} onStop={() => clearLayer('video')}
+    error={video.failed ? 'This video can\'t be played. The file may be damaged or missing.' : null} />;
 }
 
 interface TransportProps {
@@ -33,9 +34,10 @@ interface TransportProps {
   player: MediaTransportValue;
   asset: MediaAsset | null;
   onStop: () => void;
+  error?: string | null;
 }
 
-function Transport({ kind, player, asset, onStop }: TransportProps) {
+function Transport({ kind, player, asset, onStop, error = null }: TransportProps) {
   const { overlayStack } = useWorkbench();
   const scope = kind === 'Audio' ? 'audio-focus' : 'video-focus';
   const sync = useMediaSync(kind === 'Audio' ? 'audio' : 'video', asset?.id ?? null, player);
@@ -131,7 +133,7 @@ function Transport({ kind, player, asset, onStop }: TransportProps) {
           onScrubEnd={handleScrubEnd}
         />
       )}
-      error={sync.error}
+      error={error ?? sync.error}
     />
   );
 }
