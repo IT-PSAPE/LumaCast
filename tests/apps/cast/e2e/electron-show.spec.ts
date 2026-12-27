@@ -1036,6 +1036,66 @@ test('page keys, focused Stream commands and Space cancellation stay local in El
   }
 });
 
+test('the Transition keys swap Preview and Program from anywhere on the Stream page, except while typing', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-transition-'));
+  try {
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      const names = page.locator('[data-stage-scene]');
+      await expect(names).toHaveCount(2);
+      const monitors = (preview: string, program: string) => expect(names).toHaveText([preview, program]);
+      const scenes = page.locator('[data-shortcut-panel="stream-scenes"]');
+      const scene = (name: string) => scenes.locator('[data-stream-row="scene"]').filter({ hasText: name }).first();
+      const transition = page.getByRole('button', { name: 'Transition scene', exact: true });
+      const settled = () => expect(page.locator('[data-stream-preview]')).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+n');
+      await monitors('Scene 2', 'Scene 1');
+      await settled();
+
+      // The scene keeps the focus it got from the click.
+      await scene('Scene 2').click();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 2');
+      // Nothing has focus.
+      await expect(transition).toBeEnabled();
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 2', 'Scene 1');
+      // The button itself must not count twice.
+      await expect(transition).toBeEnabled();
+      await transition.focus();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 2');
+      await expect(transition).toBeEnabled();
+      await transition.click();
+      await monitors('Scene 2', 'Scene 1');
+
+      await expect(transition).toBeEnabled();
+      const message = page.getByPlaceholder('Message the stage');
+      await message.fill('Two minutes left');
+      await message.press('ControlOrMeta+Enter');
+      await monitors('Scene 2', 'Scene 1');
+
+      // The scene on Program is changed in Preview, so both keep their place and only its changes go out.
+      await scene('Scene 1').click();
+      await monitors('Scene 1', 'Scene 1');
+      await expect(transition).toBeDisabled();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 1');
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
+      await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+      await expect(transition).toBeEnabled();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await monitors('Scene 1', 'Scene 1');
+      await expect(transition).toBeDisabled();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('a cold Stream shortcut opens setup once, then the mounted Studio saves the revised binding', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-shortcuts-'));
   try {

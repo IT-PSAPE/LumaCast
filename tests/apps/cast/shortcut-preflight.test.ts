@@ -69,6 +69,27 @@ it('blocks an overlapping shortcut and native activation on modified or held key
   expect(key('keydown', { key: 'Enter', repeat: true })).toBe(false);
 });
 
+it('lets the Stream page have modified Enter while Preview is shown, except in a dialog', () => {
+  const preview = document.body.appendChild(document.createElement('div'));
+  preview.dataset.streamPreview = 'scene';
+  const chord = { key: 'Enter', ctrlKey: true };
+  expect(key('keydown', chord)).toBe(true);
+  key('keyup', chord);
+  expect(key('keydown', { ...chord, repeat: true })).toBe(false);
+  key('keyup', chord);
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  dialog.append(button);
+  button.focus();
+  expect(key('keydown', chord)).toBe(false);
+  key('keyup', chord);
+  preview.remove();
+  document.body.append(button);
+  dialog.remove();
+  button.focus();
+  expect(key('keydown', chord)).toBe(false);
+});
+
 it('never reinterprets a held movement after pressing and releasing another modifier', () => {
   const right = { key: 'ArrowRight' };
   expect(key('keydown', right)).toBe(true);

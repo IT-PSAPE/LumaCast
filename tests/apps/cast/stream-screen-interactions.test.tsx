@@ -191,32 +191,42 @@ describe('Stream screen and library', () => {
     }
   });
 
-  it('transitions only the focused, current, eligible Preview with Studio mode on', () => {
-    render(<StreamScreen onOpenSettings={actions.openSettings} />);
-    const monitor = screen.getByTestId('monitor');
+  it('transitions from anywhere on the page, but only Preview to Program and never while typing', () => {
+    render(<><StreamScreen onOpenSettings={actions.openSettings} /><input aria-label="Text" />
+      <div data-transition-controls=""><input aria-label="Duration" /></div></>);
     const { runtime, features } = fixture.workbench;
-    const transition = (options: KeyboardEventInit = {}) => fireEvent.keyDown(monitor, { key: 'Enter', metaKey: true, ...options });
-    transition();
-    monitor.focus();
-    transition({ shiftKey: true });
-    transition({ repeat: true });
-    transition({ isComposing: true });
-    transition({ ctrlKey: true });
-    transition({ metaKey: false });
+    const press = (options: KeyboardEventInit = {}, target: Element = document.activeElement!) =>
+      fireEvent.keyDown(target, { key: 'Enter', metaKey: true, ...options });
+    press({ shiftKey: true });
+    press({ repeat: true });
+    press({ isComposing: true });
+    press({ ctrlKey: true });
+    press({ metaKey: false });
+    press({}, screen.getByLabelText('Text'));
     features.scenes.transition = {} as never;
-    transition();
+    press();
     features.scenes.transition = null;
     runtime.project.studioMode = false;
-    transition();
+    press();
     runtime.project.studioMode = true;
     runtime.project.activeSceneId = 'live';
-    transition();
-    monitor.dataset.streamPreview = 'live';
-    transition();
+    press();
     expect(actions.transitionScene).not.toHaveBeenCalled();
-    monitor.dataset.streamPreview = runtime.project.activeSceneId = 'preview';
-    transition();
-    expect(actions.transitionScene).toHaveBeenCalledOnce();
+
+    runtime.project.activeSceneId = 'preview';
+    // Nothing has focus.
+    expect(document.activeElement).toBe(document.body);
+    press();
+    expect(actions.transitionScene).toHaveBeenCalledTimes(1);
+    // Right after clicking a scene, and without choosing it again.
+    const scene = screen.getAllByRole('button', { name: 'Extra scene' })[0]!;
+    scene.focus();
+    expect(press()).toBe(false);
+    expect(actions.transitionScene).toHaveBeenCalledTimes(2);
+    expect(actions.chooseScene).not.toHaveBeenCalled();
+    press({}, screen.getByTestId('monitor'));
+    press({}, screen.getByLabelText('Duration'));
+    expect(actions.transitionScene).toHaveBeenCalledTimes(4);
   });
 
   it('navigates and edits the focused playlist or scene without taking it live', async () => {

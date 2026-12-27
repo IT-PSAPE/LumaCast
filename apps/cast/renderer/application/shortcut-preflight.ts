@@ -55,10 +55,11 @@ export function installShortcutPreflight() {
       return;
     }
     if (event.key === 'Enter') {
-      // Modified Enter must not click a focused button. Only the explicit
-      // preview and canvas handlers own a non-text editing chord.
+      // Modified Enter must not click a focused button. Only the canvas and,
+      // while Preview is shown, the whole Stream page own a non-text chord.
       const edit = !event.altKey && !event.shiftKey && event.metaKey !== event.ctrlKey
-        && target.matches('[data-stream-preview], [data-shortcut-panel="canvas"], [data-shortcut-panel="canvas"] [role="option"]');
+        && (target.matches('[data-stream-preview], [data-shortcut-panel="canvas"], [data-shortcut-panel="canvas"] [role="option"]')
+          || (!target.closest('[role="dialog"], [role="menu"], [role="listbox"]') && document.querySelector('[data-stream-preview]') !== null));
       if (event.repeat || (!edit && (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey))) swallow(event);
       return;
     }

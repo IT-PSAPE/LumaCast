@@ -10,6 +10,12 @@ function interactionActive() {
   return document.querySelector('[data-sortable-dragging], [data-source-dragging], [data-popup-open], [role="menu"]:not([hidden]), [role="dialog"]:not([hidden])') !== null;
 }
 
+/** The keys belong to a text field, a shortcut recorder or a web page being used. */
+function isTyping(target: HTMLElement) {
+  return target.isContentEditable
+    || target.closest('input, textarea, select, [contenteditable="true"], [data-shortcuts-scope="ignore"], .browser-interaction-region') !== null;
+}
+
 /** Mounted only while the embedded Stream screen is visible. */
 export function useStreamPageShortcuts() {
   const { features: { scenes, playlists, program }, platform, runtime, working } = useWorkbenchContext();
@@ -34,8 +40,7 @@ export function useStreamPageShortcuts() {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229
         || event.getModifierState('AltGraph') || current.current.overlays?.stack.length) return;
       const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
-      if (!(target instanceof HTMLElement) || target !== document.activeElement || target.isContentEditable
-        || target.closest('input, textarea, select, [contenteditable="true"], [data-shortcuts-scope="ignore"], .browser-interaction-region')) return;
+      if (!(target instanceof HTMLElement) || target !== document.activeElement || isTyping(target)) return;
       if (event.altKey || !hasPrimaryModifier(event, host)) return;
       const command = fileCommandForEvent(event, host, 'stream');
       const key = event.key.toLowerCase();
@@ -50,15 +55,25 @@ export function useStreamPageShortcuts() {
           search.focus();
           search.select();
         }
-      } else if (!event.shiftKey && key === 'enter' && target.hasAttribute('data-stream-preview') && !interactionActive()) {
-        event.preventDefault();
-        const { runtime: { project }, program, scenes, working } = current.current;
-        if (project.studioMode && !working && !scenes.transition && target.dataset.streamPreview === project.activeSceneId
-          && program.canTransition(project.activeSceneId)) scenes.transitionScene();
       }
     }
+    // Ahead of the focused control, so that the keys never press that as well.
+    function onTransitionKeys(event: KeyboardEvent) {
+      if (event.key !== 'Enter' || event.repeat || event.isComposing || event.shiftKey || event.altKey || !hasPrimaryModifier(event, host)) return;
+      const target = event.target instanceof HTMLElement ? event.target : document.activeElement;
+      if (!(target instanceof HTMLElement) || (isTyping(target) && !target.closest('[data-transition-controls]'))) return;
+      const { runtime: { project }, program, scenes, overlays } = current.current;
+      if (!project.studioMode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!overlays?.stack.length && !interactionActive() && !scenes.transition && program.canTransition(project.activeSceneId)) scenes.transitionScene();
+    }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onTransitionKeys, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onTransitionKeys, true);
+    };
   }, [current, platform, createScene, createPlaylist]);
 
   return newPlaylistId;
