@@ -109,8 +109,8 @@ describe('YouTube stream', () => {
     await show('YouTube', api, (next) => { next.youtube.lastStream = lastStream; });
     const dialog = await choose('YouTube', 'New stream…');
     await press(dialog.getByRole('button', { name: 'Create Stream' }));
-    expect(await dialog.findByText('Live streaming is not turned on for this YouTube channel.')).toBeTruthy();
-    expect(dialog.getByRole('button', { name: 'Open YouTube Studio' })).toBeTruthy();
+    expect(await dialog.findByText(/^YouTube channel not eligible for streaming\. /)).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'Check Eligibility' })).toBeTruthy();
     expect(dialog.getByRole('button', { name: 'Try Again' })).toBeTruthy();
     expect(dialog.getByRole<HTMLInputElement>('textbox', { name: /Title/ }).value).toBe('Sunday Service');
     expect(settings.youtube.broadcastId).toBe('broadcast1');

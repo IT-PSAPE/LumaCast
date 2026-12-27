@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI } from '@lumacast/stream-model';
+import { Toaster } from '@lumacast/ui';
 import { buildStreamOutputSettings } from '../../../packages/stream-studio/src/features/streaming/output-status';
 import { useStreaming } from '../../../packages/stream-studio/src/features/streaming/use-streaming';
 
@@ -36,12 +37,13 @@ it('stops a stalled stream after the bounded queue fills and drains accepted chu
     onStreamStatus: () => () => undefined,
     startStreaming: async () => 'stream', writeStreamingChunk: write, stopStreaming: stop,
   } as unknown as StreamAPI;
-  const errors = vi.fn();
+  render(<Toaster />);
+  const setActionError = vi.fn();
   const project = createDefaultProject('darwin');
   const canvas = { current: { captureStream: () => new FakeStream() } as unknown as HTMLCanvasElement };
   const { result } = renderHook(() => useStreaming({ api, project, programCanvasRef: canvas,
     ensureMixer: () => ({ resume: async () => undefined, destinationFor: () => ({ stream: { getAudioTracks: () => [] } }) }) as never,
-    setActionError: errors,
+    setActionError,
   }));
   await act(async () => {
     await result.current.startStreaming('rtmp://example.com/live/key', buildStreamOutputSettings(project.output));
@@ -50,7 +52,7 @@ it('stops a stalled stream after the bounded queue fills and drains accepted chu
   expect(recorder.timeslice).toBe(500);
   act(() => { for (let index = 0; index < 17; index += 1) recorder.chunk(); });
   expect(recorder.state).toBe('inactive');
-  expect(errors).toHaveBeenCalledWith(expect.stringContaining('Media writes could not keep up'));
+  expect(screen.getByRole('alert').textContent).toContain('Media writes could not keep up');
   expect(stop).not.toHaveBeenCalled();
   await act(async () => { release(); });
   await waitFor(() => expect(stop).toHaveBeenCalledWith('stream'));

@@ -8,7 +8,12 @@ import { Message, MessagePart } from './message';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
-export interface ToastAction { label: string; onClick: () => void }
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+  /** For something that helps without settling it, such as opening a page: the toast stays. */
+  keepsOpen?: boolean;
+}
 
 export interface ToastOptions {
   title?: string;
@@ -88,7 +93,8 @@ function isDevelopment(): boolean {
   return typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production';
 }
 
-function pushToast(options: ToastOptions): string {
+/** Works from anywhere; components can take it from `useToast`. */
+export function toast(options: ToastOptions): string {
   if (mountedToasters === 0 && !warnedNoToaster && isDevelopment()) {
     warnedNoToaster = true;
     console.warn('[ui] toast() called but no <Toaster /> is mounted; the toast will not be shown until one is.');
@@ -115,7 +121,7 @@ function removeToast(id: string): void {
   if (entries.some((entry) => entry.id === id)) commit(entries.filter((entry) => entry.id !== id));
 }
 
-function dismissToast(id: string): void {
+export function dismissToast(id: string): void {
   if (!entries.some((entry) => entry.id === id && !entry.closing)) return;
   commit(entries.map((entry) => (entry.id === id ? { ...entry, closing: true } : entry)));
 }
@@ -130,7 +136,7 @@ export function useToast(): {
   dismiss: (id: string) => void;
   dismissAll: () => void;
 } {
-  return { toast: pushToast, dismiss: dismissToast, dismissAll: dismissAllToasts };
+  return { toast, dismiss: dismissToast, dismissAll: dismissAllToasts };
 }
 
 function prefersReducedMotion(): boolean {
@@ -159,7 +165,7 @@ function ToastButton({ id, action, variant }: { id: string; action: ToastAction;
   return (
     <Button variant={variant} size="md" className="h-auto min-h-control-sm max-w-full whitespace-normal wrap-anywhere" onClick={() => {
       action.onClick();
-      dismissToast(id);
+      if (!action.keepsOpen) dismissToast(id);
     }}>{action.label}</Button>
   );
 }

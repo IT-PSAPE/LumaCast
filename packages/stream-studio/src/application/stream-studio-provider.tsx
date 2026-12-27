@@ -48,8 +48,6 @@ export interface StreamStudioProviderProps {
   appName?: string;
   /** Called instead of the provider's own Settings state when an app shows settings itself. */
   onOpenSettings?: () => void;
-  /** Return true for an output whose failure is already shown on its own card, so no global notification is raised for it. Default: none suppressed. */
-  suppressOutputErrorNotification?: (outputId: string) => boolean;
   /**
    * `always` (default) polls the runtime stats for as long as the provider is mounted. `on-demand` polls only while
    * something shows them: a mounted channel list or a recording in progress. For a host that has its own poller of
@@ -82,7 +80,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -267,25 +265,16 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     multiviewWindowOpen, setMultiviewWindowOpen, appName,
   });
 
-  // A channel card shows its own output's failure, so the host's suppression applies only while a list is mounted.
-  const channelListMounts = useRef(0);
-  const [channelListMounted, setChannelListMounted] = useState(false);
+  // Channel cards show the runtime stats, so a host that polls on demand has to while a list is mounted.
+  const [channelLists, setChannelLists] = useState(0);
   const registerChannelList = useCallback(() => {
-    channelListMounts.current += 1;
-    setChannelListMounted(true);
-    return () => {
-      channelListMounts.current -= 1;
-      setChannelListMounted(channelListMounts.current > 0);
-    };
+    setChannelLists((count) => count + 1);
+    return () => setChannelLists((count) => count - 1);
   }, []);
-  const suppressWhenCardMounted = useCallback(
-    (outputId: string) => channelListMounts.current > 0 && suppressOutputErrorNotification?.(outputId) === true,
-    [suppressOutputErrorNotification],
-  );
   const recording = useRecording({ api, isClosing: workspace.isClosing, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
   const streaming = useStreaming({
     api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError,
-    suppressOutputErrorNotification: suppressWhenCardMounted, isClosing: workspace.isClosing, hasProviderOperations: providerOperations.hasOperations,
+    isClosing: workspace.isClosing, hasProviderOperations: providerOperations.hasOperations,
   });
   const startSelectedDestinations = () => {
     if (providerOperations.hasOperations()) {
@@ -444,7 +433,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           />
         </>}
         <LiveFiguresProvider api={api} programCanvasRef={programCanvasRef} recording={recording} streaming={streaming}
-          statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}>
+          statsEnabled={runtimeStatsPolling === 'always' || channelLists > 0 || recording.recordingStartedAt !== null}>
           <RemoteStudioSourceContext.Provider value={remoteSource}>{children}</RemoteStudioSourceContext.Provider>
         </LiveFiguresProvider>
       </WorkbenchProvider>

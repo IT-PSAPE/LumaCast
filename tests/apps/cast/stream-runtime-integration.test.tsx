@@ -18,8 +18,7 @@ const fixture = vi.hoisted(() => ({
   } },
   figures: { captureMissedFrames: undefined as number | undefined, bitrateKbps: null as number | null, droppedFrames: null as number | null,
     droppedPercent: null as number | null, diskFreeBytes: null as number | null },
-  visibility: { shown: ['recording'] },
-  provider: vi.fn(), shortcuts: vi.fn(), figuresPublished: vi.fn(), summaryPublished: vi.fn(),
+  shortcuts: vi.fn(), figuresPublished: vi.fn(), summaryPublished: vi.fn(),
   outputFailure: vi.fn(), outputMounted: vi.fn(), outputUnmounted: vi.fn(),
 }));
 
@@ -32,14 +31,11 @@ vi.mock('../../../apps/cast/renderer/features/observability', () => ({
 vi.mock('@lumacast/stream-studio', async () => {
   const { createElement } = await import('react');
   return {
-    CHANNEL_KINDS: ['youtube', 'zoom', 'recording', 'replay'],
-    useChannelVisibility: () => fixture.visibility,
     useStreamStudio: () => fixture.studio,
     useWorkbenchContext: () => fixture.context,
     useStreamFigures: () => fixture.figures,
     useStreamShortcuts: fixture.shortcuts,
-    StreamStudioProvider: ({ children, ...props }: { children: React.ReactNode }) => {
-      fixture.provider(props);
+    StreamStudioProvider: ({ children }: { children: React.ReactNode }) => {
       return createElement('div', { 'data-testid': 'studio-provider' }, children);
     },
     StudioControl: () => null,
@@ -102,12 +98,6 @@ describe('embedded Stream runtime', () => {
     expect(startStreamRuntime).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(fixture.outputMounted).toHaveBeenCalledOnce());
     expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: true });
-    const suppression = () => (fixture.provider.mock.calls.at(-1)?.[0] as {
-      suppressOutputErrorNotification: (id: string) => boolean;
-    }).suppressOutputErrorNotification;
-    expect(suppression()('recording')).toBe(true);
-    expect(suppression()('youtube')).toBe(false);
-    expect(suppression()('other-output')).toBe(false);
     fireEvent.click(screen.getByText('Open audio settings'));
     expect(fixture.workbench.actions.setSettingsTab).toHaveBeenCalledWith('stream-audio');
     expect(fixture.workbench.actions.setWorkbenchMode).toHaveBeenCalledWith('settings');
@@ -116,7 +106,6 @@ describe('embedded Stream runtime', () => {
     const outlet = document.querySelector('[data-stream-settings-outlet]')!;
     expect(outlet.textContent).toBe('Settings page: audio');
     expect(fixture.shortcuts).toHaveBeenLastCalledWith({ enabled: false });
-    expect(suppression()('recording')).toBe(false);
     fixture.workbench.state = { workbenchMode: 'show', settingsTab: 'appearance' };
     view.rerender(host());
     expect(outlet.textContent).toBe('');

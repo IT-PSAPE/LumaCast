@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetSta
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioTrack, RecordingTrackId, StreamAPI, StreamProject } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { dismissProblem, showProblem } from '../../shared/problem';
 import { WebmReplayBuffer } from './webm-replay-buffer';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, stopProgramCapture } from '../../output/program-video-capture';
+
+const REPLAY_PROBLEM = 'replay-problem';
 
 interface ReplayChannel {
   track: RecordingTrackId;
@@ -60,8 +63,9 @@ export interface UseReplayBufferResult {
 export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferResult {
   const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
-  /** The notification stays; the channel card shows the same failure until the next attempt. */
-  const fail = (message: string) => { setReplayBufferError(message); setActionError(message); };
+  /** The channel card shows it too, until the next attempt. */
+  const fail = (message: string, onRetry?: () => void) => { setReplayBufferError(message); showProblem(REPLAY_PROBLEM, message, { onRetry }); };
+  const again = useRef({ start: () => undefined as void, save: () => undefined as void });
 
   const [replayBufferStartedAt, setReplayBufferStartedAt] = useState<number | null>(null);
   const [replayBufferDurationSeconds, setReplayBufferDurationSeconds] = useState(30);
@@ -79,9 +83,9 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
   const startReplaySession = async () => {
     if (!project) return;
     const canvas = programCanvasRef.current;
-    if (!canvas) { fail('Program output is not ready.'); return; }
+    if (!canvas) { fail('Program output is not ready.', () => again.current.start()); return; }
     setWorking(true);
-    setActionError('');
+    dismissProblem(REPLAY_PROBLEM);
     setReplayBufferError(null);
     const captureStreams: MediaStream[] = [];
     let activeSession: ActiveReplayBuffer | null = null;
@@ -180,7 +184,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
       }
       if (activeSession && replayBuffer.current === activeSession) replayBuffer.current = null;
       captureStreams.forEach(stopProgramCapture);
-      fail(`Could not start replay buffer: ${friendlyError(error)}`);
+      fail(`Could not start replay buffer: ${friendlyError(error)}`, () => again.current.start());
     } finally { setWorking(false); }
   };
 
@@ -202,7 +206,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
     const videoChannel = active?.channels.find((channel) => channel.track === 0);
     if (!project || !active || !videoChannel) return null;
     setWorking(true);
-    setActionError('');
+    dismissProblem(REPLAY_PROBLEM);
     setReplayBufferError(null);
     let file: { id: string; name: string } | null = null;
     let closeAttempted = false;
@@ -250,7 +254,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
         } catch (closeError) { detail += ` ${friendlyError(closeError)}`; }
       }
       const failure = new Error(`Replay could not be saved: ${detail}`);
-      fail(failure.message);
+      fail(failure.message, () => again.current.save());
       return failure;
     } finally { setWorking(false); }
   };
@@ -262,6 +266,8 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
     try { await operation; }
     finally { if (pendingSave.current === operation) pendingSave.current = null; }
   };
+
+  again.current = { start: () => void startReplayBuffer(), save: () => void saveReplay() };
 
   const drainForShutdown = () => {
     if (draining.current) return draining.current;

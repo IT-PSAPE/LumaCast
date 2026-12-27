@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { TooltipProvider } from '@lumacast/ui';
-import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, StudioControl, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId, type StreamStudioProviderProps, type StudioControlProps } from '@lumacast/stream-studio';
+import { StreamSettingsPage, StreamStudioProvider, StudioControl, useWorkbenchContext, useStreamStudio, type StreamSettingsPageId, type StreamStudioProviderProps, type StudioControlProps } from '@lumacast/stream-studio';
 import '@lumacast/stream-studio/styles.css';
 import { useIsSessionHost, useSessionLock } from '../../contexts/session/session-store';
 import { useOutputChannelsStore } from '../../contexts/output-channels';
@@ -33,10 +33,6 @@ const setLive: StudioControlProps['onLive'] = (live) => useStreamControl.setStat
 
 const setWantedFeeds: NonNullable<StreamStudioProviderProps['onHostFeedsWanted']> = (ids) => useOutputChannelsStore.getState().setWantedFeedIds(ids);
 
-function isChannelKind(outputId: string): outputId is ChannelKind {
-  return (CHANNEL_KINDS as readonly string[]).includes(outputId);
-}
-
 /**
  * The Stream host's lazy chunk: starts the stream runtime, then renders the studio provider and keeps it mounted for
  * as long as the window lives, so a stream or recording carries on while the operator works in other modes. What it
@@ -46,7 +42,6 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
   const api = useMemo(() => ({ ...window.streamApi, onGlobalHotkey: relay.subscribe }), [relay]);
   const { start, retry } = useStreamRuntimeStart();
   const { actions: { setSettingsTab, setWorkbenchMode }, overlayStack } = useWorkbench();
-  const channels = useChannelVisibility();
   const castFeeds = useCastFeeds();
   const programOnDisplay = useActiveStreamOutputs().some(({ input, destination }) => input === 'stream-program' && destination.kind === 'display');
   const hosting = useIsSessionHost();
@@ -56,13 +51,6 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
     setSettingsTab(streamSettingsTabFor(page));
     setWorkbenchMode('settings');
   }, [setSettingsTab, setWorkbenchMode]);
-
-  // An output's failure is shown on its own channel card, but only while Stream is on screen and the card has one.
-  // The provider applies this only while a channel list is mounted (not on the Mixer tab, in Edit or with the right
-  // panel collapsed); in all other cases the global notification appears.
-  const suppressRef = useRef<(outputId: string) => boolean>(() => false);
-  suppressRef.current = (outputId) => placement === 'screen' && isChannelKind(outputId) && channels.shown.includes(outputId);
-  const suppressOutputErrorNotification = useCallback((outputId: string) => suppressRef.current(outputId), []);
 
   useEffect(() => {
     if (start.status === 'failed') {
@@ -86,7 +74,6 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         api={api}
         appName="LumaCast"
         onOpenSettings={() => openSettings('channels')}
-        suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"
         hostFeeds={castFeeds}
         onHostFeedsWanted={setWantedFeeds}

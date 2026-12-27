@@ -6,6 +6,8 @@ import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import { buildStreamOutputSettings, aggregateOutputStatuses, outputFailureMessage, visibleOutputStatus } from './output-status';
 import { useZoomOutput, type ActiveZoomStreaming } from './zoom-output';
 import { friendlyError, ipcErrorMessage } from '../../shared/friendly-error';
+import { asksToReconnect, dismissProblem, showProblem } from '../../shared/problem';
+import { providerSessions } from '../../shared/provider-session';
 import { ChunkHealthMonitor } from './chunk-health';
 import { useStreamHealth, type StreamHealth } from './use-stream-health';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
@@ -75,11 +77,6 @@ export interface UseStreamingParams {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
-  /**
-   * Whether an output's failure is already shown by the app (for example on that channel's card), so the global
-   * action notification is skipped for it. Default: every failure is also raised through `setActionError`.
-   */
-  suppressOutputErrorNotification?: (outputId: string) => boolean;
 }
 
 export interface UseStreamingResult {
@@ -120,13 +117,19 @@ export interface UseStreamingResult {
 
 /** Live streaming: destination/key settings (loaded from and saved to the stream-settings store), start/stop, and connection status. */
 export function useStreaming(params: UseStreamingParams): UseStreamingResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError, suppressOutputErrorNotification } = params;
-  const suppressRef = useRef(suppressOutputErrorNotification);
-  suppressRef.current = suppressOutputErrorNotification;
+  const { api, project, programCanvasRef, ensureMixer, setActionError } = params;
+  const retryOutput = useRef<(outputId: string) => void>(() => undefined);
   const reportFailure = useCallback((outputId: string, message: string) => {
-    if (suppressRef.current?.(outputId)) return;
-    setActionError(message);
-  }, [setActionError]);
+    const session = outputId === 'youtube' || outputId === 'zoom' ? providerSessions(api)[outputId] : null;
+    if (session && asksToReconnect(message)) session.signInExpired(message);
+    // The account's own notification may say the same.
+    dismissProblem(`${outputId}-account`);
+    showProblem(`${outputId}-output`, message, {
+      openExternal: (url) => api.openExternal(url),
+      onRetry: () => retryOutput.current(outputId),
+      onReconnect: session ? () => void session.reconnect() : undefined,
+    });
+  }, [api]);
 
   const [streamingStartedAt, setStreamingStartedAt] = useState<number | null>(null);
   const [outputStatuses, setOutputStatuses] = useState<Record<string, StreamRuntimeStatus>>({});
@@ -292,7 +295,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     } else if (visibleStatus.state === 'stopped' && outputId === 'zoom') {
       zoomActions.current.disposeActive(false);
     }
-  }), [api, setActionError, reportFailure, zoomActions]);
+  }), [api, reportFailure, zoomActions]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -328,7 +331,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       delete next[outputId];
       return next;
     });
-    setActionError('');
+    dismissProblem(`${outputId}-output`);
     const connecting = { state: 'connecting' as const, outputId };
     outputStatusRef.current[outputId] = connecting;
     setOutputStatuses((previous) => ({ ...previous, [outputId]: connecting }));
@@ -400,7 +403,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
             if (active.discardWrites || active.recorder !== currentRecorder) return;
             active.failure = error;
             const message = outputFailureMessage(outputId, error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output failed. Check the connection and try again.`);
-            reportFailure(outputId, `Stream output failed: ${message}`);
+            reportFailure(outputId, outputId === 'youtube' ? message : `Stream output failed: ${message}`);
             if (currentRecorder.state === 'recording') currentRecorder.stop();
           }, () => health.writeFinished(performance.now() - arrivedAt));
           if (accepted) health.chunkArrived();
@@ -422,7 +425,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
               await waitForStreamTask(api.stopStreaming(active.id), STREAM_STOP_TIMEOUT_MS, 'The streaming encoder did not stop in time.');
             } catch (error) {
               const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
-              reportFailure(outputId, `Stream could not stop cleanly: ${message}`);
+              reportFailure(outputId, outputId === 'youtube' ? message : `Stream could not stop cleanly: ${message}`);
               if (mountedRef.current && streaming.current.get(outputId) === active) {
                 const failed = { state: 'error' as const, outputId, message };
                 outputStatusRef.current[outputId] = failed;
@@ -481,7 +484,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       outputStatusRef.current[outputId] = failed;
       if (mountedRef.current) {
         setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-        reportFailure(outputId, outputId === 'youtube' ? `Could not start YouTube output: ${failureMessage}` : `Could not start streaming: ${failureMessage}`);
+        reportFailure(outputId, outputId === 'youtube' ? failureMessage : `Could not start streaming: ${failureMessage}`);
       }
     } finally {
       startingOutputs.current.delete(outputId);
@@ -553,6 +556,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     void startStreaming(destination, outputSettings, service);
   };
 
+  retryOutput.current = (outputId) => goLiveForService(outputId as StreamServiceId | 'zoom');
   const goLive = () => goLiveForService(streamServiceSettings.service);
   const openStreamDialog = () => {
     // A server saved by an earlier version stays saved, but the dialog no longer offers it.

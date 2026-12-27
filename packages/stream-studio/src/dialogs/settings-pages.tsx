@@ -4,7 +4,7 @@ import type { AudioOutputDeviceOption } from '../audio/audio-output-devices';
 import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
 import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type VideoEncoderFamily, hardwareEncodingLabelForPlatform, type StreamPlatform } from '@lumacast/stream-model';
 import { type SettingsDraftErrors } from './settings-draft';
-import type { YouTubeChannel, ZoomChannel } from '../features/channels';
+import { ChannelCard, type YouTubeChannel, type ZoomChannel } from '../features/channels';
 import './settings-dialog.css';
 
 export interface AudioSettingsBundle {
@@ -611,14 +611,14 @@ function AccountRow({ label, name, hint, connected, busy, locked, onConnect, onD
           : <Button size="md" disabled={busy || locked} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect'}</Button>}
       </div>
       <span className="text-label-sm text-tertiary">{connected ? name : hint}</span>
-      {error && <Banner tone="error" size="sm">{error}</Banner>}
+      {error && <ChannelCard.Problem message={error} />}
     </section>
   );
 }
 
 export interface ChannelsPageProps {
-  youtube: Pick<YouTubeChannel, 'account' | 'accountBusy' | 'accountLoading' | 'settingsError' | 'selectionLocked' | 'connectAccount' | 'disconnectAccount'>;
-  zoom: Pick<ZoomChannel, 'account' | 'accountBusy' | 'accountLoading' | 'accountError' | 'meetingChangesLocked' | 'connectAccount' | 'disconnectAccount'>;
+  youtube: Pick<YouTubeChannel, 'account' | 'accountBusy' | 'accountLoading' | 'error' | 'selectionLocked' | 'connectAccount' | 'disconnectAccount'>;
+  zoom: Pick<ZoomChannel, 'account' | 'accountBusy' | 'accountLoading' | 'error' | 'unavailableReason' | 'meetingChangesLocked' | 'connectAccount' | 'disconnectAccount'>;
 }
 
 /** The accounts outputs are connected with. */
@@ -634,18 +634,18 @@ export function ChannelsPage({ youtube, zoom }: ChannelsPageProps) {
         locked={youtube.selectionLocked}
         onConnect={() => void youtube.connectAccount()}
         onDisconnect={() => void youtube.disconnectAccount()}
-        error={youtube.settingsError}
+        error={youtube.error}
       />
       <AccountRow
         label="Zoom"
         name={zoom.account?.displayName ?? null}
-        hint="Connect an account to choose a scheduled meeting."
+        hint={zoom.unavailableReason ?? 'Connect an account to choose a scheduled meeting.'}
         connected={Boolean(zoom.account)}
         busy={zoom.accountBusy || zoom.accountLoading}
         locked={zoom.meetingChangesLocked}
         onConnect={() => void zoom.connectAccount()}
         onDisconnect={() => void zoom.disconnectAccount()}
-        error={zoom.accountError}
+        error={zoom.error}
       />
     </div>
   );

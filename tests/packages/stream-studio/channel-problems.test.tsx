@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
+import { Toaster, useToast } from '@lumacast/ui';
+import { YouTubeChannelCard } from '../../../packages/stream-studio/src/features/channels/youtube-channel-card';
+import { useRecording } from '../../../packages/stream-studio/src/features/recording/use-recording';
+import { describeProblem } from '../../../packages/stream-studio/src/shared/problem';
+
+const NOW = Date.parse('2026-12-24T09:20:00Z');
+const MINUTE = 60_000;
+const NOT_ENABLED = new Error("Error invoking remote method 'stream:list-youtube-broadcasts': Error: This YouTube channel is not enabled for live streaming.");
+const SHORT = 'YouTube channel not eligible for streaming';
+const broadcast = { id: 'broadcast1', title: 'Sunday Service', description: '', scheduledStartTime: '2026-12-27T10:00:00.000Z', privacy: 'public', status: 'ready', thumbnailUrl: '' };
+
+function createApi(list: () => Promise<unknown>) {
+  return {
+    getYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })),
+    connectYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })),
+    listYouTubeBroadcasts: vi.fn(list),
+    getYouTubeLiveDetails: vi.fn(async () => null),
+    openExternal: vi.fn(async () => undefined),
+  };
+}
+type Api = ReturnType<typeof createApi>;
+
+/** The window with its notifications stays; the card comes and goes with the page. */
+function Page({ api, open = true, status = 'stopped' }: { api: Api; open?: boolean; status?: StreamRuntimeStatus['state'] }) {
+  const settings = createDefaultStreamServiceSettings();
+  settings.youtube.broadcastId = broadcast.id;
+  return <>
+    {open ? <YouTubeChannelCard
+      api={api as unknown as StreamAPI} settings={settings} onChange={vi.fn()} status={{ state: status }} outputActive={status === 'live'}
+      startedAt={null} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+    /> : null}
+    <Toaster />
+  </>;
+}
+const card = () => within(screen.getByRole('region', { name: 'YouTube' }));
+const notifications = () => screen.queryAllByRole('alert').filter((element) => element.closest('[aria-label="Notifications"]'));
+const press = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
+afterEach(async () => {
+  act(() => { useToast().dismissAll(); });
+  await waitFor(() => expect(notifications()).toHaveLength(0));
+  cleanup();
+  vi.useRealTimers();
+});
+
+it('says a channel is not eligible once, keeps the short text on the card, and asks YouTube again only when it is old', async () => {
+  const api = createApi(async () => { throw NOT_ENABLED; });
+  const view = render(<Page api={api} />);
+  await waitFor(() => expect(notifications()).toHaveLength(1));
+  expect(notifications()[0]!.textContent).toContain('no live streaming restrictions');
+  expect(card().getByText(SHORT)).toBeTruthy();
+  await press('Check Eligibility');
+  expect(api.openExternal).toHaveBeenCalledWith('https://www.youtube.com/features');
+  // Back from YouTube, Retry is still there.
+  expect(within(notifications()[0]!).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  await press('Dismiss');
+  await waitFor(() => expect(notifications()).toHaveLength(0));
+
+  const visit = async () => {
+    view.rerender(<Page api={api} open={false} />);
+    view.rerender(<Page api={api} />);
+    // There from the first moment, not after YouTube has answered.
+    expect(card().getByText(SHORT)).toBeTruthy();
+    expect(card().queryByText('Loading streams…')).toBeNull();
+    await act(async () => { await Promise.resolve(); });
+    expect(card().getByText(SHORT)).toBeTruthy();
+    expect(notifications()).toHaveLength(0);
+  };
+  await visit();
+  expect(api.listYouTubeBroadcasts).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(NOW + 6 * MINUTE);
+  await visit();
+  await visit();
+  expect(api.listYouTubeBroadcasts).toHaveBeenCalledTimes(2);
+});
+
+it('tries again from the notification, and says how that went', async () => {
+  let eligible = false;
+  const api = createApi(async () => { if (!eligible) throw NOT_ENABLED; return [broadcast]; });
+  render(<Page api={api} />);
+  await screen.findByRole('button', { name: 'Retry' });
+  await press('Retry');
+  expect(api.listYouTubeBroadcasts).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(notifications()).toHaveLength(1));
+  eligible = true;
+  await press('Retry');
+  expect(await screen.findByText('YouTube is ready')).toBeTruthy();
+  expect(notifications()).toHaveLength(0);
+  expect(card().queryByText(SHORT)).toBeNull();
+});
+
+it('offers to sign in again when the sign-in is over', async () => {
+  let signedIn = false;
+  const api = createApi(async () => { if (!signedIn) throw new Error('Google token refresh failed: invalid_grant'); return [broadcast]; });
+  api.connectYouTubeAccount.mockImplementation(async () => { signedIn = true; return { channelId: 'channel', channelTitle: 'Example Church' }; });
+  render(<Page api={api} />);
+  await waitFor(() => expect(notifications()).toHaveLength(1));
+  expect(card().getByText('Your YouTube session expired')).toBeTruthy();
+  await act(async () => { fireEvent.click(within(notifications()[0]!).getByRole('button', { name: 'Reconnect' })); });
+  expect(await screen.findByText('YouTube connected')).toBeTruthy();
+  expect(card().queryByRole('button', { name: 'Reconnect' })).toBeNull();
+});
+
+it('asks YouTube for live details only while they are shown', async () => {
+  const api = createApi(async () => [broadcast]);
+  const view = render(<Page api={api} />);
+  await waitFor(() => expect(api.listYouTubeBroadcasts).toHaveBeenCalledOnce());
+  await act(async () => { await Promise.resolve(); });
+  expect(api.getYouTubeLiveDetails).not.toHaveBeenCalled();
+  view.rerender(<Page api={api} status="live" />);
+  await waitFor(() => expect(api.getYouTubeLiveDetails).toHaveBeenCalledWith('broadcast1'));
+});
+
+it.each([
+  ['Could not reach YouTube. Check your internet connection and try again.', 'Could not reach YouTube', 'Check your internet connection and try again.', undefined],
+  ['YouTube refused the request: The start time is in the past.', 'YouTube refused the request', 'The start time is in the past.', undefined],
+  ['YouTube denied access. Reconnect your account or check that the channel is eligible for live streaming.', 'YouTube denied access', 'Reconnect your account or check that the channel is eligible for live streaming.', 'Check Eligibility'],
+  ['This Zoom account is not eligible to stream live. Check its account plan and meeting permissions.', 'This Zoom account is not eligible to stream live', 'Check its account plan and meeting permissions.', undefined],
+  ["Could not start recording: Error invoking remote method 'stream:open-recording': Error: ENOSPC: no space left on device, open", 'Could not start recording', 'The disk is full. Free some space, then try again.', undefined],
+  ['Saved Sunday Service 10.30.mkv', 'Saved Sunday Service 10.30.mkv', undefined, undefined],
+  ['Something went wrong.', 'Something went wrong', undefined, undefined],
+])('splits "%s" into what happened and what to do', (message, title, description, link) => {
+  expect(describeProblem(message)).toMatchObject({ title, description, ...(link ? { link: { label: link } } : { link: undefined }) });
+});
+
+it('says why a recording did not start, and starts it again from there', async () => {
+  class Recorder { static isTypeSupported() { return true; } }
+  vi.stubGlobal('MediaRecorder', Recorder);
+  const openRecording = vi.fn(async () => { throw new Error("Error invoking remote method 'stream:open-recording': Error: ENOSPC: no space left on device, open"); });
+  const api = { openRecording, loadRecordingPreferences: async () => null, listRecoveryFiles: async () => [] } as unknown as StreamAPI;
+  render(<Toaster />);
+  const setActionError = vi.fn();
+  const { result } = renderHook(() => useRecording({
+    api, appName: 'LumaCast', project: createDefaultProject('darwin'), programCanvasRef: { current: {} as HTMLCanvasElement },
+    ensureMixer: () => ({ resume: async () => undefined }) as never, setActionError, working: false, setWorking: vi.fn(),
+  }));
+  await act(async () => { await result.current.startRecording(); });
+  const calls = openRecording.mock.calls.length;
+  expect(calls).toBeGreaterThan(0);
+  expect(notifications()[0]!.textContent).toContain('Could not start recordingThe disk is full.');
+  await press('Retry');
+  expect(openRecording).toHaveBeenCalledTimes(calls * 2);
+  expect(notifications()).toHaveLength(1);
+  vi.unstubAllGlobals();
+});

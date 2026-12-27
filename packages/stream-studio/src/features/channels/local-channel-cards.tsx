@@ -68,7 +68,7 @@ export function RecordingChannelCard({ output, onContainerChange, startedAt, pau
           ? <Button.Icon variant="danger" size="lg" label="Stop recording" onClick={onStop}><Stop /></Button.Icon>
           : <Button.Icon size="lg" label="Start recording" disabled={working || finalizing} onClick={onStart}><Play /></Button.Icon>}
       </ChannelCard.Actions>
-      {error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
+      {error ? <ChannelCard.Problem message={error} /> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
     </ChannelCard.Root>
   );
 }
@@ -111,7 +111,7 @@ export function ReplayBufferChannelCard({ seconds, onSecondsChange, startedAt, c
         {running ? <Button.Icon size="lg" label="Save replay" disabled={!canSave || working} onClick={onSave}><FloppyDisk /></Button.Icon> : null}
         <ChannelRunActions name="Replay buffer" state={running ? 'live' : 'ready'} canStart={!working} onStart={onStart} onStop={onStop} />
       </ChannelCard.Actions>
-      {error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : null}
+      {error ? <ChannelCard.Problem message={error} /> : null}
     </ChannelCard.Root>
   );
 }

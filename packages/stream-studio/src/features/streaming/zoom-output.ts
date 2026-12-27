@@ -4,6 +4,7 @@ import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import zoomAudioProcessorUrl from '../../audio/zoom-audio-processor.js?url';
 import type { StreamAPI, StreamOutputSettings, StreamProject, StreamRuntimeStatus } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { dismissProblem } from '../../shared/problem';
 import { providerErrorMessage } from '../../shared/provider-error';
 import { discardZoomMediaPort, postZoomMediaMessage, waitForZoomMediaPort } from './zoom-media-port';
 import { ZoomVideoConverter } from './zoom-video-converter';
@@ -45,7 +46,7 @@ export interface OutputTracking {
   setReconnectCounts: Dispatch<SetStateAction<Record<string, number>>>;
   refreshStreamingStartedAt: () => void;
   setActionError: (message: string) => void;
-  /** Raises a Zoom failure to the app; the app may skip it when the Zoom card already shows it. */
+  /** Notifies the operator of a Zoom failure. */
   reportFailure: (outputId: string, message: string) => void;
   /** The active Zoom session, shared so `refreshStreamingStartedAt` can see it. */
   zoomStreaming: RefObject<ActiveZoomStreaming | null>;
@@ -94,7 +95,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
     const failed = { state: 'error' as const, outputId: 'zoom', message: safeMessage };
     outputStatusRef.current.zoom = failed;
     setOutputStatuses((previous) => ({ ...previous, zoom: failed }));
-    reportFailure('zoom', `Zoom output failed: ${safeMessage}`);
+    reportFailure('zoom', safeMessage);
     disposeZoomStreaming(active, true);
   };
 
@@ -205,7 +206,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       delete next[outputId];
       return next;
     });
-    setActionError('');
+    dismissProblem(`${outputId}-output`);
     const connecting = { state: 'connecting' as const, outputId, message: 'Connecting to Zoom.' };
     outputStatusRef.current[outputId] = connecting;
     setOutputStatuses((previous) => ({ ...previous, [outputId]: connecting }));
@@ -285,7 +286,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       outputStatusRef.current[outputId] = failed;
       if (mountedRef.current) {
         setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-        reportFailure('zoom', `Could not start Zoom output: ${failureMessage}`);
+        reportFailure('zoom', failureMessage);
       }
     } finally {
       startingOutputs.current.delete(outputId);

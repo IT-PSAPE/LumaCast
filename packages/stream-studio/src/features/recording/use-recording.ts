@@ -4,6 +4,7 @@ import { validateRecordingFilenameFormat, createDefaultStreamRecordingPreference
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { dismissProblem, showProblem } from '../../shared/problem';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../output/program-video-capture';
 
@@ -25,6 +26,7 @@ function stopRecordingSessionChannels(channels: ActiveRecording['channels']): vo
   channels.forEach(({ captureStream }) => stopProgramCapture(captureStream));
 }
 
+const RECORDING_PROBLEM = 'recording-problem';
 const RECORDING_DRAIN_TIMEOUT_MS = 10_000;
 const RECORDING_ABORT_TIMEOUT_MS = 2_000;
 
@@ -84,8 +86,10 @@ export interface UseRecordingResult {
 export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
   const [recordingError, setRecordingError] = useState<string | null>(null);
-  /** The notification stays; the channel card shows the same failure until the next attempt. */
-  const fail = (message: string) => { setRecordingError(message); setActionError(message); };
+  /** The channel card shows it too, until the next attempt. */
+  const fail = (message: string, onRetry?: () => void) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
+  const startAgain = useRef<() => void>(() => undefined);
+  const retry = () => startAgain.current();
 
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
   const [recordingPausedAt, setRecordingPausedAt] = useState<number | null>(null);
@@ -172,9 +176,9 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const startRecordingSession = async () => {
     if (!project) return;
     const canvas = programCanvasRef.current;
-    if (!canvas) { fail('Program output is not ready.'); return; }
+    if (!canvas) { fail('Program output is not ready.', retry); return; }
     setWorking(true);
-    setActionError('');
+    dismissProblem(RECORDING_PROBLEM);
     setRecordingError(null);
     let file: { id: string; name: string } | null = null;
     const captureStreams: MediaStream[] = [];
@@ -305,7 +309,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         setRecordingStartedAt(activeSession.startedAt);
         setRecordingPausedAt(null);
         setRecordingAccumulatedPauseMs(0);
-        fail(`Could not start every recording track: ${friendlyError(error)}`);
+        fail(`Could not start every recording track: ${friendlyError(error)}`, retry);
         return;
       }
       if (activeSession && recording.current === activeSession) recording.current = null;
@@ -318,7 +322,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           throw failure;
         }
       }
-      fail(`Could not start recording: ${friendlyError(error)}`);
+      fail(`Could not start recording: ${friendlyError(error)}`, retry);
     } finally { setWorking(false); }
   };
 
@@ -330,6 +334,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     catch { /* The session reports cleanup failures and shutdown also observes them. */ }
     finally { if (pendingStart.current === operation) pendingStart.current = null; }
   };
+
+  startAgain.current = () => void startRecording();
 
   const stopRecording = () => {
     const active = recording.current;
