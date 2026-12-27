@@ -115,9 +115,11 @@ const PLATFORMS: ReadonlyArray<{ site: string; hosts: RegExp; player: (url: URL,
 /** Finds the page that plays the video behind a link, or null when the text is not a web address. */
 export function resolveOnlineVideo(address: string): OnlineVideoAddress | null {
   const typed = address.trim();
+  const complete = /^[a-z][a-z\d+.-]*:/i.test(typed);
   let url: URL;
-  try { url = new URL(/^[a-z][a-z\d+.-]*:/i.test(typed) ? typed : `https://${typed}`); } catch { return null; }
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname.includes('.') && url.hostname !== 'localhost'
+  try { url = new URL(complete ? typed : `https://${typed}`); } catch { return null; }
+  // A single word is no address, unless it is written as one: http://mediaserver/clip.mp4.
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !complete && !url.hostname.includes('.')
     || url.username || url.password) return null;
   const platform = PLATFORMS.find(({ hosts }) => hosts.test(url.hostname));
   const path = url.pathname.split('/').filter(Boolean);

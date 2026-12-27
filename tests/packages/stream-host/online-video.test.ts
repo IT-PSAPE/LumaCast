@@ -144,6 +144,7 @@ describe('OnlineVideoPlayer', () => {
     await enter();
     player.control({ type: 'pause' });
     await pass();
+    player.control({ type: 'seek', time: 5 });
     await leave();
     await enter();
     expect(last()).toContain('playing: false');

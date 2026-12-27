@@ -95,7 +95,7 @@ export class OnlineVideoPlayer {
   control(command: OnlineVideoCommand): void {
     // The operator's controls have already moved, so they hear back even if nothing changes.
     this.lastState = '';
-    this.held = this.inProgram && (command.type === 'pause' || command.type === 'stop');
+    if (command.type !== 'seek') this.held = this.inProgram && (command.type === 'pause' || command.type === 'stop');
     if (command.type === 'play') {
       if (this.ended) this.seekTo(this.start);
       this.play();

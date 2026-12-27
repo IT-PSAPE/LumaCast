@@ -35,6 +35,7 @@ describe('resolveOnlineVideo', () => {
     // No player of its own.
     'https://www.tiktok.com/@name/live',
     'https://example.com/live/stream.m3u8?token=1',
+    'http://mediaserver/clip.mp4',
   ])('opens %s itself', (link) => {
     expect(resolveOnlineVideo(link)?.playerUrl).toBe(link);
   });
@@ -43,7 +44,7 @@ describe('resolveOnlineVideo', () => {
     expect(resolveOnlineVideo('https://vimeo.com/76979871/0123456789')?.playerUrl).toContain('h=0123456789');
   });
 
-  it.each(['', 'a video', 'file:///etc/hosts', 'javascript:alert(1)', 'https://user:secret@example.com/a', 'ftp://example.com/a.mp4'])('refuses %s', (link) => {
+  it.each(['', 'a video', 'video', 'file:///etc/hosts', 'javascript:alert(1)', 'https://user:secret@example.com/a', 'ftp://example.com/a.mp4'])('refuses %s', (link) => {
     expect(resolveOnlineVideo(link)).toBeNull();
   });
 });

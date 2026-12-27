@@ -90,6 +90,8 @@ class BrowserSessionLifecycle {
     private readonly onError: (message: string) => void,
     private readonly onSourceStatus?: (id: string, status: BrowserSessionStatus) => void,
     private readonly onReady?: () => void,
+    /** The page is gone because nothing uses it any more. */
+    private readonly onClosed?: (id: string) => void,
   ) {}
 
   /** The object also identifies this particular loaded page across async capture operations. */
@@ -222,6 +224,7 @@ class BrowserSessionLifecycle {
           entry.pageToken = null;
           entry.lastActivityKey = null;
           entry.attemptedActivityKey = null;
+          this.onClosed?.(entry.id);
           try {
             await pageApi.closeBrowserSource(entry.id);
           } catch (error) {
@@ -376,6 +379,7 @@ export function useBrowserSessions({
         callbacks.current.onSourceStatus?.(id, status);
       },
       () => setReadyRevision((revision) => revision + 1),
+      (id) => setOnlineVideoPlayback(id, null),
     );
   }
 
@@ -408,8 +412,9 @@ export function useBrowserSessions({
         config: {
           id: source.id,
           url: normalizeUrl(source.url),
-          width: source.browserViewportWidth ?? defaultViewport.width,
-          height: source.browserViewportHeight ?? defaultViewport.height,
+          // A video takes its own shape. The canvas must not decide it, or changing the canvas would reopen a video on air.
+          width: video ? 1920 : source.browserViewportWidth ?? defaultViewport.width,
+          height: video ? 1080 : source.browserViewportHeight ?? defaultViewport.height,
           ...(video ? { video } : {}),
         },
         activity: {

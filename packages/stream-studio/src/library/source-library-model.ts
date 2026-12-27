@@ -41,10 +41,11 @@ export function sourceGroupOf(source: StreamSource): SourceGroupId {
   }
 }
 
-/** What makes two placements the same source: the same capture input or file, else the same kind and name. */
+/** What makes two placements the same source: the same capture input, file or video link, else the same kind and name. */
 export function librarySourceKey(source: StreamSource): string {
   if (isCaptureResource(source.kind)) return `capture:${source.captureResourceId ?? getOriginSourceId(source)}`;
   if ((source.kind === 'media' || source.kind === 'image') && source.assetId) return `asset:${source.assetId}`;
+  if (source.kind === 'online-video') return `online-video:${source.url}`;
   return `${source.kind}:${source.name}`;
 }
 

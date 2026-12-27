@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StreamAPI, StreamSource } from '@lumacast/stream-model';
 import { Toolbar } from '@lumacast/ui';
+import { collectLibrarySources } from '../../../packages/stream-studio/src/library/source-library-model';
 import { useOnlineVideos } from '../../../packages/stream-studio/src/features/media';
 import { onlineVideoState, setOnlineVideoPlayback } from '../../../packages/stream-studio/src/source/online-video-playback';
 import { OnlineVideoTransport } from '../../../packages/stream-studio/src/source/online-video-transport';
@@ -95,4 +96,10 @@ describe('pictureTransform', () => {
   it('stretches every other picture over its frame', () => {
     expect(pictureTransform({ ...source, kind: 'image' }, { width: 450, height: 900 })).toBe(source.transform);
   });
+});
+
+it('lists each link of the same site as its own source', () => {
+  const sources = ['a', 'b', 'a'].map((name, index) => ({ ...source, id: String(index), url: `https://example.com/${name}` }));
+  const entries = collectLibrarySources([{ id: 'scene', name: 'Scene', sources }]);
+  expect(entries.map((entry) => entry.sourceIdsByScene.get('scene'))).toEqual([['0', '2'], ['1']]);
 });
