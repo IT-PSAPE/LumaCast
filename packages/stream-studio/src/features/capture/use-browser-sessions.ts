@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BrowserSourceActivity, StreamAPI } from '@lumacast/stream-model';
+import { isPageSource, type BrowserSourceActivity, type StreamAPI } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { setOnlineVideoPlayback } from '../../source/online-video-playback';
 import type { RuntimeSource } from '../../source/source-runtime';
 
 export interface BrowserSessionStatus {
@@ -27,6 +28,8 @@ export interface BrowserSessionConfig {
   url: string;
   width: number;
   height: number;
+  /** Play the page's video and show nothing else of it. */
+  video?: boolean;
 }
 
 interface BrowserSessionDesired {
@@ -67,7 +70,7 @@ function normalizeUrl(url: string): string {
 }
 
 function sameConfig(left: BrowserSessionConfig | null, right: BrowserSessionConfig): boolean {
-  return left?.url === right.url && left.width === right.width && left.height === right.height;
+  return left?.url === right.url && left.width === right.width && left.height === right.height && left.video === right.video;
 }
 
 function sameRequest(left: BrowserSessionDesired | null, right: BrowserSessionDesired): boolean {
@@ -75,7 +78,7 @@ function sameRequest(left: BrowserSessionDesired | null, right: BrowserSessionDe
 }
 
 function activityKey(activity: BrowserSourceActivity): string {
-  return `${activity.active ? 1 : 0}:${activity.programActive ? 1 : 0}:${activity.resetOnEntry ? 1 : 0}:${activity.frameRate}`;
+  return `${activity.active ? 1 : 0}:${activity.programActive ? 1 : 0}:${activity.resetOnEntry ? 1 : 0}:${activity.frameRate}:${activity.loop ? 1 : 0}`;
 }
 
 class BrowserSessionLifecycle {
@@ -112,6 +115,12 @@ class BrowserSessionLifecycle {
       return entry.pageToken;
     }
     return null;
+  }
+
+  /** Whether something the host says about a page is about the current one, on show or not. */
+  isCurrentPage(id: string, token: string): boolean {
+    const entry = this.entries.get(id);
+    return !this.disposed && (entry?.pageToken === token || (entry?.pendingCreate?.token === token && !entry.pendingCreate.cancelRequested));
   }
 
   reconcile(desiredSources: readonly BrowserSessionRequest[]): void {
@@ -259,7 +268,8 @@ class BrowserSessionLifecycle {
         entry.pendingCreate = pending;
         let createError: unknown;
         try {
-          await desired.api.createBrowserSource(desired.config.id, desired.config.url, desired.config.width, desired.config.height, pending.token);
+          const { id, url, width, height, video } = desired.config;
+          await desired.api.createBrowserSource(id, url, width, height, pending.token, ...(video ? [true] : []));
         } catch (error) {
           createError = error;
         }
@@ -361,7 +371,10 @@ export function useBrowserSessions({
   if (!lifecycle.current) {
     lifecycle.current = new BrowserSessionLifecycle(
       (message) => callbacks.current.onError(message),
-      (id, status) => callbacks.current.onSourceStatus?.(id, status),
+      (id, status) => {
+        if (status.state !== 'ready') setOnlineVideoPlayback(id, status.state === 'unavailable' ? status.state : null);
+        callbacks.current.onSourceStatus?.(id, status);
+      },
       () => setReadyRevision((revision) => revision + 1),
     );
   }
@@ -380,10 +393,15 @@ export function useBrowserSessions({
     };
   }, []);
 
+  useEffect(() => api.onOnlineVideoState((id, state, token) => {
+    if (lifecycle.current?.isCurrentPage(id, token)) setOnlineVideoPlayback(id, state);
+  }), [api]);
+
   useEffect(() => {
     const desired: BrowserSessionRequest[] = [];
     for (const source of sources) {
-      if (source.kind !== 'browser' || !source.url?.trim()) continue;
+      if (!isPageSource(source) || !source.url?.trim()) continue;
+      const video = source.kind === 'online-video';
       const active = activeSourceIds.has(source.id);
       desired.push({
         api,
@@ -392,12 +410,14 @@ export function useBrowserSessions({
           url: normalizeUrl(source.url),
           width: source.browserViewportWidth ?? defaultViewport.width,
           height: source.browserViewportHeight ?? defaultViewport.height,
+          ...(video ? { video } : {}),
         },
         activity: {
           active,
           programActive: playbackSourceIds.has(source.id),
           resetOnEntry: source.restartPlaybackWhenActive === true,
           frameRate: active ? frameRateForSource(source.id) : 1,
+          ...(video ? { loop: source.loop === true } : {}),
         },
       });
     }

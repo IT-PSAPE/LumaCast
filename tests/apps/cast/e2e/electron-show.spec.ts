@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { _electron as electron, type ElectronApplication } from 'playwright';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
@@ -1092,6 +1094,71 @@ test('the Transition keys swap Preview and Program from anywhere on the Stream p
       await expect(transition).toBeDisabled();
     });
   } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('an online video plays in Program like a media file and is still there after a restart', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-online-video-'));
+  const clip = await readFile(path.resolve('tests/apps/cast/fixtures/media/sync-playback.webm'));
+  // A page as a platform has it: the video among other things, with its own controls.
+  const server = createServer((request, response) => {
+    if (request.url !== '/clip.webm') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<h1>Watch next</h1><video src="/clip.webm" controls muted width="96"></video>');
+      return;
+    }
+    const [from, to] = (/bytes=(\d+)-(\d*)/.exec(request.headers.range ?? '')?.slice(1) ?? ['0', '']).map(Number);
+    const last = Math.min(to || clip.length - 1, clip.length - 1);
+    response.writeHead(206, { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-range': `bytes ${from}-${last}/${clip.length}`, 'content-length': last - from + 1 });
+    response.end(clip.subarray(from, last + 1));
+  });
+  try {
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    const link = `http://127.0.0.1:${(server.address() as AddressInfo).port}/watch`;
+    await withCast(directory, async (page, instance) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      await button('Stream').first().click();
+      await page.getByRole('tab', { name: 'Sources', exact: true }).click();
+      await button('Add source').first().click();
+      await button('Online Video').click();
+      await page.getByRole('textbox', { name: 'Video link' }).fill(link);
+      await page.keyboard.press('Enter');
+      // It waits at its start in Preview.
+      await expect(button('Play video')).toBeEnabled({ timeout: 20000 });
+      const time = page.getByTestId('stage-media-time');
+      await expect(time).toHaveText('0:00 / 0:02');
+      const video = () => instance.evaluate(async ({ webContents }, address) => {
+        const page = webContents.getAllWebContents().find((contents) => contents.getURL() === address);
+        return await page?.executeJavaScript(`(() => {
+          const video = document.querySelector('video');
+          const { width, height } = video.getBoundingClientRect();
+          return { controls: video.controls, muted: video.muted, paused: video.paused, fills: width === innerWidth && height === innerHeight };
+        })()`) as unknown;
+      }, link);
+      expect(await video()).toEqual({ controls: false, muted: false, paused: true, fills: true });
+
+      await button('Transition scene').click();
+      await expect(button('Pause video')).toBeVisible();
+      await expect(button('Replay video')).toBeVisible();
+      await expect(time).toHaveText('0:02 / 0:02');
+      await button('Replay video').click();
+      await button('Pause video').click();
+      await expect(button('Play video')).toBeVisible();
+      await expect.poll(video).toMatchObject({ paused: true });
+      await button('Stop video').click();
+      await expect(time).toHaveText('0:00 / 0:02');
+      await page.getByRole('tab', { name: 'Mixer', exact: true }).click();
+      await expect(page.getByText('127.0.0.1 video').first()).toBeVisible();
+    });
+    await withCast(directory, async (page) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      await expect(page.getByRole('button', { name: /^(Play|Pause) video$/ })).toBeEnabled({ timeout: 20000 });
+    });
+  } finally {
+    server.close();
     await rm(directory, { force: true, recursive: true });
   }
 });

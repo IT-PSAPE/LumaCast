@@ -1,4 +1,4 @@
-import { Broadcast, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, Microphone, Monitor, PresentationChart, AppWindow, StackSimple, Webcam } from '@phosphor-icons/react';
+import { Broadcast, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, Microphone, Monitor, MonitorPlay, PresentationChart, AppWindow, StackSimple, Webcam } from '@phosphor-icons/react';
 import { TextT } from '@lumacast/ui';
 import type { MediaKind, SourceKind, StreamSource } from '@lumacast/stream-model';
 
@@ -13,6 +13,7 @@ export function sourceIcon(kind: SourceKind, mediaKind?: MediaKind) {
   if (kind === 'slideshow') return <Images className="size-icon-md" />;
   if (kind === 'presentation') return <PresentationChart className="size-icon-md" />;
   if (kind === 'media') return mediaKind === 'audio' ? <FileAudio className="size-icon-md" /> : <FileVideo className="size-icon-md" />;
+  if (kind === 'online-video') return <MonitorPlay className="size-icon-md" />;
   if (kind === 'browser' || kind === 'ndi') return <Globe className="size-icon-md" />;
   if (kind === 'host-feed') return <Broadcast className="size-icon-md" />;
   if (kind === 'text') return <TextT className="size-icon-md" />;

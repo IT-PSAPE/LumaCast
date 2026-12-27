@@ -1,4 +1,4 @@
-import { defaultAudioMonitoring, type CaptureCursorMode, type StreamProject, type StreamSource, getVisibleSourceIdsForScenes, flattenSourceNodes } from '@lumacast/stream-model';
+import { carriesPageAudio, defaultAudioMonitoring, isPageSource, type CaptureCursorMode, type StreamProject, type StreamSource, getVisibleSourceIdsForScenes, flattenSourceNodes } from '@lumacast/stream-model';
 import { DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory';
 import { getOriginSourceId, preferRuntimeSourceConfigOwner } from '../../source/source-runtime';
 
@@ -98,6 +98,6 @@ export function committedAudioSettingsFor(source: StreamSource | undefined, inPr
     audioFilters: source?.audioFilters ?? DEFAULT_AUDIO_FILTERS,
     audioMonitoring: source?.audioMonitoring ?? (source ? defaultAudioMonitoring(source.kind, source.mediaKind) : 'off'),
     audioTracks: source?.audioTracks ?? [1 as const],
-    programActive: inProgram && (source?.kind !== 'browser' || source.browserAudioEnabled === true),
+    programActive: inProgram && (!source || !isPageSource(source) || carriesPageAudio(source)),
   };
 }

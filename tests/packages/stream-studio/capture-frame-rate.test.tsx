@@ -181,7 +181,7 @@ it('chooses the highest browser rate only among views that use the page', () => 
 
 it('does not update inactive browser windows when the output rate changes', async () => {
   const setBrowserSourceActivity = vi.fn().mockResolvedValue(undefined);
-  const api = { createBrowserSource: vi.fn().mockResolvedValue(undefined), closeBrowserSource: vi.fn().mockResolvedValue(undefined),
+  const api = { onOnlineVideoState: () => () => undefined, createBrowserSource: vi.fn().mockResolvedValue(undefined), closeBrowserSource: vi.fn().mockResolvedValue(undefined),
     setBrowserSourceActivity } as unknown as StreamAPI;
   const sources = ['visible', 'hidden'].map((id) => ({ id, kind: 'browser', url: 'https://example.com/' })) as RuntimeSource[];
   const { rerender } = renderHook(({ active, rate }) => useBrowserSessions({ api, sources, activeSourceIds: new Set(active),

@@ -1,14 +1,16 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Square } from '@phosphor-icons/react';
-import { Button, Field, Popover, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise, DotsThree, OverlayStackContext } from '@lumacast/ui';
+import { Button, Field, Popover, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise, DotsThree } from '@lumacast/ui';
 import { MONITOR_TONES } from '../shared/monitor-tones';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
+import { formatMediaTime, MediaTransport } from './media-transport';
+import { OnlineVideoTransport } from './online-video-transport';
 import { SlideControls } from './slide-controls';
 import { isSlideSource, navigateSlidePlayback } from './slideshow';
 import { getOriginSourceId, getSourceRuntimeId, type RuntimeSource } from './source-runtime';
 import { sourceIcon } from './source-ui';
-import type { StreamSource } from '@lumacast/stream-model';
+import type { OnlineVideoCommand, StreamSource } from '@lumacast/stream-model';
 import type { SourceStatus } from './source-availability';
 
 type SourceScope = 'program' | 'preview' | 'shared';
@@ -41,6 +43,7 @@ interface MediaControlsProps {
   onTogglePreview: (sourceId: string) => void;
   onRestartPreview: (sourceId: string) => void;
   onStopPreview: (sourceId: string) => void;
+  onControlOnlineVideo: (runtimeId: string, command: OnlineVideoCommand | { type: 'toggle' }) => void;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
   onError: (message: string) => void;
   /** Somebody else controls what is on air: the Program transport and slides cannot be used. Preview still can. */
@@ -58,6 +61,7 @@ function getKindLabel(source: StreamSource): string {
   if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio' : 'Video';
   if (source.kind === 'slideshow') return 'Slideshow';
   if (source.kind === 'presentation') return 'Presentation';
+  if (source.kind === 'online-video') return 'Online video';
   return source.kind;
 }
 
@@ -98,22 +102,13 @@ function ScopeIndicator({ scope }: { scope: SourceScope }) {
   return <StatusDot tone={MONITOR_TONES[scope]} label={scopeLabel(scope)} />;
 }
 
-function formatMediaTime(seconds: number): string {
-  if (seconds === Infinity) return 'LIVE';
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
-  const wholeSeconds = Math.floor(seconds);
-  const minutes = Math.floor(wholeSeconds / 60);
-  return `${minutes}:${String(wholeSeconds % 60).padStart(2, '0')}`;
-}
-
 /** One source picker and the transport for its selected source and scope. */
 export function MediaControls({
   sources, programSourceIds, previewSourceIds, previewSources, previewOriginSourceIds,
   elements, playbackStates, previewElements, previewPlaybackStates,
-  onStartPreview, onTogglePreview, onRestartPreview, onStopPreview,
+  onStartPreview, onTogglePreview, onRestartPreview, onStopPreview, onControlOnlineVideo,
   resourceStatuses, onError, programLocked = false, collapsed = false, slides,
 }: MediaControlsProps) {
-  const overlays = useContext(OverlayStackContext);
   const choices = useMemo(() => {
     const choicesByKey = new Map<SourceChoiceKey, SourceChoice>();
     const previewCopiesByRuntime = new Map<string, StreamSource[]>();
@@ -143,8 +138,8 @@ export function MediaControls({
       }
     }
 
-    for (const source of slides.sources) {
-      if (!isSlideSource(source)) continue;
+    // Program and Preview show these in the same state, so they are controlled once.
+    for (const source of [...sources.filter((candidate) => candidate.kind === 'online-video'), ...slides.sources.filter(isSlideSource)]) {
       const runtimeId = getSourceRuntimeId(source);
       const inProgram = programSourceIds.has(runtimeId);
       const inPreview = previewSourceIds.has(runtimeId);
@@ -157,7 +152,7 @@ export function MediaControls({
   }, [sources, programSourceIds, previewSourceIds, previewSources, previewOriginSourceIds, slides.sources]);
 
   const defaultChoice = useMemo(() => {
-    const programMedia = choices.find((choice) => choice.source.kind === 'media' && choice.scope === 'program');
+    const programMedia = choices.find((choice) => (choice.source.kind === 'media' || choice.source.kind === 'online-video') && choice.scope !== 'preview');
     if (programMedia) return programMedia;
     const selectedSlideId = slides.selected ? getSourceRuntimeId(slides.selected) : null;
     return choices.find((choice) => choice.runtimeId === selectedSlideId)
@@ -267,25 +262,13 @@ export function MediaControls({
     <Toolbar.Separator />
     <div data-testid="stage-source-transport" className="flex min-w-0 items-center gap-1">
       {/* Changing source or monitor drops keyboard focus instead of transferring playback to a fallback source. */}
-      {isMedia && <Toolbar.Group key={selectedChoice.key} tabIndex={-1} data-shortcut-panel="stream-media"
-        data-shortcut-id={selectedChoice.key} aria-keyshortcuts="Space"
+      {isMedia && <MediaTransport key={selectedChoice.key} shortcutId={selectedChoice.key}
         label={isPreview ? `Silent Preview ${getKindLabel(selectedChoice.source).toLowerCase()} playback` : 'Program media playback'}
-        className="outline-none"
-        onKeyDown={(event) => {
-          if (event.key !== ' ' || event.defaultPrevented) return;
-          if (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
-            || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.getModifierState('AltGraph')
-            || overlays?.stack.length) {
-            event.preventDefault();
-            return;
-          }
-          if (event.target !== event.currentTarget) return;
-          event.preventDefault();
-          if (event.currentTarget !== document.activeElement) return;
+        title={`${sourceName(selectedChoice)} · ${scopeLabel(selectedChoice.scope)}`}
+        onToggle={() => {
           if (isProgramMedia) runProgramCommand('toggle');
           else if (!selectedPreviewElement || previewReady) runPreviewCommand('toggle');
-        }}
-        title={`${sourceName(selectedChoice)} · ${scopeLabel(selectedChoice.scope)}`} data-testid="stage-media-transport">
+        }}>
         {isProgramMedia && <>
           <Toolbar.Button icon variant="ghost" size="md" label={ended ? 'Replay media' : paused ? 'Play media' : 'Pause media'}
             disabled={!programReady} onClick={() => runProgramCommand('toggle')}>
@@ -339,7 +322,9 @@ export function MediaControls({
             </span>
           </>}
         </>}
-      </Toolbar.Group>}
+      </MediaTransport>}
+      {kind === 'online-video' && <OnlineVideoTransport key={selectedChoice.key} runtimeId={selectedChoice.runtimeId} shortcutId={selectedChoice.key}
+        name={sourceName(selectedChoice)} scopeName={scopeLabel(selectedChoice.scope)} locked={programLocked && !isPreview} onControl={onControlOnlineVideo} />}
       {kind === 'slideshow' || kind === 'presentation' ? <div data-testid="stage-slide-transport" className="flex items-center">
         <SlideControls disabled={programLocked} source={slides.sources.find((source) => getSourceRuntimeId(source) === selectedChoice.runtimeId) ?? null}
           onNavigate={(action) => {

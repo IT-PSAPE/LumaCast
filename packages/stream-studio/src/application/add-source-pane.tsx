@@ -147,19 +147,23 @@ function FilePane({ type, existing }: PaneProps<keyof typeof FILE_BUTTONS>) {
   </Pane>;
 }
 
-function BrowserPane({ existing }: PaneProps<'browser'>) {
+/** A source that is only a web address. */
+function LinkPane({ type, existing }: PaneProps<'browser' | 'online-video'>) {
   const { features: { sources } } = useWorkbenchContext();
   const [url, setUrl] = useState('');
   const urlId = useId();
   useEffect(() => { document.getElementById(urlId)?.focus(); }, [urlId]);
   return <Pane existing={existing} title="New">
-    <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); sources.addBrowserSource(url); }}>
+    <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); (type === 'browser' ? sources.addBrowserSource : sources.addOnlineVideo)(url); }}>
       <Field id={urlId} className="min-w-0 flex-1">
-        <Field.Label>URL</Field.Label>
-        <TextField type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} />
+        <Field.Label>{type === 'browser' ? 'URL' : 'Video link'}</Field.Label>
+        {type === 'browser'
+          ? <TextField type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} />
+          : <TextField placeholder="https://www.youtube.com/watch?v=…" value={url} onValueChange={setUrl} />}
       </Field>
       <Button size="md" variant="primary" type="submit" disabled={!url.trim()}>Add source</Button>
     </form>
+    {type === 'online-video' && <Label.sm tone="muted">Videos and live streams from YouTube, Instagram, TikTok, Facebook, Vimeo and Twitch, or a direct link to a video.</Label.sm>}
   </Pane>;
 }
 
@@ -170,7 +174,7 @@ export function AddSourcePane({ type, existing }: PaneProps) {
     case 'camera': case 'microphone': return <InputDevicePane key={type} type={type} existing={existing} />;
     case 'application-audio': return <ApplicationAudioPane type={type} existing={existing} />;
     case 'ndi': return <NdiPane type={type} existing={existing} />;
-    case 'browser': return <BrowserPane type={type} existing={existing} />;
+    case 'browser': case 'online-video': return <LinkPane key={type} type={type} existing={existing} />;
     default: return <FilePane type={type} existing={existing} />;
   }
 }

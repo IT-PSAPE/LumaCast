@@ -18,7 +18,7 @@ export function createSourceOccurrence(source: StreamSource, output: StreamProje
   if (kind === 'presentation') {
     return source.presentationSlides ? createPresentationSource({ name, slides: source.presentationSlides }, output) : null;
   }
-  if (kind === 'browser') return createSource(kind, output, name, { url: source.url });
+  if (kind === 'browser' || kind === 'online-video') return createSource(kind, output, name, { url: source.url });
   if (kind === 'text') return createSource(kind, output, name, {
     ...(source.text !== undefined ? { text: source.text } : {}),
     ...(source.color !== undefined ? { color: source.color } : {}),

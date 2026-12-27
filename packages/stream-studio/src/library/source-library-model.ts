@@ -34,7 +34,7 @@ export function sourceGroupOf(source: StreamSource): SourceGroupId {
     case 'camera': return 'cameras';
     case 'ndi': return 'ndi';
     case 'host-feed': return 'outputs';
-    case 'image': case 'slideshow': case 'presentation': case 'text': case 'color': case 'browser': return 'media';
+    case 'image': case 'slideshow': case 'presentation': case 'text': case 'color': case 'browser': case 'online-video': return 'media';
     case 'media': return source.mediaKind === 'audio' ? 'audio' : 'media';
     case 'microphone': case 'desktop-audio': case 'application-audio': return 'audio';
     default: return 'other';

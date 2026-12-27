@@ -170,6 +170,8 @@ export function useSourceEditing(params: UseSourcesParams) {
   };
 
   const controlMediaPlayback = (sourceId: string, command: MediaPlaybackCommand) => {
+    const source = allSources.find((candidate) => candidate.id === sourceId);
+    if (source?.kind === 'online-video') { params.controlOnlineVideo(toRuntimeSource(source).id, { type: command }); return; }
     const element = mediaElements.current.get(sourceId);
     if (!element) return;
     if (command !== 'stop' && !isCurrentSourceProgram(sourceId)) { element.pause(); return; }

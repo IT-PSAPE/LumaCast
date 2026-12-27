@@ -3,7 +3,7 @@ import { sceneHistoryBlockReason } from '../../shared/scene-history';
 import { collectLibrarySources, librarySourceKey, type LibrarySource } from '../../library/source-library-model';
 import { duplicateSource } from './source-clipboard';
 import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
-import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, MAX_SOURCE_TEXT_LENGTH, mapSourceTreeById, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, isPageSource, MAX_SOURCE_TEXT_LENGTH, mapSourceTreeById, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
@@ -207,7 +207,7 @@ export function useSourceArrangement(
         const duplicate = duplicatedLeaves[index]!;
         const runtime = runtimes.current.get(original.id);
         // Host feeds own their runtime attachments and track lifetimes.
-        if (!runtime || duplicate.kind === 'browser' || duplicate.kind === 'host-feed') continue;
+        if (!runtime || isPageSource(duplicate) || duplicate.kind === 'host-feed') continue;
         startedRuntimeIds.push(duplicate.id);
         if (duplicate.kind === 'application-audio') {
           const session = applicationAudioSessions.current.get(original.id);

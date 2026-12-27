@@ -11,7 +11,7 @@ import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
 import { OperatorAnnouncer } from '../chrome/operator-announcer';
 import { RecoveryDialog } from '../dialogs/recovery-dialog';
 import { useCapture, useHostFeeds, type HostFeed } from '../features/capture';
-import { usePreviewAudition } from '../features/media';
+import { useOnlineVideos, usePreviewAudition } from '../features/media';
 import { useMultiview } from '../features/multiview';
 import { usePlaylists } from '../features/playlists';
 import { useRecording } from '../features/recording';
@@ -225,6 +225,9 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
     previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
   });
+  const controlOnlineVideo = useOnlineVideos({
+    api, sources: runtimeSources, programSourceIds: retainedSourceIds, previewSourceIds: previewMediaSourceIds, onError: setActionError,
+  });
   const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, {
     videoElements, mediaElements, imageElements,
     previewMediaElements: previewAudition.elements, previewMediaPlaybackStates: previewAudition.playbackStates,
@@ -236,7 +239,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
     applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
     startApplicationAudioRuntime: capture.startApplicationAudioRuntime, startSystemAudioRuntime: capture.startSystemAudioRuntime,
-    clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference,
+    clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference, controlOnlineVideo,
   });
   const { isDragActive, ...fileDropHandlers } = useFileDrop({
     target: activeScene ? { sceneId: activeScene.id, workspaceKey } : null,
@@ -361,6 +364,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
       togglePreviewPlayback: previewAudition.toggle,
       restartPreviewPlayback: previewAudition.restart,
       stopPreviewPlayback: previewAudition.stop,
+      controlOnlineVideo,
     },
   } : null;
 

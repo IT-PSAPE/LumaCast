@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import type { StreamAPI, StreamSource } from '@lumacast/stream-model';
+import { carriesPageAudio, isPageSource, type StreamAPI, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import type { RuntimeSource } from '../../source/source-runtime';
 import { browserAudioCaptureConstraints } from './helpers';
@@ -89,9 +89,9 @@ export function useBrowserCapture(params: UseBrowserCaptureParams) {
     }
   }, [activeSourceIds, acknowledge]);
 
-  const activeBrowserSources = allSources.filter((source) => activeSourceIds.has(source.id) && source.kind === 'browser');
+  const activeBrowserSources = allSources.filter((source) => activeSourceIds.has(source.id) && isPageSource(source));
   const browserAudioSignature = JSON.stringify(activeBrowserSources
-    .map((source) => ({ id: source.id, enabled: source.browserAudioEnabled === true, url: source.url ?? '' })));
+    .map((source) => ({ id: source.id, enabled: carriesPageAudio(source), url: source.url ?? '' })));
 
   useEffect(() => {
     const enabledBrowserSources = JSON.parse(browserAudioSignature) as Array<{ id: string; enabled: boolean }>;
@@ -102,7 +102,7 @@ export function useBrowserCapture(params: UseBrowserCaptureParams) {
     for (const [sourceId, stream] of runtimes.current) {
       const source = allSourcesRef.current.find((item) => item.id === sourceId);
       const capturedSession = browserAudioSessions.current.get(stream);
-      if (source?.kind === 'browser' && (!enabledIds.has(sourceId)
+      if (source && isPageSource(source) && (!enabledIds.has(sourceId)
         || (capturedSession && capturedSession !== getReadyBrowserSession(sourceId)))) stopRuntimeRaw(sourceId, false);
     }
     for (const { id, enabled } of enabledBrowserSources) {
@@ -112,7 +112,7 @@ export function useBrowserCapture(params: UseBrowserCaptureParams) {
         || browserAudioFailures.current.get(id) === session) continue;
       const isCurrent = () => generation === captureSessionGeneration.current
         && activeSourceIdsRef.current.has(id) && getReadyBrowserSession(id) === session
-        && allSourcesRef.current.some((item) => item.id === id && item.kind === 'browser' && item.browserAudioEnabled);
+        && allSourcesRef.current.some((item) => item.id === id && carriesPageAudio(item));
       browserAudioInFlight.current.add(session);
       void (async () => {
         let stream: MediaStream | null = null;
@@ -132,7 +132,7 @@ export function useBrowserCapture(params: UseBrowserCaptureParams) {
             return;
           }
           if (stream.getAudioTracks().length === 0) throw new Error('The browser source did not provide an audio track.');
-          const source = allSourcesRef.current.find((item) => item.id === id && item.kind === 'browser' && item.browserAudioEnabled);
+          const source = allSourcesRef.current.find((item) => item.id === id && carriesPageAudio(item));
           if (!source) {
             stream.getTracks().forEach((track) => track.stop());
             return;

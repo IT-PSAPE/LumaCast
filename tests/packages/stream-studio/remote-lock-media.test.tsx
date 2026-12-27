@@ -23,7 +23,7 @@ function transport(scope: 'program' | 'preview', programLocked?: boolean) {
     sources={[runtime]} programSourceIds={new Set(preview ? [] : [runtime.id])} previewSourceIds={new Set(preview ? [runtime.id] : [])}
     previewSources={preview ? [clip] : []} previewOriginSourceIds={new Set(preview ? [clip.id] : [])}
     elements={new Map([[runtime.id, video]])} playbackStates={{}} previewElements={new Map()} previewPlaybackStates={{}}
-    onStartPreview={startPreview} onTogglePreview={vi.fn()} onRestartPreview={vi.fn()} onStopPreview={vi.fn()}
+    onStartPreview={startPreview} onTogglePreview={vi.fn()} onRestartPreview={vi.fn()} onStopPreview={vi.fn()} onControlOnlineVideo={vi.fn()}
     resourceStatuses={{ [runtime.id]: { state: 'ready' } }} onError={vi.fn()} programLocked={programLocked}
     slides={{ sources: [], selected: null, onSelect: vi.fn() }} /></Toolbar>);
   pause.mockClear();

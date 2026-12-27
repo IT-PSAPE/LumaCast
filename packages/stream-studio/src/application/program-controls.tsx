@@ -147,6 +147,7 @@ export function ProgramControls({ studioMode, showTransition = true, transition,
         onTogglePreview={actions.togglePreviewPlayback}
         onRestartPreview={actions.restartPreviewPlayback}
         onStopPreview={actions.stopPreviewPlayback}
+        onControlOnlineVideo={actions.controlOnlineVideo}
         resourceStatuses={media.resourceStatuses}
         onError={media.onError}
         programLocked={locked}

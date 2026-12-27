@@ -1,4 +1,4 @@
-import type { SourceCrop, SourceTransform } from '@lumacast/stream-model';
+import type { SourceCrop, SourceTransform, StreamSource } from '@lumacast/stream-model';
 import { MAX_SOURCE_COORDINATE, normalizeSourceRotation } from '@lumacast/stream-model';
 
 export interface SourceSize {
@@ -22,6 +22,24 @@ export function fitSourceToCanvas(sourceSize: SourceSize, canvasSize: SourceSize
     width,
     height,
   };
+}
+
+/** The largest frame of a picture's own shape in the middle of a source's frame. */
+export function containedTransform(transform: SourceTransform, picture: SourceSize): SourceTransform {
+  const scale = Math.min(transform.width / picture.width, transform.height / picture.height);
+  const width = picture.width * scale;
+  const height = picture.height * scale;
+  return { ...transform, x: transform.x + (transform.width - width) / 2, y: transform.y + (transform.height - height) / 2, width, height };
+}
+
+/**
+ * Where the visible part of a source's picture is. An online video keeps its shape, which nobody knows before it is
+ * opened; every other picture fills its frame.
+ */
+export function pictureTransform(source: Pick<StreamSource, 'kind' | 'transform' | 'crop'>, picture: SourceSize): SourceTransform {
+  if (source.kind !== 'online-video') return source.transform;
+  const { left = 0, right = 0, top = 0, bottom = 0 } = source.crop ?? {};
+  return containedTransform(source.transform, { width: Math.max(1, picture.width - left - right), height: Math.max(1, picture.height - top - bottom) });
 }
 
 export interface SourceResizeOptions {

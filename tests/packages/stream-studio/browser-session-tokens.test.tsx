@@ -12,7 +12,7 @@ function deferred() {
 it('fences cancelled pages immediately and accepts a replacement frame before load finishes', async () => {
   const first = deferred(), second = deferred();
   const createBrowserSource = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  const api = { createBrowserSource, closeBrowserSource: vi.fn().mockResolvedValue(undefined),
+  const api = { onOnlineVideoState: () => () => undefined, createBrowserSource, closeBrowserSource: vi.fn().mockResolvedValue(undefined),
     setBrowserSourceActivity: vi.fn().mockResolvedValue(undefined) };
   const source = { id: 'source', kind: 'browser', url: 'https://example.com/' };
   const options = { api: api as never, sources: [source] as never, activeSourceIds: new Set(['source']),
