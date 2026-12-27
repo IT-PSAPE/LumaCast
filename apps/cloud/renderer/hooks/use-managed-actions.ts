@@ -32,9 +32,9 @@ export function useManagedActions(api: CloudDesktopAPI, overview: SuiteOverview,
     if (!feedback.isActive() || disabled() || owner.isBusy(action.app)) return;
     const name = suiteApp(action.app).productName;
     const label = action.kind === "uninstall"
-      ? `Could not remove ${name}${action.removeUserData ? " and its data" : ""}.`
-      : action.kind === "open" ? `Could not open ${name}.`
-        : `Could not install ${name}${action.version ? ` ${action.version}` : ""}.`;
+      ? `Could not remove ${name}${action.removeUserData ? " and its data" : ""}`
+      : action.kind === "open" ? `Could not open ${name}`
+        : `Could not install ${name}${action.version ? ` ${action.version}` : ""}`;
     const attempt = { action, revision: owner.revision(action.app) + 1 };
     void feedback.run(action.app, attempt, label, async (current, isCurrent) => {
       await owner.admit(action.app, async () => {

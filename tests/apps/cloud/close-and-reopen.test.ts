@@ -91,10 +91,12 @@ it('refuses before downloading where the app cannot be asked to quit', async () 
 });
 
 it('asks politely on macOS and Windows, never by force, and not at all on Linux', async () => {
-  const exec = vi.fn(async (_file: string, _args: readonly string[]) => ({ code: 0, stdout: '', stderr: '' }));
+  const exec = vi.fn(async (file: string, _args: readonly string[]) => (
+    { code: 0, stdout: file === 'tasklist' ? '"LumaCast.exe","42","Console","1","90,000 K"' : file === 'powershell' ? '42' : '', stderr: '' }
+  ));
   const deps = { env: { homeDir: '/Users/demo', appDataDir: '/data', downloadsDir: '/downloads' }, exec, fs: {} } as unknown as PlatformAdapterDeps;
   await createWin32PlatformAdapter(deps).requestQuit?.(suiteApp('cast'), installed);
-  expect(exec).toHaveBeenLastCalledWith('taskkill', ['/IM', suiteApp('cast').win.executableName], expect.anything());
+  expect(exec).toHaveBeenLastCalledWith('taskkill', ['/PID', '42'], expect.anything());
   await createDarwinPlatformAdapter(deps).requestQuit?.(suiteApp('cast'), installed);
   expect(exec.mock.lastCall?.[0]).toBe('osascript');
   expect(exec.mock.lastCall?.[1].at(-1)).toBe(installed.location);

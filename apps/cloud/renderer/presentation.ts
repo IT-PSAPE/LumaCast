@@ -6,6 +6,7 @@ import { formatBytes } from "@lumacast/kernel";
 import {
   compareVersions,
   isValidVersion,
+  suiteApp,
   type AppRelease,
   type AppState,
   type HostPlatform,
@@ -295,20 +296,72 @@ export function verificationLabel(operation: OperationSnapshot): string | null {
   }
 }
 
+/** One message shown as an icon beside the button it belongs to, with the details in its tooltip. */
+export interface Notice {
+  tone: "error" | "warning" | "info";
+  title: string;
+  detail: string | null;
+}
+
+/** Whether what is on disk now already answers `operation`, however it ended. */
+function isAnswered(operation: OperationSnapshot, installedVersion: string | null): boolean {
+  if (operation.kind === "uninstall") return installedVersion === null;
+  if (operation.status !== "failed") return installedVersion !== operation.version;
+  const scheme = suiteApp(operation.app).versionScheme;
+  if (!installedVersion || ![installedVersion, operation.version].every((version) => isValidVersion(version, scheme))) return false;
+  const difference = compareVersions(installedVersion, operation.version, scheme);
+  return operation.kind === "downgrade" ? difference === 0 : difference >= 0;
+}
+
 /**
- * The newest finished operation for `app` (operations are newest first), when
+ * The newest finished operation for `state` (operations are newest first), when
  * it is worth surfacing on the card: a failure, or a completed install whose
- * publisher could not be verified.
+ * publisher could not be verified. It goes once the disk says otherwise: the app
+ * that could not be removed is gone, or the version that failed, or a newer one,
+ * is installed.
  */
 export function latestOutcomeFor(
-  app: SuiteAppId,
+  state: AppState,
   operations: readonly OperationSnapshot[],
 ): OperationSnapshot | undefined {
-  const latest = operations.find((operation) => operation.app === app);
-  if (!latest) return undefined;
+  const latest = operations.find((operation) => operation.app === state.app);
+  if (!latest || isAnswered(latest, state.installed?.version ?? null)) return undefined;
   if (latest.status === "failed") return latest;
   if (latest.status === "done" && latest.verification?.trust === "unverified") return latest;
   return undefined;
+}
+
+export function outcomeNotice(operation: OperationSnapshot, productName: string): Notice {
+  if (operation.status !== "failed") {
+    return {
+      tone: "info",
+      title: `${productName} isn't signed yet`,
+      detail: "This is expected for now. The download matched its published release.",
+    };
+  }
+  return {
+    tone: "error",
+    title: failureHeadline(operation, productName),
+    detail: [operation.error ?? "The operation failed.", failureAdvice(operation)].filter(Boolean).join(" "),
+  };
+}
+
+/** What went wrong with LumaCloud's own update. macOS refuses to replace an app that is not signed. */
+export function selfUpdateNotice(selfUpdate: SelfUpdateState | undefined): Notice | null {
+  if (selfUpdate?.status !== "error") return null;
+  if (/code signature/i.test(selfUpdate.error ?? "")) {
+    return {
+      tone: "info",
+      title: "LumaCloud can't update itself yet",
+      detail: "It isn't signed yet, which macOS needs for this. Download the new version instead.",
+    };
+  }
+  return {
+    tone: "error",
+    title: selfUpdate.availableVersion ? `Could not update LumaCloud to ${selfUpdate.availableVersion}` : "Could not check for LumaCloud updates",
+    // electron-updater appends the whole HTTP response below the first line.
+    detail: selfUpdate.error?.split("\n")[0] ?? null,
+  };
 }
 
 /**

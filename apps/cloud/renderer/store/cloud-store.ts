@@ -127,7 +127,7 @@ export function createCloudStore(api: CloudDesktopAPI): CloudStore {
         loading: false,
         refreshing: false,
         overviewError: refresh || message === null ? null : `Could not load apps. ${message}`,
-        refreshError: refresh && message !== null ? `Could not refresh apps. ${message}` : null,
+        refreshError: refresh ? message : null,
       });
     }
   }

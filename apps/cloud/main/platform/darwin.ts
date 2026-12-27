@@ -6,15 +6,17 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { SUITE_APP_IDS, suiteApp, type InstalledApp, type SuiteAppDescriptor, type SuiteAppId } from '@lumacast/suite';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
-import type {
-  InstallRequest,
-  PlatformAdapter,
-  PlatformAdapterDeps,
-  PlatformEnv,
-  RecoveryAction,
-  UninstallRequest,
+import {
+  AppRunningError,
+  PermissionDeclinedError,
+  RECORD_SCOPES,
+  type InstallRequest,
+  type PlatformAdapter,
+  type PlatformAdapterDeps,
+  type PlatformEnv,
+  type RecoveryAction,
+  type UninstallRequest,
 } from './adapter';
-import { RECORD_SCOPES } from './adapter';
 import { readInfoPlist } from './info-plist';
 import { assertInside, assertInsideAny, assertNotSelf } from './safety';
 import {
@@ -22,7 +24,7 @@ import {
   inspectMacBundle,
   type SignatureTrust,
 } from './signature';
-import { updaterCacheDir, userDataDirCandidates } from './user-data-names';
+import { removeUserDataDir, updaterCacheDirs, userDataDirCandidates } from './user-data-names';
 
 function installLocations(env: PlatformEnv): Record<InstallScope, string> {
   return {
@@ -44,6 +46,8 @@ function escapeForAppleScript(value: string): string {
 async function runElevated(deps: PlatformAdapterDeps, shellCommand: string, signal?: AbortSignal): Promise<void> {
   const script = `do shell script "${escapeForAppleScript(shellCommand)}" with administrator privileges`;
   const result = await deps.exec('osascript', ['-e', script], { signal });
+  // -128: the user cancelled the password prompt.
+  if (result.code !== 0 && result.stderr.includes('(-128)')) throw new PermissionDeclinedError();
   if (result.code !== 0) {
     throw new Error(`Elevated operation failed (${result.code}): ${result.stderr}`);
   }
@@ -72,7 +76,6 @@ async function readBundleAt(
   app: SuiteAppDescriptor,
   bundlePath: string,
   scope: InstalledApp['scope'],
-  recorded?: InstalledApp,
 ): Promise<InstalledApp | null> {
   const exists = await deps.fs.exists(bundlePath);
   if (!exists) {
@@ -82,11 +85,9 @@ async function readBundleAt(
   try {
     xml = await deps.fs.readFile(path.posix.join(bundlePath, 'Contents', 'Info.plist'));
   } catch {
-    // The bundle exists but its identity cannot be re-read. Without a record
-    // we cannot rule out a foreign bundle sharing the name, so it stays
-    // undiscovered; a recorded install (identity verified when it landed)
-    // is still installed, version as last recorded.
-    return recorded ? { ...recorded, location: bundlePath, scope } : null;
+    // Without its Info.plist a bundle neither runs nor says which app it is.
+    // It is not installed, so the user is offered a fresh install.
+    return null;
   }
   const plist = readInfoPlist(xml);
   if (plist.bundleId !== app.bundleId) {
@@ -113,7 +114,7 @@ async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Pro
       // A record file is user-writable data: a location outside the install
       // roots is never trusted, whatever bundle id it claims.
       if (!scopeForPath(deps.env, record.location)) continue;
-      const found = await readBundleAt(deps, app, record.location, scope, record);
+      const found = await readBundleAt(deps, app, record.location, scope);
       if (found) return found;
     }
   }
@@ -232,6 +233,8 @@ export function elevatedSwapScript(options: {
   sha512: string;
   targetPath: string;
   backupPath: string;
+  /** The bundle in the way is another program: it stays at `backupPath`. */
+  keepBackup?: boolean;
   bundleName: string;
   bundleId: string;
   verification: ArtifactVerification;
@@ -278,10 +281,34 @@ export function elevatedSwapScript(options: {
     ...identityChecks(copy).map((check) => `${check} || exit 1`),
     ...(verification.signer ? [`/usr/sbin/spctl --assess --type execute ${copy} || exit 1`] : []),
     `if [ -e ${q(targetPath)} ]; then mv ${q(targetPath)} ${q(backupPath)} || exit 1; fi`,
-    `if ditto ${copy} ${q(targetPath)} && ${identityChecks(q(targetPath)).join(' && ')}; then rm -rf ${q(backupPath)}; ` +
+    `if ditto ${copy} ${q(targetPath)} && ${identityChecks(q(targetPath)).join(' && ')}; then ${options.keepBackup ? ':' : `rm -rf ${q(backupPath)}`}; ` +
       `else rm -rf ${q(targetPath)}; if [ -e ${q(backupPath)} ]; then mv ${q(backupPath)} ${q(targetPath)}; fi; exit 1; fi`,
   ];
   return lines.join('; ');
+}
+
+/**
+ * Another program can sit where this app goes: the retired "Recast"
+ * (com.recast.app) is also Recast.app. LumaCloud does not own it, so it is never
+ * deleted but renamed beside the new app. Returns its new path, or null when
+ * there is nothing to keep.
+ */
+async function foreignBundlePath(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, targetPath: string): Promise<string | null> {
+  if (!(await deps.fs.exists(targetPath))) return null;
+  let version = 'old';
+  try {
+    const plist = readInfoPlist(await deps.fs.readFile(path.posix.join(targetPath, 'Contents', 'Info.plist')));
+    if (plist.bundleId === app.bundleId) return null;
+    if (/^[\w.+-]+$/.test(plist.shortVersion ?? '')) version = plist.shortVersion!;
+  } catch {
+    // Unreadable: a broken copy of this app when LumaCloud put it there, else unknown.
+    if (RECORD_SCOPES.some((scope) => deps.records?.get(app.id, scope)?.location === targetPath)) return null;
+  }
+  if (await isRunning(deps, targetPath)) throw new AppRunningError(app.productName);
+  const name = `${app.productName} ${version}`;
+  const directory = path.posix.dirname(targetPath);
+  const kept = path.posix.join(directory, `${name}.app`);
+  return (await deps.fs.exists(kept)) ? path.posix.join(directory, `${name} ${randomSuffix()}.app`) : kept;
 }
 
 interface Swap {
@@ -309,7 +336,8 @@ async function swapIntoPlace(
   signal?: AbortSignal,
 ): Promise<Swap> {
   const suffix = randomSuffix();
-  const backupPath = path.posix.join(targetDir, `.${bundleName}.backup-${suffix}`);
+  const foreignPath = await foreignBundlePath(deps, app, targetPath);
+  const backupPath = foreignPath ?? path.posix.join(targetDir, `.${bundleName}.backup-${suffix}`);
   const incomingPath = path.posix.join(targetDir, `.${bundleName}.incoming-${suffix}`);
   assertInside(targetDir, backupPath);
   assertInside(targetDir, incomingPath);
@@ -332,6 +360,7 @@ async function swapIntoPlace(
         sha512: source.sha512,
         targetPath,
         backupPath,
+        keepBackup: foreignPath !== null,
         bundleName,
         ...expected,
       }),
@@ -344,8 +373,9 @@ async function swapIntoPlace(
   const journalId = randomUUID();
   if (hadPrevious) {
     // Written BEFORE the old bundle moves: if Cloud dies from here to the
-    // commit, the next launch completes or rolls back from this entry.
-    await deps.journal?.begin({ id: journalId, app: app.id, targetPath, backupPath, startedAt: new Date().toISOString() });
+    // commit, the next launch completes or rolls back from this entry. Another
+    // program needs none: it already sits under the name it keeps.
+    if (!foreignPath) await deps.journal?.begin({ id: journalId, app: app.id, targetPath, backupPath, startedAt: new Date().toISOString() });
     await deps.fs.rename(targetPath, backupPath);
   }
 
@@ -392,7 +422,7 @@ async function swapIntoPlace(
 
   return {
     commit: async () => {
-      if (hadPrevious) {
+      if (hadPrevious && !foreignPath) {
         await deps.fs.remove(backupPath).catch(() => undefined);
         await deps.journal?.end(journalId);
       }
@@ -475,10 +505,7 @@ function failUnsupportedArtifact(kind: string): never {
   throw new Error(`darwin adapter cannot install artifact kind ${kind}`);
 }
 
-async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): Promise<void> {
-  const { app, installed, removeUserData, signal } = request;
-  assertNotSelf(app);
-
+async function removeBundle(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp, signal?: AbortSignal): Promise<void> {
   if (path.posix.basename(installed.location) !== app.mac.bundleName) {
     throw new Error(`Refusing to remove ${installed.location}: does not match ${app.mac.bundleName}`);
   }
@@ -497,6 +524,7 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
       await deps.fs.readFile(path.posix.join(installed.location, 'Contents', 'Info.plist')),
     ).bundleId;
   } catch {
+    if (!(await deps.fs.exists(installed.location))) return; // Already in the Trash.
     throw new Error(`Refusing to remove ${installed.location}: its bundle identity could not be read`);
   }
   if (installedBundleId !== app.bundleId) {
@@ -512,27 +540,33 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   } else {
     await runElevated(deps, `rm -rf ${shellQuote(installed.location)}`, signal);
   }
+}
 
-  await deps.records?.remove(app.id, installed.scope);
+async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): Promise<void> {
+  const { app, installed, removeUserData, signal } = request;
+  assertNotSelf(app);
+
+  if (installed) await removeBundle(deps, app, installed, signal);
+  for (const scope of installed ? [installed.scope] : RECORD_SCOPES) await deps.records?.remove(app.id, scope);
 
   if (removeUserData) {
     for (const name of userDataDirCandidates(app, 'darwin')) {
       const dir = path.posix.join(deps.env.appDataDir, name);
       assertInside(deps.env.appDataDir, dir);
-      await deps.fs.remove(dir);
+      await removeUserDataDir(deps.fs, app, dir);
     }
-    const updater = updaterCacheDir(app, 'darwin', deps.env);
-    assertInside(updater.root, updater.dir);
-    if (await deps.fs.exists(updater.dir)) {
-      await deps.fs.remove(updater.dir);
+    const updater = updaterCacheDirs(app, 'darwin', deps.env);
+    for (const dir of updater.dirs) {
+      assertInside(updater.root, dir);
+      await deps.fs.remove(dir);
     }
   }
 }
 
-async function isRunning(deps: PlatformAdapterDeps, installed: InstalledApp): Promise<boolean> {
+async function isRunning(deps: PlatformAdapterDeps, bundlePath: string): Promise<boolean> {
   // The main executable lives at <bundle>/Contents/MacOS/; helper processes
   // live under Contents/Frameworks, so this matches only the app proper.
-  const result = await deps.exec('pgrep', ['-f', `${escapeForRegExp(installed.location)}/Contents/MacOS/`]);
+  const result = await deps.exec('pgrep', ['-f', `${escapeForRegExp(bundlePath)}/Contents/MacOS/`]);
   return result.code === 0;
 }
 
@@ -682,7 +716,7 @@ export function createDarwinPlatformAdapter(deps: PlatformAdapterDeps): Platform
     discover: (app) => discover(deps, app),
     install: (request) => install(deps, trust, request),
     uninstall: (request) => uninstall(deps, request),
-    isRunning: (_app, installedApp) => isRunning(deps, installedApp),
+    isRunning: (_app, installedApp) => isRunning(deps, installedApp.location),
     requestQuit: (app, installedApp) => requestQuit(deps, app, installedApp),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,

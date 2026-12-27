@@ -17,11 +17,10 @@ import { useOnline } from "./hooks/use-online";
 import { useOperationAnnouncement } from "./hooks/use-operation-announcement";
 import { useOperationCancellation } from "./hooks/use-operation-cancellation";
 import { useSystemFigures } from "./hooks/use-system-figures";
-import { formatRelativeTime } from "./presentation";
+import { formatRelativeTime, selfUpdateNotice } from "./presentation";
 import { AppsScreen } from "./screens/apps-screen";
 import { ActivityDialog } from "./components/activity-dialog";
 import { SettingsDialog } from "./components/settings-dialog";
-import { OperationCancellationFeedback } from "./components/operation-cancellation-feedback";
 import type { SelfUpdateStatus } from "../shared/desktop-api";
 
 function useSystemTheme(): void {
@@ -119,9 +118,12 @@ export function App() {
     );
   }
 
-  const selfUpdateEntry = SELF_UPDATE_STATUS[overview.selfUpdate.status];
-  // Activity shows its own loading and failure states; the window-level banner covers the rest.
-  const bannerError = error && !(error.source === "operations" && dialog === "activity") ? error : null;
+  // An update LumaCloud cannot install by itself is still an update, not a failed check.
+  const selfUpdateEntry = selfUpdateNotice(overview.selfUpdate)?.tone === "info"
+    ? { label: "Update available", tone: "brand" as const }
+    : SELF_UPDATE_STATUS[overview.selfUpdate.status];
+  // Activity shows its own loading and failure states, and Refresh its own; the window-level banner covers the rest.
+  const bannerError = error && error.source !== "refresh" && !(error.source === "operations" && dialog === "activity") ? error : null;
 
   return (
     <div className="flex h-screen flex-col bg-primary text-primary">
@@ -143,15 +145,9 @@ export function App() {
           <Banner tone="error">
             <Banner.Icon />
             <Banner.Content>{bannerError.message}</Banner.Content>
-            <Banner.Actions><Button size="sm" onClick={() => void (bannerError.source === "refresh" ? refresh() : retry())}>Retry</Button></Banner.Actions>
+            <Banner.Actions><Button size="sm" onClick={() => void retry()}>Retry</Button></Banner.Actions>
           </Banner>
         ) : null}
-        <OperationCancellationFeedback
-          failures={cancellation.failures}
-          pendingIds={cancellation.pendingIds}
-          onRetry={cancellation.retry}
-          onDismiss={cancellation.dismiss}
-        />
         <AppsScreen
           overview={overview}
           operations={operations}
@@ -159,6 +155,7 @@ export function App() {
           refresh={refresh}
           actions={actions}
           cancellation={cancellation}
+          refreshError={error?.source === "refresh" ? error.message : null}
           online={online}
         />
       </main>

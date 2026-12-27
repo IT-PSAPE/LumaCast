@@ -1,10 +1,9 @@
 // Persists where each managed app was installed, at <userData>/installs.json,
-// so discovery trusts what install() recorded instead of re-deriving the
-// location (registry, directory probes, Spotlight) on every launch. Records
-// are keyed per app id and per scope. Follows settings-store.ts: zod-validated
+// so discovery can look there before searching the disk (macOS). Records are
+// keyed per app id and per scope. Follows settings-store.ts: zod-validated
 // reads that degrade to empty on a corrupt file, serialized atomic writes
-// (tmp + rename). A record is only a hint: adapters re-verify the binary
-// exists before trusting it, and uninstall removes it.
+// (tmp + rename). A record is only a hint: the adapter re-checks the app's
+// identity on disk before trusting it, and uninstall removes it.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';

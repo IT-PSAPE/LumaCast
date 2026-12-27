@@ -27,6 +27,10 @@ export const SUITE_ORGANIZATION = 'com.lumacast';
  */
 export const LEGACY_MANAGED_IDENTITIES: ReadonlySet<string> = new Set(['app.lumaflux.desktop']);
 
+const HOMEPAGE = 'https://github.com/IT-PSAPE/LumaCast#readme';
+/** The repository's name when LumaCast 0.1.5 to 0.1.27 were published. */
+const FORMER_HOMEPAGE = 'https://github.com/IT-PSAPE/cast-interface#readme';
+
 /** Suite apps, in the order Cloud lists them. */
 export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
   {
@@ -39,8 +43,8 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     legacyTagPrefix: null,
     feedTag: 'cloud-feed',
     mac: { bundleName: 'LumaCloud.app' },
-    win: { executableName: 'LumaCloud.exe', displayName: 'LumaCloud' },
-    linux: { executableName: 'lumacloud', debPackageName: 'lumacloud' },
+    win: { executableName: 'LumaCloud.exe', uninstallKey: '3ceaa114-413b-5fab-8d8d-0aa6fba90024' },
+    linux: { executableName: 'lumacloud', debPackageName: 'lumacloud', debHomepages: [HOMEPAGE], appImageArch: true },
   },
   {
     id: 'cast',
@@ -52,8 +56,8 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     legacyTagPrefix: 'v',
     feedTag: 'cast-feed',
     mac: { bundleName: 'LumaCast.app' },
-    win: { executableName: 'LumaCast.exe', displayName: 'LumaCast' },
-    linux: { executableName: 'lumacast', debPackageName: 'lumacast' },
+    win: { executableName: 'LumaCast.exe', uninstallKey: '4558e120-c8bd-524a-a0a7-effe3d3400bf' },
+    linux: { executableName: 'lumacast', debPackageName: 'lumacast', debHomepages: [HOMEPAGE, FORMER_HOMEPAGE], appImageArch: false },
   },
   {
     id: 'flux',
@@ -65,8 +69,8 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     legacyTagPrefix: null,
     feedTag: 'flux-feed',
     mac: { bundleName: 'Lumaflux.app' },
-    win: { executableName: 'Lumaflux.exe', displayName: 'Lumaflux' },
-    linux: { executableName: 'lumaflux', debPackageName: 'lumaflux' },
+    win: { executableName: 'Lumaflux.exe', uninstallKey: 'f38ae49a-b24f-5cf4-8b9f-ee379e214b14' },
+    linux: { executableName: 'lumaflux', debPackageName: 'lumaflux', debHomepages: [HOMEPAGE], appImageArch: true },
   },
   {
     id: 'recast',
@@ -78,8 +82,8 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     legacyTagPrefix: null,
     feedTag: 'recast-feed',
     mac: { bundleName: 'Recast.app' },
-    win: { executableName: 'Recast.exe', displayName: 'Recast' },
-    linux: { executableName: 'recast', debPackageName: 'recast' },
+    win: { executableName: 'Recast.exe', uninstallKey: 'b92e154d-156e-58a7-82cf-69f7e324b05f' },
+    linux: { executableName: 'recast', debPackageName: 'recast', debHomepages: [HOMEPAGE], appImageArch: true },
   },
 ]);
 

@@ -5,6 +5,7 @@ import {
   activityTitle,
   isSelectable,
   joinNames,
+  latestOutcomeFor,
   primaryAction,
   selectionSentence,
   updatableApps,
@@ -139,5 +140,20 @@ describe('release notes text', () => {
   it('never leaves markup behind', () => {
     expect(plainInline('<script>alert(1)</script>__bold__ _it_')).toBe('alert(1)bold it');
     expect(plainInline('Renamed check_on_launch to *checkOnLaunch*')).toBe('Renamed check_on_launch to checkOnLaunch');
+  });
+});
+
+describe('the outcome a card shows', () => {
+  const at = (version: string | null): AppState =>
+    app({ installed: version ? { app: 'cast', version, location: '/Applications/LumaCast.app', scope: 'user' } : null });
+  const failed = (kind: OperationSnapshot['kind']) => operation({ kind, status: 'failed', version: '0.1.27' });
+
+  it('is dropped once what is installed answers it', () => {
+    expect(latestOutcomeFor(at('0.1.27'), [failed('uninstall')])).toBeDefined();
+    expect(latestOutcomeFor(at(null), [failed('uninstall')])).toBeUndefined();
+    expect(latestOutcomeFor(at(null), [failed('install')])).toBeDefined();
+    expect(latestOutcomeFor(at('0.1.26'), [failed('update')])).toBeDefined();
+    expect(latestOutcomeFor(at('0.1.28'), [failed('update')])).toBeUndefined();
+    expect(latestOutcomeFor(at('0.1.28'), [failed('downgrade')])).toBeDefined();
   });
 });

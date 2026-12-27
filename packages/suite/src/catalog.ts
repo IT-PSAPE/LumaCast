@@ -45,6 +45,8 @@ function candidateFor(app: SuiteAppDescriptor, release: GitHubRelease): Candidat
   if (!isValidVersion(version, app.versionScheme)) return null;
   if (release.assets.length === 0) return null;
   if (!hasUpdateMetadataAsset(release.assets)) return null;
+  // The oldest `v` tags carry the retired "Recast", not LumaCast.
+  if (!release.assets.some((asset) => asset.name.startsWith(`${app.productName}-`))) return null;
 
   return { version, tag: release.tag_name, legacy, release };
 }

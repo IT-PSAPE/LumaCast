@@ -196,17 +196,14 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
 
   async enqueueUninstall(request: EnqueueUninstallRequest): Promise<OperationSnapshot> {
     assertManaged(request.app);
-    const descriptor = suiteApp(request.app);
 
+    // An app that is already gone is not an error: what the user wants is true,
+    // and the operation still clears what it left behind.
     const installed = await this.deps.discover(request.app);
-    if (!installed) {
-      throw new Error(`${descriptor.productName} is not installed`);
-    }
-
-    const record = this.createRecord({ app: request.app, kind: 'uninstall', version: installed.version });
+    const record = this.createRecord({ app: request.app, kind: 'uninstall', version: installed?.version ?? '' });
     record.removeUserData = request.removeUserData ?? false;
 
-    this.tasks.set(record.id, () => this.runUninstall(record, installed, request.removeUserData ?? false));
+    this.tasks.set(record.id, () => this.runUninstall(record, request.removeUserData ?? false));
     this.pending.push(record.id);
     this.pump();
 
@@ -374,18 +371,15 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     }
   }
 
-  private async runUninstall(
-    record: OperationRecord,
-    installed: InstalledApp,
-    removeUserData: boolean,
-  ): Promise<void> {
+  private async runUninstall(record: OperationRecord, removeUserData: boolean): Promise<void> {
     const descriptor = suiteApp(record.app);
     const controller = new AbortController();
     record.controller = controller;
     this.setStatus(record, 'removing');
 
     try {
-      await this.assertNotRunning(descriptor);
+      // Read again: the app can change while the operation waits its turn.
+      const installed = await this.assertNotRunning(descriptor);
       await this.deps.adapter.uninstall({
         app: descriptor,
         installed,
@@ -433,12 +427,13 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     }
   }
 
-  /** Replacing or removing a running app corrupts it; ask the user to quit it first. */
-  private async assertNotRunning(descriptor: ReturnType<typeof suiteApp>): Promise<void> {
+  /** Replacing or removing a running app corrupts it; ask the user to quit it first. Resolves with what is installed. */
+  private async assertNotRunning(descriptor: ReturnType<typeof suiteApp>): Promise<InstalledApp | null> {
     const installed = await this.deps.discover(descriptor.id);
     if (installed && (await this.deps.adapter.isRunning(descriptor, installed))) {
       throw new AppRunningError(descriptor.productName);
     }
+    return installed;
   }
 
   private setStatus(record: OperationRecord, status: OperationStatus): void {

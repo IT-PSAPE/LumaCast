@@ -21,7 +21,7 @@ export function SettingsDialog({ open, onClose, overview, api }: SettingsDialogP
   const busy = !feedback.ready || feedback.isBusy("settings");
   const run = (action: SettingsAction) => {
     void feedback.run("settings", action,
-      action.kind === "revoke" ? `Couldn't revoke access for ${suiteApp(action.app).productName}.` : "Couldn't save settings.",
+      action.kind === "revoke" ? `Couldn't revoke access for ${suiteApp(action.app).productName}` : "Couldn't save settings",
       (current) => action.kind === "revoke" ? current.revoke(action.app) : current.updateSettings(action.patch));
   };
   const systemScopeDisabled = host.platform === "win32" && !host.systemScopeWritable;

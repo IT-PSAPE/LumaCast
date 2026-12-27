@@ -81,6 +81,9 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
   private readonly operationQueue: OperationQueue;
   private appStates: AppState[] = [];
   private systemScopeWritableCache = false;
+  private startedScans = 0;
+  private appliedScan = 0;
+  private recheckInFlight: Promise<void> | null = null;
 
   constructor(private readonly deps: SuiteManagerDeps) {
     super();
@@ -168,6 +171,28 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     return this.overview();
   }
 
+  /**
+   * Reads the installed apps again, for changes made outside LumaCloud (a
+   * deleted folder, a manual install), and publishes them. Main calls it when
+   * the window gets focus. A running operation rescans by itself when it ends,
+   * and until then the disk is between two states.
+   */
+  recheckInstalls(): Promise<void> {
+    this.recheckInFlight ??= (async () => {
+      if (this.operations().some((operation) => !TERMINAL_OPERATION_STATUSES.has(operation.status))) return;
+      const before = JSON.stringify(this.appStates.map((state) => state.installed));
+      await this.rescanInstalls();
+      if (JSON.stringify(this.appStates.map((state) => state.installed)) !== before) this.emitOverviewChange();
+    })()
+      .catch((error: unknown) => {
+        this.deps.log?.error('rescan.failed', describeError(error));
+      })
+      .finally(() => {
+        this.recheckInFlight = null;
+      });
+    return this.recheckInFlight;
+  }
+
   releases(app: SuiteAppId): AppRelease[] {
     return this.deps.catalog.releasesFor(app) ?? [];
   }
@@ -213,7 +238,9 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     const descriptor = suiteApp(app);
     const installed = await this.discoverApp(app);
     if (!installed) {
-      throw new Error(`${descriptor.productName} is not installed`);
+      // The card still offered Open: show what is really there.
+      void this.recheckInstalls();
+      throw new Error(`${descriptor.productName} is no longer installed.`);
     }
     await this.deps.adapter.launch(descriptor, installed);
   }
@@ -256,6 +283,7 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
   }
 
   private async rescanInstalls(): Promise<void> {
+    const scan = ++this.startedScans;
     const [appStates, systemScopeWritable] = await Promise.all([
       Promise.all(
         SUITE_APP_IDS.map(async (app) => {
@@ -266,6 +294,9 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
       ),
       this.deps.adapter.systemScopeWritable(),
     ]);
+    // Scans can overlap; one that started earlier must not undo a later one.
+    if (scan < this.appliedScan) return;
+    this.appliedScan = scan;
     this.appStates = appStates;
     this.systemScopeWritableCache = systemScopeWritable;
   }

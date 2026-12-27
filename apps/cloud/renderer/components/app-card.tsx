@@ -2,7 +2,6 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { DotsThree } from '@phosphor-icons/react';
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
-  Banner,
   Body,
   Button,
   Checkbox,
@@ -17,15 +16,15 @@ import {
 import type { AppState, HostPlatform, SuiteAppDescriptor } from "@lumacast/suite";
 import type { OperationSnapshot, SelfUpdateState } from "../../shared/desktop-api";
 import {
-  failureAdvice,
-  failureHeadline,
   isCancellable,
   operationStatusLabel,
   primaryAction,
   revealLabel,
+  type Notice,
   type PrimaryActionKind,
 } from "../presentation";
 import { AppIcon } from "./app-icon";
+import { NoticeButton } from "./notice-button";
 
 interface AppCardProps {
   descriptor: SuiteAppDescriptor;
@@ -54,12 +53,8 @@ interface AppCardProps {
   onUninstall: () => void;
   onCancel: () => void;
   cancelPending?: boolean;
-  /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
-  outcome?: OperationSnapshot;
-  retryDisabled?: boolean;
-  onRetryOutcome?: () => void;
-  onOpenLogs?: () => void;
-  onDismissOutcome?: () => void;
+  /** The one message about this app worth showing, and what can be done about it. */
+  notice?: { content: Notice; actions: MenuEntry[] } | null;
 }
 
 /** A plain click in select mode toggles; Shift extends a range; Cmd/Ctrl toggles as usual. */
@@ -94,11 +89,7 @@ export function AppCard({
   onUninstall,
   onCancel,
   cancelPending = false,
-  outcome,
-  retryDisabled = false,
-  onRetryOutcome,
-  onOpenLogs,
-  onDismissOutcome,
+  notice,
 }: AppCardProps) {
   const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate);
   const menu = usePointContextMenu();
@@ -208,10 +199,10 @@ export function AppCard({
       <Panel.Body padded className="flex flex-1 flex-col gap-3 pt-0">
         <Body.sm tone="muted">{descriptor.summary}</Body.sm>
 
-        <div className="mt-auto flex flex-col gap-3">
+        <div className="mt-auto flex items-center gap-2">
           {activeOperation ? (
-            <div className="flex items-center gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <>
+              <div className="mr-1 flex min-w-0 flex-1 flex-col gap-1.5">
                 <Label.sm tone="secondary">{operationStatusLabel(activeOperation)}</Label.sm>
                 <Progress size="sm" value={activeOperation.progress.percent} label={operationStatusLabel(activeOperation)} />
               </div>
@@ -227,9 +218,9 @@ export function AppCard({
                   {cancelPending ? "Cancelling…" : "Cancel"}
                 </Button>
               ) : null}
-            </div>
+            </>
           ) : selfDownloading ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <Label.sm tone="secondary">
                 {selfUpdate?.percent != null ? `Downloading update ${Math.round(selfUpdate.percent)}%` : "Downloading update"}
               </Label.sm>
@@ -248,28 +239,7 @@ export function AppCard({
               {primary.label}
             </Button>
           )}
-
-          {!activeOperation && outcome?.status === "failed" ? (
-            <Banner tone="error" size="sm">
-              <Banner.Icon />
-              <Banner.Content>
-                <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
-                <Banner.Description>{[outcome.error ?? "The operation failed.", failureAdvice(outcome)].filter(Boolean).join(" ")}</Banner.Description>
-              </Banner.Content>
-              <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
-              <Banner.Actions>
-                <Button size="sm" disabled={retryDisabled} onClick={(event) => { event.stopPropagation(); onRetryOutcome?.(); }}>
-                  Retry
-                </Button>
-                <Button variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); onOpenLogs?.(); }}>
-                  Open Logs
-                </Button>
-              </Banner.Actions>
-            </Banner>
-          ) : null}
-          {!activeOperation && outcome?.status === "done" ? (
-            <Body.sm className="text-warning">{outcome.verification?.message ?? "Unverified publisher."}</Body.sm>
-          ) : null}
+          {notice ? <NoticeButton notice={notice.content} actions={notice.actions} size={activeOperation ? "sm" : "lg"} /> : null}
         </div>
       </Panel.Body>
     </Panel>

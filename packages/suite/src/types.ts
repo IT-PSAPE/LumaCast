@@ -42,13 +42,21 @@ export interface SuiteAppDescriptor {
   win: {
     /** The installed executable file name, e.g. `LumaCast.exe`. */
     executableName: string;
-    /** The NSIS uninstall registry DisplayName. */
-    displayName: string;
+    /**
+     * The key every installer of this app registers itself under in Windows'
+     * uninstall list: electron-builder's UUIDv5 of `bundleId`. It names the app;
+     * its display name does not (the retired "Recast" is also called Recast).
+     */
+    uninstallKey: string;
   };
   linux: {
     /** The AppImage/deb executable, e.g. `lumacast`. */
     executableName: string;
     debPackageName: string;
+    /** The Homepage values this app's own debs carry; another program can share the package name. */
+    debHomepages: readonly string[];
+    /** Whether the AppImage file name carries the architecture (`Recast-0.1.1-x86_64-linux.AppImage`). */
+    appImageArch: boolean;
   };
 }
 

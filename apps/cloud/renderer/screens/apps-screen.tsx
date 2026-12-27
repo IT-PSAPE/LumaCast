@@ -9,19 +9,21 @@ import {
   Heading,
   Label,
   Modal,
+  type MenuEntry,
 } from "@lumacast/ui";
 import {
   useMultiSelection,
   useMultiSelectionKeyHandler,
   type SelectionModifiers,
 } from "@lumacast/selection";
-import { suiteApp, type SuiteAppId } from "@lumacast/suite";
+import { suiteApp, type AppState, type SuiteAppId } from "@lumacast/suite";
 import type {
   CloudDesktopAPI,
   OperationSnapshot,
   SuiteOverview,
 } from "../../shared/desktop-api";
 import { AppCard } from "../components/app-card";
+import { NoticeButton } from "../components/notice-button";
 import { PermissionDialog } from "../components/permission-dialog";
 import { UninstallDialog } from "../components/uninstall-dialog";
 import { VersionsDialog } from "../components/versions-dialog";
@@ -32,13 +34,14 @@ import {
   isSelectable,
   joinNames,
   latestOutcomeFor,
+  outcomeNotice,
   selectionSentence,
+  selfUpdateNotice,
   updatableApps,
+  type Notice,
 } from "../presentation";
-import { useOperationRecovery } from "../hooks/use-operation-recovery";
-import { ActionErrors } from "../components/action-errors";
 import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
-import { useManagedActions } from "../hooks/use-managed-actions";
+import { useManagedActions, type ManagedAction } from "../hooks/use-managed-actions";
 import type { OperationCancellationOwner } from "../hooks/use-operation-cancellation";
 
 type BulkActionKind = "install-update" | "uninstall";
@@ -118,6 +121,8 @@ interface AppsScreenProps {
   refresh: () => Promise<void>;
   actions: ManagedActionOwner;
   cancellation: OperationCancellationOwner;
+  /** Why the last refresh failed, shown beside Refresh. */
+  refreshError?: string | null;
   /** False while the machine has no connection: installs and updates are disabled. */
   online?: boolean;
 }
@@ -129,6 +134,7 @@ export function AppsScreen({
   refresh,
   actions,
   cancellation,
+  refreshError = null,
   online = true,
 }: AppsScreenProps) {
   const [selectMode, setSelectMode] = useState(false);
@@ -138,11 +144,11 @@ export function AppsScreen({
   const [bulkReview, setBulkReview] = useState<BulkReview | null>(null);
   const [removeBulkUserData, setRemoveBulkUserData] = useState(false);
   const [bulkRunning, setBulkRunning] = useState(false);
-  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState<{ title: string; detail: string } | null>(null);
   const bulkRunningRef = useRef(false);
   const rootRef = useRef<HTMLElement>(null);
   const managed = useManagedActions(api, overview, actions, () => bulkRunningRef.current);
-  const recovery = useOperationRecovery(api, actions);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [dismissedOutcomes, setDismissedOutcomes] = useState<ReadonlySet<string>>(new Set());
   const selectableIds = useMemo(
     () => overview.apps.filter(isSelectable).map((state) => state.app),
@@ -188,6 +194,76 @@ export function AppsScreen({
     } finally {
       setChecking(false);
     }
+  }
+
+  function openLogs(): void {
+    setLogsError(null);
+    api.openLogs().catch((error: unknown) => setLogsError(`Could not open the logs. ${errorMessage(error)}`));
+  }
+
+  /** The one message each card carries: what failed last, else what is worth knowing. */
+  function noticeFor(state: AppState): { content: Notice; actions: MenuEntry[] } | null {
+    const { app } = state;
+    if (app === "cloud") {
+      const content = selfUpdateNotice(overview.selfUpdate);
+      if (!content) return null;
+      const version = overview.selfUpdate.availableVersion ?? state.latest?.version;
+      return {
+        content,
+        actions: content.tone === "info" && version
+          ? [{ id: "download", label: "Open Download Page", onSelect: () => void api.openReleaseNotes(app, version) }]
+          : [{ id: "retry", label: "Try Again", onSelect: () => void api.checkForSelfUpdate() }, { id: "logs", label: "Open Logs", onSelect: openLogs }],
+      };
+    }
+
+    const busy = !managed.ready || bulkRunning || actions.busyApps.has(app);
+    const request = managed.failures.find((failure) => failure.action.action.app === app);
+    if (request) {
+      return {
+        content: { tone: "error", title: request.title, detail: request.detail },
+        actions: [
+          {
+            id: "retry",
+            label: "Retry",
+            disabled: busy || (request.action.action.kind === "open" && !state.installed),
+            onSelect: () => managed.retry(request),
+          },
+          { id: "logs", label: "Open Logs", onSelect: openLogs },
+          { id: "dismiss", label: "Dismiss", onSelect: () => managed.dismiss(request) },
+        ],
+      };
+    }
+
+    const latest = latestOutcomeFor(state, operations);
+    const outcome = latest && !dismissedOutcomes.has(latest.id) ? latest : undefined;
+    const cancel = cancellation.failures.filter((failure) => failure.operation.app === app).at(-1);
+    if (cancel && outcome?.status !== "failed") {
+      return {
+        content: { tone: cancel.retryable ? "error" : "warning", title: cancel.message, detail: null },
+        actions: [
+          ...(cancel.retryable
+            ? [{ id: "retry", label: "Cancel Again", disabled: cancellation.pendingIds.has(cancel.operation.id), onSelect: () => void cancellation.retry(cancel) }]
+            : []),
+          { id: "dismiss", label: "Dismiss", onSelect: () => cancellation.dismiss(cancel) },
+        ],
+      };
+    }
+    if (!outcome) return null;
+    const again: ManagedAction = outcome.kind === "uninstall"
+      ? { kind: "uninstall", app, removeUserData: outcome.removeUserData ?? false }
+      : { kind: "install", app, version: outcome.version };
+    return {
+      content: outcomeNotice(outcome, suiteApp(app).productName),
+      actions: [
+        ...(outcome.status === "failed"
+          ? [
+              { id: "retry", label: "Retry", disabled: busy || (!online && outcome.kind !== "uninstall"), onSelect: () => managed.request(again) },
+              { id: "logs", label: "Open Logs", onSelect: openLogs },
+            ]
+          : []),
+        { id: "dismiss", label: "Dismiss", onSelect: () => setDismissedOutcomes((current) => new Set(current).add(outcome.id)) },
+      ],
+    };
   }
 
   function enterSelectMode(): void {
@@ -271,9 +347,7 @@ export function AppsScreen({
           const remaining = ids.slice(index);
           retainSelection(remaining);
           setSelectMode(true);
-          setBulkError(
-            `Stopped at ${suiteApp(app).productName}. ${errorMessage(error)}`,
-          );
+          setBulkError({ title: `Stopped at ${suiteApp(app).productName}`, detail: errorMessage(error) });
           return;
         }
       }
@@ -326,6 +400,7 @@ export function AppsScreen({
     requestBulkAction("uninstall", uninstallIds);
   }
 
+  const checkError = refreshError ?? (overview.catalog.status === "error" ? (overview.catalog.error ?? "Try again.") : null);
   const reviewNames = bulkReview ? bulkReview.ids.map((app) => suiteApp(app).productName) : [];
   const grantNames = bulkReview ? bulkReview.grantIds.map((app) => suiteApp(app).productName) : [];
 
@@ -365,6 +440,13 @@ export function AppsScreen({
               {`Update ${updatable.length} Apps`}
             </Button>
           ) : null}
+          {bulkError ? (
+            <NoticeButton
+              notice={{ tone: "error", ...bulkError }}
+              size="md"
+              actions={[{ id: "dismiss", label: "Dismiss", onSelect: () => setBulkError(null) }]}
+            />
+          ) : null}
           <Button
             size="md"
             pressed={selectMode}
@@ -378,26 +460,18 @@ export function AppsScreen({
             <ArrowsClockwise aria-hidden="true" />
             Refresh
           </Button>
+          {checkError ? (
+            <NoticeButton
+              notice={{ tone: "error", title: "Could not check for updates", detail: checkError }}
+              size="md"
+              actions={[{ id: "retry", label: "Retry", disabled: checking, onSelect: () => void check() }]}
+            />
+          ) : null}
         </div>
       </header>
 
-      {recovery.error ? (
-        <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Dismiss onClick={recovery.dismissError} /></Banner>
-      ) : null}
-      <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
-
-      {bulkError ? (
-        <Banner tone="error">
-          <Banner.Icon /><Banner.Content>{bulkError}</Banner.Content>
-          <Banner.Dismiss onClick={() => setBulkError(null)} />
-        </Banner>
-      ) : null}
-
-      {overview.catalog.status === "error" ? (
-        <Banner tone="error">
-          <Banner.Icon /><Banner.Content>{overview.catalog.error ?? "Couldn't check for updates."}</Banner.Content>
-          <Banner.Actions><Button size="sm" disabled={checking} onClick={() => void check()}>Retry</Button></Banner.Actions>
-        </Banner>
+      {logsError ? (
+        <Banner tone="error"><Banner.Icon /><Banner.Content>{logsError}</Banner.Content><Banner.Dismiss onClick={() => setLogsError(null)} /></Banner>
       ) : null}
 
       <div
@@ -409,8 +483,6 @@ export function AppsScreen({
           const descriptor = suiteApp(state.app);
           const isSelf = state.app === "cloud";
           const activeOperation = activeOperationFor(state.app, operations);
-          const latestOutcome = latestOutcomeFor(state.app, operations);
-          const outcome = latestOutcome && !dismissedOutcomes.has(latestOutcome.id) ? latestOutcome : undefined;
 
           return (
             <AppCard
@@ -456,13 +528,7 @@ export function AppsScreen({
                 if (activeOperation) void cancellation.cancel(activeOperation);
               }}
               cancelPending={Boolean(activeOperation && cancellation.pendingIds.has(activeOperation.id))}
-              outcome={outcome}
-              retryDisabled={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
-              onRetryOutcome={() => outcome && recovery.retry(outcome)}
-              onOpenLogs={recovery.openLogs}
-              onDismissOutcome={() => {
-                if (outcome) setDismissedOutcomes((current) => new Set(current).add(outcome.id));
-              }}
+              notice={noticeFor(state)}
             />
           );
         })}

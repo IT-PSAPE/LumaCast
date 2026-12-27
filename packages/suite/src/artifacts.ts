@@ -54,13 +54,16 @@ function joinCandidates(release: AppRelease, metadata: UpdateMetadata): Candidat
 
 type InstallerOs = 'mac' | 'win' | 'linux';
 
+/** electron-builder writes x64 as `x86_64` in AppImage names and `amd64` in deb names. */
+const ARCH_TOKENS: Record<HostArch, readonly string[]> = { x64: ['x64', 'x86_64', 'amd64'], arm64: ['arm64'] };
+
 function isArchSpecific(name: string, ext: string, arch: HostArch, os: InstallerOs): boolean {
-  return name.endsWith(`-${arch}-${os}${ext}`);
+  return ARCH_TOKENS[arch].some((token) => name.endsWith(`-${token}-${os}${ext}`));
 }
 
 function isGenericForOs(name: string, ext: string, os: InstallerOs): boolean {
   if (!name.endsWith(`-${os}${ext}`)) return false;
-  return !name.includes('-x64-') && !name.includes('-arm64-');
+  return !Object.values(ARCH_TOKENS).flat().some((token) => name.includes(`-${token}-`));
 }
 
 /** Never matches a `.blockmap` (checked explicitly: those never end in `ext`, but this keeps the rule visible). */

@@ -22,6 +22,17 @@ export interface ExecResult {
   stderr: string;
 }
 
+/**
+ * The user dismissed the system's administrator prompt. Nothing was changed, so
+ * the operation ends as cancelled rather than failed (`AbortError`, like Cancel).
+ */
+export class PermissionDeclinedError extends Error {
+  constructor() {
+    super('Administrator permission was not given.');
+    this.name = 'AbortError';
+  }
+}
+
 /** Shared refusal used when a mutation would replace or remove a running app. */
 export class AppRunningError extends Error {
   readonly code = 'app-running';
@@ -96,7 +107,8 @@ export interface InstallRequest {
 
 export interface UninstallRequest {
   app: SuiteAppDescriptor;
-  installed: InstalledApp;
+  /** Null when the app is already gone: only what it left behind is cleaned up. */
+  installed: InstalledApp | null;
   removeUserData: boolean;
   signal?: AbortSignal;
 }
@@ -160,9 +172,10 @@ export interface PlatformAdapter {
 }
 
 /**
- * Where each install landed, recorded by `install()` and trusted first by
- * `discover()` (after it re-confirms the binary is still on disk). Keyed per
- * app id and per scope. `get` is synchronous (served from memory).
+ * Where each install landed, recorded by `install()` and looked at first by
+ * `discover()`, which still checks the app's identity there. Used on macOS only:
+ * Windows and Linux keep their own list. Keyed per app id and per scope. `get`
+ * is synchronous (served from memory).
  */
 export interface InstallRecords {
   get: (app: InstalledApp['app'], scope: InstalledApp['scope']) => InstalledApp | undefined;

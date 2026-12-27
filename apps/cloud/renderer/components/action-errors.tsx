@@ -10,7 +10,7 @@ export function ActionErrors<Action>({ failures, onRetry, onDismiss, isBusy }: {
   return failures.map((failure) => (
     <Banner key={failure.key} tone="error">
       <Banner.Icon />
-      <Banner.Content>{failure.message}</Banner.Content>
+      <Banner.Content>{`${failure.title}. ${failure.detail}`}</Banner.Content>
       <Banner.Dismiss onClick={() => onDismiss(failure)} />
       <Banner.Actions>
         <Button variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>Retry</Button>
