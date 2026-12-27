@@ -1,5 +1,6 @@
 import { isAudioFormat, isLossless, maxLongestSide } from '@lumacast/media-model';
 import type { Choices, ExportEvent, ExportProblem, ExportRequest, ExportSummary, FileEdit, FileInfo, Intake, Tools } from '../shared/api';
+import { resultCount } from '../shared/parts';
 import { changeChoices, choicesForNewFiles, firstChoices, fitToTools, noTools, type AllChoices } from './choices';
 import { cropped, framedSize, likeOther, turned, withShape, type Framed, type ShapeId } from './framing';
 import { blockedElsewhere, blockedWords, longestSideWords, type BlockedReason, type WorkKind } from './messages';
@@ -23,6 +24,8 @@ export interface Run {
   format: string;
   /** Files of this pass, in order. */
   targets: string[];
+  /** Some of them make several videos, so on the way it is files that are counted. */
+  divided?: boolean;
   /** Trying again after a failure. */
   again: boolean;
   current?: string;
@@ -83,13 +86,14 @@ export function exportTargets(state: State): string[] {
   return (left.length ? left : usable).map((item) => item.file.id);
 }
 
-/** How many results Export makes. A PDF saved as pictures makes one for every page. */
+/** How many results Export makes. A PDF saved as pictures makes one for every page, and a video one for every part kept apart. */
 export function exportCount(state: State): { kind: WorkKind; count: number } | null {
   const choices = choicesOf(state);
   if (!choices) return null;
   const targets = exportTargets(state);
-  if (choices.kind !== 'pdf' || choices.format !== 'png') return { kind: choices.kind, count: targets.length };
   const chosen = state.items.filter((item) => targets.includes(item.file.id));
+  if (choices.kind === 'video') return { kind: 'video', count: chosen.reduce((sum, { file, edit }) => sum + resultCount(edit, file.duration), 0) };
+  if (choices.kind !== 'pdf' || choices.format !== 'png') return { kind: choices.kind, count: targets.length };
   return { kind: 'picture', count: chosen.reduce((sum, { file, edit }) => sum + (file.pages ?? 0) - (edit.pagesOut?.length ?? 0), 0) };
 }
 
@@ -237,6 +241,8 @@ export function hasChanges({ file, edit, saved }: Item): boolean {
     const value = edit[key];
     if (value === undefined || value === still[key]) return false;
     if (key === 'crop') return cropped(file, edit);
+    // Says nothing without the splits, which count by themselves.
+    if (key === 'separate') return false;
     if (key === 'end') return (value as number) < (file.duration ?? Infinity);
     if (key === 'title') return value !== (file.title ?? '');
     if (key === 'artist') return value !== (file.artist ?? '');
@@ -332,6 +338,7 @@ export function startRun(state: State, targets: string[], again = false): State 
     items: state.items.map((item) => targets.includes(item.file.id) ? { ...item, failed: false, saved: false } : item),
     run: {
       phase: 'running', kind: choices.kind, format: choices.format, targets, again, fraction: 0, left: [], stopped: false,
+      divided: choices.kind === 'video' && state.items.some(({ file, edit }) => targets.includes(file.id) && resultCount(edit, file.duration) > 1),
       saved: old?.saved ?? [], failed: old?.failed.filter((failure) => !targets.includes(failure.id)) ?? [], folder: old?.folder ?? '',
     },
   };

@@ -5,8 +5,16 @@ export interface Crop { x: number; y: number; width: number; height: number }
 
 export type Rotation = 0 | 90 | 180 | 270;
 
+/** A stretch of a file, in seconds. */
+export interface Part { start: number; end: number }
+
 /** What is kept of a file, in seconds of the source. `end` left out means the end of the file. */
-export interface Trim { start: number; end?: number }
+export interface Trim {
+  start: number;
+  end?: number;
+  /** Stretches between the two that are left out as well, in order. One without any length only divides what is kept. */
+  cuts?: readonly Part[];
+}
 
 /** Order of work: crop, then rotate clockwise, then mirror left to right. */
 export interface Framing { crop?: Crop; rotation?: Rotation; mirrored?: boolean }
@@ -94,6 +102,8 @@ export interface VideoExport {
   keepSubtitles?: boolean;
   /** Date, camera and place. Removed unless true. */
   keepDetails?: boolean;
+  /** Only for measuring: what is kept is going to be encoded in several pieces, so its picture is never copied. */
+  apart?: boolean;
   audio: AudioSettings;
   sound: SoundEdit;
 }

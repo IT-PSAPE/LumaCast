@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { keptDuration, levelForQuality, LOOKS_THE_SAME, scoreForQuality, videoBitsFor, type CurvePoint, type MediaInfo, type QualityCurve, type VideoExport } from '@lumacast/media-model';
+import { keptDuration, levelForQuality, LOOKS_THE_SAME, scoreForQuality, videoBitsFor, type CurvePoint, type MediaInfo, type Part, type QualityCurve, type VideoExport } from '@lumacast/media-model';
 import { planVideo, type VideoPlan } from './encoding';
 import { inputArguments, runFfmpeg, type MediaEngine } from './engine';
 import { MediaToolError } from './run';
@@ -33,15 +33,16 @@ interface Sample { start: number; length: number; scored: boolean; /** What the 
  * Evenly spread, the scored ones first and the rest in an order that covers the whole video early. A spot far busier
  * than any scored one, going by the source, is scored too: it is where a level that suits the rest would show.
  */
-function chooseSamples(start: number, kept: number, speed: number, plan: VideoPlan, packets?: readonly Packet[]): Sample[] {
+function chooseSamples(parts: readonly Part[], speed: number, plan: VideoPlan, packets?: readonly Packet[]): Sample[] {
   const large = plan.size.width * plan.size.height / (1920 * 1080);
   const frames = Math.max(sampleFrames.least, Math.min(sampleFrames.most, sampleFrames.usual / large));
   const length = frames / plan.framesPerSecond * speed;
-  if (kept <= length * scoredCount * 1.5) return [{ start, length: kept, scored: true }];
+  const kept = sum(parts.map(({ start, end }) => end - start));
+  if (kept <= length * scoredCount * 1.5) return parts.map(({ start, end }) => ({ start, length: end - start, scored: true }));
   const spots = Math.min(spotCount, Math.max(scoredCount, Math.floor(kept / length)));
   const samples = Array.from({ length: spots }, (_, spot): Sample => {
     const at = (kept - length) * (spot + 0.5) / spots;
-    return { start: start + at, length, scored: false, sourceRate: packets && rateAround(packets, at, length, kept) };
+    return { ...stretchAt(parts, at, length), scored: false, sourceRate: packets && rateAround(packets, at, length, kept) };
   });
   for (let index = 0; index < scoredCount; index += 1) samples[Math.floor((index + 0.5) * spots / scoredCount)]!.scored = true;
   const rate = ({ sourceRate = 0 }: Sample) => sourceRate;
@@ -49,6 +50,17 @@ function chooseSamples(start: number, kept: number, speed: number, plan: VideoPl
   if (rate(busiest) > 2 * Math.max(...samples.filter(({ scored }) => scored).map(rate))) busiest.scored = true;
   const covering = [...new Set(samples.map((_, index) => index * 5 % spots)), ...samples.keys()];
   return [...samples.filter(({ scored }) => scored), ...[...new Set(covering)].map((spot) => samples[spot]!).filter(({ scored }) => !scored)];
+}
+
+/** Where in the source a sample lies that starts `at` seconds into what is kept. It stays within one part. */
+function stretchAt(parts: readonly Part[], at: number, length: number): { start: number; length: number } {
+  let left = at;
+  const part = parts.find(({ start, end }) => {
+    if (left < end - start) return true;
+    left -= end - start;
+    return false;
+  }) ?? parts.at(-1)!;
+  return { start: Math.max(part.start, Math.min(part.start + left, part.end - length)), length: Math.min(length, part.end - part.start) };
 }
 
 /** Bits per second the source spends near one spot. */
@@ -208,7 +220,7 @@ export async function measureVideo(engine: MediaEngine, file: string, info: Medi
   const part = await keptPart(engine, file, info, choice, signal);
   const limit = sourceBits(part, info, choice);
   const copied = pictureUntouched(info, choice, plan.codec);
-  const samples = chooseSamples(Math.max(0, trim.start), kept, speed, plan, part.packets);
+  const samples = chooseSamples(part.pieces, speed, plan, part.packets);
   const metric = (['libvmaf', 'xpsnr', 'ssim'] as const).find((name) => engine.filters.has(name));
   // A few spots say little about a long film, but how much its own encoder spent on them against the whole does.
   const sourceBytes = part.packets ? movingBytes(part.packets) : part.pictureBytes;

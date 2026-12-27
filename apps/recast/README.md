@@ -17,7 +17,7 @@ npm run pack --workspace apps/recast
 
 | Files | Changes | Saves as |
 | --- | --- | --- |
-| Video | Trim, crop, rotate, mirror, speed, sound, size or quality | MP4, MOV, WebM, MKV, or sound only |
+| Video | Trim, cut out sections, split, crop, rotate, mirror, speed, sound, size or quality | MP4, MOV, WebM, MKV, or sound only |
 | Pictures | Crop, rotate, mirror, light, size or quality | JPEG, PNG, WebP, AVIF, TIFF |
 | Sound | Trim, speed, volume, fades, size or quality | MP3, M4A, WAV, FLAC, OGG, Opus, AIFF |
 | PDF | Leave out pages, make smaller | PDF, PNG for each page, text |
@@ -36,7 +36,8 @@ Ghostscript. Recast finds both when they are installed, without a restart.
 Files export one after another into the folder chosen last. Existing files are
 never replaced: the new one gets " (2)". When that folder is gone, the export
 fails. A file that fails does not stop the
-others, and stopping keeps the finished ones. A typed size is the total for all
+others, and stopping keeps the finished ones. A video in several
+parts, up to 20, becomes one video or a file for each part, "Name-part-1". A typed size is the total for all
 open files.
 
 ## Code

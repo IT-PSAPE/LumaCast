@@ -17,6 +17,7 @@ const video: Choices = {
 const camera: FileInfo = { id: 'a', name: 'old.avi', bytes: 10, extension: 'avi', kind: 'video', width: 640, height: 360, duration: 100, playable: false };
 
 beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
   // jsdom has no animations, which the scroll area asks about.
   Element.prototype.getAnimations ??= () => [];
@@ -90,6 +91,93 @@ describe('a video in the stage', () => {
     vi.mocked(onEdit).mockClear();
     await press(host.querySelector('[aria-label="Start time"]')!, 'i');
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('cuts out the middle: split, split, remove, and back again', async () => {
+    let edit: StageProps['edit'] = {};
+    const onEdit = vi.fn((change: StageProps['edit']) => { edit = { ...edit, ...change }; });
+    const press1s = async (times: number) => { for (let index = 0; index < times; index += 1) await press(slider('Playhead')!, 'ArrowRight', { shiftKey: true }); };
+    const click = async (name: string) => { await act(async () => button(name).click()); await show({ edit, onEdit }); };
+    await show({ edit, onEdit });
+    expect(button('Split').disabled).toBe(true);
+    expect(button('Remove Part').disabled).toBe(true);
+    await press1s(3);
+    await click('Split');
+    expect(button('Joined')).toBeDefined();
+    expect(button('Remove Split')).toBeDefined();
+    await press1s(2);
+    await press(document.body, 's');
+    await show({ edit, onEdit });
+    // What lies between the two is what was meant, though the playhead touches the part after it as well.
+    expect(slider('Part 2 start')!.tabIndex).toBe(0);
+    await press(document.body, 'Delete');
+    await show({ edit, onEdit });
+    expect(edit.cuts).toEqual([{ start: 3, end: 5 }]);
+    expect(host.textContent).toContain('0:01:38.0 kept');
+    // The keyboard is not left on the handle of another part.
+    expect(document.activeElement).toBe(slider('Playhead'));
+    // Held down or pressed again, it takes nothing else.
+    await press(document.body, 'Delete');
+    expect(edit.cuts).toEqual([{ start: 3, end: 5 }]);
+    await click('Put Back');
+    expect(edit.cuts).toEqual([{ start: 3, end: 3 }, { start: 5, end: 5 }]);
+    await click('Separate');
+    expect(edit.separate).toBe(true);
+  });
+
+  it('keeps to one part while its time is typed, and stops at the next', async () => {
+    const edit = { cuts: [{ start: 20, end: 30 }] };
+    const { onEdit } = await show({ edit });
+    const field = host.querySelector<HTMLInputElement>('[aria-label="End time"]')!;
+    expect(field.value).toBe('0:00:20.0');
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '25');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(field, 'Enter');
+    expect(onEdit).toHaveBeenLastCalledWith({ cuts: [{ start: 25, end: 30 }] });
+    await press(slider('Playhead')!, 'PageDown');
+    await press(slider('Part 1 end')!, 'ArrowLeft', { shiftKey: true });
+    expect(onEdit).toHaveBeenLastCalledWith({ cuts: [{ start: 19, end: 30 }] });
+  });
+
+  it('says so when a start is typed past the end of its part', async () => {
+    const edit = { cuts: [{ start: 20, end: 30 }] };
+    const { onEdit } = await show({ edit });
+    const field = host.querySelector<HTMLInputElement>('[aria-label="Start time"]')!;
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '25');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(field, 'Enter');
+    expect(onEdit).toHaveBeenLastCalledWith({ start: 25, cuts: [{ start: 20, end: 30 }] });
+    await show({ edit: { ...edit, start: 25 }, onEdit });
+    expect(host.textContent).toContain('Set the end after the start');
+    expect(host.querySelector<HTMLInputElement>('[aria-label="End time"]')!.disabled).toBe(false);
+    expect(button('Split').disabled).toBe(true);
+  });
+
+  it('keeps the keyboard out of the row of files after S, also where nothing can be split', async () => {
+    await show({});
+    await press(document.body, 's');
+    expect(document.activeElement).toBe(slider('Playhead'));
+  });
+
+  it('stays on the part whose end was just set', async () => {
+    const onEdit = vi.fn();
+    await show({ onEdit });
+    await press(slider('Playhead')!, 'ArrowRight', { shiftKey: true });
+    await press(document.body, 'o');
+    await show({ edit: { end: 1 }, onEdit });
+    expect(button('Remove Part')).toBeDefined();
+    expect(button('Put Back')).toBeUndefined();
+  });
+
+  it('has no parts for a sound', async () => {
+    await show({ file: { ...camera, kind: 'sound', extension: 'ape' } });
+    expect(button('Split')).toBeUndefined();
   });
 
   it('changes nothing while an export runs', async () => {

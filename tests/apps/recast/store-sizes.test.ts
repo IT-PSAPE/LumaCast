@@ -17,6 +17,17 @@ describe('sizes', () => {
   it('takes a file whole while its end is before its start', () => {
     expect(secondsOf({ ...video('a'), edit: { start: 50, end: 10 } })).toBe(100);
   });
+  it('counts only the parts that are kept, and measures again only when they change', () => {
+    const cut = { ...video('a'), edit: { cuts: [{ start: 10, end: 40 }, { start: 60, end: 60 }], speed: 2 } };
+    expect(secondsOf(cut)).toBeCloseTo(35);
+    expect(secondsOf({ ...cut, edit: { ...cut.edit, end: 60 } })).toBe(100);
+    const split = { ...video('a'), edit: { cuts: [{ start: 60, end: 60 }] } };
+    expect(measureKey(split, choices, '')).toBe(measureKey(video('a'), choices, ''));
+    // Kept apart, each half is encoded anew where one video would keep the source's picture.
+    expect(measureKey({ ...split, edit: { ...split.edit, separate: true } }, choices, '')).not.toBe(measureKey(split, choices, ''));
+    expect(measureKey({ ...cut, edit: { ...cut.edit, separate: true } }, choices, '')).toBe(measureKey(cut, choices, ''));
+    expect(measureKey(cut, choices, '')).not.toBe(measureKey({ ...cut, edit: { speed: 2 } }, choices, ''));
+  });
   it('measures the file on screen and a few spread over the rest', () => {
     const items = Array.from({ length: 200 }, (_, index) => video(String(index)));
     const sample = sampleOf(items, '7', 3).map((item) => item.file.id);

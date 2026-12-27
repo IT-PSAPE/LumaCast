@@ -21,10 +21,12 @@ const canMake = (asked: Choices) => tools.canMake(asked);
 
 describe('what the window may ask', () => {
   it('keeps crops and times inside the file', () => {
+    const cuts = [{ start: 10, end: 20 }, { start: 30, end: 30 }];
+    expect(checkEdit({ start: 5, cuts, separate: true }, video)).toMatchObject({ start: 5, cuts, separate: true });
     expect(checkEdit({ crop: { x: 0, y: 0, width: 1920, height: 1080 }, start: 1, end: 60.01 }, video)).toMatchObject({ start: 1, end: 60 });
     for (const edit of [
       { crop: { x: 1, y: 0, width: 1920, height: 1080 } }, { crop: { x: 0.5, y: 0, width: 10, height: 10 } }, { crop: { x: -1, y: 0, width: 10, height: 10 } },
-      { rotation: 45 }, { start: 30, end: 20 }, { start: Number.NaN }, { end: 61 }, { speed: 8 }, { mirrored: 1 }, { pagesOut: [1] }, null,
+      { rotation: 45 }, { start: 30, end: 20 }, { start: Number.NaN }, { cuts: [{ start: 20, end: 10 }] }, { cuts: [{ start: 0, end: 5 }] }, { cuts: [{ start: 9, end: 20 }, { start: 15, end: 30 }] }, { start: 12, cuts: [{ start: 10, end: 20 }] }, { cuts: 3 }, { separate: 1 }, { end: 61 }, { speed: 8 }, { mirrored: 1 }, { pagesOut: [1] }, null,
     ]) expect(() => checkEdit(edit, video), JSON.stringify(edit)).toThrow();
   });
 

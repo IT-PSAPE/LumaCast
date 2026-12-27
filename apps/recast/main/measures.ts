@@ -13,8 +13,8 @@ import { Cache, Lane } from './work';
 function keyFor(file: OpenFile, settings: unknown): string { return `${file.id}:${JSON.stringify(settings)}`; }
 
 /** The settings that change the picture data. Quality and sound do not move the curve. */
-function curveSettings({ format, trim, speed, framing, resolution, framesPerSecond, codec, encodeSpeed, colour }: VideoExport) {
-  return { format, trim, speed, framing, resolution, framesPerSecond, codec, encodeSpeed, colour };
+function curveSettings({ format, trim, speed, framing, resolution, framesPerSecond, codec, encodeSpeed, colour, apart }: VideoExport) {
+  return { format, trim, speed, framing, resolution, framesPerSecond, codec, encodeSpeed, colour, apart };
 }
 
 interface Running { key: string; stop: AbortController; result: Promise<unknown> }

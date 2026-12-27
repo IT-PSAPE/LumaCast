@@ -2,7 +2,7 @@ import { access, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  audioRates, containerBits, holdsCover, isLossless, keptDuration, levelForQuality, LOOKS_THE_SAME, qualityForBytes, soundRate, videoBitsFor,
+  audioRates, containerBits, holdsCover, isLossless, keepsAll, keptDuration, levelForQuality, LOOKS_THE_SAME, qualityForBytes, soundRate, videoBitsFor,
   type AudioExport, type MediaExport, type MediaInfo, type QualityCurve, type VideoExport,
 } from '@lumacast/media-model';
 import { planVideo, type VideoPlan } from './encoding';
@@ -10,7 +10,7 @@ import { inputArguments, pickAudioEncoder, runFfmpeg, type MediaEngine } from '.
 import { readTracks, type SourceTracks, type Track } from './probe';
 import { asEfficientAs, measureVideo } from './quality-curve';
 import { MediaToolError } from './run';
-import { bytesIn, keptPart, pictureUntouched, readPackets, silentTracks, sourceBits, type Cut } from './source';
+import { bytesIn, keptPart, pictureUntouched, readPackets, silentTracks, sourceBits, type Kept } from './source';
 
 export interface ConvertOptions {
   /** From `measureVideo`, with the same settings. Left out, it is measured first. */
@@ -42,12 +42,14 @@ interface Job<T extends MediaExport> {
   /** Length of the result in seconds. */
   seconds: number;
   /** The kept part of the source. Its filters come first in every chain. */
-  cut: Cut;
+  cut: Kept;
   /** For pass logs and subtitles. Removed afterwards. */
   folder: string;
   signal?: AbortSignal;
   /** Runs FFmpeg as the next `share` of what is left of the progress bar. */
   run(args: string[], share: number): Promise<string>;
+  /** The same for a run that reads the kept part. */
+  runKept(args: string[], share: number): Promise<string>;
 }
 
 function progressBar(report?: (fraction: number) => void) {
@@ -108,7 +110,7 @@ const loudness = 'loudnorm=I=-16:TP=-1.5';
 
 /** Even loudness needs one listen first; adjusting on the fly pumps the volume up and down. */
 async function measureLoudness(job: Job<MediaExport>, { index, sampleRate }: Track): Promise<string | undefined> {
-  const log = await job.run(['-v', 'info', ...job.cut.input, '-map', `0:${index}`, '-af',
+  const log = await job.runKept(['-v', 'info', ...job.cut.input, '-map', `0:${index}`, '-af',
     [...job.cut.sound, inStep, ...atSpeed(job, sampleRate), `${loudness}:print_format=json`].join(','), '-f', 'null', '-'], 0.1);
   const found = /\{[^{}]*"input_i"[^{}]*\}/.exec(log);
   if (!found) return undefined;
@@ -143,7 +145,7 @@ function soundShape(job: Job<MediaExport>): string[] {
 }
 
 const soundEdited = ({ sound, audio, trim, speed }: MediaExport, info: MediaInfo) => !!(sound.gain || sound.fadeIn || sound.fadeOut || audio.evenLoudness
-  || (speed ?? 1) !== 1 || trim.start > 0 || (trim.end !== undefined && trim.end < info.duration! - 0.001)
+  || (speed ?? 1) !== 1 || !keepsAll(trim, info.duration!)
   || (audio.channels && audio.channels !== info.audio?.channels) || (audio.sampleRate && audio.sampleRate !== info.audio?.sampleRate));
 
 /** Untouched sound that is already small enough goes across as it is. Encoding it again could only lose something. */
@@ -184,10 +186,17 @@ async function prepareRest(job: Job<VideoExport>, kilobits: readonly number[]): 
       const rewritten = speed !== 1 || job.cut.sound.length > 0;
       if (rewritten) {
         // FFmpeg has no filter for the times of text, so they are rewritten here.
-        const from = Math.max(0, choice.trim.start);
+        const { pieces } = job.cut;
         const file = path.join(folder, `subtitles${place}.srt`);
-        await job.run([...inputArguments(job.source, engine.limits), '-map', `0:${index}`, '-t', String(from + job.seconds * speed), '-f', 'srt', file], 0.02);
-        const text = retime(await readFile(file, 'utf8'), speed, from, job.seconds);
+        await job.run([...inputArguments(job.source, engine.limits), '-map', `0:${index}`, '-t', String(pieces.at(-1)!.end), '-f', 'srt', file], 0.02);
+        const words = await readFile(file, 'utf8');
+        let before = 0;
+        const text = pieces.map(({ start, end }) => {
+          const length = (end - start) / speed;
+          const here = retime(words, speed, start, length, before);
+          before += length;
+          return here;
+        }).filter(Boolean).join('\n');
         if (!text) continue;
         await writeFile(file, text);
         inputs.push('-f', 'srt', '-i', file);
@@ -208,12 +217,15 @@ async function prepareRest(job: Job<VideoExport>, kilobits: readonly number[]): 
 
 const timeInText = /(\d+):(\d\d):(\d\d),(\d{3})/g;
 
-/** Subtitles for the part from `from`, `length` seconds long once its speed has changed. Empty when no words are left. */
-export function retime(subtitles: string, speed: number, from = 0, length = Infinity): string {
+/**
+ * Subtitles for the part from `from`, `length` seconds long once its speed has changed, with `before` seconds of the
+ * result ahead of it. Empty when no words are left.
+ */
+export function retime(subtitles: string, speed: number, from = 0, length = Infinity, before = 0): string {
   const read = ([, hours, minutes, seconds, thousandths]: RegExpMatchArray) =>
     ((Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000 + Number(thousandths) - from * 1000) / speed;
   const write = (time: number) => {
-    const at = Math.round(Math.min(Math.max(0, time), length * 1000));
+    const at = Math.round(before * 1000 + Math.min(Math.max(0, time), length * 1000));
     const part = (size: number, limit: number, digits: number) => String(Math.floor(at / size) % limit).padStart(digits, '0');
     return `${part(3_600_000, 1e9, 2)}:${part(60_000, 60, 2)}:${part(1000, 60, 2)},${part(1, 1000, 3)}`;
   };
@@ -375,14 +387,16 @@ async function convertVideo(job: Job<VideoExport>, curve: QualityCurve | undefin
   // Extra inputs come first in `rest`; the picture has to be mapped before any other track.
   const write = (picture: string[], share: number) => {
     const mapAt = rest.findIndex((arg) => arg === '-map' || arg === '-map_metadata');
-    return job.run(['-y', ...cut.input, ...rest.slice(0, mapAt), '-map', '0:V:0', ...picture, ...rest.slice(mapAt), destination], share);
+    return job.runKept(['-y', ...cut.input, ...rest.slice(0, mapAt), '-map', '0:V:0', ...picture, ...rest.slice(mapAt), destination], share);
   };
 
-  const filters = (sized: typeof plan) => ['-vf', [...cut.picture, sized.filters].join(',')];
+  // Without being told, FFmpeg 6 repeats every picture to fill the finer clock the encoder is given. The option had another name before 5.1.
+  const timing = [/^n?([0-4]\.|5\.0)/.test(engine.version) ? '-vsync' : '-fps_mode', 'vfr'];
+  const filters = (sized: typeof plan) => ['-vf', [...cut.picture, sized.filters].join(','), ...timing];
 
   if (target.by === 'rate') {
     const bits = Math.max(leastRate, target.kilobitsPerSecond * 1000);
-    if (plan.twoPass) await job.run(['-y', ...cut.input, '-map', '0:V:0', '-an', '-sn', ...filters(plan), ...plan.encode({ bits }, 1), '-f', 'null', '-'], 0.4);
+    if (plan.twoPass) await job.runKept(['-y', ...cut.input, '-map', '0:V:0', '-an', '-sn', ...filters(plan), ...plan.encode({ bits }, 1), '-f', 'null', '-'], 0.4);
     await write([...filters(plan), ...plan.encode({ bits }, plan.twoPass ? 2 : undefined)], 1);
     return;
   }
@@ -529,7 +543,7 @@ async function convertAudio(job: Job<AudioExport>): Promise<void> {
     // Below these rates two channels, or full treble, only add noise.
     if (bits && bits < 48_000 && !shape.includes('-ac')) shape.push('-ac', '1');
     if (bits && bits < 32_000 && format !== 'opus' && !shape.includes('-ar')) shape.push('-ar', '22050');
-    return job.run(['-y', ...cut.input, ...fixed, ...shape,
+    return job.runKept(['-y', ...cut.input, ...fixed, ...shape,
       ...(bits ? ['-b:a', String(Math.round(bits)), ...steadyRate(encoder, loose)] : []), '-f', muxers[format], destination], share);
   };
   if (lossless) {
@@ -583,16 +597,18 @@ export async function convertMedia(
   const bar = progressBar(onProgress);
   const folder = await mkdtemp(path.join(tmpdir(), 'media-convert-'));
   try {
+    const run = async (args: string[], share: number, partDone = (at: number) => at / seconds) => {
+      const step = bar.step(share);
+      const { log } = await runFfmpeg(engine, args, { signal, cwd: folder, onProgress: (at) => step(partDone(at)) });
+      step(1);
+      return log;
+    };
+    const tracks = await readTracks(engine, source, signal);
+    const cut = await keptPart(engine, source, info, choice, signal);
+    const { pace } = cut;
     const job: Job<MediaExport> = {
-      engine, source, info, choice, seconds, folder, signal, destination: path.resolve(destination),
-      tracks: await readTracks(engine, source, signal),
-      cut: await keptPart(engine, source, info, choice, signal),
-      async run(args, share) {
-        const step = bar.step(share);
-        const { log } = await runFfmpeg(engine, args, { signal, cwd: folder, onProgress: (at) => step(at / seconds) });
-        step(1);
-        return log;
-      },
+      engine, source, info, choice, seconds, folder, signal, tracks, cut, run, destination: path.resolve(destination),
+      runKept: (args, share) => pace ? run([...args, ...pace.args], share, (at) => at / pace.seconds) : run(args, share),
     };
     if (choice.kind === 'audio') await convertAudio(job as Job<AudioExport>);
     else await convertVideo(job as Job<VideoExport>, curve, () => measureVideo(engine, source, info, choice, { signal, onProgress: bar.step(0.15) }));

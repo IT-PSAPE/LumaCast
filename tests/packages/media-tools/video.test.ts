@@ -34,8 +34,8 @@ async function convert(file: string, choice: VideoExport | AudioExport, using = 
   expect((await stat(output)).size).toBe(bytes);
   return { output, bytes, info: await probeMedia(engine!, output) };
 }
-async function describeFile(file: string, entries: string): Promise<string> {
-  return (await run(engine!.ffprobe!, ['-v', 'error', '-show_entries', entries, '-of', 'compact', file])).stdout;
+async function describeFile(file: string, entries: string, streams?: string): Promise<string> {
+  return (await run(engine!.ffprobe!, ['-v', 'error', ...(streams ? ['-select_streams', streams] : []), '-show_entries', entries, '-of', 'compact', file])).stdout;
 }
 /** Mean of red, green and blue for a spot in the first frame. */
 async function colourAt(file: string, x: number, y: number): Promise<number[]> {
@@ -52,6 +52,150 @@ describe('subtitle times', () => {
     const words = '1\n00:00:01,000 --> 00:00:02,000\nBefore\n\n2\n00:00:04,000 --> 00:00:06,000\nAcross\nTwo lines\n\n3\n00:00:09,000 --> 00:00:10,000\nAfter\n';
     expect(retime(words, 2, 5, 1.5)).toBe('2\n00:00:00,000 --> 00:00:00,500\nAcross\nTwo lines\n');
     expect(retime(words, 1, 20, 5)).toBe('');
+    expect(retime(words, 1, 8.5, 5, 60)).toBe('3\n00:01:00,500 --> 00:01:01,500\nAfter\n');
+  });
+});
+
+/** With libvmaf or without, so that joining is tried with the FFmpeg of any computer. */
+describe.skipIf(!engine?.ffprobe || !['libx264', 'aac', 'libmp3lame'].every((name) => engine.encoders.has(name)))('leaving out the middle', { timeout: 60_000 }, () => {
+  const quick = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p'];
+  /** Brightness tells which second a picture is from, and the pitch which a sound is from. */
+  const seconds = "geq=lum='16+20*floor(T)':cb=128:cr=128";
+  const tones = 'aevalsrc=0.4*sin(2*PI*(400+200*floor(t))*t):s=48000:d=10';
+  const cuts = [{ start: 2, end: 4 }, { start: 5, end: 5 }, { start: 6, end: 9 }];
+  /** The second of the source every picture is from, and when it is shown. */
+  async function pictures(file: string): Promise<{ at: number; second: number }[]> {
+    const { stdout } = await make('-i', file, '-map', '0:V:0', '-fps_mode', 'passthrough', '-vf', 'scale=1:1:flags=area:out_range=full,format=gray', '-f', 'rawvideo', 'pipe:1');
+    const times = (await describeFile(file, 'frame=pts_time', 'v')).split('\n').flatMap((line) => /pts_time=([\d.]+)/.exec(line)?.[1] ?? []).map(Number);
+    expect(times).toHaveLength(stdout.length);
+    return [...stdout].map((light, index) => ({ at: times[index]!, second: Math.round(light * 219 / 255 / 20) }));
+  }
+  /** Which second of the source is heard at a moment: the waves in a tenth of a second give the pitch. */
+  async function heard(file: string, time: number): Promise<number> {
+    const { stdout } = await make('-i', file, '-map', '0:a:0', '-af', `atrim=${time - 0.05}:${time + 0.05}`, '-ar', '48000', '-ac', '1', '-f', 's16le', 'pipe:1');
+    let rises = 0;
+    for (let index = 1; index < stdout.length / 2; index += 1) if (stdout.readInt16LE(index * 2 - 2) < 0 && stdout.readInt16LE(index * 2) >= 0) rises += 1;
+    return Math.round((rises * 10 - 400) / 200);
+  }
+  beforeAll(async () => {
+    folder = await mkdtemp(path.join(tmpdir(), 'joined-test-'));
+    await writeFile(at('said.srt'), '1\n00:00:01,000 --> 00:00:01,500\nFirst\n\n2\n00:00:03,000 --> 00:00:03,500\nGone\n\n3\n00:00:09,200 --> 00:00:09,700\nLast\n');
+    await make('-f', 'lavfi', '-i', `color=black:s=160x90:r=30:d=10,${seconds}`, '-f', 'lavfi', '-i', tones, '-f', 'lavfi', '-i', 'sine=300:d=1.5', '-i', at('said.srt'),
+      '-map', '0', '-map', '1', '-map', '2', '-map', '3', ...quick, '-g', '77', '-c:a', 'aac', '-c:s', 'mov_text', at('seconds.mp4'));
+    // As a phone or a screen recorder writes it: pictures at uneven times, one of them for a long while.
+    await make('-f', 'lavfi', '-i', `color=black:s=160x90:r=30:d=10,${seconds},select='not(mod(n,3))*not(between(t,4.05,5.45))+eq(mod(n,7),0)*not(between(t,4.05,5.45))'`, '-f', 'lavfi', '-i', tones,
+      '-fps_mode', 'vfr', ...quick, '-c:a', 'aac', at('uneven.mkv'));
+  }, 60_000);
+  afterAll(() => rm(folder, { recursive: true, force: true }));
+
+  it('joins the rest with every picture and sound in its place', async () => {
+    const progress: number[] = [];
+    const { output, info } = await convert('seconds.mp4', video({ trim: { start: 0, cuts }, keepSubtitles: true }), engine!, (fraction) => progress.push(fraction));
+    expect(info.duration).toBeCloseTo(5, 1);
+    expect(info.audioTracks).toBe(2);
+    const shown = await pictures(output);
+    expect(shown).toHaveLength(150);
+    expect(shown.map(({ second }) => second)).toEqual([0, 1, 4, 5, 9].flatMap((second) => Array.from({ length: 30 }, () => second)));
+    expect(await Promise.all([0.5, 1.9, 2.1, 2.9, 3.1, 3.9, 4.1, 4.8].map((time) => heard(output, time)))).toEqual([0, 1, 4, 4, 5, 5, 9, 9]);
+    const words = (await make('-i', output, '-map', '0:s:0', '-f', 'srt', 'pipe:1')).stdout.toString();
+    expect(words).toMatch(/00:00:01,000 --> 00:00:01,500\s+First/);
+    expect(words).toMatch(/00:00:04,200 --> 00:00:04,700\s+Last/);
+    expect(words).not.toContain('Gone');
+    expect(progress.at(-1)).toBe(1);
+  });
+
+  it('never copies what a cut in the middle changed, at the best quality or with a generous size', async () => {
+    const trim = { start: 0, cuts: [{ start: 3, end: 6 }] };
+    for (const target of [{ by: 'quality', quality: 100 }, { by: 'size', bytes: 4_000_000 }, { by: 'rate', kilobitsPerSecond: 300 }] as const) {
+      const { output, info } = await convert('seconds.mp4', video({ trim, target }));
+      expect(info.duration).toBeCloseTo(7, 1);
+      expect(new Set((await pictures(output)).map(({ second }) => second))).toEqual(new Set([0, 1, 2, 6, 7, 8, 9]));
+      expect(await heard(output, 3.5)).toBe(6);
+    }
+  });
+
+  it('changes nothing for a split alone', async () => {
+    const plain = await convert('seconds.mp4', video({ target: { by: 'quality', quality: 100 } }));
+    const split = await convert('seconds.mp4', video({ target: { by: 'quality', quality: 100 }, trim: { start: 0, cuts: [{ start: 5, end: 5 }] } }));
+    expect(split.bytes).toBe(plain.bytes);
+  });
+
+  it('stays in step in a video with uneven times, faster and slower', async () => {
+    for (const speed of [1, 2, 0.5]) {
+      const { output, info } = await convert('uneven.mkv', video({ trim: { start: 1, end: 9.5, cuts: [{ start: 2, end: 4.5 }, { start: 6, end: 8.2 }] }, speed }));
+      expect(info.duration).toBeCloseTo(3.8 / speed, 0);
+      const shown = await pictures(output);
+      // The picture of second 4 stays up until 5.47, also when the part starts in the middle of that.
+      for (const [time, second] of [[0.5, 1], [1.5, 4], [2.2, 5], [2.9, 8], [3.6, 9]] as const) expect(shown.filter((picture) => picture.at <= time / speed + 0.02).at(-1)!.second, `${time} at ${speed}`).toBe(second);
+      if (speed === 1) expect(await Promise.all([0.5, 1.2, 2.2, 2.9, 3.6].map((time) => heard(output, time)))).toEqual([1, 4, 5, 8, 9]);
+    }
+  });
+
+  it('joins twenty short parts without drifting', async () => {
+    const parts = Array.from({ length: 19 }, (_, index) => ({ start: 0.31 + index * 0.5, end: 0.5 + index * 0.5 }));
+    const { output, info } = await convert('seconds.mp4', video({ trim: { start: 0, end: 9.81, cuts: parts } }));
+    expect(info.duration).toBeCloseTo(6.2, 1);
+    expect((await pictures(output)).at(-1)!.second).toBe(9);
+    expect(await heard(output, 6.05)).toBe(9);
+    expect(await heard(output, 3.05)).toBe(4);
+  });
+
+  it('stops reading after the last part, and tells how far it is from a late start too', async () => {
+    await make('-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=10:d=700', '-f', 'lavfi', '-i', 'sine=440:d=700', ...quick, '-c:a', 'aac', at('long.mp4'));
+    const timed = async (choice: VideoExport | AudioExport) => {
+      const progress: number[] = [];
+      const started = performance.now();
+      const { info } = await convert('long.mp4', choice, engine!, (fraction) => progress.push(fraction));
+      return { took: performance.now() - started, info, progress };
+    };
+    for (const result of [video, sound]) {
+      const early = await timed(result({ trim: { start: 0, end: 3, cuts: [{ start: 1, end: 2 }] } }));
+      const spread = await timed(result({ trim: { start: 100, end: 700, cuts: [{ start: 101, end: 699 }] } }));
+      expect(early.info.duration).toBeCloseTo(2, 0);
+      expect(spread.info.duration).toBeCloseTo(2, 0);
+      if (result === video) {
+        expect(early.took).toBeLessThan(spread.took / 2);
+        expect(spread.progress.filter((fraction) => fraction > 0.2 && fraction < 0.95).length).toBeGreaterThan(1);
+      }
+    }
+  });
+
+  it('holds the last picture through the parts after it, and the first through those before', async () => {
+    await make('-f', 'lavfi', '-i', `color=black:s=160x90:r=30:d=5,${seconds}`, '-f', 'lavfi', '-i', tones, ...quick, '-c:a', 'aac', at('picture-ends.mp4'));
+    const ended = await convert('picture-ends.mp4', video({ trim: { start: 0, cuts: [{ start: 6, end: 8 }] } }));
+    const shown = await pictures(ended.output);
+    expect(shown.at(-1)!.second).toBe(4);
+    expect(shown.at(-1)!.at).toBeGreaterThan(7.9);
+    await make('-itsoffset', '5', '-f', 'lavfi', '-i', `color=black:s=160x90:r=30:d=5,${seconds}`, '-f', 'lavfi', '-i', tones, ...quick, '-c:a', 'aac', at('picture-starts.mkv'));
+    const before = await convert('picture-starts.mkv', video({ trim: { start: 0, end: 3, cuts: [{ start: 1, end: 2 }] } }));
+    expect((await pictures(before.output)).map(({ second }) => second)).toEqual([0, 0]);
+    expect(await heard(before.output, 1.5)).toBe(2);
+  });
+
+  it('does not hold parts that are encoded one by one to what the source takes', async () => {
+    await make('-f', 'lavfi', '-i', "testsrc2=s=320x180:r=30:d=6,noise=alls=40:allf=t", '-c:v', 'libx264', '-b:v', '200k', '-pix_fmt', 'yuv420p', at('squeezed.mp4'));
+    const info = await probeMedia(engine!, at('squeezed.mp4'));
+    const [copied, apart] = [await measureVideo(engine!, at('squeezed.mp4'), info, video()), await measureVideo(engine!, at('squeezed.mp4'), info, video({ apart: true }))];
+    expect(copied.points[0]!.bitsPerSecond).toBeLessThan(250_000);
+    expect(apart.points[0]!.bitsPerSecond).toBeGreaterThan(copied.points[0]!.bitsPerSecond * 1.2);
+  });
+
+  it('joins sound alone, from a video and from a sound', async () => {
+    const made = await convert('seconds.mp4', sound({ trim: { start: 0, cuts } }));
+    expect(made.info.duration).toBeCloseTo(5, 1);
+    expect(await heard(made.output, 4.5)).toBe(9);
+    await make('-f', 'lavfi', '-i', tones, at('tones.wav'));
+    const again = await convert('tones.wav', sound({ trim: { start: 1, cuts: [{ start: 2, end: 7 }] }, audio: { evenLoudness: true } }));
+    expect(again.info.duration).toBeCloseTo(4, 1);
+    expect(await Promise.all([0.5, 1.5, 3.5].map((time) => heard(again.output, time)))).toEqual([1, 7, 9]);
+  });
+
+  it('measures only what is kept', async () => {
+    const info = await probeMedia(engine!, at('seconds.mp4'));
+    const curve = await measureVideo(engine!, at('seconds.mp4'), info, video({ trim: { start: 0, cuts } }));
+    expect(curve.measured).toBe(true);
+    const { bytes } = await convertMedia(engine!, at('seconds.mp4'), next('mp4'), info, video({ trim: { start: 0, cuts }, target: { by: 'size', bytes: 120_000 } }), { curve });
+    expect(bytes).toBeLessThanOrEqual(120_000);
   });
 });
 

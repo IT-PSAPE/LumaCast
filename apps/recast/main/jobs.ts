@@ -1,9 +1,10 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isVideoFormat, type QualityCurve, type VideoExport } from '@lumacast/media-model';
-import { convertImage, convertMedia, PictureError, safeName, type PictureProblem } from '@lumacast/media-tools';
+import { convertImage, convertMedia, measureVideo, PictureError, safeName, type PictureProblem } from '@lumacast/media-tools';
 import type { Choices, DataChoices, ExportProblem, ExportRequest, FileEdit, PdfChoices, PictureChoices, SoundChoices, VideoChoices } from '../shared/api';
 import type { DataFormat } from '../shared/kinds';
+import { secondsOfEdit, separateParts } from '../shared/parts';
 import { writeGzip, writeZip } from './archive';
 import { readTable, writeTable } from './data';
 import type { Job, Produced, WorkContext } from './export-queue';
@@ -54,9 +55,7 @@ async function convert(file: OpenFile, edit: FileEdit, choices: Choices, tools: 
   const single = [{ file: destination, stem, extension: choices.format }];
   switch (choices.kind) {
     case 'video':
-    case 'sound':
-      await convertPlayable(file, edit, choices, destination, tools, context);
-      return single;
+    case 'sound': return convertPlayable(file, edit, choices, stem, tools, context);
     case 'picture':
       await convertPicture(file, edit, choices, destination, context);
       return single;
@@ -69,14 +68,40 @@ async function convert(file: OpenFile, edit: FileEdit, choices: Choices, tools: 
 }
 
 async function convertPlayable(
-  file: OpenFile, edit: FileEdit, choices: VideoChoices | SoundChoices, destination: string,
-  { tools, knownCurve }: JobTools, { bytes, signal, onProgress }: WorkContext,
-) {
-  if (!tools.media || !file.media) throw new ExportError('needs-ffmpeg');
+  file: OpenFile, edit: FileEdit, choices: VideoChoices | SoundChoices, stem: string,
+  { tools, knownCurve }: JobTools, { folder, bytes, signal, onProgress }: WorkContext,
+): Promise<Produced[]> {
+  const { media: engine } = tools;
+  const { media } = file;
+  if (!engine || !media) throw new ExportError('needs-ffmpeg');
   const settings = mediaExport(edit, choices, bytes);
-  if (settings.kind === 'audio' && !file.media.audio) throw new ExportError('empty-result');
-  const curve = settings.kind === 'video' ? await knownCurve(file, settings, signal) : undefined;
-  await convertMedia(tools.media, file.path, destination, file.media, settings, { curve, signal, onProgress });
+  if (settings.kind === 'audio' && !media.audio) throw new ExportError('empty-result');
+  let curve = settings.kind === 'video' ? await knownCurve(file, settings, signal) : undefined;
+  const extension = choices.format;
+  const parts = separateParts(edit, media.duration ?? 0);
+  if (!parts.length) {
+    const destination = path.join(folder, `output.${extension}`);
+    await convertMedia(engine, file.path, destination, media, settings, { curve, signal, onProgress });
+    return [{ file: destination, stem, extension }];
+  }
+  // Measured once over all of them, so the parts look alike and nobody waits for it again at each.
+  const measuring = settings.kind === 'video' && !curve && settings.target.by !== 'rate' ? 0.1 : 0;
+  if (measuring && settings.kind === 'video') curve = await measureVideo(engine, file.path, media, settings, { signal, onProgress: (fraction) => onProgress?.(fraction * measuring) });
+  const all = secondsOfEdit(edit, media.duration!);
+  const made: Produced[] = [];
+  let before = 0;
+  for (const [index, part] of parts.entries()) {
+    const share = secondsOfEdit({ ...part, speed: edit.speed }, media.duration!) / all;
+    const destination = path.join(folder, `output-${index + 1}.${extension}`);
+    const own = mediaExport({ ...edit, ...part, cuts: undefined }, choices, bytes === undefined ? undefined : Math.floor(bytes * share));
+    const reached = before;
+    await convertMedia(engine, file.path, destination, media, own, {
+      curve, signal, onProgress: (fraction) => onProgress?.(measuring + (1 - measuring) * (reached + share * fraction)),
+    });
+    before += share;
+    made.push({ file: destination, stem: `${stem}-part-${index + 1}`, extension });
+  }
+  return made;
 }
 
 const pictureProblems: Record<PictureProblem, ExportProblem> = {
