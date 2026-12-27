@@ -12,10 +12,12 @@ const MAX_AUDIO_CHANNELS = 8;
 const MAX_AUDIO_SAMPLES_PER_CHANNEL = 8192;
 const MAX_PENDING_REQUESTS = 256;
 const CONTROL_TIMEOUT_MS = 10_000;
-/** A late reply restarts the whole NDI process. A preview that closes slowly is no reason to interrupt live NDI. */
-const PREVIEW_STOP_TIMEOUT_MS = 60_000;
+/** A late reply restarts the whole NDI process. A slow preview is no reason to interrupt live NDI. */
+const PREVIEW_TIMEOUT_MS = 60_000;
 const AUDIO_SEND_TIMEOUT_MS = 3_000;
 const HOST_CLOSE_TIMEOUT_MS = 1_000;
+
+const previewTimeout = (bandwidth: NdiReceiveBandwidth) => bandwidth === 'lowest' ? PREVIEW_TIMEOUT_MS : undefined;
 
 type HostCommand = NdiHostCommand extends infer Command
   ? Command extends { requestId: string }
@@ -231,7 +233,7 @@ class NdiBridge {
     }
     this.receiverStarts[bandwidth] += 1;
     try {
-      const { id, value: nativeId } = await this.openSession(contents, { type: 'startReceive', source, includeAudio, bandwidth });
+      const { id, value: nativeId } = await this.openSession(contents, { type: 'startReceive', source, includeAudio, bandwidth }, previewTimeout(bandwidth));
       if (typeof nativeId !== 'string' || nativeId.length < 1 || nativeId.length > 256) {
         throw new Error('The NDI utility returned an invalid receiver ID.');
       }
@@ -247,7 +249,7 @@ class NdiBridge {
     const receiver = this.receivers.get(id);
     if (!receiver) return;
     if (receiver.stopTask) return receiver.stopTask;
-    const timeoutMs = receiver.bandwidth === 'lowest' ? PREVIEW_STOP_TIMEOUT_MS : undefined;
+    const timeoutMs = previewTimeout(receiver.bandwidth);
     const stopTask = this.host.request({ type: 'stopReceive', receiverId: receiver.nativeId }, timeoutMs).then(
       () => {
         if (this.receivers.get(id) === receiver) this.receivers.delete(id);
@@ -317,12 +319,12 @@ class NdiBridge {
   }
 
   /** Start a host session and hand the renderer the other end of its media port. */
-  private async openSession(contents: WebContents, command: HostCommand): Promise<{ id: string; value: unknown }> {
+  private async openSession(contents: WebContents, command: HostCommand, timeoutMs?: number): Promise<{ id: string; value: unknown }> {
     const id = randomUUID();
     const { port1, port2 } = new MessageChannelMain();
     let started = false;
     try {
-      const value = await this.host.request(command, undefined, [port2]);
+      const value = await this.host.request(command, timeoutMs, [port2]);
       started = true;
       contents.postMessage(IPC_CHANNELS.ndiMediaPort, id, [port1]);
       return { id, value };
