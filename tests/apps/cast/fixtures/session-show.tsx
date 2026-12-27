@@ -36,6 +36,8 @@ vi.mock('@lumacast/canvas', () => ({
   areImagesSettled: () => true,
   whenImagesSettle: () => () => {},
   getLayerVideoElement: (src: string) => media.videos.get(src) ?? null,
+  isLayerVideoBroken: () => false,
+  retryLayerVideo: () => {},
   subscribeToVideoPool: (listener: () => void) => {
     media.listeners.add(listener);
     return () => { media.listeners.delete(listener); };
