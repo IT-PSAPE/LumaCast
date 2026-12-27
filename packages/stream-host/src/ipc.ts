@@ -4,7 +4,7 @@ import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSystemFiguresReader } from '@lumacast/desktop';
-import type { CaptureKind, DesktopCaptureTarget, MediaKind, RecordingOutputSettings, StreamAPI, StreamAudioSettings, StreamGlobalHotkeys, StreamOutputSettings, StreamProject, StreamServiceSettings, BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
+import type { CaptureKind, DesktopCaptureTarget, MediaKind, RecordingOutputSettings, StreamAPI, StreamAudioSettings, StreamGlobalHotkeys, StreamOutputSettings, StreamProject, StreamServiceSettings, BrowserSourceActivity, OnlineVideoCommand, BrowserSourceInput } from '@lumacast/stream-model';
 import type { AudioSettingsStore } from './audio-settings-store';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
 import type { StreamSettingsStore } from './stream-settings-store';
@@ -286,7 +286,8 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.stopZoomStreaming, (_, id: string) => { zoomStreaming.stop(requireId(id, 'Invalid Zoom streaming session.')); }],
 
     // Browser sources
-    [IPC_CHANNELS.createBrowserSource, (_, id: string, url: string, width: number, height: number, token: string) => browserSources.create(id, url, width, height, token)],
+    [IPC_CHANNELS.createBrowserSource, (_, id: string, url: string, width: number, height: number, token: string, video?: boolean) => browserSources.create(id, url, width, height, token, video === true)],
+    [IPC_CHANNELS.controlOnlineVideo, (_, id: string, command: OnlineVideoCommand) => browserSources.controlVideo(id, command)],
     [IPC_CHANNELS.sendBrowserSourceInput, (_, id: string, input: BrowserSourceInput) => browserSources.sendInput(id, input)],
     [IPC_CHANNELS.setBrowserSourceActivity, (_, id: string, activity: BrowserSourceActivity) => browserSources.setActivity(id, activity)],
     [IPC_CHANNELS.resetBrowserSource, (_, id: string) => browserSources.reset(id)],

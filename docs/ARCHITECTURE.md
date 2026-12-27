@@ -180,6 +180,14 @@ Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order and stop on sustained backpressure.
 Show NDI uses its own sender clocks and GPU frame leases.
 
+An online video is a browser source that opens the platform's own embedded
+player, or the page itself, and shows nothing but its video. A script in an
+isolated world finds the video, brings it to the front and is asked again
+four times a second to play, pause, seek or loop it, so the player's own
+code cannot take over. It never downloads or unpacks the media: adverts
+play, and videos that need a sign-in or forbid embedding do not. Program
+and Preview share one page, and so one position, for each video.
+
 Stream NDI frames travel on a port between the renderer and the NDI utility
 process. Main only opens and closes sessions. The utility process drains each
 receiver continuously, forwards audio in order and holds only the newest

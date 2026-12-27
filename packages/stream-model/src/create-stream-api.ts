@@ -24,7 +24,7 @@ const INVOKE_METHODS = [
   'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'getZoomMeeting', 'updateZoomMeeting', 'startZoomStreaming',
   'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'stopStreaming',
   'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
-  'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'loadStreamServiceSettings',
+  'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'controlOnlineVideo', 'loadStreamServiceSettings',
   'saveStreamServiceSettings', 'openExternal',
 ] as const;
 type InvokeMethod = (typeof INVOKE_METHODS)[number];
@@ -102,6 +102,11 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
       return () => ipcRenderer.removeListener(IPC_CHANNELS.browserSourceFrame, handler);
     },
     ackBrowserSourceFrame: (id, sequence) => ipcRenderer.send(IPC_CHANNELS.ackBrowserSourceFrame, id, sequence),
+    onOnlineVideoState(listener) {
+      const handler = (_event: StreamIpcEvent, id: string, state: Parameters<typeof listener>[1], sessionToken: string) => listener(id, state, sessionToken);
+      ipcRenderer.on(IPC_CHANNELS.onlineVideoState, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.onlineVideoState, handler);
+    },
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
     ndi: {
       discover: () => ipcRenderer.invoke(IPC_CHANNELS.ndiDiscover),
