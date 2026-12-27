@@ -45,6 +45,7 @@ describe('words about an export', () => {
   });
   it('says how far it is', () => {
     expect(status(run())).toMatchObject({ title: 'Exporting video 2 of 3', text: '52%, about 9 minutes left' });
+    expect(status(run({ divided: true })).title).toBe('Exporting file 2 of 3');
     expect(status(run({ targets: ['a'], fraction: 0.38, secondsLeft: 360 }))).toMatchObject({ title: 'Exporting 38%', text: 'About 6 minutes left' });
     expect(status(run({ targets: ['c'], again: true })).title).toBe('Trying c.mov again');
     expect(status(run({ kind: 'archive', format: 'zip' })).title).toBe('Creating ZIP 52%');
@@ -56,6 +57,7 @@ describe('words about an export', () => {
     expect(status(run({ phase: 'ended', kind: 'pdf', format: 'png', saved: [{ id: 'a', name: 'a', bytes: 1, files: 8 }] })).title).toBe('8 pictures are ready');
   });
   it('offers the rest after a stop', () => {
+    expect(status(run({ phase: 'ended', saved: [{ ...saved('a')[0]!, files: 3 }, ...saved('b')] })).title).toBe('4 videos are ready');
     const stopped = run({ phase: 'ended', stopped: true, saved: saved('a'), left: ['b', 'c'] });
     expect(status(stopped)).toMatchObject({ title: 'Export stopped, 1 video saved', text: '2 are left' });
     expect(labels(stopped)).toEqual(['Back to Editing', 'Show in Finder', 'Export 2 Videos']);

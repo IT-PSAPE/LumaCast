@@ -1,7 +1,8 @@
 import {
-  audioBytes, containerBits, holdsCover, isLossless, isVideoFormat, keptDuration, soundRate as rateOf, videoBitsFor, type QualityCurve,
+  audioBytes, containerBits, holdsCover, isLossless, isVideoFormat, soundRate as rateOf, videoBitsFor, type QualityCurve,
 } from '@lumacast/media-model';
 import type { FileInfo, PdfChoices, PictureChoices, SoundChoices, VideoChoices } from '../shared/api';
+import { partsOfEdit, resultCount, secondsOfEdit, splitApart, trimOfEdit } from '../shared/parts';
 import { framedSize } from './framing';
 import type { Item } from './store';
 
@@ -9,15 +10,15 @@ export type PlayedChoices = VideoChoices | SoundChoices;
 
 /** The end is before the start. Nothing can be worked out until that is put right. */
 export function timesWrong({ file, edit }: Item): boolean {
-  if (edit.start === undefined && edit.end === undefined) return false;
-  return (edit.start ?? 0) >= (edit.end ?? file.duration ?? Infinity);
+  if (edit.start === undefined && edit.end === undefined && !edit.cuts) return false;
+  return partsOfEdit(edit, file.duration ?? Infinity).some(({ start, end }) => start >= end);
 }
 
 /** Seconds of the result, or of the whole file while its times are wrong. */
 export function secondsOf(item: Item): number {
   const { file, edit } = item;
   if (timesWrong(item)) return file.duration ?? 0;
-  return file.duration ? keptDuration({ start: edit.start ?? 0, end: edit.end }, file.duration, edit.speed) : 0;
+  return file.duration ? secondsOfEdit(edit, file.duration) : 0;
 }
 
 /** A file's part of a typed size: length for video and sound, pixels for pictures. The main process shares it out the same way. */
@@ -77,7 +78,7 @@ export function playedTotal(items: readonly Item[], choices: PlayedChoices, qual
     if (!item.file.duration) return null;
     const bytes = choices.kind === 'video' && isVideoFormat(choices.format) ? videoBytes(item, choices, quality, curves)
       : (losslessBytes(item, choices) ?? audioBytes(soundRate(choices, quality, item.file.audio), secondsOf(item)))
-        + (holdsCover(choices.format) && item.edit.keepCover !== false ? item.file.coverBytes ?? 0 : 0);
+        + (holdsCover(choices.format) && item.edit.keepCover !== false ? (item.file.coverBytes ?? 0) * resultCount(item.edit, item.file.duration) : 0);
     if (bytes === null) return null;
     total += bytes;
   }
@@ -115,11 +116,11 @@ export function pictureRate(item: Item, choices: VideoChoices, quality: number, 
 
 /** What a new measure is needed for. Quality is left out for video: one curve answers for all of them. */
 export function measureKey({ file, edit, version }: Item, choices: VideoChoices | PictureChoices | PdfChoices, tools: string): string {
-  const { crop, rotation, start, end, speed, light, contrast, saturation, pagesOut } = edit;
+  const { crop, rotation, speed, light, contrast, saturation, pagesOut } = edit;
   switch (choices.kind) {
     case 'video': {
       const { format, codec, resolution, framesPerSecond, encodeSpeed, colour } = choices;
-      return JSON.stringify([file.id, version, tools, crop, rotation, start, end, speed, format, codec, resolution, framesPerSecond, encodeSpeed, colour]);
+      return JSON.stringify([file.id, version, tools, crop, rotation, trimOfEdit(edit), splitApart(edit), speed, format, codec, resolution, framesPerSecond, encodeSpeed, colour]);
     }
     case 'picture': {
       const { totalBytes: _total, ...rest } = choices;

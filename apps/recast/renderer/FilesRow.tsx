@@ -3,6 +3,7 @@ import { Button, cn, Plus, Tooltip, X } from '@lumacast/ui';
 import { CheckCircle, Scissors, WarningCircle } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { FileInfo, RecastApi } from '../shared/api';
+import { secondsOfEdit } from '../shared/parts';
 import { shapeName } from './framing';
 import { fileSize } from './messages';
 import { secondsOf, timesWrong } from './sizes';
@@ -121,7 +122,7 @@ function tileLabel(item: Item): { text: string; cut: boolean } | null {
   if (file.problem || item.opening) return null;
   if (file.kind === 'picture') return shape === 'original' ? null : { text: shape === 'free' ? 'Cropped' : shapeName(shape), cut: false };
   if (!file.duration || (file.kind !== 'video' && file.kind !== 'sound')) return null;
-  return { text: formatTime(secondsOf(item)), cut: !timesWrong(item) && ((edit.start ?? 0) > 0 || (edit.end ?? file.duration) < file.duration) };
+  return { text: formatTime(secondsOf(item)), cut: !timesWrong(item) && secondsOfEdit({ ...edit, speed: 1 }, file.duration) < file.duration };
 }
 
 function FileTile({ api, item, current, small, removable, onSelect, onRemove, onKeyDown }: {

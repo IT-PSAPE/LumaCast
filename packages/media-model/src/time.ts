@@ -1,4 +1,4 @@
-import type { Trim } from './types';
+import type { Part, Trim } from './types';
 
 /** "0:41:05", or "1:29:03.6" with tenths. Hours always show. */
 export function formatTime(seconds: number, options: { tenths?: boolean } = {}): string {
@@ -39,6 +39,17 @@ function tidy(seconds: number): number | null {
 
 /** Length of the result in seconds, after trimming and the speed change. */
 export function keptDuration(trim: Trim, duration: number, speed = 1): number {
-  const end = Math.min(trim.end ?? duration, duration);
-  return Math.max(0, end - Math.max(0, trim.start)) / speed;
+  return partsOf(trim, duration).reduce((sum, { start, end }) => sum + Math.max(0, end - start), 0) / speed;
+}
+
+/** The parts that are kept, in order. Always at least one, which has no length or less when the times are wrong. */
+export function partsOf({ start, end, cuts = [] }: Trim, duration: number): Part[] {
+  const starts = [Math.max(0, start), ...cuts.map((cut) => cut.end)];
+  const ends = [...cuts.map((cut) => cut.start), Math.min(end ?? duration, duration)];
+  return starts.map((from, index) => ({ start: from, end: ends[index]! }));
+}
+
+/** Nothing is left out, apart from what rounding loses. */
+export function keepsAll(trim: Trim, duration: number): boolean {
+  return keptDuration(trim, duration) > duration - 0.001;
 }

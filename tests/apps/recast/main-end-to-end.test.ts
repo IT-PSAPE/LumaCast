@@ -166,6 +166,7 @@ describe.skipIf(!media)('video and sound', () => {
       '-map', '0', '-map', '1', '-map', '2', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', 'clip.mp4');
     make('-f', 'lavfi', '-i', 'sine=440:d=4', 'tone.wav');
     await copyFile(path.join(root, 'clip.mp4'), path.join(root, 'second.mp4'));
+    for (const name of ['third.mp4', 'fourth.mp4']) await copyFile(path.join(root, 'clip.mp4'), path.join(root, name));
     clip = await openMade('clip.mp4');
     tone = await openMade('tone.wav');
   }, 30_000);
@@ -209,6 +210,28 @@ describe.skipIf(!media)('video and sound', () => {
     expect(sizes[0]!).toBeLessThan(sizes[1]!);
     expect(sizes[0]! + sizes[1]!).toBeLessThanOrEqual(totalBytes);
     expect(sizes[0]! + sizes[1]!).toBeGreaterThan(totalBytes * 0.85);
+  }, 60_000);
+
+  it('exports a queue of videos that are each cut in their own way', async () => {
+    const cuts = [{ start: 1, end: 2 }];
+    const { summary, paths, names } = await save([{ info: clip, edit: { cuts } }, { info: await openMade('fourth.mp4'), edit: { cuts, separate: true } }, { info: await openMade('third.mp4'), edit: { start: 1 } }], choices);
+    expect(summary).toMatchObject({ failed: [], left: [] });
+    expect(names).toEqual(['clip.mp4', 'fourth-part-1.mp4', 'fourth-part-2.mp4', 'third.mp4']);
+    const lengths = await Promise.all(paths.map(async (file) => (await probeMedia(media!, file)).duration!));
+    const all = clip.duration!;
+    for (const [index, length] of [all - 1, 1, all - 2, all - 1].entries()) expect(Math.abs(lengths[index]! - length)).toBeLessThan(0.1);
+  }, 60_000);
+
+  it('keeps separate parts together within a typed size, and leaves nothing of a file that was stopped', async () => {
+    const edit = { cuts: [{ start: 1, end: 1 }], separate: true };
+    const { paths } = await save([{ info: clip, edit }], { ...choices, totalBytes: 225_000 });
+    const sizes = await Promise.all(paths.map(async (file) => (await stat(file)).size));
+    expect(sizes).toHaveLength(2);
+    expect(sizes[0]! + sizes[1]!).toBeLessThanOrEqual(225_000);
+    expect(sizes[0]! + sizes[1]!).toBeGreaterThan(225_000 * 0.85);
+    const stop = new AbortController();
+    const stopped = await save([{ info: clip, edit }], choices, stop, () => stop.abort());
+    expect([stopped.summary.stopped, stopped.names]).toEqual([true, []]);
   }, 60_000);
 
   it('saves sound, and the sound of a video', async () => {

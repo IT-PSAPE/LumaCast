@@ -33,8 +33,11 @@ function working(run: Run, nameOf: (id: string) => string): Status {
   if (run.again && count === 1) return { title: `Trying ${nameOf(run.targets[0]!)} again`, text: joined(percent, left), actions: [stop] };
   if (run.kind === 'archive' && run.format === 'zip') return { title: `Creating ZIP ${percent}`, text: left && capital(left), actions: [stop] };
   if (count === 1) return { title: `Exporting ${percent}`, text: left && capital(left), actions: [stop] };
-  return { title: `Exporting ${noun(run.kind, 1)} ${place} of ${count}`, text: joined(percent, left), actions: [stop] };
+  return { title: `Exporting ${run.divided ? 'file' : noun(run.kind, 1)} ${place} of ${count}`, text: joined(percent, left), actions: [stop] };
 }
+
+/** Results so far. Most files make one; a video can make one for each of its parts. */
+function savedCount({ kind, saved }: Run): number { return kind === 'video' ? saved.reduce((sum, { files }) => sum + files, 0) : saved.length; }
 
 /** "3 videos are ready", or the name when there is one file. */
 function ready(run: Run): string {
@@ -43,7 +46,7 @@ function ready(run: Run): string {
   if (files === 1) return `${made[0]!.name} is ready`;
   if (run.kind === 'archive') return `${countOf('archive', files)} are ready`;
   if (run.kind === 'pdf' && run.format === 'png') return `${countOf('picture', files)} are ready`;
-  return `${countOf(run.kind, run.saved.length)} are ready`;
+  return `${countOf(run.kind, savedCount(run))} are ready`;
 }
 
 /** What the bar says and offers from the start of an export until the person goes back to editing. */
@@ -54,7 +57,7 @@ export function statusOf(run: Run, { nameOf, sizeText, platform, short = false }
   const archive = run.kind === 'archive';
   const leave = archive ? { ...back, label: 'Back to Files' } : back;
   const reveal = platform === 'darwin' ? show : { ...show, label: platform === 'win32' ? 'Show in Explorer' : 'Show in Folder' };
-  const saved = run.saved.length;
+  const saved = savedCount(run);
   const bytes = run.saved.reduce((sum, entry) => sum + entry.bytes, 0);
   const place = `${sizeText(bytes)}${run.folder ? `, in ${run.folder}` : ''}`;
   const outcome = outcomeOf(run);

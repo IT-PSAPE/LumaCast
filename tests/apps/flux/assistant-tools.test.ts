@@ -129,9 +129,14 @@ it('answers before a long import is over, and tells the rest later', async () =>
   const real = fakeEngine();
   let release = () => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  const { library, call } = await assistant({ waitMs: 50, inspect: async (file) => { await gate; return real.inspect(file); } });
+  let reach = () => {};
+  const reading = new Promise<void>((resolve) => (reach = resolve));
+  const { library, call } = await assistant({ waitMs: 50, inspect: async (file) => { reach(); await gate; return real.inspect(file); } });
   expect(await call('get_import')).toMatchObject({ status: 'none' });
-  expect(await call('import', { paths: [library.file('open/Gala')] })).toMatchObject({ status: 'running', done: 0, total: 3 });
+  expect(await call('import', { paths: [library.file('open/Gala')] })).toMatchObject({ status: 'running' });
+  // The photos are counted once the folder has been looked through, which can take longer than the answer.
+  await reading;
+  expect(await call('get_import')).toMatchObject({ status: 'running', done: 0, total: 3 });
   release();
   await library.commands.importer.idle();
   expect(await call('get_import')).toMatchObject({ status: 'completed', imported: 3 });
