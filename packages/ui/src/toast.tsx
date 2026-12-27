@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from './cn';
 import { cv } from './cv';
@@ -14,7 +14,10 @@ export interface ToastOptions {
   title?: string;
   description?: string;
   tone?: ToastTone;
-  /** Milliseconds; `null` never auto-dismisses. Default 5000, except errors, which default to `null`. */
+  /**
+   * Milliseconds; `null` stays until it is dismissed or acted on, and keeps every other toast there too. Default 5000,
+   * except errors, which default to `null`.
+   */
   duration?: number | null;
   action?: ToastAction;
   /** The other answer to a question, before `action`, which then stands out. */
@@ -25,7 +28,6 @@ export interface ToastOptions {
 
 export interface ToasterProps {
   position?: 'top-right' | 'top-center' | 'bottom-right' | 'bottom-center';
-  max?: number;
   className?: string;
 }
 
@@ -43,15 +45,20 @@ interface ToastEntry {
 }
 
 const DEFAULT_DURATION = 5000;
-const EXIT_MS = 160;
+const EXIT_MS = 300;
+/** The front toast and two behind it. */
+const MAX_VISIBLE = 3;
+/** How far each toast behind sticks out, how much narrower it is, and the gap once the pile is spread out. */
+const PEEK_PX = 12;
+const SHRINK = 0.08;
+const GAP_PX = 8;
 
-// Module-level store: `toast()` works from anywhere, and `useSyncExternalStore`
-// keeps `Toaster` in step. `max` is applied by the mounted Toaster.
+// Module-level store, oldest first: `toast()` works from anywhere, and
+// `useSyncExternalStore` keeps `Toaster` in step.
 let entries: readonly ToastEntry[] = [];
 let sequence = 0;
 let mountedToasters = 0;
 let warnedNoToaster = false;
-let maxVisible = 4;
 const listeners = new Set<() => void>();
 
 function commit(next: readonly ToastEntry[]): void {
@@ -70,12 +77,11 @@ function getSnapshot(): readonly ToastEntry[] {
   return entries;
 }
 
-function capEntries(list: readonly ToastEntry[]): readonly ToastEntry[] {
+/** Makes room for the newest toast. One that waits for an answer is never dropped: it moves out of sight and comes back. */
+function makeRoom(list: readonly ToastEntry[]): readonly ToastEntry[] {
   const live = list.filter((entry) => !entry.closing);
-  const excess = live.length - maxVisible;
-  if (excess <= 0) return list;
-  const dropped = new Set(live.slice(0, excess).map((entry) => entry.id));
-  return list.filter((entry) => !dropped.has(entry.id));
+  const dropped = new Set(live.slice(0, -1).filter((entry) => entry.duration !== null).slice(0, Math.max(0, live.length - MAX_VISIBLE)));
+  return dropped.size === 0 ? list : list.map((entry) => (dropped.has(entry) ? { ...entry, closing: true } : entry));
 }
 
 function isDevelopment(): boolean {
@@ -101,7 +107,7 @@ function pushToast(options: ToastOptions): string {
     revision: (existing?.revision ?? 0) + 1,
     closing: false,
   };
-  commit(capEntries(existing ? entries.map((item) => (item.id === id ? entry : item)) : [...entries, entry]));
+  commit(existing ? entries.map((item) => (item.id === id ? entry : item)) : makeRoom([...entries, entry]));
   return id;
 }
 
@@ -134,8 +140,8 @@ function prefersReducedMotion(): boolean {
 
 const toastClass = cv({
   base: [
-    'pointer-events-auto rounded-container border bg-primary px-3 py-2.5 text-secondary shadow-lg',
-    'motion-safe:transition-[opacity,transform] motion-safe:duration-(--motion-duration-fast) motion-safe:ease-out',
+    'pointer-events-auto absolute inset-x-0 overflow-hidden rounded-container border bg-primary text-secondary shadow-lg',
+    'motion-safe:transition-[opacity,transform,height] motion-safe:duration-(--motion-duration-slow) motion-safe:ease-(--motion-ease-standard)',
   ],
   variants: {
     tone: {
@@ -144,12 +150,9 @@ const toastClass = cv({
       warning: 'border-warning-border',
       error: 'border-error-border',
     },
-    shown: {
-      true: 'translate-y-0 opacity-100',
-      false: 'translate-y-1 opacity-0',
-    },
+    edge: { top: 'top-0 origin-top', bottom: 'bottom-0 origin-bottom' },
   },
-  defaultVariants: { tone: 'info', shown: 'false' },
+  defaultVariants: { tone: 'info', edge: 'bottom' },
 });
 
 function ToastButton({ id, action, variant }: { id: string; action: ToastAction; variant?: ButtonVariant }): ReactElement {
@@ -161,33 +164,55 @@ function ToastButton({ id, action, variant }: { id: string; action: ToastAction;
   );
 }
 
-function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
-  const [shown, setShown] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [hasFocus, setHasFocus] = useState(false);
-  const paused = hovered || hasFocus;
-  const rootRef = useRef<HTMLDivElement>(null);
+interface ToastItemProps {
+  entry: ToastEntry;
+  edge: 'top' | 'bottom';
+  /** Its place in the pile. The front one is 0. One that is leaving keeps the place it had. */
+  index: number;
+  zIndex: number;
+  /** Spread out, so every toast shows its whole message. */
+  expanded: boolean;
+  /** Distance from the edge once spread out. */
+  offset: number;
+  /** Zero until it is measured. */
+  height: number;
+  frontHeight: number;
+  /** Nothing leaves by itself. */
+  held: boolean;
+  onHeight: (id: string, height: number) => void;
+}
+
+function ToastItem({ entry, edge, index, zIndex, expanded, offset, height, frontHeight, held, onHeight }: ToastItemProps): ReactElement {
+  const [entered, setEntered] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
   const remainingRef = useRef<number | null>(entry.duration);
   const { id, duration, revision, closing } = entry;
 
   useEffect(() => {
     if (prefersReducedMotion()) {
-      setShown(true);
+      setEntered(true);
       return undefined;
     }
-    const frame = requestAnimationFrame(() => setShown(true));
+    const frame = requestAnimationFrame(() => setEntered(true));
     return () => cancelAnimationFrame(frame);
   }, []);
 
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return undefined;
+    const measure = () => onHeight(id, content.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [id, onHeight]);
+
   // A replace (new revision) restarts the full duration.
-  useEffect(() => {
-    remainingRef.current = duration;
-    const root = rootRef.current;
-    setHasFocus(Boolean(root?.contains(root.ownerDocument.activeElement)));
-  }, [duration, revision]);
+  useEffect(() => { remainingRef.current = duration; }, [duration, revision]);
 
   useEffect(() => {
-    if (closing || paused || duration === null) return undefined;
+    if (closing || held || duration === null) return undefined;
     const remaining = remainingRef.current ?? duration;
     const startedAt = Date.now();
     const timer = setTimeout(() => dismissToast(id), remaining);
@@ -195,7 +220,7 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
       clearTimeout(timer);
       remainingRef.current = Math.max(0, remaining - (Date.now() - startedAt));
     };
-  }, [id, duration, revision, closing, paused]);
+  }, [id, duration, revision, closing, held]);
 
   useEffect(() => {
     if (!closing) return undefined;
@@ -205,47 +230,73 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
 
   // Only errors interrupt a screen reader; info, success and warning are polite (matches Banner).
   const urgent = entry.tone === 'error';
+  const inSight = index < MAX_VISIBLE;
+  const covered = index > 0 && !expanded;
+  const scale = covered ? 1 - index * SHRINK : 1;
+  const away = edge === 'bottom' ? -1 : 1;
+  // Scaling keeps the outer edge in place, so the far edge has to be brought back out to stick out by `PEEK_PX`.
+  const shift = covered ? index * PEEK_PX + frontHeight * (1 - scale) : offset;
+  const style: CSSProperties = {
+    zIndex,
+    height: (covered ? frontHeight : height) || undefined,
+    opacity: entered && !closing && inSight ? 1 : 0,
+    transform: entered ? `translateY(${away * shift}px) scale(${scale})` : `translateY(${-away * PEEK_PX}px)`,
+  };
 
   return (
     <div
-      ref={rootRef}
       role={urgent ? 'alert' : 'status'}
       aria-live={urgent ? 'assertive' : 'polite'}
       aria-atomic="true"
-      className={toastClass({ tone: entry.tone, shown: shown && !closing })}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setHasFocus(true)}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
-      }}
+      className={toastClass({ tone: entry.tone, edge })}
+      style={style}
+      inert={covered || closing || !inSight}
     >
-      <Message>
-        <MessagePart.Icon tone={entry.tone} />
-        <MessagePart.Content>
-          {entry.title ? <MessagePart.Title>{entry.title}</MessagePart.Title> : null}
-          {entry.description ? <MessagePart.Description>{entry.description}</MessagePart.Description> : null}
-        </MessagePart.Content>
-        <MessagePart.Dismiss onClick={() => dismissToast(id)} />
-        {entry.action ? <MessagePart.Actions>
-          {entry.secondaryAction ? <ToastButton id={id} action={entry.secondaryAction} /> : null}
-          <ToastButton id={id} action={entry.action} variant={entry.secondaryAction ? 'primary' : 'default'} />
-        </MessagePart.Actions> : null}
-      </Message>
+      <div ref={contentRef} className={cn('px-3 py-2.5 motion-safe:transition-opacity motion-safe:duration-(--motion-duration-base)', covered && 'opacity-0')}>
+        <Message>
+          <MessagePart.Icon tone={entry.tone} />
+          <MessagePart.Content>
+            {entry.title ? <MessagePart.Title>{entry.title}</MessagePart.Title> : null}
+            {entry.description ? <MessagePart.Description>{entry.description}</MessagePart.Description> : null}
+          </MessagePart.Content>
+          <MessagePart.Dismiss onClick={() => dismissToast(id)} />
+          {entry.action ? <MessagePart.Actions>
+            {entry.secondaryAction ? <ToastButton id={id} action={entry.secondaryAction} /> : null}
+            <ToastButton id={id} action={entry.action} variant={entry.secondaryAction ? 'primary' : 'default'} />
+          </MessagePart.Actions> : null}
+        </Message>
+      </div>
     </div>
   );
 }
 
 const positionClass: Record<NonNullable<ToasterProps['position']>, string> = {
-  'top-right': 'top-4 right-4 flex-col-reverse',
-  'top-center': 'top-4 left-1/2 -translate-x-1/2 flex-col-reverse',
-  'bottom-right': 'bottom-4 right-4 flex-col',
-  'bottom-center': 'bottom-4 left-1/2 -translate-x-1/2 flex-col',
+  'top-right': 'top-4 right-4',
+  'top-center': 'top-4 left-1/2 -translate-x-1/2',
+  'bottom-right': 'bottom-4 right-4',
+  'bottom-center': 'bottom-4 left-1/2 -translate-x-1/2',
 };
 
-export function Toaster({ position = 'bottom-right', max = 4, className }: ToasterProps): ReactElement {
+/** A click leaves focus on the button it pressed; only the keyboard's focus keeps the pile spread out. */
+function hasKeyboardFocus(region: HTMLElement | null): boolean {
+  const focused = region?.ownerDocument.activeElement;
+  return Boolean(focused && region?.contains(focused) && !focused.closest('[inert]') && focused.matches(':focus-visible'));
+}
+
+/**
+ * Notifications as a pile: the newest in front and up to two behind it. Pointing at the pile, or moving the keyboard's
+ * focus into it, spreads it out. While one of them stays until it is dismissed, none leaves by itself.
+ */
+export function Toaster({ position = 'bottom-right', className }: ToasterProps): ReactElement {
   const list = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const container = useOverlayContainer();
+  const regionRef = useRef<HTMLElement>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const onHeight = useCallback((id: string, height: number) => {
+    setHeights((current) => (current.get(id) === height ? current : new Map(current).set(id, height)));
+  }, []);
 
   useEffect(() => {
     mountedToasters += 1;
@@ -254,27 +305,59 @@ export function Toaster({ position = 'bottom-right', max = 4, className }: Toast
     };
   }, []);
 
+  const live = list.filter((entry) => !entry.closing);
+  const empty = live.length === 0;
+  const expanded = !empty && (hovered || focused);
+
+  // Dismissing takes the focused button away without a blur event. The focus goes on to the next toast.
   useEffect(() => {
-    maxVisible = Math.max(1, max);
-    commit(capEntries(entries));
-  }, [max]);
+    if (!focused || hasKeyboardFocus(regionRef.current)) return;
+    const next = regionRef.current?.querySelector<HTMLElement>('[role]:not([inert]) button');
+    if (next) next.focus();
+    else setFocused(false);
+  }, [focused, list]);
+  // Nor does the pointer leave an empty region.
+  useEffect(() => { if (empty) setHovered(false); }, [empty]);
+  useEffect(() => {
+    setHeights((current) => {
+      const kept = [...current].filter(([id]) => list.some((entry) => entry.id === id));
+      return kept.length === current.size ? current : new Map(kept);
+    });
+  }, [list]);
 
   // Above every open overlay (scale owned by overlay.tsx).
   const zIndex = useToastZIndex();
+  const edge = position.startsWith('top') ? 'top' : 'bottom';
+  const held = expanded || live.some((entry) => entry.duration === null);
+  const heightOf = (entry: ToastEntry | undefined) => (entry && heights.get(entry.id)) ?? 0;
+  const newestFirst = [...list].reverse();
+  const front = newestFirst.find((entry) => !entry.closing) ?? newestFirst[0];
+  const shown = live.slice(-MAX_VISIBLE);
+  const spread = shown.reduce((sum, entry) => sum + heightOf(entry) + GAP_PX, -GAP_PX);
+  const pile = heightOf(front) + (shown.length - 1) * PEEK_PX;
 
+  let index = 0;
+  let offset = 0;
   const region = (
     <section
+      ref={regionRef}
       aria-label="Notifications"
-      style={{ zIndex }}
-      className={cn(
-        'pointer-events-none fixed flex w-80 max-w-[calc(100vw-var(--space-8))] gap-2',
-        positionClass[position],
-        className,
-      )}
+      // The region is exactly as large as the pile, so the gaps do not count as leaving it and nothing beside it is blocked.
+      style={{ zIndex, height: empty ? 0 : expanded ? spread : pile }}
+      className={cn('fixed isolate w-80 max-w-[calc(100vw-var(--space-8))]', empty ? 'pointer-events-none' : 'pointer-events-auto', positionClass[position], className)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(hasKeyboardFocus(regionRef.current))}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
     >
-      {list.map((entry) => (
-        <ToastItem key={entry.id} entry={entry} />
-      ))}
+      {newestFirst.map((entry, order) => {
+        const place = { index, offset, zIndex: -order };
+        if (!entry.closing) {
+          index += 1;
+          offset += heightOf(entry) + GAP_PX;
+        }
+        return <ToastItem key={entry.id} entry={entry} edge={edge} {...place} expanded={expanded} height={heightOf(entry)} frontHeight={heightOf(front)} held={held} onHeight={onHeight} />;
+      })}
     </section>
   );
 
