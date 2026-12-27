@@ -21,6 +21,7 @@ import { useFileDrop, useSources } from '../features/sources';
 import { useStreaming } from '../features/streaming';
 import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
+import { providerSessions } from '../shared/provider-session';
 import { createSource } from '../shared/source-factory';
 import { multiviewTileCapacityFor } from '../popout/multiview-window';
 import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
@@ -271,19 +272,21 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     setChannelLists((count) => count + 1);
     return () => setChannelLists((count) => count - 1);
   }, []);
-  const recording = useRecording({ api, isClosing: workspace.isClosing, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const recording = useRecording({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  // A sign-in started from a notification has no card that would register it.
+  const hasProviderOperations = () => providerOperations.hasOperations() || Object.values(providerSessions(api)).some((session) => session.getState().accountBusy);
   const streaming = useStreaming({
     api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError,
-    isClosing: workspace.isClosing, hasProviderOperations: providerOperations.hasOperations,
+    isClosing: workspace.isClosing, hasProviderOperations, mayControl: lock.mayControl,
   });
   const startSelectedDestinations = () => {
-    if (providerOperations.hasOperations()) {
+    if (hasProviderOperations()) {
       setActionError('Finish connecting or creating destinations before starting.');
       return;
     }
     streaming.startSelectedDestinations();
   };
-  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
 
   const ownFeatures: WorkbenchDockFeatures = {
     workspace: { ...workspace, setProjectValue }, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists,
@@ -347,7 +350,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
       openSourceProperties,
       startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
-      hasProviderOperations: providerOperations.hasOperations,
+      hasProviderOperations,
       setActionError,
       startPreviewPlayback: previewAudition.start,
       togglePreviewPlayback: previewAudition.toggle,

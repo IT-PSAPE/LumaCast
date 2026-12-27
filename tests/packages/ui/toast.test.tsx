@@ -110,6 +110,22 @@ it('hands the keyboard on to the next notification when one is dismissed', () =>
   expect(region().childElementCount).toBe(0);
 });
 
+it('brings a failure that happens again to the front, but updates progress where it lies', () => {
+  show({ id: 'output', title: 'Lost the connection', tone: 'error' }, { id: 'import', title: 'Importing 1 of 2', duration: null }, { title: 'Saved' });
+  show({ id: 'import', title: 'Importing 2 of 2', duration: null });
+  expect(reachable('Saved')).toBe(true);
+  show({ id: 'output', title: 'Stream key refused', tone: 'error' });
+  expect(reachable('Stream key refused')).toBe(true);
+  expect(reachable('Saved')).toBe(false);
+});
+
+it('keeps what an action reports under its own id', () => {
+  show({ id: 'recording', title: 'Not ready', tone: 'error', action: { label: 'Retry', onClick: () => toast({ id: 'recording', title: 'Still not ready', tone: 'error' }) } });
+  act(() => screen.getByRole('button', { name: 'Retry' }).click());
+  wait(400);
+  expect(screen.getByText('Still not ready')).toBeTruthy();
+});
+
 it('replaces a notification with the same id where it stands', () => {
   show({ id: 'import', title: 'Importing', duration: null }, { title: 'Saved' });
   show({ id: 'import', title: 'Imported' });

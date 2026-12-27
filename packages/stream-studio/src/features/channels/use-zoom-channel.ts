@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting, ZoomMeetingSetup, ZoomMeetingUpdate } from '@lumacast/stream-model';
 import { useToast } from '@lumacast/ui';
-import { asksToReconnect, showProblem } from '../../shared/problem';
+import { asksToReconnect, dismissProblem, showProblem } from '../../shared/problem';
 import { providerErrorMessage } from '../../shared/provider-error';
 import { providerSessions, useProviderState } from '../../shared/provider-session';
 import { describeMeeting } from './setup-text';
@@ -164,7 +164,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   async function disconnectAccount(): Promise<void> {
     if (meetingChangesLocked) return;
     const finishOperation = onOperationStart?.();
-    if (await session.disconnect()) {
+    if (await session.disconnect(() => void disconnectAccount())) {
       setDetailsMeetingId('');
       setSelectedMeetingMetadata(null);
       updateZoom({ selectedMeetingId: '' });
@@ -222,7 +222,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
     const connected = await connectAccount();
     if (!connected) return;
     if (connected.canEditMeetings) setDialog('edit');
-    else showProblem('zoom-account', 'Zoom did not give permission to change meetings. Allow it when you sign in.', { onRetry: () => void openEdit() });
+    else showProblem('zoom-account', 'Zoom did not give permission to change meetings. Allow it when you sign in.', { onRetry: () => { dismissProblem('zoom-account'); void openEdit(); } });
   }
 
   function selectMeeting(meeting: ZoomMeeting): void {

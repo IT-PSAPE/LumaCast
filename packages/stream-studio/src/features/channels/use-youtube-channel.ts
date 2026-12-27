@@ -213,7 +213,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   async function disconnectAccount(): Promise<void> {
     if (selectionLocked) return;
     const finishOperation = onOperationStart?.();
-    if (await session.disconnect()) updateYoutubeDraft({ broadcastId: '' });
+    if (await session.disconnect(() => void disconnectAccount())) updateYoutubeDraft({ broadcastId: '' });
     finishOperation?.();
   }
 

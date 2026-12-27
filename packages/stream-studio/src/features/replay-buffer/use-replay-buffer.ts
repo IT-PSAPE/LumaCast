@@ -39,6 +39,8 @@ export interface UseReplayBufferParams {
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
   isClosing?: () => boolean;
+  /** Whether this operator may control Stream now; says why not. For Retry in a notification. */
+  mayControl?: () => boolean;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
 }
@@ -61,11 +63,12 @@ export interface UseReplayBufferResult {
 
 /** The rolling replay buffer: start/stop, the `canSaveReplay` gate, and saving the trailing window to a recording. */
 export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
+  const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
   const fail = (message: string, onRetry?: () => void) => { setReplayBufferError(message); showProblem(REPLAY_PROBLEM, message, { onRetry }); };
   const again = useRef({ start: () => undefined as void, save: () => undefined as void });
+  const retryStart = () => { if (mayControl()) again.current.start(); };
 
   const [replayBufferStartedAt, setReplayBufferStartedAt] = useState<number | null>(null);
   const [replayBufferDurationSeconds, setReplayBufferDurationSeconds] = useState(30);
@@ -83,7 +86,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
   const startReplaySession = async () => {
     if (!project) return;
     const canvas = programCanvasRef.current;
-    if (!canvas) { fail('Program output is not ready.', () => again.current.start()); return; }
+    if (!canvas) { fail('Program output is not ready.', retryStart); return; }
     setWorking(true);
     dismissProblem(REPLAY_PROBLEM);
     setReplayBufferError(null);
@@ -254,7 +257,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
         } catch (closeError) { detail += ` ${friendlyError(closeError)}`; }
       }
       const failure = new Error(`Replay could not be saved: ${detail}`);
-      fail(failure.message, () => again.current.save());
+      fail(failure.message, () => { if (mayControl()) again.current.save(); });
       return failure;
     } finally { setWorking(false); }
   };

@@ -34,6 +34,7 @@ export function asksToReconnect(message: string): boolean {
 
 export interface ProblemOptions {
   openExternal?: (url: string) => Promise<void>;
+  /** What this starts takes the notification back, so an attempt that is refused leaves it. */
   onRetry?: () => void;
   /** Offered in place of Retry when the message asks to sign in again. */
   onReconnect?: () => void;
@@ -45,7 +46,7 @@ export interface ProblemOptions {
 export function showProblem(id: string, message: string, { openExternal, onRetry, onReconnect, passing = false }: ProblemOptions = {}): void {
   const { title, description, link } = describeProblem(message);
   const reconnect = onReconnect !== undefined && asksToReconnect(message);
-  const answer: ToastAction | undefined = reconnect ? { label: 'Reconnect', onClick: onReconnect } : onRetry && { label: 'Retry', onClick: onRetry };
+  const answer: ToastAction | undefined = reconnect ? { label: 'Reconnect', onClick: onReconnect, keepsOpen: true } : onRetry && { label: 'Retry', onClick: onRetry, keepsOpen: true };
   const page: ToastAction | undefined = link && openExternal && {
     label: link.label,
     keepsOpen: true,

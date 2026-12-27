@@ -48,6 +48,8 @@ export interface UseRecordingParams {
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
   isClosing?: () => boolean;
+  /** Whether this operator may control Stream now; says why not. For Retry in a notification. */
+  mayControl?: () => boolean;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
 }
@@ -84,12 +86,12 @@ export interface UseRecordingResult {
 
 /** Program-output recording: start/pause/resume/stop, the recordings folder/remux actions, and recording preferences. Mirrors the former inline App.tsx implementation exactly. */
 export function useRecording(params: UseRecordingParams): UseRecordingResult {
-  const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
+  const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [recordingError, setRecordingError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
   const fail = (message: string, onRetry?: () => void) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
   const startAgain = useRef<() => void>(() => undefined);
-  const retry = () => startAgain.current();
+  const retry = () => { if (mayControl()) startAgain.current(); };
 
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
   const [recordingPausedAt, setRecordingPausedAt] = useState<number | null>(null);

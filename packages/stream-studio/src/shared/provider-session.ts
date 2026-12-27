@@ -43,9 +43,14 @@ export class ProviderSession<Account, Item> {
   private checking = false;
   private checkedAt: number | null = null;
   private readonly notificationId: string;
+  /** The notification of the provider's output, which can ask for a new sign-in too. */
+  private readonly outputNotificationId: string;
+  /** Whether the account may change now; says why not. The cards disable their buttons, a notification cannot. */
+  mayChange: () => boolean = () => true;
 
   constructor(private readonly provider: StreamProvider, private readonly listLabel: string, private readonly calls: ProviderCalls<Account, Item>) {
     this.notificationId = `${provider.toLowerCase()}-account`;
+    this.outputNotificationId = `${provider.toLowerCase()}-output`;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -67,6 +72,7 @@ export class ProviderSession<Account, Item> {
   }
 
   readonly retry = async (): Promise<void> => {
+    dismissProblem(this.notificationId);
     if (await this.check(true)) toast({ id: this.notificationId, title: `${this.provider} is ready`, tone: 'success' });
   };
 
@@ -77,6 +83,7 @@ export class ProviderSession<Account, Item> {
       const account = await this.calls.connect();
       if (request !== this.request) return null;
       this.set({ account, accountBusy: false, accountLoading: false, error: '' });
+      dismissProblem(this.outputNotificationId);
       await this.load(true, () => this.calls.list());
       return account;
     } catch (error) {
@@ -90,11 +97,15 @@ export class ProviderSession<Account, Item> {
 
   /** Signing in from a notification says so when it is done; there may be no card on screen to show it. */
   readonly reconnect = async (): Promise<void> => {
+    if (!this.mayChange()) return;
+    dismissProblem(this.notificationId);
+    dismissProblem(this.outputNotificationId);
     const account = await this.connect();
     if (account && !this.state.error) toast({ id: this.notificationId, title: `${this.provider} connected`, description: this.calls.accountName(account), tone: 'success' });
   };
 
-  async disconnect(): Promise<boolean> {
+  /** `again` repeats the whole action of the card that asked, which has more to clear than the account. */
+  async disconnect(again: () => void): Promise<boolean> {
     const request = this.begin({ accountBusy: true, loading: false });
     try {
       await this.calls.disconnect();
@@ -105,7 +116,11 @@ export class ProviderSession<Account, Item> {
     } catch (error) {
       if (request === this.request) {
         this.set({ accountBusy: false });
-        this.fail(providerErrorMessage(this.provider, error, `Could not disconnect ${this.provider}. Try again.`), () => void this.disconnect());
+        this.fail(providerErrorMessage(this.provider, error, `Could not disconnect ${this.provider}. Try again.`), () => {
+          if (!this.mayChange()) return;
+          dismissProblem(this.notificationId);
+          again();
+        });
       }
       return false;
     }

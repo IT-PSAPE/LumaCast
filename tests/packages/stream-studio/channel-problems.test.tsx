@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { Toaster, useToast } from '@lumacast/ui';
+import { useYouTubeChannel } from '../../../packages/stream-studio/src/features/channels/use-youtube-channel';
 import { YouTubeChannelCard } from '../../../packages/stream-studio/src/features/channels/youtube-channel-card';
 import { useRecording } from '../../../packages/stream-studio/src/features/recording/use-recording';
 import { describeProblem } from '../../../packages/stream-studio/src/shared/problem';
@@ -16,6 +17,7 @@ const broadcast = { id: 'broadcast1', title: 'Sunday Service', description: '', 
 function createApi(list: () => Promise<unknown>) {
   return {
     getYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })),
+    disconnectYouTubeAccount: vi.fn(async () => undefined),
     connectYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })),
     listYouTubeBroadcasts: vi.fn(list),
     getYouTubeLiveDetails: vi.fn(async () => null),
@@ -104,6 +106,22 @@ it('offers to sign in again when the sign-in is over', async () => {
   await act(async () => { fireEvent.click(within(notifications()[0]!).getByRole('button', { name: 'Reconnect' })); });
   expect(await screen.findByText('YouTube connected')).toBeTruthy();
   expect(card().queryByRole('button', { name: 'Reconnect' })).toBeNull();
+});
+
+it('also lets go of the selected stream when a disconnect works the second time', async () => {
+  const api = createApi(async () => [broadcast]);
+  api.disconnectYouTubeAccount.mockRejectedValueOnce(new Error('EBUSY'));
+  const onChange = vi.fn();
+  const settings = createDefaultStreamServiceSettings();
+  settings.youtube.broadcastId = broadcast.id;
+  render(<Toaster />);
+  const { result } = renderHook(() => useYouTubeChannel({ api: api as unknown as StreamAPI, settings, onChange, status: { state: 'stopped' }, outputActive: false }));
+  await waitFor(() => expect(result.current.account).not.toBeNull());
+  await act(async () => { await result.current.disconnectAccount(); });
+  await waitFor(() => expect(notifications()).toHaveLength(1));
+  expect(onChange).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(within(notifications()[0]!).getByRole('button', { name: 'Retry' })); });
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ youtube: expect.objectContaining({ broadcastId: '' }) }));
 });
 
 it('asks YouTube for live details only while they are shown', async () => {

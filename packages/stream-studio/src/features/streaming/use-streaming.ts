@@ -23,6 +23,8 @@ interface ActiveStreaming {
   startedAt: number;
   writeQueue: MediaChunkQueue;
   discardWrites: boolean;
+  /** The operator asked for it to end, so nothing that goes wrong now may offer to start it again. */
+  stopRequested: boolean;
   failure: unknown;
   health: ChunkHealthMonitor;
 }
@@ -72,6 +74,8 @@ function waitForOutputFrameRate(api: StreamAPI, outputId: string, signal: AbortS
 export interface UseStreamingParams {
   isClosing?: () => boolean;
   hasProviderOperations?: () => boolean;
+  /** Whether this operator may control Stream now; says why not. For buttons in notifications, which outlive the screen they came from. */
+  mayControl?: () => boolean;
   api: StreamAPI;
   project: StreamProject | null;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -117,16 +121,17 @@ export interface UseStreamingResult {
 
 /** Live streaming: destination/key settings (loaded from and saved to the stream-settings store), start/stop, and connection status. */
 export function useStreaming(params: UseStreamingParams): UseStreamingResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError } = params;
+  const { api, project, programCanvasRef, ensureMixer, setActionError, mayControl = () => true } = params;
   const retryOutput = useRef<(outputId: string) => void>(() => undefined);
-  const reportFailure = useCallback((outputId: string, message: string) => {
+  /** Offers to start the output again, unless there is something else to repeat, or nothing (null). */
+  const reportFailure = useCallback((outputId: string, message: string, retry: (() => void) | null = () => retryOutput.current(outputId)) => {
     const session = outputId === 'youtube' || outputId === 'zoom' ? providerSessions(api)[outputId] : null;
     if (session && asksToReconnect(message)) session.signInExpired(message);
     // The account's own notification may say the same.
     dismissProblem(`${outputId}-account`);
     showProblem(`${outputId}-output`, message, {
       openExternal: (url) => api.openExternal(url),
-      onRetry: () => retryOutput.current(outputId),
+      onRetry: retry ?? undefined,
       onReconnect: session ? () => void session.reconnect() : undefined,
     });
   }, [api]);
@@ -284,7 +289,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       });
     }
     if (visibleStatus.state === 'error') {
-      if (visibleStatus.message) reportFailure(outputId, visibleStatus.message);
+      if (visibleStatus.message) reportFailure(outputId, visibleStatus.message, streaming.current.get(outputId)?.stopRequested ? null : undefined);
       if (outputId === 'zoom' && zoomStreaming.current) zoomActions.current.disposeActive(false);
       else {
         const active = streaming.current.get(outputId);
@@ -317,6 +322,29 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       disposeZoom();
     };
   }, [api, zoomActions]);
+
+  /** Ends an output in the host. A stop that fails can be repeated: the host keeps what is left to end. */
+  const endInHost = async (active: ActiveStreaming): Promise<void> => {
+    const { id, outputId } = active;
+    const settle = (status: StreamRuntimeStatus) => {
+      const current = streaming.current.get(outputId);
+      if (!mountedRef.current || startingOutputs.current.has(outputId) || (current && current !== active)) return;
+      outputStatusRef.current[outputId] = status;
+      setOutputStatuses((previous) => ({ ...previous, [outputId]: status }));
+    };
+    try {
+      await waitForStreamTask(api.stopStreaming(id), STREAM_STOP_TIMEOUT_MS, 'The streaming encoder did not stop in time.');
+      if (!streaming.current.has(outputId)) settle({ state: 'stopped', outputId });
+    } catch (error) {
+      const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
+      reportFailure(outputId, outputId === 'youtube' ? message : `Stream could not stop cleanly: ${message}`, active.stopRequested ? () => {
+        if (!mayControl()) return;
+        dismissProblem(`${outputId}-output`);
+        void endInHost(active);
+      } : undefined);
+      settle({ state: 'error', outputId, message });
+    }
+  };
 
   const startPreparedStreaming = async (startOutput: () => Promise<string>, outputId: string, settings?: StreamOutputSettings) => {
     if (params.isClosing?.() || !project || streaming.current.has(outputId) || startingOutputs.current.has(outputId)) return;
@@ -387,7 +415,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       const recorderOptions = { mimeType, videoBitsPerSecond: streamSettings.videoBitrateKbps * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000 };
       const recorder = new MediaRecorder(captureStream, recorderOptions);
       const createHealth = () => new ChunkHealthMonitor(() => performance.now(), { expectedIntervalMs: STREAM_TIMESLICE_MS });
-      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureGeneration: 0, restartCapture: () => undefined, captureStream, startedAt: Date.now(), writeQueue: new MediaChunkQueue(), discardWrites: false, failure: null, health: createHealth() };
+      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureGeneration: 0, restartCapture: () => undefined, captureStream, startedAt: Date.now(), writeQueue: new MediaChunkQueue(), discardWrites: false, stopRequested: false, failure: null, health: createHealth() };
       streaming.current.set(outputId, active);
       const bindRecorder = (currentRecorder: MediaRecorder, generation: number) => {
         const health = active.health;
@@ -419,18 +447,10 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
             } catch (error) {
               active.discardWrites = true;
               const message = outputFailureMessage(outputId, error, 'Stream media did not finish writing in time.');
-              reportFailure(outputId, message);
+              reportFailure(outputId, message, active.stopRequested ? null : undefined);
             }
             try {
-              await waitForStreamTask(api.stopStreaming(active.id), STREAM_STOP_TIMEOUT_MS, 'The streaming encoder did not stop in time.');
-            } catch (error) {
-              const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
-              reportFailure(outputId, outputId === 'youtube' ? message : `Stream could not stop cleanly: ${message}`);
-              if (mountedRef.current && streaming.current.get(outputId) === active) {
-                const failed = { state: 'error' as const, outputId, message };
-                outputStatusRef.current[outputId] = failed;
-                setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-              }
+              await endInHost(active);
             } finally {
               stopProgramCapture(active.captureStream);
               if (streaming.current.get(outputId) === active) streaming.current.delete(outputId);
@@ -516,6 +536,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       ? [streaming.current.get(outputId)].filter((active): active is ActiveStreaming => active !== undefined)
       : [...streaming.current.values()];
     for (const active of activeOutputs) {
+      active.stopRequested = true;
       if (active.recorder.state === 'recording') active.recorder.stop();
       stopProgramCapture(active.captureStream);
     }
@@ -556,7 +577,6 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     void startStreaming(destination, outputSettings, service);
   };
 
-  retryOutput.current = (outputId) => goLiveForService(outputId as StreamServiceId | 'zoom');
   const goLive = () => goLiveForService(streamServiceSettings.service);
   const openStreamDialog = () => {
     // A server saved by an earlier version stays saved, but the dialog no longer offers it.
@@ -565,6 +585,25 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   };
 
   const isOutputActive = (outputId: string) => streaming.current.has(outputId) || startingOutputs.current.has(outputId) || (outputId === 'zoom' && zoomStreaming.current !== null);
+
+  retryOutput.current = (outputId) => {
+    if (!mayControl()) return;
+    if (isOutputActive(outputId)) { setActionError('The last stream is still ending. Retry in a moment.'); return; }
+    goLiveForService(outputId as StreamServiceId | 'zoom');
+  };
+
+  const mayChangeAccount = useRef<(provider: 'youtube' | 'zoom') => boolean>(() => true);
+  mayChangeAccount.current = (provider) => {
+    if (!mayControl()) return false;
+    if (!isOutputActive(provider)) return true;
+    setActionError(`Stop the ${provider === 'youtube' ? 'YouTube' : 'Zoom'} output before changing its account.`);
+    return false;
+  };
+  useEffect(() => {
+    const { youtube, zoom } = providerSessions(api);
+    youtube.mayChange = () => mayChangeAccount.current('youtube');
+    zoom.mayChange = () => mayChangeAccount.current('zoom');
+  }, [api]);
 
   /** Starts every selected provider destination that is not already running; a running one is never restarted. */
   const startSelectedDestinations = () => {

@@ -113,7 +113,9 @@ export function toast(options: ToastOptions): string {
     revision: (existing?.revision ?? 0) + 1,
     closing: false,
   };
-  commit(existing ? entries.map((item) => (item.id === id ? entry : item)) : makeRoom([...entries, entry]));
+  // Progress is updated where it lies. Anything else is news, and comes to the front to be seen.
+  const inPlace = existing && !existing.closing && (tone === 'info' || entries.at(-1) === existing);
+  commit(inPlace ? entries.map((item) => (item === existing ? entry : item)) : makeRoom([...entries.filter((item) => item !== existing), entry]));
   return id;
 }
 
@@ -164,8 +166,9 @@ const toastClass = cv({
 function ToastButton({ id, action, variant }: { id: string; action: ToastAction; variant?: ButtonVariant }): ReactElement {
   return (
     <Button variant={variant} size="md" className="h-auto min-h-control-sm max-w-full whitespace-normal wrap-anywhere" onClick={() => {
-      action.onClick();
+      // First, so that a toast the action raises under the same id stays.
       if (!action.keepsOpen) dismissToast(id);
+      action.onClick();
     }}>{action.label}</Button>
   );
 }
