@@ -173,6 +173,16 @@ describe('automation provider runtime', () => {
     expect(backend.updateAutomation).toHaveBeenCalledWith({ id: 'show', name: 'Changed' });
   });
 
+  it('stops a run when its automation is deleted from elsewhere', async () => {
+    const { result, rerender } = renderHook(useControls, { wrapper });
+    act(() => { void result.current.actions.runAutomation('show'); });
+    state.automations = [];
+    await act(async () => { rerender(); });
+    expect(result.current.run).toMatchObject({ outcome: 'cancelled' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(playback.activateOverlay).toHaveBeenCalledOnce();
+  });
+
   it('executes cues, exposes run progress, and reverts a pending run', async () => {
     const { result } = renderHook(useControls, { wrapper });
     await result.current.actions.runCue('missing');

@@ -249,6 +249,15 @@ export function AutomationProvider({ children, observability }: {
     if (admitLive({ type: 'automation.stop', automationId, action })) runtime.applyLifecycle(action, automationId, null);
   }, [runtime]);
 
+  // The Delete buttons refuse while a run is going. This stops the run when the automation
+  // goes another way: the assistant, undo, or someone else in the session.
+  const knownIdsRef = useRef<Id[]>([]);
+  useEffect(() => {
+    if (isLoading) return;
+    for (const id of knownIdsRef.current) if (!automationsById.has(id)) runtime.applyLifecycle('cancel', id, null);
+    knownIdsRef.current = [...automationsById.keys()];
+  }, [automationsById, isLoading, runtime]);
+
   const cancelActiveAutomations = useCallback(() => {
     if (admitLive({ type: 'automation.cancelAll' })) runtime.applyLifecycle('cancel', '*', null);
   }, [runtime]);
