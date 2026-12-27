@@ -3,7 +3,7 @@ import type { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { configureMediaEngine } from '../../../packages/stream-host/src/media-engine-path';
-import { StreamOutput } from '../../../packages/stream-host/src/stream-output';
+import { STREAM_SOUND_FILTER, StreamOutput } from '../../../packages/stream-host/src/stream-output';
 
 vi.mock('electron', () => ({ app: { isPackaged: false } }));
 
@@ -35,7 +35,7 @@ it('restarts the encoder after a disconnect and discards chunks from the previou
     ]));
     expect(args.slice(input, input + 2)).toEqual(['-i', 'pipe:0']);
     // Without the first, sound crackles; without the second, a dead connection goes unnoticed for minutes.
-    expect(args[args.indexOf('-af') + 1]).toMatch(/^aresample=async=/);
+    expect(args[args.indexOf('-af') + 1]).toBe(STREAM_SOUND_FILTER);
     expect(args[args.indexOf('-rw_timeout') + 1]).toBe('8000000');
     first.stderr.write('dup_fr');
     first.stderr.write('ames=14\ndrop_frames=3\nprogress=continue\n');

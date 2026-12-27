@@ -98,6 +98,12 @@ const REDUCED_LINES = 720;
 /** An output that ran this long starts again at full quality: what slowed it down is probably over. */
 const RECOVERED_MS = 5 * 60_000;
 const MAX_COMPLAINTS = 4;
+/**
+ * The recorder stamps sound a few milliseconds early or late, which a player renders as crackling. This lays it out
+ * evenly, fills real holes with silence and follows a drifting clock by stretching the sound, by 1% at most. Without
+ * `flags=res` the stretching starts only once it is needed, and then adds as much silence as has been played so far.
+ */
+export const STREAM_SOUND_FILTER = 'aresample=async=480:min_comp=0.04:flags=res:first_pts=0';
 const UNREACHABLE = 'The streaming server could not be reached. Check your internet connection and try again.';
 
 const WRITE_TIMEOUT_MS = 10_000;
@@ -371,9 +377,7 @@ export class StreamOutput {
       '-f', 'webm', '-i', 'pipe:0',
       '-map', '0:v:0', '-map', '0:a:0?',
       ...buildStreamVideoEncoderArguments(settings),
-      // The recorder stamps sound a few milliseconds early or late, which a player renders as crackling. This lays it
-      // out evenly, fills real holes with silence and follows a drifting clock too slowly to hear.
-      '-af', 'aresample=async=50:min_comp=0.04:first_pts=0',
+      '-af', STREAM_SOUND_FILTER,
       '-c:a', 'aac', '-b:a', String(settings.audioBitrateKbps) + 'k',
       '-ar', '48000', '-ac', '2',
       // Otherwise a server that goes silent is noticed only when the system gives up on it, minutes later.
