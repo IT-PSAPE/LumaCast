@@ -189,6 +189,18 @@ describe('whether Export is possible', () => {
     expect(exportCount(pages)).toEqual({ kind: 'picture', count: 148 });
     expect(exportCount(choose(pages, { format: 'pdf' }))).toEqual({ kind: 'pdf', count: 1 });
   });
+  it('counts a video for every part kept apart, unless they are joined', () => {
+    const cuts = [{ start: 10, end: 20 }, { start: 50, end: 50 }];
+    const state = editFile(opened(video('a'), video('b')), 'a', { cuts });
+    expect(exportCount(state)).toEqual({ kind: 'video', count: 2 });
+    expect(exportCount(editFile(state, 'a', { separate: true }))).toEqual({ kind: 'video', count: 4 });
+    expect(exportRequest(editFile(state, 'a', { separate: true }), ['a', 'b'], weightOf).files).toMatchObject([{ id: 'a', edit: { cuts, separate: true } }, { id: 'b' }]);
+  });
+  it('knows a split as a change, but not how parts would be saved', () => {
+    const item = opened(video('a')).items[0]!;
+    expect(hasChanges({ ...item, edit: { separate: true } })).toBe(false);
+    expect(hasChanges({ ...item, edit: { cuts: [{ start: 5, end: 5 }] } })).toBe(true);
+  });
   it('refuses a side that is too long and a size that is too small', () => {
     const state = opened(picture('a'));
     expect(blocked(choose(state, { longestSide: 90_000 }))).toBe('longest-side');

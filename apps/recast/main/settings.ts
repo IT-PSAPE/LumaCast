@@ -1,5 +1,6 @@
-import { audioBytes, isAudioFormat, isLossless, isVideoFormat, keptDuration, LOOKS_THE_SAME, outputSize, rateForQuality, type ImageExport, type MediaExport, type Target } from '@lumacast/media-model';
+import { audioBytes, isAudioFormat, isLossless, isVideoFormat, LOOKS_THE_SAME, outputSize, rateForQuality, type ImageExport, type MediaExport, type Target } from '@lumacast/media-model';
 import type { Choices, FileEdit, FileInfo, PictureChoices, SoundChoices, VideoChoices } from '../shared/api';
+import { secondsOfEdit, splitApart, trimOfEdit } from '../shared/parts';
 import type { OpenFile } from './open-files';
 
 /** Turns the choices for every file and the changes to one into what the media tools take. `bytes` is this file's part of a typed size. */
@@ -9,7 +10,7 @@ export function mediaExport(edit: FileEdit, choices: VideoChoices | SoundChoices
   const target = (rate?: number): Target => bytes !== undefined && !isLossless(format) ? { by: 'size', bytes }
     : rate !== undefined ? { by: 'rate', kilobitsPerSecond: rate } : { by: 'quality', quality };
   const shared = {
-    trim: { start: edit.start ?? 0, end: edit.end },
+    trim: trimOfEdit(edit),
     speed: edit.speed,
     sound: { gain: edit.gain, fadeIn: edit.fadeIn, fadeOut: edit.fadeOut },
   };
@@ -19,7 +20,7 @@ export function mediaExport(edit: FileEdit, choices: VideoChoices | SoundChoices
     return {
       kind: 'video', format, target: target(choices.videoRate), ...shared, audio,
       framing: { crop: edit.crop, rotation: edit.rotation, mirrored: edit.mirrored },
-      resolution, framesPerSecond, codec, encodeSpeed, colour, keepSubtitles, keepDetails,
+      resolution, framesPerSecond, codec, encodeSpeed, colour, keepSubtitles, keepDetails, apart: splitApart(edit) || undefined,
     };
   }
   if (!isAudioFormat(format)) throw new Error('Not a sound format.');
@@ -42,7 +43,7 @@ export function sizeWeight(info: FileInfo, edit: FileEdit): number {
     const { width, height } = outputSize({ width: info.width ?? 1, height: info.height ?? 1 }, { crop: edit.crop });
     return Math.max(1, width * height);
   }
-  return Math.max(0.001, keptDuration({ start: edit.start ?? 0, end: edit.end }, info.duration ?? 1, edit.speed));
+  return Math.max(0.001, secondsOfEdit(edit, info.duration ?? 1));
 }
 
 /** About what the sound tracks of a video take. A recording with four tracks needs more of a typed size than one with one. */

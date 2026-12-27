@@ -22,11 +22,6 @@ export function moveEdge(trim: Span, edge: TrimEdge, time: number, duration: num
     : { start: trim.start, end: clamp(time, free ? 0 : Math.min(duration, trim.start + frameLength), duration) };
 }
 
-/** Where playing starts: the playhead, or the start of the kept part when the playhead is outside it or at its end. */
-export function playFrom(time: number, kept: Span): number {
-  return time < kept.start || time >= kept.end - frameLength ? kept.start : time;
-}
-
 /** The new time for a key press on a handle or the playhead, or null when the key does nothing. */
 export function timeForKey(key: string, shift: boolean, time: number, range: Span, framesPerSecond?: number): number | null {
   const step = shift ? 1 : framesPerSecond ? 1 / framesPerSecond : frameLength;

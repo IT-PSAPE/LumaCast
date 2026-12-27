@@ -1,6 +1,7 @@
 import type { Choices, ExportRequest, FileEdit, FileInfo } from '../shared/api';
 import { FILE_LIMIT } from '../shared/api';
 import { outputs } from '../shared/kinds';
+import { PART_LIMIT, partsOfEdit } from '../shared/parts';
 
 /** Everything the window sends is checked here and copied field by field, so nothing unknown gets further. */
 
@@ -52,6 +53,15 @@ function checkCrop(value: unknown, { width, height }: FileInfo) {
   return { x, y, width: wholeIn(crop.width, 1, width - x, 'crop'), height: wholeIn(crop.height, 1, height - y, 'crop') };
 }
 
+function checkCuts(value: unknown, length: number) {
+  if (!Array.isArray(value) || value.length >= PART_LIMIT) refuse('cuts');
+  return value.map((entry) => {
+    const cut = fields(entry, 'cut');
+    const start = numberIn(cut.start, 0, length, 'cut');
+    return { start, end: numberIn(cut.end, start, length, 'cut') };
+  });
+}
+
 /** A length read from the picture stream can differ slightly from the file's own. */
 const timeSlack = 0.05;
 
@@ -60,12 +70,14 @@ export function checkEdit(value: unknown, info: FileInfo): FileEdit {
   const length = info.duration ?? Number.MAX_SAFE_INTEGER;
   const start = optional(numberIn, edit.start, 0, length, 'start');
   const end = optional(numberIn, edit.end, 0, length + timeSlack, 'end');
-  if ((start ?? 0) >= (end ?? length)) refuse('times');
+  const cuts = optional(checkCuts, edit.cuts, length);
+  if (partsOfEdit({ start, end, cuts }, length).some((part) => part.start >= part.end)) refuse('times');
   return {
     crop: optional(checkCrop, edit.crop, info),
     rotation: optional(oneOf, edit.rotation, [0, 90, 180, 270] as const, 'rotation'),
     mirrored: optional(flag, edit.mirrored, 'mirror'),
-    start, end: end === undefined ? undefined : Math.min(end, length),
+    start, end: end === undefined ? undefined : Math.min(end, length), cuts,
+    separate: optional(flag, edit.separate, 'separate'),
     speed: optional(numberIn, edit.speed, 0.25, 4, 'speed'),
     gain: optional(numberIn, edit.gain, -60, 60, 'volume'),
     fadeIn: optional(numberIn, edit.fadeIn, 0, 3600, 'fade'),

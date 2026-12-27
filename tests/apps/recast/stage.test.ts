@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   addFrame, addLoaded, allLoaded, clampView, coarseFirst, handleWidth, hasFrame, keptBox, nearestFrame, peakBetween, showsTenths, slotsFor, smallestView, spanOfSlots, stepView, timeToX, viewHolding, xToTime, type Frame, type Loaded,
 } from '../../../apps/recast/renderer/stage/view';
-import { isTrimValid, loudnessAt, moveEdge, playFrom, spokenTime, timeForKey, trimEdit, trimOf } from '../../../apps/recast/renderer/stage/trim';
+import { isTrimValid, loudnessAt, moveEdge, spokenTime, timeForKey, trimEdit, trimOf } from '../../../apps/recast/renderer/stage/trim';
+import { playStart } from '../../../apps/recast/renderer/stage/parts';
 import { cropOfSource, cropOnScreen, fitInto, handleSizes, lightExponent, lookFilter } from '../../../apps/recast/renderer/stage/look';
 import { columnWidths, columnsInView, rowsInView, setRun } from '../../../apps/recast/renderer/stage/windowing';
 import { pictureEdge } from '../../../apps/recast/renderer/stage/useStill';
@@ -150,7 +151,7 @@ describe('the kept part', () => {
   });
   it('plays from the playhead inside it and from the start otherwise', () => {
     const kept = { start: 10, end: 20 };
-    expect([5, 10, 15, 20, 30].map((time) => playFrom(time, kept))).toEqual([10, 10, 15, 10, 10]);
+    expect([5, 10, 15, 20, 30].map((time) => playStart([kept], time))).toEqual([10, 10, 15, 10, 10]);
   });
   it('steps by a frame, by a second, and to the ends', () => {
     const range = { start: 0, end: 60 };

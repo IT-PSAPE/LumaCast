@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { RangeSlider, cn } from '@lumacast/ui';
 import { formatTime } from '@lumacast/media-model';
 import { Film, Wave } from './Film';
 import { useClock, useSize, type Clock } from './hooks';
-import { isTrimValid, moveEdge, spokenTime, timeForKey, type TrimEdge } from './trim';
+import { movePart, sectionsOf } from './parts';
+import { isTrimValid, spokenTime, timeForKey, type TrimEdge } from './trim';
 import {
   clampView, handleWidth, isWholeView, keptBox, smallestView, stepView, timeToX, viewHolding, xToTime, type Span,
 } from './view';
 
 const cutStyles = 'pointer-events-none absolute inset-y-0 bg-primary opacity-78';
+/** A part narrower than this has no handles until it is chosen, or they would lie over those next to it. */
+const roomForHandles = handleWidth * 3;
 const focusStyles = 'outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring';
 /** How long the bubble stays once the bar is let go. */
 const bubbleDelay = 700;
@@ -24,30 +27,36 @@ export interface TimelineProps {
   /** There is nothing to draw, only the kept part. */
   blank?: boolean;
   clock: Clock;
-  trim: Span;
+  parts: readonly Span[];
+  /** What the playhead is in. */
+  current: Span & { kept: boolean; index: number };
+  /** Seconds the shortest part has. */
+  least: number;
   view: Span;
   locked: boolean;
+  playhead: { current: HTMLDivElement | null };
   /** `done` is false while a handle is still held. */
-  onTrim(trim: Span, edge: TrimEdge, done: boolean): void;
+  onTrim(parts: Span[], index: number, edge: TrimEdge, done: boolean): void;
   onCancel(): void;
+  /** A handle was pressed and let go where it was. */
+  onPick(index: number, edge: TrimEdge): void;
+  /** To the next edge of a part. */
+  onJump(direction: 1 | -1): void;
   onSeek(time: number): void;
   onView(view: Span): void;
   className?: string;
 }
 
 export function Timeline(props: TimelineProps) {
-  const { id, duration, framesPerSecond, look, ratio = 16 / 9, hasSound, blank, clock, trim, view, locked, onTrim, onCancel, onSeek, onView, className } = props;
+  const { id, duration, framesPerSecond, look, ratio = 16 / 9, hasSound, blank, clock, parts, current, least, view, locked, playhead, onTrim, onCancel, onPick, onJump, onSeek, onView, className } = props;
   const [track, { width }] = useSize();
   const trackElement = useRef<HTMLDivElement | null>(null);
-  const playhead = useRef<HTMLDivElement | null>(null);
   const seeking = useRef(false);
   const setTrack = useCallback((element: HTMLDivElement | null) => { trackElement.current = element; track(element); }, [track]);
   const timeAt = (clientX: number) => xToTime(clientX - (trackElement.current?.getBoundingClientRect().left ?? 0), view, width);
 
-  const box = keptBox(trim, view, width);
-  const valid = isTrimValid(trim);
-  const first: TrimEdge = valid ? 'start' : 'end';
-  const last: TrimEdge = valid ? 'end' : 'start';
+  const left = sectionsOf(parts.map((part) => isTrimValid(part) ? part : { start: part.end, end: part.start }), duration).filter(({ kept }) => !kept);
+  const across = (time: number) => Math.max(0, Math.min(width, timeToX(time, view, width)));
 
   const press = (event: PointerEvent) => {
     if (locked || event.button !== 0) return;
@@ -59,8 +68,20 @@ export function Timeline(props: TimelineProps) {
   };
   const release = () => { seeking.current = false; };
 
-  const handle = (edge: TrimEdge, left: number) => <Handle key={edge} edge={edge} left={left} trim={trim} view={view} width={width}
-    duration={duration} framesPerSecond={framesPerSecond} invalid={!valid} locked={locked} onTrim={onTrim} onCancel={onCancel} onView={onView} />;
+  const part = (span: Span, index: number) => {
+    const box = keptBox(span, view, width);
+    const valid = isTrimValid(span);
+    const chosen = parts.length === 1 || (current.kept && current.index === index);
+    const handles = chosen || box.right - box.left >= roomForHandles;
+    const handle = (edge: TrimEdge, place: number) => <Handle edge={edge} index={index} left={place} parts={parts} view={view} width={width} chosen={chosen} least={least}
+      duration={duration} framesPerSecond={framesPerSecond} invalid={!valid} locked={locked} onTrim={onTrim} onCancel={onCancel} onPick={onPick} onView={onView} />;
+    return <Fragment key={index}>
+      <div className={cn('pointer-events-none absolute inset-y-0 rounded-control', handles ? 'border-y-3' : 'border-3', !valid ? 'border-error' : chosen ? 'z-1 border-brand' : 'border-(--border-color-strong)')}
+        style={{ left: box.left, width: Math.max(0, box.right - box.left) }} />
+      {handles && box.hasLeft ? handle(valid ? 'start' : 'end', box.left) : null}
+      {handles && box.hasRight ? handle(valid ? 'end' : 'start', box.right - handleWidth) : null}
+    </Fragment>;
+  };
 
   return <div className={cn('flex flex-col gap-2', className)}>
     <div ref={setTrack} onPointerDown={press} onPointerMove={(event) => { if (seeking.current) onSeek(timeAt(event.clientX)); }}
@@ -68,44 +89,45 @@ export function Timeline(props: TimelineProps) {
       className={cn('relative min-h-0 flex-1 touch-none select-none overflow-hidden rounded-control', look === 'sound' || blank ? 'bg-brand-soft' : 'bg-secondary', locked && 'opacity-45')}>
       {look === 'video' && !blank ? <Film id={id} view={view} width={width} duration={duration} ratio={ratio} locked={locked} /> : null}
       {hasSound && !blank ? <Wave id={id} view={view} width={width} duration={duration} look={look} locked={locked} /> : null}
-      <div className={cn(cutStyles, 'left-0')} style={{ width: Math.max(0, box.left) }} />
-      <div className={cn(cutStyles, 'right-0')} style={{ width: Math.max(0, width - box.right) }} />
-      <div className={cn('pointer-events-none absolute inset-y-0 rounded-control border-y-3', valid ? 'border-brand' : 'border-error')}
-        style={{ left: box.left, width: Math.max(0, box.right - box.left) }} />
-      {box.hasLeft ? handle(first, box.left) : null}
-      {box.hasRight ? handle(last, box.right - handleWidth) : null}
-      <Playhead element={playhead} clock={clock} view={view} width={width} duration={duration} framesPerSecond={framesPerSecond} locked={locked} onSeek={onSeek} onView={onView} />
+      {left.map(({ start, end, index }) => <div key={index} className={cn(cutStyles, parts.length > 1 && !current.kept && current.index === index && 'rounded-control border border-(--border-color-strong)')} style={{ left: across(start), width: across(end) - across(start) }} />)}
+      {parts.map(part)}
+      <Playhead element={playhead} clock={clock} view={view} width={width} duration={duration} framesPerSecond={framesPerSecond} locked={locked} onSeek={onSeek} onJump={onJump} onView={onView} />
     </div>
     <ViewBar view={view} duration={duration} disabled={locked} onView={onView} />
   </div>;
 }
 
-interface HandleProps extends Pick<TimelineProps, 'trim' | 'view' | 'duration' | 'framesPerSecond' | 'locked' | 'onTrim' | 'onCancel' | 'onView'> {
+interface HandleProps extends Pick<TimelineProps, 'parts' | 'least' | 'view' | 'duration' | 'framesPerSecond' | 'locked' | 'onTrim' | 'onCancel' | 'onPick' | 'onView'> {
   edge: TrimEdge;
+  index: number;
+  /** Of the part that is current. */
+  chosen: boolean;
   left: number;
   width: number;
   invalid: boolean;
 }
 
-function Handle({ edge, left, trim, view, width, duration, framesPerSecond, invalid, locked, onTrim, onCancel, onView }: HandleProps) {
-  /** The kept part when the handle was taken hold of, and where it was taken hold of. */
-  const grab = useRef<{ trim: Span; x: number; moved?: Span } | null>(null);
-  const time = trim[edge];
+function Handle({ edge, index, left, parts, least, view, width, chosen, duration, framesPerSecond, invalid, locked, onTrim, onCancel, onPick, onView }: HandleProps) {
+  /** The parts when the handle was taken hold of, and where it was taken hold of. */
+  const grab = useRef<{ parts: readonly Span[]; x: number; moved?: Span[] } | null>(null);
+  const time = parts[index]![edge];
+  const name = edge === 'start' ? 'Start' : 'End';
 
   const move = (event: PointerEvent) => {
     const held = grab.current;
     if (!held) return;
-    const x = timeToX(held.trim[edge], view, width) + event.clientX - held.x;
-    const next = moveEdge(held.trim, edge, xToTime(x, view, width), duration);
+    const x = timeToX(held.parts[index]![edge], view, width) + event.clientX - held.x;
+    const next = movePart(held.parts, index, edge, xToTime(x, view, width), duration, least);
     if (!held.moved && event.clientX === held.x) return;
     held.moved = next;
-    onTrim(next, edge, false);
+    onTrim(next, index, edge, false);
   };
   const end = (keep: boolean) => {
     const held = grab.current;
     grab.current = null;
-    if (!held?.moved) return;
-    if (keep) onTrim(held.moved, edge, true);
+    if (!held) return;
+    if (!held.moved) { if (keep) onPick(index, edge); }
+    else if (keep) onTrim(held.moved, index, edge, true);
     else onCancel();
   };
   const step = (event: KeyboardEvent) => {
@@ -113,38 +135,39 @@ function Handle({ edge, left, trim, view, width, duration, framesPerSecond, inva
     const wanted = timeForKey(event.key, event.shiftKey, time, { start: 0, end: duration }, framesPerSecond);
     if (wanted === null) return;
     event.preventDefault();
-    const next = moveEdge(trim, edge, wanted, duration);
-    onView(viewHolding(view, next[edge], duration));
-    onTrim(next, edge, true);
+    const next = movePart(parts, index, edge, wanted, duration, least);
+    onView(viewHolding(view, next[index]![edge], duration));
+    onTrim(next, index, edge, true);
   };
 
-  return <div role="slider" tabIndex={locked ? -1 : 0} aria-label={edge === 'start' ? 'Start' : 'End'} aria-disabled={locked || undefined}
+  return <div role="slider" tabIndex={locked || !chosen ? -1 : 0} aria-label={parts.length === 1 ? name : `Part ${index + 1} ${name.toLowerCase()}`} aria-disabled={locked || undefined}
     aria-valuemin={0} aria-valuemax={duration} aria-valuenow={time} aria-valuetext={spokenTime(time)} aria-invalid={invalid || undefined}
     onPointerDown={(event) => {
       if (locked || event.button !== 0) return;
       event.stopPropagation();
       event.currentTarget.setPointerCapture(event.pointerId);
-      grab.current = { trim, x: event.clientX };
+      grab.current = { parts, x: event.clientX };
     }}
     onPointerMove={move} onPointerUp={() => end(true)} onPointerCancel={() => end(false)} onLostPointerCapture={() => end(true)} onKeyDown={step}
-    className={cn('absolute inset-y-0 flex touch-none items-center justify-center', locked ? '' : 'cursor-ew-resize', invalid ? 'bg-error' : 'bg-brand', focusStyles,
+    className={cn('absolute inset-y-0 flex touch-none items-center justify-center', locked ? '' : 'cursor-ew-resize', invalid ? 'bg-error' : chosen ? 'z-1 bg-brand' : 'bg-(--border-color-strong)', focusStyles,
       (edge === 'start') === !invalid ? 'rounded-l-control' : 'rounded-r-control')}
     style={{ left, width: handleWidth }}>
     <span className="h-5 w-0.5 rounded-[1px] bg-primary" />
   </div>;
 }
 
-interface PlayheadProps extends Pick<TimelineProps, 'clock' | 'view' | 'duration' | 'framesPerSecond' | 'locked' | 'onSeek' | 'onView'> {
+interface PlayheadProps extends Pick<TimelineProps, 'clock' | 'view' | 'duration' | 'framesPerSecond' | 'locked' | 'onSeek' | 'onJump' | 'onView'> {
   element: { current: HTMLDivElement | null };
   width: number;
 }
 
-function Playhead({ element, clock, view, width, duration, framesPerSecond, locked, onSeek, onView }: PlayheadProps) {
+function Playhead({ element, clock, view, width, duration, framesPerSecond, locked, onSeek, onJump, onView }: PlayheadProps) {
   // Whole pixels are enough, and leave most animation frames with nothing to redraw.
   const x = useClock(clock, (time) => Math.round(timeToX(time, view, width)));
   const spoken = useClock(clock, (time) => Math.round(time * 10) / 10);
   const step = (event: KeyboardEvent) => {
     if (locked || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'PageUp' || event.key === 'PageDown') { event.preventDefault(); onJump(event.key === 'PageDown' ? 1 : -1); return; }
     const next = timeForKey(event.key, event.shiftKey, clock.time, { start: 0, end: duration }, framesPerSecond);
     if (next === null) return;
     event.preventDefault();
@@ -154,7 +177,7 @@ function Playhead({ element, clock, view, width, duration, framesPerSecond, lock
   const inView = x >= -1 && x <= width + 1;
   return <div ref={(node) => { element.current = node; }} role="slider" tabIndex={locked ? -1 : 0} aria-label="Playhead" aria-disabled={locked || undefined}
     aria-valuemin={0} aria-valuemax={duration} aria-valuenow={spoken} aria-valuetext={spokenTime(spoken)} onKeyDown={step}
-    className={cn('pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-(--text-color-primary)', focusStyles, 'focus-visible:ring-offset-0 focus-visible:outline-2 focus-visible:outline-focus-ring', !inView && 'opacity-0')}
+    className={cn('pointer-events-none absolute inset-y-0 left-0 z-2 w-0.5 bg-(--text-color-primary)', focusStyles, 'focus-visible:ring-offset-0 focus-visible:outline-2 focus-visible:outline-focus-ring', !inView && 'opacity-0')}
     style={{ transform: `translateX(${Math.max(0, Math.min(width - 2, x - 1))}px)` }} />;
 }
 

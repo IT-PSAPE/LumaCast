@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileEdit, FileInfo } from '../../shared/api';
 import type { Clock } from './hooks';
 import { useLatest } from './hooks';
-import { isTrimValid, loudnessAt, playFrom } from './trim';
+import { placeInResult, playOn, playStart } from './parts';
+import { isTrimValid, loudnessAt } from './trim';
 import type { Span } from './view';
 
 export interface Player {
@@ -15,8 +16,8 @@ export interface Player {
   show(time: number): void;
 }
 
-/** Plays the kept part of a file at its speed and loudness, and moves the clock along. */
-export function usePlayer(file: FileInfo, clock: Clock, kept: Span, edit: FileEdit, locked: boolean): Player {
+/** Plays what is kept of a file at its speed and loudness, and moves the clock along. */
+export function usePlayer(file: FileInfo, clock: Clock, kept: readonly Span[], edit: FileEdit, locked: boolean): Player {
   const [element, attach] = useState<HTMLMediaElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -39,8 +40,9 @@ export function usePlayer(file: FileInfo, clock: Clock, kept: Span, edit: FileEd
 
   const setLoudness = useCallback((time: number) => {
     if (!element) return;
-    const { kept: part, edit: { speed: rate = 1, ...sound } } = latest.current;
-    const loudness = loudnessAt(time, part, rate, sound);
+    const { kept: parts, edit: { speed: rate = 1, separate = false, ...sound } } = latest.current;
+    const place = placeInResult(parts, time, separate);
+    const loudness = loudnessAt(place.time, place.kept, rate, sound);
     if (loudness > 1 && shared && !booster.current) {
       const context = new AudioContext();
       const gain = context.createGain();
@@ -98,14 +100,20 @@ export function usePlayer(file: FileInfo, clock: Clock, kept: Span, edit: FileEd
     if (!element || !playing) return;
     let request = 0;
     const follow = () => {
-      const { end } = latest.current.kept;
-      if (element.currentTime >= end || element.ended) {
+      const { kept: parts } = latest.current;
+      const time = element.currentTime;
+      const next = playOn(parts, time);
+      if (next === null || element.ended) {
+        const { end } = parts.at(-1)!;
         element.pause();
         clock.set(end);
         seek(end);
         return;
       }
-      if (!element.seeking) clock.set(element.currentTime);
+      // The browser rounds the times it is given, so landing a hair early is landing.
+      if (element.seeking) { /* Wait for it. */ }
+      else if (next > time + 0.01) element.currentTime = next;
+      else clock.set(time);
       setLoudness(element.currentTime);
       request = requestAnimationFrame(follow);
     };
@@ -118,9 +126,9 @@ export function usePlayer(file: FileInfo, clock: Clock, kept: Span, edit: FileEd
   const toggle = useCallback(() => {
     if (!element || !playable) return;
     if (!element.paused) { element.pause(); return; }
-    const part = latest.current.kept;
-    if (!isTrimValid(part)) return;
-    const from = playFrom(clock.time, part);
+    const { kept: parts } = latest.current;
+    if (!parts.every(isTrimValid)) return;
+    const from = playStart(parts, clock.time);
     if (Math.abs(element.currentTime - from) > 0.001) element.currentTime = from;
     clock.set(from);
     setLoudness(from);

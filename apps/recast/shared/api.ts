@@ -1,4 +1,4 @@
-import type { AudioFormat, AudioStreamInfo, Crop, EncodeSpeed, ImageFormat, QualityCurve, Rotation, VideoCodec, VideoFormat } from '@lumacast/media-model';
+import type { AudioFormat, AudioStreamInfo, Crop, EncodeSpeed, ImageFormat, Part, QualityCurve, Rotation, VideoCodec, VideoFormat } from '@lumacast/media-model';
 import type { ArchiveFormat, DataFormat, Kind, PdfFormat } from './kinds';
 
 /** Why a file cannot be used. The window turns a code into words. */
@@ -71,6 +71,10 @@ export interface FileEdit {
   mirrored?: boolean;
   start?: number;
   end?: number;
+  /** Left out between the two, in order. One without any length only splits the video there. */
+  cuts?: Part[];
+  /** Every part becomes a file of its own. Otherwise they are joined. */
+  separate?: boolean;
   speed?: number;
   gain?: number;
   fadeIn?: number;
