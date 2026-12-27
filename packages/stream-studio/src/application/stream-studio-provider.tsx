@@ -403,7 +403,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!} minFrameRate={displayFrameRate}
-              sending={ndi.sending || streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
+              sending={streaming.streamingStartedAt !== null || replayBuffer.replayBufferStartedAt !== null
                 || (recording.recordingStartedAt !== null && recording.recordingPausedAt === null)}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}
               outgoingProject={runtimeOutgoingProject ?? undefined}
@@ -444,8 +444,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           />
         </>}
         <LiveFiguresProvider api={api} programCanvasRef={programCanvasRef} recording={recording} streaming={streaming}
-          statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}
-          frameRate={program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30}>
+          statsEnabled={runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null}>
           <RemoteStudioSourceContext.Provider value={remoteSource}>{children}</RemoteStudioSourceContext.Provider>
         </LiveFiguresProvider>
       </WorkbenchProvider>

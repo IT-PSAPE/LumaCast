@@ -198,7 +198,8 @@ decodes to, except those with alpha, which arrive as BGRA. A worker
 receives them and writes them to the source's track, so the interface
 thread handles only audio and signal state. For NDI output, another worker
 reads Program back each time it finishes a picture the output needs, with
-at most three in flight. Both fall back to running inline.
+at most three in flight. With no receiver connected, it sends one picture a
+second. Both fall back to running inline.
 
 Add Source shows a still of each NDI sender and camera. It opens at most two
 senders, without sound and at NDI's lowest bandwidth, or one camera at a time,

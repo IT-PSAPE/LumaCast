@@ -3,19 +3,19 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { createDefaultProject, type StreamProject } from '@lumacast/stream-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useNdi } from '../../../packages/stream-studio/src/application/use-ndi';
-import { publishCanvasFrame } from '../../../packages/stream-studio/src/canvas/canvas-frames';
+import { hasCanvasFrameSubscribers, publishCanvasFrame } from '../../../packages/stream-studio/src/canvas/canvas-frames';
 import { ndiOutputFormat } from '../../../packages/stream-studio/src/output/ndi-media';
 
 const owner = Symbol('output');
-const sent = vi.hoisted(() => ({ pictures: 0 }));
+const sent = vi.hoisted(() => ({ pictures: 0, receiving: true }));
 vi.mock('../../../packages/stream-studio/src/output/ndi-video-sender', () => ({
-  createNdiVideoSender: async () => ({ send: () => { sent.pictures += 1; return true; }, close: vi.fn() }),
+  createNdiVideoSender: async () => ({ send: () => { sent.pictures += 1; return true; }, close: vi.fn(), get receiving() { return sent.receiving; } }),
 }));
 vi.mock('../../../packages/stream-studio/src/output/ndi-media-port', () => ({
   waitForNdiMediaPort: async () => new MessageChannel().port1, discardNdiMediaPort: vi.fn(),
 }));
 
-beforeEach(() => { sent.pictures = 0; });
+beforeEach(() => { sent.pictures = 0; sent.receiving = true; });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function installSender() {
@@ -95,4 +95,28 @@ it('sends each picture as Program finishes it, at the sender rate, and follows a
   publishCanvasFrame(programCanvas.current, undefined, 30, 0);
   act(() => { vi.advanceTimersByTime(300); });
   expect(sent.pictures).toBe(0);
+});
+
+it('leaves Program alone while no receiver is connected, and follows it as soon as one is', async () => {
+  const { api, capture } = installSender();
+  const programCanvas = { current: document.createElement('canvas') };
+  const project = createDefaultProject('darwin');
+  const { result } = renderHook(() => useNdi({
+    api: api as never, capture: capture as never, programCanvas, project, sources: [], activeIds: new Set<string>(), onError: vi.fn(),
+  }));
+  vi.useFakeTimers();
+  sent.receiving = false;
+  await act(async () => { await result.current.startSending('Program', 1, owner); });
+  expect(hasCanvasFrameSubscribers(programCanvas.current)).toBe(false);
+  sent.pictures = 0;
+  act(() => { vi.advanceTimersByTime(3000); });
+  expect(sent.pictures).toBe(3);
+  sent.receiving = true;
+  act(() => { vi.advanceTimersByTime(100); });
+  expect(hasCanvasFrameSubscribers(programCanvas.current)).toBe(true);
+  sent.receiving = false;
+  act(() => { vi.advanceTimersByTime(100); });
+  expect(hasCanvasFrameSubscribers(programCanvas.current)).toBe(false);
+  expect(result.current.missedFrames).toBe(0);
+  await act(async () => { await result.current.stopSending(owner); });
 });

@@ -11,6 +11,7 @@ const MAX_RECEIVE_WAIT_MS = 0;
 const ACTIVE_POLL_MS = 3;
 const IDLE_POLL_MS = 16;
 const IDLE_AFTER_MS = 1_000;
+const RECEIVER_CHECK_MS = 250;
 /** What the addon reports when a sender goes away. The receiver reconnects by itself when it returns. */
 const CONNECTION_LOST = 'NDI receiver lost its connection to the source.';
 const MAX_RENDER_AUDIO_CHANNELS = 16;
@@ -39,7 +40,7 @@ export type NdiNativeApi = Pick<
   | 'sendRgbaFrameAsync'
   | 'sendAudioFrame'
   | 'destroySender'
-> & Partial<Pick<typeof import('@lumacast/ndi-native'), 'getDroppedAudioFrames'>>;
+> & Partial<Pick<typeof import('@lumacast/ndi-native'), 'getDroppedAudioFrames' | 'getSenderConnections'>>;
 
 export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
   let native: NdiNativeApi | null = null;
@@ -57,6 +58,7 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
     const sender = senders.get(name);
     if (!sender) return Promise.resolve();
     senders.delete(name);
+    clearInterval(sender.receivers);
     // Finish the native reader before destroying its sender and buffers.
     const task = (async () => {
       await sender.video;
@@ -76,11 +78,11 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
       if (senders.get(name) !== sender) return;
       if (frame?.width !== width || frame.height !== height
         || !(frame.data instanceof Uint8Array) || frame.data.byteLength !== width * height * 4) {
-        throw new Error('NDI video frames must be tightly packed RGBA at the configured output dimensions.');
+        throw new Error('NDI video frames must be tightly packed at the configured output dimensions.');
       }
       const api = getNative();
       // Older installed addons can still send frames synchronously.
-      if (typeof api.sendRgbaFrameAsync === 'function') await api.sendRgbaFrameAsync(name, frame.data, width, height);
+      if (typeof api.sendRgbaFrameAsync === 'function') await api.sendRgbaFrameAsync(name, frame.data, width, height, frame.format);
       else api.sendRgbaFrame(name, frame.data, width, height);
     };
     port.on('message', ({ data }) => {
@@ -97,6 +99,16 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
       ).finally(() => { sender.queued -= 1; });
     });
     port.start();
+    let connected: boolean | undefined;
+    // An addon or runtime that cannot count its receivers may have some.
+    const checkReceivers = () => {
+      const now = (getNative().getSenderConnections?.(name, 0) ?? -1) !== 0;
+      if (now === connected) return;
+      connected = now;
+      port.postMessage({ type: 'receivers', connected } satisfies NdiSendPortReply);
+    };
+    checkReceivers();
+    sender.receivers = setInterval(checkReceivers, RECEIVER_CHECK_MS);
   }
 
   /**

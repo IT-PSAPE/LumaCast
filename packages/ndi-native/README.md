@@ -42,7 +42,7 @@ Typical library names searched:
 
 - `initializeSender({ senderName, width, height, withAlpha, frameRateN?, frameRateD? })`
 - `sendBgraFrame(senderName, frame, width, height, stride)`
-- `sendRgbaFrameAsync(senderName, frame, width, height)` copies the input and converts and sends it on a native worker. It rejects a second asynchronous submission while the sender is busy.
+- `sendRgbaFrameAsync(senderName, frame, width, height, format?)` copies the input and converts and sends it on a native worker. `format` is `'RGBA'` or `'BGRA'`. It rejects a second asynchronous submission while the sender is busy.
 - `getSenderConnections(senderName, timeoutMs?)`
 - `destroySender(senderName?)`
 - `discoverSources(timeoutMs?)`

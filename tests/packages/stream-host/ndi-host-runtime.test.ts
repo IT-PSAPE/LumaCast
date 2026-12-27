@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNdiHostRuntime, type NdiNativeApi } from '../../../packages/stream-host/src/ndi-host-runtime';
 
 const settings = { senderName: 'test', width: 2, height: 2, frameRateN: 120, frameRateD: 1 };
-const picture = { type: 'video', frame: { width: 2, height: 2, data: new Uint8Array(16) } };
+const picture = { type: 'video', frame: { width: 2, height: 2, format: 'BGRA', data: new Uint8Array(16) } };
 const audio = { requestId: '3', type: 'sendAudio' as const, senderName: 'test', sampleRate: 48000, channels: 2,
   samplesPerChannel: 1, data: new Float32Array(2) };
 const startReceive = { requestId: '1', type: 'startReceive' as const, source: { name: 'camera' }, includeAudio: true, bandwidth: 'highest' as const };
@@ -108,7 +108,7 @@ describe('Stream NDI host', () => {
     const port = mediaPort();
     await host.handle({ requestId: '1', type: 'startSend', settings }, port);
     for (let i = 0; i < 4; i++) port.receive(picture);
-    expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'error', message: 'The NDI video sender is busy.' });
+    expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'error', message: 'The NDI video sender is busy.' });
     await host.handle(audio);
     expect(native.sendAudioFrame).toHaveBeenCalledOnce();
     const stopping = host.handle({ requestId: '4', type: 'stopSend', senderName: 'test' });
@@ -116,7 +116,7 @@ describe('Stream NDI host', () => {
     await expect(host.handle({ requestId: '5', type: 'startSend', settings }, mediaPort())).rejects.toThrow('Only one');
     finish();
     await stopping;
-    expect(native.sendRgbaFrameAsync).toHaveBeenCalledOnce();
+    expect(native.sendRgbaFrameAsync).toHaveBeenCalledExactlyOnceWith('test', picture.frame.data, 2, 2, 'BGRA');
     expect(native.destroySender).toHaveBeenCalledOnce();
     expect(port.close).toHaveBeenCalledOnce();
   });
@@ -134,6 +134,28 @@ describe('Stream NDI host', () => {
     expect(legacy.sendRgbaFrame).toHaveBeenCalledOnce();
     await host.handle({ requestId: '4', type: 'destroy' });
     expect(legacy.destroySender).toHaveBeenCalledOnce();
+  });
+
+  it('says whether anyone receives the output, each time that changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const native = { initializeSender: vi.fn(), destroySender: vi.fn(), getSenderConnections: vi.fn(() => 0) };
+      const host = createNdiHostRuntime(() => native as unknown as NdiNativeApi);
+      const port = mediaPort();
+      await host.handle({ requestId: '1', type: 'startSend', settings }, port);
+      expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'receivers', connected: false });
+      native.getSenderConnections.mockReturnValue(2);
+      vi.advanceTimersByTime(1000);
+      expect(port.postMessage.mock.calls.slice(1)).toEqual([[{ type: 'receivers', connected: true }]]);
+      // A runtime that cannot count them may have some.
+      native.getSenderConnections.mockReturnValue(-1);
+      vi.advanceTimersByTime(1000);
+      expect(port.postMessage).toHaveBeenCalledTimes(2);
+      await host.handle({ requestId: '4', type: 'stopSend', senderName: 'test' });
+      const checks = native.getSenderConnections.mock.calls.length;
+      vi.advanceTimersByTime(1000);
+      expect(native.getSenderConnections).toHaveBeenCalledTimes(checks);
+    } finally { vi.useRealTimers(); }
   });
 
   it('releases the sender after a failed video job', async () => {

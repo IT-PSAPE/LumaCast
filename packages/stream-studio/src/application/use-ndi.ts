@@ -11,6 +11,8 @@ import { createOutputSlots } from '../output/output-slots';
 import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
 const PROGRAM_CHECK_MS = 100;
+/** How often an output nobody takes still gets a picture. */
+const UNWATCHED_INTERVAL_MS = 1000;
 
 type ReceiveSession = { cancelled: boolean; signalTimer?: ReturnType<typeof setInterval>; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
 type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; stopVideo?: () => void; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode; audioQueue?: NdiAudioQueue; video?: NdiVideoSender };
@@ -252,15 +254,18 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       let lastSentAt = -Infinity;
       let lastReportAt = performance.now();
       const send = () => {
-        if (session.cancelled || !canvas) return;
+        if (session.cancelled || !programCanvas.current) return;
         lastSentAt = performance.now();
-        try { if (!session.video!.send(canvas)) missed += 1; }
+        try { if (!session.video!.send(programCanvas.current)) missed += 1; }
         catch (error) { failSend(error); }
       };
       const follow = () => {
-        if (canvas !== programCanvas.current) {
+        // Composing and reading every picture back is wasted work while no receiver is connected.
+        const watched = session.video!.receiving;
+        const wanted = watched ? programCanvas.current : null;
+        if (canvas !== wanted) {
           unsubscribe?.();
-          canvas = programCanvas.current;
+          canvas = wanted;
           slots.reset();
           unsubscribe = canvas ? subscribeToCanvasFrames(canvas, (_track, skipped = 0, rate = fps) => {
             const slot = slots.next(rate, skipped);
@@ -269,7 +274,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           }) : undefined;
         }
         const now = performance.now();
-        if (now - lastSentAt >= PROGRAM_CHECK_MS) send();
+        if (now - lastSentAt >= (watched ? PROGRAM_CHECK_MS : UNWATCHED_INTERVAL_MS)) send();
         if (now - lastReportAt < 1000) return;
         if (missed > 0) setMissedFrames(missed);
         lastReportAt = now;

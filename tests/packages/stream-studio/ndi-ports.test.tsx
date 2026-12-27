@@ -4,6 +4,7 @@ import type { StreamSource } from '@lumacast/stream-model';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useNdi } from '../../../packages/stream-studio/src/application/use-ndi';
 import { trackFrameRate } from '../../../packages/stream-studio/src/canvas/track-frame-rate';
+import { createNdiFrameWriter } from '../../../packages/stream-studio/src/output/ndi-frame-writer';
 import { createNdiVideoReceiver } from '../../../packages/stream-studio/src/output/ndi-video-receiver';
 import { createNdiVideoSender } from '../../../packages/stream-studio/src/output/ndi-video-sender';
 import { readNdiPort } from '../../../packages/stream-studio/src/output/ndi-port-reader';
@@ -87,6 +88,31 @@ it('sends at most three pictures at once and reports a stalled NDI process', asy
   expect(port.close).toHaveBeenCalledOnce();
 });
 
+it('copies pictures as they are, in order, and draws those it cannot copy', async () => {
+  const drawImage = vi.fn();
+  const canvas = { getContext: () => ({ drawImage, fillRect: vi.fn(), getImageData: () => ({ data: new Uint8ClampedArray(16).fill(9) }) }) };
+  const write = createNdiFrameWriter(port as never, canvas as never, { width: 2, height: 2 }, vi.fn());
+  const sent = () => port.postMessage.mock.calls.map(([{ frame }]) => [frame.format, frame.data[0]]);
+  const picture = (value: number, format: string | null, ready: Promise<unknown> = Promise.resolve(), width = 2) => ({
+    format, visibleRect: { width, height: 2 }, displayWidth: width, displayHeight: 2,
+    copyTo: vi.fn(async (data: Uint8Array) => { await ready; data.fill(value); }),
+  }) as never;
+  port.postMessage.mockImplementation((message) => { message.frame.data = message.frame.data.slice(); });
+  let finish!: () => void;
+  const slow = write(picture(1, 'BGRX', new Promise<void>((resolve) => { finish = resolve; })));
+  const quick = write(picture(2, 'RGBA'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(sent()).toEqual([]);
+  finish();
+  await Promise.all([slow, quick]);
+  expect(sent()).toEqual([['BGRA', 1], ['RGBA', 2]]);
+  await write(picture(3, 'BGRX', undefined, 4));
+  await write(picture(4, null));
+  await write(picture(5, 'BGRX', Promise.reject(new Error('Unsupported'))));
+  expect(sent().slice(2)).toEqual([['RGBA', 9], ['RGBA', 9], ['RGBA', 9]]);
+  expect(drawImage).toHaveBeenCalledTimes(3);
+});
+
 it('hands Program frames to the output worker once it is ready', async () => {
   const frames: { close: () => void }[] = [];
   vi.stubGlobal('OffscreenCanvas', class {});
@@ -98,6 +124,9 @@ it('hands Program frames to the output worker once it is ready', async () => {
   expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'open', size: { width: 2, height: 2 } }, [port]);
   sender.send(document.createElement('canvas'));
   expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'frame', frame: frames[0] }, [frames[0]]);
+  expect(sender.receiving).toBe(true);
+  worker.onmessage!({ data: { type: 'receivers', connected: false } });
+  expect(sender.receiving).toBe(false);
   worker.onmessage!({ data: { type: 'error', message: 'lost' } });
   expect(onError).toHaveBeenCalledExactlyOnceWith(new Error('lost'));
   expect(worker.terminate).toHaveBeenCalledOnce();

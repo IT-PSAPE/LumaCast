@@ -78,7 +78,7 @@ export function sendBgraFrame(senderName: string, frame: Uint8Array, width: numb
 
 export function sendRgbaFrame(senderName: string, frame: Uint8Array, width: number, height: number): void;
 /** Copies the input before returning and converts/sends it on a native worker. */
-export function sendRgbaFrameAsync(senderName: string, frame: Uint8Array, width: number, height: number): Promise<void>;
+export function sendRgbaFrameAsync(senderName: string, frame: Uint8Array, width: number, height: number, format?: 'RGBA' | 'BGRA'): Promise<void>;
 
 export function getSharedTextureSupport(): boolean;
 // Trusted Electron main-process pointer. Keep the original texture lease
