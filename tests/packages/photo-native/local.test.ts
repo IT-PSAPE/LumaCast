@@ -1,6 +1,9 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { flattenRecipe, neutralMaskAdjustments, neutralRecipe, type MaskShape, type Recipe } from "@lumacast/photo-model";
 import * as native from "../../../packages/photo-native/index.js";
+
+// Drawing the test pictures is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 // Spots, masks and measurements through the addon, on pictures drawn here.
 

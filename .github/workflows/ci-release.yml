@@ -340,19 +340,20 @@ jobs:
         run: node tool/ci/packaged-photo-engine.mjs apps/flux/dist
 
       - name: Verify macOS updater framework links
-        if: matrix.platform == 'macos' && (inputs.app == 'cast' || inputs.app == 'cloud')
+        if: matrix.platform == 'macos'
         shell: bash
         run: |
           python3 - <<'PYTHON'
           import os, pathlib, stat, zipfile
           app = os.environ['APP']
           archive, = (pathlib.Path('apps') / app / 'dist').glob('*.zip')
+          product = {'cast': 'LumaCast', 'cloud': 'LumaCloud', 'flux': 'Lumaflux'}[app]
           frameworks = ['Electron Framework']
           if app == 'cast':
               frameworks.append('ZoomSDK')
           with zipfile.ZipFile(archive) as bundle:
               for name in frameworks:
-                  root = f'Luma{app.title()}.app/Contents/Frameworks/{name}.framework'
+                  root = f'{product}.app/Contents/Frameworks/{name}.framework'
                   for entry in [name, 'Versions/Current']:
                       item = bundle.getinfo(f'{root}/{entry}')
                       if not stat.S_ISLNK(item.external_attr >> 16):
