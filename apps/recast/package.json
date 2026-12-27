@@ -8,11 +8,17 @@
   "description": "A desktop workbench for converting, compressing, and editing local files.",
   "main": "out/main/index.js",
   "scripts": {
+    "predev": "node ../../tool/separate-glib.mjs",
     "dev": "electron-vite dev",
+    "prebuild": "node ../../tool/separate-glib.mjs",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "pack": "electron-vite build && electron-builder --dir"
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

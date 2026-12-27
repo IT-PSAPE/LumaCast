@@ -1,7 +1,64 @@
 appId: com.lumacast.recast
 productName: Recast
-icon: resources/icon.png
+copyright: Copyright © 2026 LumaCast
+
+directories:
+  buildResources: resources
+  output: dist
+
+publish:
+  provider: generic
+  url: https://github.com/IT-PSAPE/LumaCast/releases/download/recast-feed
+  updaterCacheDirName: recast-updater
+
+electronUpdaterCompatibility: ">=2.16"
+# Keeps the framework links in the macOS ZIP, which LumaCloud installs from.
+artifactBuildStarted: ../../tool/release/archive-mac.mjs
+
 files:
   - out/**/*
+
+# Sharp is native code, so it must sit as real files on disk.
+asarUnpack:
+  - node_modules/sharp/**/*
+  - node_modules/@img/**/*
+
+extraResources:
+  - from: THIRD_PARTY_NOTICES.md
+    to: licenses/THIRD_PARTY_NOTICES.md
+
 mac:
+  icon: resources/icon.icns
   category: public.app-category.utilities
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  artifactName: "${productName}-${version}-${arch}-mac.${ext}"
+
+win:
+  icon: resources/icon.ico
+  target:
+    - nsis
+  artifactName: "${productName}-${version}-${arch}-win.${ext}"
+
+nsis:
+  oneClick: true
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  deleteAppDataOnUninstall: false
+
+# The scoped npm name (@lumacast/recast) is not a valid deb or executable name.
+deb:
+  packageName: recast
+
+linux:
+  icon: resources/icon.png
+  executableName: recast
+  category: Utility
+  maintainer: IT-PSAPE
+  target:
+    - AppImage
+    - deb
+  artifactName: "${productName}-${version}-${arch}-linux.${ext}"
