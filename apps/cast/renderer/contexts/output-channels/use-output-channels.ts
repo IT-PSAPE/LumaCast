@@ -36,7 +36,6 @@ export function useOutputChannels(): readonly OutputChannelEntry[] {
 function destinationOf(kind: OutputDestinationKind, channel: OutputChannel, channels: readonly OutputChannel[]): OutputDestination | null {
   if (kind === channel.destination.kind) return channel.destination;
   if (kind === 'display') return { kind, displayId: null, displayName: null };
-  if (kind === 'stream') return { kind };
   const sender = ndiSenderFor(channel.id, channels);
   return sender ? { kind, sender } : null;
 }

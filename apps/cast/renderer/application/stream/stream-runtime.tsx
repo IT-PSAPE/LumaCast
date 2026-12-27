@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { TooltipProvider } from '@lumacast/ui';
-import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, StudioControl, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId, type StudioControlProps } from '@lumacast/stream-studio';
+import { CHANNEL_KINDS, StreamSettingsPage, StreamStudioProvider, StudioControl, useWorkbenchContext, useChannelVisibility, useStreamStudio, type ChannelKind, type StreamSettingsPageId, type StreamStudioProviderProps, type StudioControlProps } from '@lumacast/stream-studio';
 import '@lumacast/stream-studio/styles.css';
 import { useIsSessionHost, useSessionLock } from '../../contexts/session/session-store';
+import { useOutputChannelsStore } from '../../contexts/output-channels';
 import { useStreamControl } from '../../contexts/stream-control';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { streamSettingsTabFor } from '../../features/stream-settings';
@@ -29,6 +30,8 @@ export interface StreamRuntimeProps {
 
 const setRunner: StudioControlProps['onRunner'] = (run) => useStreamControl.setState({ run });
 const setLive: StudioControlProps['onLive'] = (live) => useStreamControl.setState({ live });
+
+const setWantedFeeds: NonNullable<StreamStudioProviderProps['onHostFeedsWanted']> = (ids) => useOutputChannelsStore.getState().setWantedFeedIds(ids);
 
 function isChannelKind(outputId: string): outputId is ChannelKind {
   return (CHANNEL_KINDS as readonly string[]).includes(outputId);
@@ -86,6 +89,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"
         hostFeeds={castFeeds}
+        onHostFeedsWanted={setWantedFeeds}
         programOnDisplay={programOnDisplay}
         lockedReason={lockedReason}
         lockNotice={STREAM_LOCK_NOTICE}

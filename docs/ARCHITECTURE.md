@@ -163,9 +163,11 @@ encrypted token storage. See [release setup](release-setup.md#youtube-sign-in).
 
 ## Video delivery
 
-Show display windows copy completed Konva paints. A Show feed routed
-into Stream captures new paints and refreshes still images once a second
-for late subscribers. Stream Program and Preview share completed frames
+Show display windows copy completed Konva paints. Outputs go to displays
+and NDI only. Stream offers Show's Program, Preview and Stage as sources
+instead. Cast draws such a feed only while a source in use shows it,
+captures its new paints and refreshes still images once a second for
+late subscribers. Stream Program and Preview share completed frames
 with their displays. A single unmodified full-frame live source, NDI
 included, goes directly to a muted display player at up to 60 fps.
 Transitions, overlays and transforms always use the composition. While a

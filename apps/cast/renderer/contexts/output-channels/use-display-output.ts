@@ -1,16 +1,18 @@
 import { useEffect, type RefObject } from 'react';
-import { resolveDisplay, type OutputChannel } from './output-channels';
+import { resolveDisplay } from './output-channels';
+import type { ShowPicture } from './show-feeds';
 import { useOutputChannelsStore } from './output-channels-store';
 import { openOutputWindow, type SubscribeToFrames } from './output-window';
 
-/** Keeps a channel's full-screen window open on its display for as long as there is a picture and the display is connected. */
-export function useDisplayOutput(channel: OutputChannel, canvasRef: RefObject<HTMLCanvasElement | null>, subscribe: SubscribeToFrames): void {
+/** Keeps an output's full-screen window open on its display for as long as there is a picture and the display is connected. */
+export function useDisplayOutput(channel: Pick<ShowPicture, 'id' | 'destination'>, canvasRef: RefObject<HTMLCanvasElement | null>, subscribe: SubscribeToFrames): void {
   const { id, destination } = channel;
   const displays = useOutputChannelsStore((state) => state.displays);
   const report = useOutputChannelsStore((state) => state.report);
   const setActive = useOutputChannelsStore((state) => state.setActive);
-  const displayId = resolveDisplay(destination, displays)?.id ?? null;
-  const chosen = destination.kind === 'display' && destination.displayId !== null;
+  const display = destination.kind === 'display' ? destination : null;
+  const displayId = display && (resolveDisplay(display, displays)?.id ?? null);
+  const chosen = display !== null && display.displayId !== null;
 
   useEffect(() => {
     if (destination.kind !== 'display') return;

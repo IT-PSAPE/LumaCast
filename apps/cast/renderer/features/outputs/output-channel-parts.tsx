@@ -103,7 +103,7 @@ export function OutputRoute({ channel, size = 'md' }: { channel: OutputChannel; 
 
 const DISPLAY_PREFIX = 'display:';
 
-/** Every place the input can go, in one list: the connected displays, then NDI, then Stream. */
+/** Every place the input can go, in one list: the connected displays, then NDI. */
 function DestinationSelect({ channel, size }: { channel: OutputChannel; size: 'sm' | 'md' }) {
   const { setDestination, setDisplay } = useOutputChannelActions();
   const channels = useOutputChannelsStore((state) => state.channels);
@@ -113,7 +113,7 @@ function DestinationSelect({ channel, size }: { channel: OutputChannel; size: 's
   const display = resolveDisplay(destination, displays);
 
   function handleChange(next: string) {
-    if (next === 'ndi' || next === 'stream') setDestination(id, next);
+    if (next === 'ndi') setDestination(id, next);
     else setDisplay(id, next.slice(DISPLAY_PREFIX.length));
   }
 
@@ -134,7 +134,6 @@ function DestinationSelect({ channel, size }: { channel: OutputChannel; size: 's
         </Select.Group>
       ) : null}
       {places.includes('ndi') ? <Select.Group label="Network"><Select.Option value="ndi" disabled={ndiSenderFor(id, channels) === null}>NDI</Select.Option></Select.Group> : null}
-      {places.includes('stream') ? <Select.Group label="Stream"><Select.Option value="stream">Stream source</Select.Option></Select.Group> : null}
     </Select>
   );
 }

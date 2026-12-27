@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LAYER_MEDIA_NODE_ID, LAYER_VIDEO_NODE_ID, type RenderScene } from '@lumacast/composition';
+import { SHOW_FEEDS, parseSavedShowFeeds } from '../../../apps/cast/renderer/contexts/output-channels/show-feeds';
 import {
   AUDIENCE_CHANNEL_ID, DEFAULT_OUTPUT_CHANNELS, MAX_OUTPUT_CHANNELS, cleanChannelName, destinationsFor,
   isRequiredChannel, isStreamInput, ndiSenderFor, nextChannelName, parseOutputChannels, resolveDisplay,
@@ -49,7 +50,7 @@ describe('saved output routing', () => {
   });
 
   it('routes by ID and keeps Stream feedback and unsupported NDI routes out', () => {
-    expect(destinationsFor('show-preview')).toEqual(['ndi', 'display', 'stream']);
+    expect(destinationsFor('show-preview')).toEqual(['ndi', 'display']);
     expect(destinationsFor('stream-program')).toEqual(['ndi', 'display']);
     expect(destinationsFor('stream-preview')).toEqual(['display']);
     expect(isStreamInput('show-stage')).toBe(false);
@@ -60,8 +61,24 @@ describe('saved output routing', () => {
     expect(isRequiredChannel('stage')).toBe(false);
     expect(resolveDisplay({ kind: 'display', displayId: display.id, displayName: 'Old name' }, [display])).toBe(display);
     expect(resolveDisplay({ kind: 'display', displayId: null, displayName: display.name }, [display])).toBeNull();
-    expect(resolveDisplay({ kind: 'stream' }, [display])).toBeNull();
+    expect(resolveDisplay({ kind: 'ndi', sender: 'audience' }, [display])).toBeNull();
     expect(nextChannelName([channel('one', { name: 'Output 2' })])).toBe('Output 3');
+  });
+
+  it('turns outputs that went into Stream into feeds that keep their id and layers', () => {
+    const lyrics = { ...channel('lyrics', { name: 'Lyrics', hiddenLayers: ['video'] }), destination: { kind: 'stream' } };
+    const audienceFeed = { ...audience, destination: { kind: 'stream' }, autoStart: true };
+    const channels = JSON.stringify([audienceFeed, lyrics, channel('projector')]);
+    expect(parseOutputChannels(channels)).toEqual([audience, channel('projector')]);
+    const feeds = parseSavedShowFeeds(null, channels);
+    expect(feeds).toEqual([
+      { id: 'audience', name: 'Audience', input: 'show-program', hiddenLayers: [] },
+      { id: 'lyrics', name: 'Lyrics', input: 'show-program', hiddenLayers: ['video'] },
+    ]);
+    // The outputs are saved without them afterwards.
+    expect(parseSavedShowFeeds(JSON.stringify(feeds), JSON.stringify([audience]))).toEqual(feeds);
+    expect(parseSavedShowFeeds('{', JSON.stringify([null, { ...lyrics, input: 'stream-program' }, { ...lyrics, id: '' }]))).toEqual([]);
+    expect(SHOW_FEEDS.map(({ input }) => input)).toEqual(['show-program', 'show-preview', 'show-stage']);
   });
 
   it('removes only selected layers and clears the slide background with the slide', () => {

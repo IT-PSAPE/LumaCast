@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { PreviewOutputCanvas, subscribeToCanvasFrames, useStreamStudio, useWorkbenchContext, type HostFeed } from '@lumacast/stream-studio';
 import { useNdi } from '../../contexts/app-context';
-import { useDisplayOutput, useOutputChannelsStore, type OutputChannel } from '../../contexts/output-channels';
+import { SHOW_FEEDS, useDisplayOutput, useOutputChannelsStore, useShowFeeds, type OutputChannel } from '../../contexts/output-channels';
 import { StreamOutputsFailure } from './stream-outputs-failure';
 import { useActiveStreamOutputs } from './stream-outputs-wanted';
 
 export { StreamOutputsFailure };
 
-/** Outputs that go into Stream, as the sources it offers. */
+/** Show's pictures, as the sources Stream offers. */
 export function useCastFeeds(): readonly HostFeed[] {
-  const channels = useOutputChannelsStore((state) => state.channels);
+  const feeds = useShowFeeds();
   const streamFeeds = useOutputChannelsStore((state) => state.streamFeeds);
-  return useMemo(() => channels.filter(({ destination }) => destination.kind === 'stream')
-    .map(({ id, name, input }) => ({ id, name, stream: streamFeeds[id] ?? null, audible: input === 'show-program' })), [channels, streamFeeds]);
+  return useMemo(() => feeds.map((feed) => ({
+    id: feed.id, name: feed.name, stream: streamFeeds[feed.id]?.stream ?? null, warning: streamFeeds[feed.id]?.warning,
+    audible: feed.input === 'show-program', offered: SHOW_FEEDS.includes(feed),
+  })), [feeds, streamFeeds]);
 }
 
 /** Runs the outputs fed by Stream's Program or Preview. */

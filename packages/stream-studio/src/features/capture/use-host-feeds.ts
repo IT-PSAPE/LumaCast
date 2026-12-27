@@ -11,6 +11,10 @@ export interface HostFeed {
   stream: MediaStream | null;
   /** The feed carries sound, so its sources get a mixer channel. */
   audible: boolean;
+  /** False for a feed that only sources already in a project still show. */
+  offered: boolean;
+  /** What is wrong with a feed that is being sent all the same. */
+  warning?: string;
 }
 
 export interface UseHostFeedsParams {
@@ -22,6 +26,8 @@ export interface UseHostFeedsParams {
   attachRuntime: (source: StreamSource, stream: MediaStream) => Promise<void>;
   stopHostFeedRuntime: (sourceId: string, copy: MediaStream) => void;
   onStatus: (sourceId: string, status: SourceStatus) => void;
+  /** The feeds the sources in use show, so the app can send only those. */
+  onWanted?: (feedIds: readonly string[]) => void;
 }
 
 interface Attached {
@@ -37,7 +43,7 @@ function release(id: string, copy: MediaStream, stopHostFeedRuntime: UseHostFeed
 }
 
 /** Gives every source in use that shows a host feed that feed's picture, and takes it away when the feed stops. */
-export function useHostFeeds({ scopeKey, feeds, sources, activeIds, attachRuntime, stopHostFeedRuntime, onStatus }: UseHostFeedsParams): void {
+export function useHostFeeds({ scopeKey, feeds, sources, activeIds, attachRuntime, stopHostFeedRuntime, onStatus, onWanted }: UseHostFeedsParams): void {
   const attached = useRef(new Map<string, Attached>());
   const current = useRef({ attachRuntime, stopHostFeedRuntime, onStatus });
   current.current = { attachRuntime, stopHostFeedRuntime, onStatus };
@@ -55,10 +61,10 @@ export function useHostFeeds({ scopeKey, feeds, sources, activeIds, attachRuntim
     for (const [id, source] of wanted) {
       const feed = feedOf(source);
       if (!feed?.stream) {
-        current.current.onStatus(id, { state: 'unavailable', message: feed ? `“${feed.name}” is off.` : 'This output was removed.' });
+        current.current.onStatus(id, feed ? { state: 'starting' } : { state: 'unavailable', message: 'This source is no longer available.' });
         continue;
       }
-      current.current.onStatus(id, { state: 'ready' });
+      current.current.onStatus(id, feed.warning ? { state: 'warning', message: feed.warning } : { state: 'ready' });
       if (attached.current.has(id)) continue;
       // The studio stops the tracks it is given, so it gets its own.
       const copy = new MediaStream(feed.stream.getTracks().map((track) => track.clone()));
@@ -71,6 +77,11 @@ export function useHostFeeds({ scopeKey, feeds, sources, activeIds, attachRuntim
       });
     }
   }, [scopeKey, activeIds, feeds, sources]);
+
+  const wantedIds = [...new Set(sources.flatMap((source) => (source.kind === 'host-feed' && source.hostFeedId && activeIds.has(source.id) ? [source.hostFeedId] : [])))].sort();
+  const wantedKey = JSON.stringify(wantedIds);
+  useEffect(() => { onWanted?.(JSON.parse(wantedKey) as string[]); }, [onWanted, wantedKey]);
+  useEffect(() => () => onWanted?.([]), [onWanted]);
 
   useEffect(() => {
     const runtimes = attached.current;

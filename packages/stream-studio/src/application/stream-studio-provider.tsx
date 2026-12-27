@@ -58,6 +58,8 @@ export interface StreamStudioProviderProps {
   runtimeStatsPolling?: 'always' | 'on-demand';
   /** The host app's own pictures, offered as sources under its name. */
   hostFeeds?: readonly HostFeed[];
+  /** The feeds that sources in use show. The app needs to send only these. */
+  onHostFeedsWanted?: (feedIds: readonly string[]) => void;
   /** A local display shows Program. Program then runs at a display's rate, whatever rate streams and recordings use. */
   programOnDisplay?: boolean;
   /**
@@ -80,7 +82,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -220,7 +222,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
     programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
-  useHostFeeds({ scopeKey: workspaceKey, feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopHostFeedRuntime: capture.stopHostFeedRuntime, onStatus: reportResourceStatus });
+  useHostFeeds({ scopeKey: workspaceKey, feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopHostFeedRuntime: capture.stopHostFeedRuntime, onStatus: reportResourceStatus, onWanted: onHostFeedsWanted });
   const previewAudition = usePreviewAudition({
     sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
     previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
@@ -350,7 +352,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     },
     actions: {
       openSettings: (event) => openSettings(event.currentTarget),
-      hostFeeds: { label: appName, feeds: hostFeeds, onAdd: (id) => {
+      hostFeeds: { label: appName, feeds: hostFeeds.filter((feed) => feed.offered), onAdd: (id) => {
         const feed = hostFeeds.find((candidate) => candidate.id === id);
         if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },

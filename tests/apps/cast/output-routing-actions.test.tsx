@@ -78,17 +78,14 @@ describe('output control and routing', () => {
 
   it('keeps Stream preview away from NDI and feedback routes when inputs change', () => {
     const { result } = renderHook(() => useOutputChannelActions());
-    act(() => result.current.setDestination('screen', 'stream'));
+    act(() => result.current.setDestination('screen', 'ndi'));
     act(() => result.current.setInput('screen', 'stream-preview'));
     expect(find('screen')?.destination).toEqual({ kind: 'display', displayId: null, displayName: null });
-    act(() => {
-      result.current.setDestination('screen', 'stream');
-      result.current.setDestination('screen', 'ndi');
-    });
+    act(() => result.current.setDestination('screen', 'ndi'));
     expect(find('screen')?.destination.kind).toBe('display');
     act(() => result.current.setInput('screen', 'show-program'));
-    act(() => result.current.setDestination('screen', 'stream'));
-    expect(find('screen')?.destination.kind).toBe('stream');
+    act(() => result.current.setDestination('screen', 'ndi'));
+    expect(find('screen')?.destination.kind).toBe('ndi');
   });
 
   it('protects Audience, removes running channels safely, and enforces capacity', async () => {

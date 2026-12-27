@@ -1,7 +1,7 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '@lumacast/ui';
 import { requestRecoveryInfo } from '../../runtime/recovery-info';
-import { isStreamInput, setOutputChannelEnabled, usesNativeNdi, useOutputChannelActions, useOutputChannelsStore } from '../../contexts/output-channels';
+import { STREAM_DESTINATION, isStreamInput, setOutputChannelEnabled, usesNativeNdi, useOutputChannelActions, useOutputChannelsStore, useShowFeeds, type ShowPicture } from '../../contexts/output-channels';
 import { castApi } from '../../runtime/cast-gateway';
 import { lazyAhead } from '../../utils/lazy-ahead';
 
@@ -60,17 +60,22 @@ function useLaunchOutputs(): void {
   }, [launching, setEnabled, toast]);
 }
 
-/** Runs the channels this window draws from Show. Those fed by Stream run inside its runtime. */
+/** Draws Show for its outputs and for the Stream sources that show it. Outputs fed by Stream run inside its runtime. */
 export function OutputChannelsGate() {
   const channels = useOutputChannelsStore((state) => state.channels);
   const activeIds = useOutputChannelsStore((state) => state.activeIds);
   useConnectedDisplays();
   useLaunchOutputs();
-  const drawn = channels.filter((channel) => activeIds.has(channel.id) && !usesNativeNdi(channel) && !isStreamInput(channel.input));
+  const feeds = useShowFeeds();
+  const wantedFeedIds = useOutputChannelsStore((state) => state.wantedFeedIds);
+  const feedPictures = useMemo<ShowPicture[]>(() => feeds.filter(({ id }) => wantedFeedIds.includes(id))
+    .map((feed) => ({ ...feed, destination: STREAM_DESTINATION })), [feeds, wantedFeedIds]);
+  const outputs: ShowPicture[] = channels.filter((channel) => activeIds.has(channel.id) && !usesNativeNdi(channel) && !isStreamInput(channel.input));
+  const drawn = [...outputs, ...feedPictures];
   if (drawn.length === 0) return null;
   return (
     <Suspense fallback={null}>
-      {drawn.map((channel) => <ShowFeedOutput key={`${channel.id}:${channel.input}`} channel={channel} />)}
+      {drawn.map((picture) => <ShowFeedOutput key={`${picture.destination.kind}:${picture.id}:${picture.input}`} picture={picture} />)}
     </Suspense>
   );
 }
