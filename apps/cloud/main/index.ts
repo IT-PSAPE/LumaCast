@@ -231,6 +231,7 @@ if (!app.requestSingleInstanceLock()) {
         },
         onRefresh: () => {
           void manager?.refresh();
+          void selfUpdater?.check();
         },
         onOpenSettings: () => {
           windowLifecycle.showWindow();

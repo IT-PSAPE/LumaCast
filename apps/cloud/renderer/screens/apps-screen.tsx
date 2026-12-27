@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ArrowsClockwise, CheckSquare } from '@phosphor-icons/react';
 import {
-  Banner,
   Body,
   Button,
   Checkbox,
@@ -30,13 +29,13 @@ import { VersionsDialog } from "../components/versions-dialog";
 import {
   activeOperationFor,
   appCount,
+  companionApps,
   formatRelativeTime,
   isSelectable,
   joinNames,
   latestOutcomeFor,
   outcomeNotice,
   selectionSentence,
-  selfUpdateNotice,
   updatableApps,
   type Notice,
 } from "../presentation";
@@ -58,7 +57,7 @@ function isEligibleForBulkAction(
   overview: SuiteOverview,
   operations: OperationSnapshot[],
 ): boolean {
-  if (app === "cloud" || activeOperationFor(app, operations)) return false;
+  if (activeOperationFor(app, operations)) return false;
   const state = overview.apps.find((entry) => entry.app === app);
   if (!state) return false;
   if (kind === "uninstall") return state.installed !== null;
@@ -119,6 +118,7 @@ interface AppsScreenProps {
   operations: OperationSnapshot[];
   api: CloudDesktopAPI;
   refresh: () => Promise<void>;
+  onOpenLogs: () => void;
   actions: ManagedActionOwner;
   cancellation: OperationCancellationOwner;
   /** Why the last refresh failed, shown beside Refresh. */
@@ -132,6 +132,7 @@ export function AppsScreen({
   operations,
   api,
   refresh,
+  onOpenLogs,
   actions,
   cancellation,
   refreshError = null,
@@ -148,12 +149,9 @@ export function AppsScreen({
   const bulkRunningRef = useRef(false);
   const rootRef = useRef<HTMLElement>(null);
   const managed = useManagedActions(api, overview, actions, () => bulkRunningRef.current);
-  const [logsError, setLogsError] = useState<string | null>(null);
   const [dismissedOutcomes, setDismissedOutcomes] = useState<ReadonlySet<string>>(new Set());
-  const selectableIds = useMemo(
-    () => overview.apps.filter(isSelectable).map((state) => state.app),
-    [overview.apps],
-  );
+  const apps = useMemo(() => companionApps(overview.apps), [overview.apps]);
+  const selectableIds = useMemo(() => apps.filter(isSelectable).map((state) => state.app), [apps]);
   const selection = useMultiSelection(selectableIds, "cloud-app-list");
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
@@ -167,13 +165,13 @@ export function AppsScreen({
   const uninstallIds = selectedAppIds.filter(
     (app) => !actions.busyApps.has(app) && isEligibleForBulkAction("uninstall", app, overview, operations),
   );
-  const updatable = updatableApps(overview.apps, operations).filter((state) => !actions.busyApps.has(state.app));
+  const updatable = updatableApps(apps, operations).filter((state) => !actions.busyApps.has(state.app));
 
   const versionsState = versionsApp
-    ? (overview.apps.find((entry) => entry.app === versionsApp) ?? null)
+    ? (apps.find((entry) => entry.app === versionsApp) ?? null)
     : null;
   const uninstallState = uninstallApp
-    ? (overview.apps.find((entry) => entry.app === uninstallApp) ?? null)
+    ? (apps.find((entry) => entry.app === uninstallApp) ?? null)
     : null;
 
   function runInstall(app: SuiteAppId, version?: string): void {
@@ -196,26 +194,9 @@ export function AppsScreen({
     }
   }
 
-  function openLogs(): void {
-    setLogsError(null);
-    api.openLogs().catch((error: unknown) => setLogsError(`Could not open the logs. ${errorMessage(error)}`));
-  }
-
   /** The one message each card carries: what failed last, else what is worth knowing. */
   function noticeFor(state: AppState): { content: Notice; actions: MenuEntry[] } | null {
     const { app } = state;
-    if (app === "cloud") {
-      const content = selfUpdateNotice(overview.selfUpdate);
-      if (!content) return null;
-      const version = overview.selfUpdate.availableVersion ?? state.latest?.version;
-      return {
-        content,
-        actions: content.tone === "info" && version
-          ? [{ id: "download", label: "Open Download Page", onSelect: () => void api.openReleaseNotes(app, version) }]
-          : [{ id: "retry", label: "Try Again", onSelect: () => void api.checkForSelfUpdate() }, { id: "logs", label: "Open Logs", onSelect: openLogs }],
-      };
-    }
-
     const busy = !managed.ready || bulkRunning || actions.busyApps.has(app);
     const request = managed.failures.find((failure) => failure.action.action.app === app);
     if (request) {
@@ -228,7 +209,7 @@ export function AppsScreen({
             disabled: busy || (request.action.action.kind === "open" && !state.installed),
             onSelect: () => managed.retry(request),
           },
-          { id: "logs", label: "Open Logs", onSelect: openLogs },
+          { id: "logs", label: "Open Logs", onSelect: onOpenLogs },
           { id: "dismiss", label: "Dismiss", onSelect: () => managed.dismiss(request) },
         ],
       };
@@ -258,7 +239,7 @@ export function AppsScreen({
         ...(outcome.status === "failed"
           ? [
               { id: "retry", label: "Retry", disabled: busy || (!online && outcome.kind !== "uninstall"), onSelect: () => managed.request(again) },
-              { id: "logs", label: "Open Logs", onSelect: openLogs },
+              { id: "logs", label: "Open Logs", onSelect: onOpenLogs },
             ]
           : []),
         { id: "dismiss", label: "Dismiss", onSelect: () => setDismissedOutcomes((current) => new Set(current).add(outcome.id)) },
@@ -470,18 +451,13 @@ export function AppsScreen({
         </div>
       </header>
 
-      {logsError ? (
-        <Banner tone="error"><Banner.Icon /><Banner.Content>{logsError}</Banner.Content><Banner.Dismiss onClick={() => setLogsError(null)} /></Banner>
-      ) : null}
-
       <div
         role="group"
         aria-label="Apps"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 min-[56rem]:grid-cols-3"
       >
-        {overview.apps.map((state) => {
+        {apps.map((state) => {
           const descriptor = suiteApp(state.app);
-          const isSelf = state.app === "cloud";
           const activeOperation = activeOperationFor(state.app, operations);
 
           return (
@@ -489,9 +465,6 @@ export function AppsScreen({
               key={state.app}
               descriptor={descriptor}
               state={state}
-              isSelf={isSelf}
-              version={isSelf ? overview.host.cloudVersion : (state.installed?.version ?? null)}
-              selfUpdate={isSelf ? overview.selfUpdate : undefined}
               activeOperation={activeOperation}
               platform={overview.host.platform}
               offline={!online}
@@ -499,7 +472,7 @@ export function AppsScreen({
               selectable={isSelectable(state)}
               selected={selection.selectedIds.has(state.app)}
               selectionDisabled={bulkRunning}
-              actionPending={!isSelf && (!managed.ready || bulkRunning || actions.busyApps.has(state.app))}
+              actionPending={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
               onToggleSelect={(modifiers: SelectionModifiers) => selection.select(state.app, modifiers)}
               onPrimaryAction={(action) => {
                 switch (action) {
@@ -509,13 +482,6 @@ export function AppsScreen({
                     break;
                   case "open":
                     managed.request({ kind: "open", app: state.app });
-                    break;
-                  case "self-check":
-                    void api.checkForSelfUpdate();
-                    break;
-                  case "self-install":
-                  case "self-restart":
-                    void api.installSelfUpdate();
                     break;
                   case "none":
                     break;
@@ -537,9 +503,8 @@ export function AppsScreen({
       <VersionsDialog
         open={versionsApp !== null}
         descriptor={versionsApp ? suiteApp(versionsApp) : null}
-        installedVersion={versionsApp === "cloud" ? overview.host.cloudVersion : (versionsState?.installed?.version ?? null)}
+        installedVersion={versionsState?.installed?.version ?? null}
         knownReleases={versionsState?.releases ?? []}
-        readOnly={versionsApp === "cloud"}
         offline={!online}
         api={api}
         onClose={() => setVersionsApp(null)}

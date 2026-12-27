@@ -14,7 +14,7 @@ import {
   type MenuEntry,
 } from "@lumacast/ui";
 import type { AppState, HostPlatform, SuiteAppDescriptor } from "@lumacast/suite";
-import type { OperationSnapshot, SelfUpdateState } from "../../shared/desktop-api";
+import type { OperationSnapshot } from "../../shared/desktop-api";
 import {
   isCancellable,
   operationStatusLabel,
@@ -29,17 +29,13 @@ import { NoticeButton } from "./notice-button";
 interface AppCardProps {
   descriptor: SuiteAppDescriptor;
   state: AppState;
-  isSelf: boolean;
-  /** The version shown beside the name: the installed one, or LumaCloud's own. */
-  version: string | null;
-  selfUpdate?: SelfUpdateState;
   activeOperation?: OperationSnapshot;
   platform: HostPlatform;
   /** No connection: Install and Update are disabled (the window's offline banner says why). */
   offline?: boolean;
   /** Select mode is on: the card shows a checkbox instead of More actions, and a click ticks it. */
   selectMode: boolean;
-  /** Whether this app can be ticked at all (released or installed, and not LumaCloud). */
+  /** Whether this app can be ticked at all (released or installed). */
   selectable: boolean;
   selected: boolean;
   selectionDisabled?: boolean;
@@ -70,9 +66,6 @@ const INTERACTIVE = "button, a, input, select, textarea, label, [role='checkbox'
 export function AppCard({
   descriptor,
   state,
-  isSelf,
-  version,
-  selfUpdate,
   activeOperation,
   platform,
   offline = false,
@@ -91,15 +84,14 @@ export function AppCard({
   cancelPending = false,
   notice,
 }: AppCardProps) {
-  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], selfUpdate);
+  const primary = primaryAction(state, activeOperation ? [activeOperation] : []);
   const menu = usePointContextMenu();
-  const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
+  const installs = primary.action === "install" || primary.action === "update";
   const canToggle = selectMode && selectable && !selectionDisabled;
   const isTicked = selectMode && selected;
-  const selfDownloading = isSelf && selfUpdate?.status === "downloading";
 
   const menuEntries: MenuEntry[] = [
-    ...(state.installed && !isSelf
+    ...(state.installed
       ? [
           { id: "open", label: "Open", onSelect: () => onPrimaryAction("open") },
           { id: "reveal", label: revealLabel(platform), onSelect: onReveal },
@@ -108,7 +100,7 @@ export function AppCard({
     ...(state.releases.length > 0 || state.latest
       ? [{ id: "versions", label: "Versions and Release Notes…", onSelect: onVersions }]
       : []),
-    ...(state.installed && !isSelf
+    ...(state.installed
       ? [
           { separator: true as const },
           { id: "uninstall", label: "Uninstall…", danger: true, onSelect: onUninstall },
@@ -154,7 +146,7 @@ export function AppCard({
           <AppIcon app={descriptor.id} />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <Label.md tone="primary">{descriptor.productName}</Label.md>
-            {version ? <>{" "}<Label.sm tone="muted">{version}</Label.sm></> : null}
+            {state.installed ? <>{" "}<Label.sm tone="muted">{state.installed.version}</Label.sm></> : null}
           </span>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
@@ -209,6 +201,7 @@ export function AppCard({
               {isCancellable(activeOperation) ? (
                 <Button
                   size="sm"
+                  variant="outline"
                   disabled={cancelPending}
                   onClick={(event) => {
                     if (stopModified(event)) return;
@@ -219,18 +212,11 @@ export function AppCard({
                 </Button>
               ) : null}
             </>
-          ) : selfDownloading ? (
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Label.sm tone="secondary">
-                {selfUpdate?.percent != null ? `Downloading update ${Math.round(selfUpdate.percent)}%` : "Downloading update"}
-              </Label.sm>
-              <Progress size="sm" value={selfUpdate?.percent ?? null} label="Downloading LumaCloud update" />
-            </div>
           ) : (
             <Button
-              variant={primary.action === "install" || primary.action === "update" || primary.action === "self-install" || primary.action === "self-restart" ? "primary" : "default"}
+              variant={installs ? "primary" : "outline"}
               fullWidth
-              disabled={actionPending || primary.action === "none" || blockedByOffline}
+              disabled={actionPending || primary.action === "none" || (offline && installs)}
               onClick={(event) => {
                 if (stopModified(event)) return;
                 onPrimaryAction(primary.action);
@@ -239,7 +225,7 @@ export function AppCard({
               {primary.label}
             </Button>
           )}
-          {notice ? <NoticeButton notice={notice.content} actions={notice.actions} size={activeOperation ? "sm" : "lg"} /> : null}
+          {notice ? <NoticeButton notice={notice.content} actions={notice.actions} size={activeOperation ? "sm" : "lg"} variant="outline" /> : null}
         </div>
       </Panel.Body>
     </Panel>

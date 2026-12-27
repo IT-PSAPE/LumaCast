@@ -129,18 +129,52 @@ describe('an app that is not signed', () => {
 });
 
 describe("LumaCloud's own update", () => {
-  it('reports a failed check beside its button', async () => {
-    await renderWith({ selfUpdate: { status: 'error', error: 'net::ERR_TIMED_OUT\n at Request' } });
-    const icon = within(card('LumaCloud')).getByRole('button', { name: 'Error: Could not check for LumaCloud updates' });
+  const bar = () => within(screen.getByRole('contentinfo'));
+  const choose = async (icon: string, name: string) => {
+    fireEvent.click(bar().getByRole('button', { name: icon }));
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+  };
+
+  it('reports a failed check beside its button, with Retry, Open Logs and Dismiss', async () => {
+    const name = 'Error: Could not check for LumaCloud updates';
+    const checkForSelfUpdate = vi.fn(async () => ({}) as SelfUpdateState);
+    const openLogs = vi.fn(async () => { throw new Error('No such folder.'); });
+    const { overview, push } = await renderWith({ selfUpdate: { status: 'error', error: 'net::ERR_TIMED_OUT\n at Request' }, api: { checkForSelfUpdate, openLogs } });
+    const icon = bar().getByRole('button', { name });
+    expect(icon.parentElement).toBe(bar().getByRole('button', { name: 'Check for Updates' }).parentElement);
     act(() => icon.focus());
     await waitFor(() => expect(tooltip()?.textContent).toBe('Could not check for LumaCloud updatesnet::ERR_TIMED_OUT'));
+
+    await choose(name, 'Retry');
+    expect(checkForSelfUpdate).toHaveBeenCalledOnce();
+    await choose(name, 'Open Logs');
+    await screen.findByText('Could not open the logs. No such folder.');
+    await choose(name, 'Dismiss');
+    await waitFor(() => expect(bar().queryByRole('button', { name })).toBeNull());
+
+    // The same failure after another check is a new one.
+    await push({ ...overview, selfUpdate: { ...overview.selfUpdate, status: 'checking' } });
+    await push(overview);
+    expect(bar().getByRole('button', { name })).toBeTruthy();
   });
 
-  it('is information when macOS only refuses it for not being signed', async () => {
-    await renderWith({ selfUpdate: { status: 'error', availableVersion: '0.4.0', error: 'Could not get code signature for running application' } });
-    expect(within(card('LumaCloud')).getByRole('button', { name: "Information: LumaCloud can't update itself yet" })).toBeTruthy();
-    expect(screen.queryByText('Update check failed')).toBeNull();
+  it('downloads again after a failed download', async () => {
+    const downloadSelfUpdate = vi.fn(async () => { throw new Error('net::ERR_CONNECTION_RESET'); });
+    await renderWith({ selfUpdate: { status: 'error', availableVersion: '0.4.0', error: 'net::ERR_CONNECTION_RESET' }, api: { downloadSelfUpdate } });
+    await choose('Error: Could not update LumaCloud to 0.4.0', 'Retry');
+    expect(downloadSelfUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('is information, with the download page as its button, when macOS only refuses it for not being signed', async () => {
+    const openReleaseNotes = vi.fn(async () => {});
+    await renderWith({
+      selfUpdate: { status: 'error', availableVersion: '0.4.0', error: 'Could not get code signature for running application' },
+      api: { openReleaseNotes },
+    });
+    expect(bar().getByRole('button', { name: "Information: LumaCloud can't update itself yet" })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(bar().getByRole('button', { name: 'Open Download Page' }));
+    expect(openReleaseNotes).toHaveBeenCalledExactlyOnceWith('cloud', '0.4.0');
   });
 });
 

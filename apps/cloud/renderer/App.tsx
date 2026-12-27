@@ -9,7 +9,6 @@ import {
   StatusBar,
   StatusFigures,
   WindowChrome,
-  type StatusTone,
 } from "@lumacast/ui";
 import { useSuite } from "./hooks/use-suite";
 import { useManagedActionOwner } from "./hooks/use-cloud-actions";
@@ -17,11 +16,11 @@ import { useOnline } from "./hooks/use-online";
 import { useOperationAnnouncement } from "./hooks/use-operation-announcement";
 import { useOperationCancellation } from "./hooks/use-operation-cancellation";
 import { useSystemFigures } from "./hooks/use-system-figures";
-import { formatRelativeTime, selfUpdateNotice } from "./presentation";
+import { formatRelativeTime } from "./presentation";
 import { AppsScreen } from "./screens/apps-screen";
 import { ActivityDialog } from "./components/activity-dialog";
+import { SelfUpdateStatus } from "./components/self-update-status";
 import { SettingsDialog } from "./components/settings-dialog";
-import type { SelfUpdateStatus } from "../shared/desktop-api";
 
 function useSystemTheme(): void {
   useEffect(() => {
@@ -36,25 +35,6 @@ function useSystemTheme(): void {
   }, []);
 }
 
-interface SelfUpdateEntry {
-  label: string;
-  tone?: StatusTone;
-  busy?: boolean;
-  action?: "install" | "retry";
-}
-
-/** LumaCloud's own update state, beside its version at the start of the status bar. */
-const SELF_UPDATE_STATUS: Record<SelfUpdateStatus, SelfUpdateEntry> = {
-  unavailable: { label: "Development build" },
-  idle: { label: "Up to date" },
-  checking: { label: "Checking for updates", busy: true },
-  "up-to-date": { label: "Up to date" },
-  available: { label: "Update available", tone: "brand", action: "install" },
-  downloading: { label: "Downloading update", busy: true },
-  ready: { label: "Restart to update", tone: "brand", action: "install" },
-  error: { label: "Update check failed", tone: "error", action: "retry" },
-};
-
 type DialogId = "activity" | "settings";
 
 export function App() {
@@ -67,6 +47,14 @@ export function App() {
   const announcement = useOperationAnnouncement(operations);
   const figures = useSystemFigures(api);
   const [dialog, setDialog] = useState<DialogId | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+
+  /** Opens something outside the window; a failure is shown above the apps. */
+  function openOutside(name: string, open: () => Promise<void>): void {
+    setOpenError(null);
+    open().catch((failure: unknown) => setOpenError(`Could not open ${name}. ${failure instanceof Error ? failure.message : String(failure)}`));
+  }
+  const openLogs = () => openOutside("the logs", () => api.openLogs());
 
   // Settings… in the application menu (Cmd+, / Ctrl+,).
   useEffect(() => api.onMenuCommand((command) => {
@@ -118,10 +106,6 @@ export function App() {
     );
   }
 
-  // An update LumaCloud cannot install by itself is still an update, not a failed check.
-  const selfUpdateEntry = selfUpdateNotice(overview.selfUpdate)?.tone === "info"
-    ? { label: "Update available", tone: "brand" as const }
-    : SELF_UPDATE_STATUS[overview.selfUpdate.status];
   // Activity shows its own loading and failure states, and Refresh its own; the window-level banner covers the rest.
   const bannerError = error && error.source !== "refresh" && !(error.source === "operations" && dialog === "activity") ? error : null;
 
@@ -148,11 +132,19 @@ export function App() {
             <Banner.Actions><Button size="sm" onClick={() => void retry()}>Retry</Button></Banner.Actions>
           </Banner>
         ) : null}
+        {openError ? (
+          <Banner tone="error">
+            <Banner.Icon />
+            <Banner.Content>{openError}</Banner.Content>
+            <Banner.Dismiss onClick={() => setOpenError(null)} />
+          </Banner>
+        ) : null}
         <AppsScreen
           overview={overview}
           operations={operations}
           api={api}
           refresh={refresh}
+          onOpenLogs={openLogs}
           actions={actions}
           cancellation={cancellation}
           refreshError={error?.source === "refresh" ? error.message : null}
@@ -161,23 +153,13 @@ export function App() {
       </main>
       <StatusBar label="LumaCloud status">
         <StatusBar.Start>
-          <StatusBar.Item>LumaCloud {overview.host.cloudVersion}</StatusBar.Item>
-          <StatusBar.Divider />
-          <StatusBar.Item
-            live
-            tone={selfUpdateEntry.tone}
-            onClick={
-              selfUpdateEntry.action
-                ? () => {
-                    if (selfUpdateEntry.action === "install") void api.installSelfUpdate();
-                    else void api.checkForSelfUpdate();
-                  }
-                : undefined
-            }
-          >
-            {selfUpdateEntry.busy && <Spinner size="sm" />}
-            {selfUpdateEntry.label}
-          </StatusBar.Item>
+          <SelfUpdateStatus
+            overview={overview}
+            api={api}
+            online={online}
+            onOpenLogs={openLogs}
+            onOpenDownloadPage={(version) => openOutside("the download page", () => api.openReleaseNotes("cloud", version))}
+          />
         </StatusBar.Start>
         <StatusBar.End>
           <StatusFigures

@@ -163,7 +163,7 @@ export interface UninstallOptions {
 
 export interface CloudDesktopAPI {
   overview: () => Promise<SuiteOverview>;
-  /** Re-fetches the catalog and rescans installed apps. */
+  /** Re-fetches the catalog, rescans installed apps, and starts a check for LumaCloud's own update. */
   refresh: () => Promise<SuiteOverview>;
   /** Every installable release for an app, newest first. */
   releases: (app: SuiteAppId) => Promise<AppRelease[]>;
@@ -190,11 +190,9 @@ export interface CloudDesktopAPI {
   openReleaseNotes: (app: SuiteAppId, version: string) => Promise<void>;
 
   checkForSelfUpdate: () => Promise<SelfUpdateState>;
-  /**
-   * Downloads Cloud's pending update when it is only `available`, then
-   * restarts into it once it is `ready`. Download progress arrives through
-   * `onOverview`.
-   */
+  /** Downloads Cloud's `available` update. Progress, `ready` and failures arrive through `onOverview`. */
+  downloadSelfUpdate: () => Promise<void>;
+  /** Restarts into Cloud's downloaded update; only once it is `ready`. */
   installSelfUpdate: () => Promise<void>;
 
   /** One reading of LumaCloud's CPU and memory; the status bar polls it while the window is visible. */

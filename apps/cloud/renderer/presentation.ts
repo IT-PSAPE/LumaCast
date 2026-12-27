@@ -19,10 +19,14 @@ import type {
   SelfUpdateState,
 } from "../shared/desktop-api";
 
+/** The apps the Apps screen lists, in registry order. LumaCloud's own version and update are in the status bar. */
+export function companionApps(apps: readonly AppState[]): AppState[] {
+  return apps.filter((state) => state.app !== "cloud");
+}
+
 /**
  * Companion apps with a newer release that nothing is working on yet: what
- * "Update N Apps" in the header runs, one after another. LumaCloud updates
- * itself from its own card, so it is never in this list.
+ * "Update N Apps" in the header runs, one after another.
  */
 export function updatableApps(
   apps: readonly AppState[],
@@ -30,7 +34,6 @@ export function updatableApps(
 ): AppState[] {
   return apps.filter(
     (state) =>
-      state.app !== "cloud" &&
       state.status === "update-available" &&
       state.latest !== null &&
       !activeOperationFor(state.app, operations),
@@ -58,14 +61,7 @@ const OPERATION_STATUS_WORDS: Record<OperationStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export type PrimaryActionKind =
-  | "install"
-  | "update"
-  | "open"
-  | "self-check"
-  | "self-install"
-  | "self-restart"
-  | "none";
+export type PrimaryActionKind = "install" | "update" | "open" | "none";
 
 export interface PrimaryAction {
   label: string;
@@ -102,44 +98,11 @@ export function operationStatusLabel(operation: OperationSnapshot): string {
   return parts.join(" · ");
 }
 
-function selfPrimaryAction(
-  selfUpdate: SelfUpdateState | undefined,
-): PrimaryAction {
-  switch (selfUpdate?.status) {
-    case "available":
-      return {
-        label: selfUpdate.availableVersion
-          ? `Update to ${selfUpdate.availableVersion} & Restart`
-          : "Update & Restart",
-        action: "self-install",
-      };
-    case "ready":
-      return { label: "Restart to Update", action: "self-restart" };
-    case "checking":
-      return { label: "Checking for Updates…", action: "none" };
-    case "downloading":
-      return { label: "Downloading Update…", action: "none" };
-    case "unavailable":
-      return { label: "Development Build", action: "none" };
-    case "idle":
-    case "up-to-date":
-    case "error":
-    case undefined:
-    default:
-      return { label: "Check for Updates", action: "self-check" };
-  }
-}
-
-/** Installed companions can launch without a catalog response. Cloud manages its own updater. */
+/** Installed companions can launch without a catalog response. */
 export function primaryAction(
   state: AppState,
   operations: readonly OperationSnapshot[],
-  selfUpdate?: SelfUpdateState,
 ): PrimaryAction {
-  if (state.app === "cloud") {
-    return selfPrimaryAction(selfUpdate);
-  }
-
   const active = activeOperationFor(state.app, operations);
   if (active) {
     return { label: operationStatusLabel(active), action: "none" };
@@ -163,9 +126,9 @@ export function primaryAction(
   }
 }
 
-/** Whether a card can be ticked in select mode: a released or installed companion app. */
+/** Whether a card can be ticked in select mode: a released or installed app. */
 export function isSelectable(state: AppState): boolean {
-  return state.app !== "cloud" && (state.latest !== null || state.installed !== null);
+  return state.latest !== null || state.installed !== null;
 }
 
 /** `"12.3 MB/s"`, or `""` for an unknown/zero rate (callers omit the segment). */
@@ -346,10 +309,57 @@ export function outcomeNotice(operation: OperationSnapshot, productName: string)
   };
 }
 
-/** What went wrong with LumaCloud's own update. macOS refuses to replace an app that is not signed. */
-export function selfUpdateNotice(selfUpdate: SelfUpdateState | undefined): Notice | null {
-  if (selfUpdate?.status !== "error") return null;
-  if (/code signature/i.test(selfUpdate.error ?? "")) {
+/** macOS refuses to replace an app that is not signed. */
+function isUnsignedRefusal(selfUpdate: SelfUpdateState): boolean {
+  return selfUpdate.status === "error" && /code signature/i.test(selfUpdate.error ?? "");
+}
+
+export type SelfUpdateAction = "check" | "download" | "open-download-page" | "restart";
+
+export interface SelfUpdateView {
+  label: string;
+  /** What the label does when it is a button; null for plain text. */
+  action: SelfUpdateAction | null;
+  busy?: boolean;
+  /** Spoken when the label alone does not say it to a screen reader. */
+  announcement?: string;
+}
+
+/** LumaCloud's own update, as the one state or button beside its version in the status bar. */
+export function selfUpdateView(selfUpdate: SelfUpdateState): SelfUpdateView {
+  const { status, availableVersion, percent } = selfUpdate;
+  switch (status) {
+    case "unavailable":
+      return { label: "Development build", action: null };
+    case "idle":
+      return { label: "Check for Updates", action: "check" };
+    case "checking":
+      return { label: "Checking…", action: null, busy: true };
+    case "up-to-date":
+      return { label: "Up to date", action: null };
+    case "available":
+      return { label: "Download Update", action: "download", announcement: `LumaCloud ${availableVersion ?? "update"} is available.` };
+    case "downloading":
+      return {
+        label: percent === null ? "Downloading update" : `Downloading update ${Math.round(percent)}%`,
+        action: null,
+        busy: true,
+        announcement: "Downloading LumaCloud update.",
+      };
+    case "ready":
+      return { label: "Restart to Update", action: "restart", announcement: `LumaCloud ${availableVersion ?? "update"} is ready. Restart to update.` };
+    case "error":
+      if (!availableVersion) return { label: "Check for Updates", action: "check" };
+      return isUnsignedRefusal(selfUpdate)
+        ? { label: "Open Download Page", action: "open-download-page" }
+        : { label: "Download Update", action: "download" };
+  }
+}
+
+/** What went wrong with LumaCloud's own update. */
+export function selfUpdateNotice(selfUpdate: SelfUpdateState): Notice | null {
+  if (selfUpdate.status !== "error") return null;
+  if (isUnsignedRefusal(selfUpdate)) {
     return {
       tone: "info",
       title: "LumaCloud can't update itself yet",

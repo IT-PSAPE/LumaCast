@@ -3,11 +3,13 @@ import type { AppRelease, AppState } from '@lumacast/suite';
 import {
   activityDay,
   activityTitle,
+  companionApps,
   isSelectable,
   joinNames,
   latestOutcomeFor,
   primaryAction,
   selectionSentence,
+  selfUpdateView,
   updatableApps,
   versionAction,
 } from '../../../apps/cloud/renderer/presentation';
@@ -30,8 +32,8 @@ function operation(overrides: Partial<OperationSnapshot> = {}): OperationSnapsho
   } as OperationSnapshot;
 }
 
-const selfUpdate = (status: SelfUpdateState['status'], availableVersion: string | null = null): SelfUpdateState =>
-  ({ status, availableVersion, percent: null, error: null, checkedAt: null });
+const selfUpdate = (status: SelfUpdateState['status'], overrides: Partial<SelfUpdateState> = {}): SelfUpdateState =>
+  ({ status, availableVersion: null, percent: null, error: null, checkedAt: null, ...overrides });
 
 describe('card button', () => {
   it('carries the app state in its label', () => {
@@ -50,28 +52,47 @@ describe('card button', () => {
     const running = operation({ status: 'queued', finishedAt: null });
     expect(primaryAction(app({ status: 'update-available' }), [running])).toEqual({ label: 'Queued', action: 'none' });
   });
+});
 
-  it("reads LumaCloud's own updater for its card", () => {
-    const cloud = app({ app: 'cloud' });
-    expect(primaryAction(cloud, [], selfUpdate('available', '0.2.0')).label).toBe('Update to 0.2.0 & Restart');
-    expect(primaryAction(cloud, [], selfUpdate('ready')).label).toBe('Restart to Update');
-    expect(primaryAction(cloud, [], selfUpdate('unavailable'))).toEqual({ label: 'Development Build', action: 'none' });
-    expect(primaryAction(cloud, [], selfUpdate('error'))).toEqual({ label: 'Check for Updates', action: 'self-check' });
+describe("LumaCloud's own update in the status bar", () => {
+  const version = { availableVersion: '0.4.0' };
+  it.each([
+    [selfUpdate('unavailable'), 'Development build', null],
+    [selfUpdate('idle'), 'Check for Updates', 'check'],
+    [selfUpdate('checking'), 'Checking…', null],
+    [selfUpdate('up-to-date'), 'Up to date', null],
+    [selfUpdate('available', version), 'Download Update', 'download'],
+    [selfUpdate('downloading', version), 'Downloading update', null],
+    [selfUpdate('downloading', { ...version, percent: 42.4 }), 'Downloading update 42%', null],
+    [selfUpdate('ready', version), 'Restart to Update', 'restart'],
+    [selfUpdate('error', { error: 'net::ERR_TIMED_OUT' }), 'Check for Updates', 'check'],
+    [selfUpdate('error', { ...version, error: 'net::ERR_TIMED_OUT' }), 'Download Update', 'download'],
+    [selfUpdate('error', { ...version, error: 'Could not get code signature for running application' }), 'Open Download Page', 'open-download-page'],
+  ])('reads %o as one state or button', (state, label, action) => {
+    expect(selfUpdateView(state)).toMatchObject({ label, action });
+  });
+
+  it('does not speak every percent of a download', () => {
+    const spoken = [1, 42].map((percent) => selfUpdateView(selfUpdate('downloading', { ...version, percent })).announcement);
+    expect(spoken).toEqual(['Downloading LumaCloud update.', 'Downloading LumaCloud update.']);
   });
 });
 
 describe('selection and bulk updates', () => {
-  it('lets only released or installed companion apps be ticked', () => {
+  it('lists every app but LumaCloud, in the order given', () => {
+    const apps = (['cloud', 'cast', 'flux', 'recast'] as const).map((id) => app({ app: id }));
+    expect(companionApps(apps).map((state) => state.app)).toEqual(['cast', 'flux', 'recast']);
+  });
+
+  it('lets only released or installed apps be ticked', () => {
     expect(isSelectable(app())).toBe(true);
-    expect(isSelectable(app({ app: 'cloud' }))).toBe(false);
     expect(isSelectable(app({ status: 'not-installed', latest: null, releases: [] }))).toBe(false);
   });
 
-  it('updates every idle companion with a newer release, never LumaCloud', () => {
+  it('updates every idle app with a newer release', () => {
     const apps = [
       app({ status: 'update-available' }),
       app({ app: 'flux', status: 'update-available' }),
-      app({ app: 'cloud', status: 'update-available' }),
     ];
     const busy = operation({ app: 'flux', status: 'downloading', finishedAt: null });
     expect(updatableApps(apps, []).map((state) => state.app)).toEqual(['cast', 'flux']);

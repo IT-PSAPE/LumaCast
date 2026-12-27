@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Info, Warning, XCircle } from '@phosphor-icons/react';
-import { Body, Button, Label, PointContextMenu, Tooltip, usePointContextMenu, type ButtonSize, type MenuEntry } from "@lumacast/ui";
+import { Body, Button, Label, PointContextMenu, Tooltip, usePointContextMenu, type ButtonSize, type ButtonVariant, type MenuEntry } from "@lumacast/ui";
 import type { Notice } from "../presentation";
 
 const TONES = {
@@ -15,6 +15,9 @@ interface NoticeButtonProps {
   actions: MenuEntry[];
   /** The size of the buttons it stands beside. */
   size?: ButtonSize;
+  variant?: ButtonVariant;
+  /** `top` for a button at the bottom edge of the window, where the menu has to open upward. */
+  menuSide?: "top" | "bottom";
   /** False for history, which was already spoken when it happened. */
   announce?: boolean;
 }
@@ -24,7 +27,7 @@ interface NoticeButtonProps {
  * is, hover or keyboard focus shows all of it, and a click offers the way out.
  * Errors and warnings are spoken when they appear; information is not.
  */
-export function NoticeButton({ notice, actions, size = "lg", announce = true }: NoticeButtonProps) {
+export function NoticeButton({ notice, actions, size = "lg", variant, menuSide = "bottom", announce = true }: NoticeButtonProps) {
   const { name, Glyph, className } = TONES[notice.tone];
   const detailId = useId();
   const menu = usePointContextMenu();
@@ -49,10 +52,11 @@ export function NoticeButton({ notice, actions, size = "lg", announce = true }: 
           aria-describedby={notice.detail ? detailId : undefined}
           aria-haspopup="menu"
           size={size}
+          variant={variant}
           onClick={(event) => {
             event.stopPropagation();
             const rect = event.currentTarget.getBoundingClientRect();
-            menu.show({ clientX: rect.left, clientY: rect.bottom + 4, preventDefault: () => event.preventDefault() });
+            menu.show({ clientX: rect.left, clientY: menuSide === "top" ? rect.top - 4 : rect.bottom + 4, preventDefault: () => event.preventDefault() });
           }}
         >
           <Glyph aria-hidden="true" weight="fill" className={className} />

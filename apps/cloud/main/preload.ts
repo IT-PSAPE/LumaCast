@@ -30,6 +30,7 @@ const api: CloudDesktopAPI = {
   openLogs: () => ipcRenderer.invoke(IPC_CHANNELS.openLogs),
 
   checkForSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.checkForSelfUpdate),
+  downloadSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.downloadSelfUpdate),
   installSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.installSelfUpdate),
 
   systemFigures: () => ipcRenderer.invoke(IPC_CHANNELS.systemFigures),
