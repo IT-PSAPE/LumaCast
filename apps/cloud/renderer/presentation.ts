@@ -13,10 +13,11 @@ import {
   type SuiteAppId,
   type VersionScheme,
 } from "@lumacast/suite";
-import type {
-  OperationSnapshot,
-  OperationStatus,
-  SelfUpdateState,
+import {
+  UNSIGNED_REFUSAL,
+  type OperationSnapshot,
+  type OperationStatus,
+  type SelfUpdateState,
 } from "../shared/desktop-api";
 
 /** The apps the Apps screen lists, in registry order. LumaCloud's own version and update are in the status bar. */
@@ -227,6 +228,7 @@ const KIND_VERB: Record<OperationSnapshot["kind"], string> = {
 
 /** "Could not install LumaCast 1.2.0" — the headline of a failed operation. */
 export function failureHeadline(operation: OperationSnapshot, productName: string): string {
+  if (operation.errorCode === "user-data") return `Could not delete ${productName}'s data`;
   const what = operation.kind === "uninstall" ? `remove ${productName}` : `${operation.kind} ${productName} ${operation.version}`;
   return `Could not ${what}`;
 }
@@ -238,6 +240,8 @@ export function failureAdvice(operation: OperationSnapshot): string | null {
       return "Quit the app, then retry.";
     case "signature":
       return "The release could not be verified as published by LumaCast, so nothing was installed.";
+    case "user-data":
+      return "The app itself was removed.";
     case "untrusted-url":
       return "The release points somewhere LumaCloud does not download from.";
     default:
@@ -268,7 +272,7 @@ export interface Notice {
 
 /** Whether what is on disk now already answers `operation`, however it ended. */
 function isAnswered(operation: OperationSnapshot, installedVersion: string | null): boolean {
-  if (operation.kind === "uninstall") return installedVersion === null;
+  if (operation.kind === "uninstall") return installedVersion === null && operation.errorCode !== "user-data";
   if (operation.status !== "failed") return installedVersion !== operation.version;
   const scheme = suiteApp(operation.app).versionScheme;
   if (!installedVersion || ![installedVersion, operation.version].every((version) => isValidVersion(version, scheme))) return false;
@@ -280,7 +284,7 @@ function isAnswered(operation: OperationSnapshot, installedVersion: string | nul
  * The newest finished operation for `state` (operations are newest first), when
  * it is worth surfacing on the card: a failure, or a completed install whose
  * publisher could not be verified. It goes once the disk says otherwise: the app
- * that could not be removed is gone, or the version that failed, or a newer one,
+ * that could not be removed is gone with the data it should take along, or the version that failed, or a newer one,
  * is installed.
  */
 export function latestOutcomeFor(
@@ -309,9 +313,8 @@ export function outcomeNotice(operation: OperationSnapshot, productName: string)
   };
 }
 
-/** macOS refuses to replace an app that is not signed. */
 function isUnsignedRefusal(selfUpdate: SelfUpdateState): boolean {
-  return selfUpdate.status === "error" && /code signature/i.test(selfUpdate.error ?? "");
+  return selfUpdate.status === "error" && UNSIGNED_REFUSAL.test(selfUpdate.error ?? "");
 }
 
 export type SelfUpdateAction = "check" | "download" | "open-download-page" | "restart";

@@ -7,7 +7,7 @@
 import { EventEmitter } from 'node:events';
 import { app } from 'electron';
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater';
-import type { SelfUpdateState, SelfUpdateStatus } from '../shared/desktop-api';
+import { UNSIGNED_REFUSAL, type SelfUpdateState, type SelfUpdateStatus } from '../shared/desktop-api';
 import type { SelfUpdateTrust } from './suite/release-trust';
 
 export interface SelfUpdaterOptions {
@@ -82,6 +82,8 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     });
     autoUpdater.on('update-downloaded', (info: UpdateInfo & { downloadedFile?: string }) => {
       this.downloadedFile = info.downloadedFile ?? null;
+      // macOS refuses an unsigned app while the update is handed over, just before this event.
+      if (this.status === 'error' && UNSIGNED_REFUSAL.test(this.error ?? '')) return;
       if (!this.trust?.required) {
         this.apply({ status: 'ready', availableVersion: info.version, percent: 100, error: null });
         return;

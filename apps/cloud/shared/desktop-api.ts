@@ -107,7 +107,7 @@ export interface ArtifactVerification {
 }
 
 /** Machine-readable failure causes the UI offers specific recovery for. */
-export type OperationErrorCode = 'app-running' | 'signature' | 'untrusted-url';
+export type OperationErrorCode = 'app-running' | 'signature' | 'untrusted-url' | 'user-data';
 
 export interface OperationSnapshot {
   id: string;
@@ -138,6 +138,9 @@ export type SelfUpdateStatus =
   | 'downloading'
   | 'ready'
   | 'error';
+
+/** What macOS says when it refuses to replace an app that is not signed. */
+export const UNSIGNED_REFUSAL = /code signature/i;
 
 export interface SelfUpdateState {
   status: SelfUpdateStatus;

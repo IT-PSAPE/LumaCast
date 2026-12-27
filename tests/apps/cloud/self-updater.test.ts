@@ -66,6 +66,17 @@ it('keeps the version of a failed download, and drops it when a check fails', as
   expect(self.state()).toMatchObject({ status: 'error', availableVersion: null, error: 'offline' });
 });
 
+it('does not offer a restart that macOS has already refused', async () => {
+  const self = new SelfUpdater();
+  await self.check();
+  updater.current.downloadUpdate.mockImplementation(async () => {
+    updater.current.emit('error', new Error('Could not get code signature for running application'));
+    updater.current.emit('update-downloaded', { version: '0.4.0' });
+  });
+  await self.download();
+  expect(self.state()).toMatchObject({ status: 'error', availableVersion: '0.4.0', error: 'Could not get code signature for running application' });
+});
+
 it('checks for a LumaCloud update as part of Refresh', async () => {
   const self = new SelfUpdater();
   const refresh = vi.fn(async () => 'overview');

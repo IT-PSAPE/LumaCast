@@ -57,7 +57,7 @@ export function isUncancellableActive(status: OperationStatus): boolean {
 
 function errorCodeOf(error: unknown): OperationErrorCode | null {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-  return code === 'app-running' || code === 'signature' || code === 'untrusted-url' ? code : null;
+  return code === 'app-running' || code === 'signature' || code === 'untrusted-url' || code === 'user-data' ? code : null;
 }
 
 /** Long enough to answer LumaCast's "Stop and quit?" and for a recording to finish saving. */
@@ -390,9 +390,11 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     } catch (error) {
       if (isAbortError(error)) {
         this.finish(record, 'cancelled');
-      } else {
-        this.fail(record, error);
+        return;
       }
+      // The program goes first, so with it gone what is left is the data.
+      const dataLeft = removeUserData && (await this.deps.discover(record.app).catch(() => undefined)) === null;
+      this.fail(record, dataLeft ? Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: 'user-data' }) : error);
     }
   }
 

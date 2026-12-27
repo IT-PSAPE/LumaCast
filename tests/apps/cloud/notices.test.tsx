@@ -107,6 +107,12 @@ describe('a failed operation', () => {
     expect(within(card('LumaCast')).getByRole('button', { name: 'Install' })).toBeTruthy();
   });
 
+  it('keeps saying so when the app is gone but its data could not be deleted', async () => {
+    const { overview, push } = await renderWith({ operations: [operation({ removeUserData: true, errorCode: 'user-data', error: 'EBUSY: LumaCast.sqlite is in use.' })] });
+    await push({ ...overview, apps: overview.apps.map((state) => (state.app === 'cast' ? { ...state, status: 'not-installed', installed: null } : state)) });
+    expect(screen.getByRole('button', { name: "Error: Could not delete LumaCast's data" })).toBeTruthy();
+  });
+
   it('shows a request LumaCloud refused the same way', async () => {
     await renderWith({ granted: true, api: { install: async () => { throw new Error('No installer for this computer.'); } } });
     fireEvent.click(within(card('LumaCast')).getByRole('button', { name: 'Update to 0.1.27' }));

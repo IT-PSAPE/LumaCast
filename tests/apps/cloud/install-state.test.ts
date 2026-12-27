@@ -45,6 +45,21 @@ it('uninstalls an app whose files are already gone by cleaning up after it', asy
   expect(installed()).toBeNull();
 });
 
+it('tells a program that stayed from data that stayed', async () => {
+  const { manager, disk, uninstall } = setUp();
+  await manager.initialize();
+  const ended = () => new Promise((resolve) => { manager.on('operation-change', (operation) => { if (operation.finishedAt) resolve(operation); }); });
+  uninstall.mockRejectedValueOnce(new Error('The uninstaller did not finish.'));
+  let end = ended();
+  await manager.uninstall('recast', { removeUserData: true });
+  expect(await end).toMatchObject({ status: 'failed', errorCode: null });
+  manager.removeAllListeners('operation-change');
+  uninstall.mockImplementationOnce(async () => { disk.clear(); throw new Error('EBUSY'); });
+  end = ended();
+  await manager.uninstall('recast', { removeUserData: true });
+  expect(await end).toMatchObject({ status: 'failed', errorCode: 'user-data', error: 'EBUSY' });
+});
+
 it('says so and refreshes when an app to open is gone', async () => {
   const { manager, disk, launch, installed } = setUp();
   await manager.initialize();
