@@ -112,19 +112,19 @@ it('says a change went through when Stop came too late for it, and makes none af
 
 it('stops the work a call started and was waiting for, and says so', async () => {
   const { library, request, shoot } = await open('always-allow', slow);
-  const stopping = async (action: string, args: object, decision: 'auto' | 'ask' = 'auto') => {
+  const stopping = async (action: string, args: object, started: () => Promise<unknown>, decision: 'auto' | 'ask' = 'auto') => {
     const stop = new AbortController(), work = request(action, args, decision, stop.signal);
-    await wait(30);
+    await started();
     stop.abort();
     return work;
   };
-  expect(await stopping('run_auto', { shoot })).toEqual({ outcome: 'cancelled' });
+  expect(await stopping('run_auto', { shoot }, () => vi.waitFor(() => expect(library.commands.service.auto).toMatchObject({ status: 'running' }), { interval: 5 }))).toEqual({ outcome: 'cancelled' });
   expect(library.commands.service.auto).toMatchObject({ status: 'cancelled' });
   // What the person allowed for good stays allowed.
-  expect(await stopping('export', { shoot, directory: library.file('open/out') }, 'ask')).toEqual({ outcome: 'cancelled', alwaysAllow: true });
+  expect(await stopping('export', { shoot, directory: library.file('open/out') }, () => vi.waitFor(() => expect(library.state.jobs).toHaveLength(1), { interval: 5 }), 'ask')).toEqual({ outcome: 'cancelled', alwaysAllow: true });
   expect(library.state.jobs[0]).toMatchObject({ status: 'cancelled' });
   for (let n = 0; n < 40; n++) await library.shot(`open/More/${n}.jpg`, { pad: n });
-  expect(await stopping('import', { paths: [library.file('open/More')] })).toEqual({ outcome: 'cancelled' });
+  expect(await stopping('import', { paths: [library.file('open/More')] }, () => wait(30))).toEqual({ outcome: 'cancelled' });
   await library.commands.importer.idle();
   expect(library.state.photos.length).toBeLessThan(43);
 });
