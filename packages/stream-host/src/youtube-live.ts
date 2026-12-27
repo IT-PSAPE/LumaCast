@@ -17,8 +17,13 @@ const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const START_TIMEOUT_MS = 30_000;
 const COMPLETION_TIMEOUT_MS = 8_000;
-const MONITOR_INTERVAL_MS = 1500;
-const SELF_START_ATTEMPTS = 20;
+/** YouTube is asked often while an answer is likely, then less: three minutes in all, half a minute for one that starts itself. */
+const EAGER_ATTEMPTS = 40;
+const MONITOR_ATTEMPTS = 147;
+const SELF_START_ATTEMPTS = 47;
+const monitorInterval = (attempt: number): number => attempt < EAGER_ATTEMPTS ? 500 : 1500;
+/** Every request counts towards the daily limit all copies of LumaCast share. */
+const OUTAGE_CHECK_INTERVAL_MS = 10_000;
 const SETUP_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const BROADCAST_ID = /^[A-Za-z0-9_-]{6,128}$/;
@@ -184,6 +189,11 @@ function parseApiError(body: unknown, status: number): YouTubeRequestError {
   return failure(`YouTube refused the request: ${text || reason || status}`);
 }
 
+/** Whether it is over, which YouTube never takes back. */
+function isOver(state: string | undefined): boolean {
+  return state === 'complete' || state === 'revoked';
+}
+
 function ignoreRedundantTransition(error: unknown): void {
   if (!(error instanceof YouTubeRequestError) || error.reason !== 'redundantTransition') throw error;
 }
@@ -253,9 +263,15 @@ export class YouTubeLiveService {
   private readonly authStore: EncryptedAuthFile<StoredYouTubeAuth>;
   private readonly transitionMonitors = new Map<string, AbortController>();
   private readonly broadcastsByOutput = new Map<string, string>();
+  /** Broadcasts that are over. YouTube's list can lag behind, and the host may learn it before anyone asks. */
+  private readonly endedBroadcasts = new Set<string>();
+  /** The last output and its broadcast, kept after it stopped: the renderer asks to stop what the host already ended. */
+  private last: { outputId: string; broadcastId: string } | null = null;
+  private readonly live = new Set<string>();
+  private readonly outageWatches = new Map<string, AbortController>();
   private readonly transitionAttempts = new Set<string>();
   private readonly pendingStarts = new Set<AbortController>();
-  private readonly stoppingByOutput = new Map<string, Promise<void>>();
+  private readonly stoppingByOutput = new Map<string, Promise<boolean>>();
   private readonly failedStops = new Set<string>();
   private connectTask: Promise<YouTubeAccount> | null = null;
   private connectController: AbortController | null = null;
@@ -341,13 +357,22 @@ export class YouTubeLiveService {
     finally { clearTimeout(timeout); }
   }
 
+  /** The streams that can be sent to: the ones to come, and one still open, which can be taken up again after a crash. */
   async listBroadcasts(): Promise<YouTubeBroadcast[]> {
+    // One after the other, so that an expired sign-in is renewed once.
+    const active = await this.listBroadcastsBy('active');
+    const upcoming = await this.listBroadcastsBy('upcoming');
+    return [...active, ...upcoming.filter(({ id }) => !active.some((broadcast) => broadcast.id === id))]
+      .filter(({ id, status }) => !isOver(status) && !this.endedBroadcasts.has(id));
+  }
+
+  private async listBroadcastsBy(broadcastStatus: 'active' | 'upcoming'): Promise<YouTubeBroadcast[]> {
     const generation = this.authGeneration;
     const broadcasts: YouTubeBroadcast[] = [];
     let pageToken = '';
     const seenPageTokens = new Set<string>();
     while (true) {
-      const params = new URLSearchParams({ part: 'id,snippet,status,contentDetails', broadcastStatus: 'upcoming', broadcastType: 'all', maxResults: '50' });
+      const params = new URLSearchParams({ part: 'id,snippet,status,contentDetails', broadcastStatus, broadcastType: 'all', maxResults: '50' });
       if (pageToken) params.set('pageToken', pageToken);
       const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[]; nextPageToken?: string }>(`liveBroadcasts?${params}`);
       this.assertAuthGeneration(generation);
@@ -365,10 +390,14 @@ export class YouTubeLiveService {
     if (typeof broadcastIdValue !== 'string' || !BROADCAST_ID.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
     const generation = this.authGeneration;
     const broadcastId = broadcastIdValue;
-    const broadcastParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,contentDetails' });
+    const broadcastParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,status,contentDetails' });
     const broadcastResponse = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(`liveBroadcasts?${broadcastParams}`);
     this.assertAuthGeneration(generation);
     const broadcast = broadcastResponse.items?.find((item) => item.id === broadcastId);
+    // Somebody can end it in YouTube Studio, which leaves this output sending to nobody.
+    for (const [outputId, outputBroadcastId] of this.broadcastsByOutput) {
+      if (outputBroadcastId === broadcastId && (!broadcast || isOver(broadcast.status?.lifeCycleStatus))) this.endedByYouTube(outputId, broadcastId);
+    }
     if (!broadcast) return emptyLiveDetails();
 
     const videoParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,statistics,liveStreamingDetails,status' });
@@ -557,7 +586,10 @@ export class YouTubeLiveService {
     signal.throwIfAborted();
     const broadcast = broadcastResponse.items?.[0];
     if (!broadcast || !broadcast.id) throw new Error('The selected YouTube stream could not be found. Refresh the stream list.');
-    if (broadcast.status?.lifeCycleStatus === 'complete' || broadcast.status?.lifeCycleStatus === 'revoked') throw new Error('This YouTube stream has already ended.');
+    if (isOver(broadcast.status?.lifeCycleStatus)) {
+      this.endedBroadcasts.add(broadcastId);
+      throw new Error('This YouTube stream has already ended.');
+    }
 
     const boundStreamId = broadcast.contentDetails?.boundStreamId;
     // A stream key deleted in YouTube Studio leaves its stream bound to nothing, which gets a new one here.
@@ -570,8 +602,10 @@ export class YouTubeLiveService {
       throw new Error('This YouTube stream requires at least 720p for 60fps ingest. Select a higher output resolution or another stream.');
     }
     const destination = this.ingestDestination(stream);
-    const outputId = this.output.start(destination, this.youtubeSettings(settings, stream.cdn?.frameRate), 'youtube', 'external');
+    const outputId = this.output.start(destination, this.youtubeSettings(settings, stream.cdn?.frameRate), 'youtube', 'external',
+      (connected) => this.connectionChanged(outputId, broadcastId, connected));
     this.broadcastsByOutput.set(outputId, broadcastId);
+    this.last = { outputId, broadcastId };
     this.monitorTransition(outputId, broadcastId, stream.id!, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails);
     return outputId;
   }
@@ -591,15 +625,20 @@ export class YouTubeLiveService {
     return stream;
   }
 
-  stopStreaming(id: string): Promise<void> {
+  /** Ends the output and its broadcast. Resolves with whether that broadcast is over, so that it is not offered again. */
+  stopStreaming(id: string): Promise<boolean> {
     const stopping = this.stoppingByOutput.get(id);
     if (stopping) return stopping;
     this.transitionMonitors.get(id)?.abort();
     this.transitionMonitors.delete(id);
+    this.outageWatches.get(id)?.abort();
+    this.outageWatches.delete(id);
     const task = this.finishStopping(id).then(() => {
       this.broadcastsByOutput.delete(id);
       this.transitionAttempts.delete(id);
       this.failedStops.delete(id);
+      this.live.delete(id);
+      return this.last?.outputId === id && this.endedBroadcasts.has(this.last.broadcastId);
     }).catch((error: unknown) => {
       if (this.broadcastsByOutput.has(id)) this.failedStops.add(id);
       throw error;
@@ -612,6 +651,8 @@ export class YouTubeLiveService {
 
   private async finishStopping(id: string): Promise<void> {
     const broadcastId = this.broadcastsByOutput.get(id);
+    // Its viewers have seen the end, whether or not YouTube can be told right now.
+    if (broadcastId && this.live.has(id)) this.endedBroadcasts.add(broadcastId);
     const results = await Promise.allSettled([
       this.output.stop(id),
       ...(broadcastId ? [this.completeBroadcastWithDeadline(broadcastId, this.transitionAttempts.has(id))] : []),
@@ -619,6 +660,51 @@ export class YouTubeLiveService {
     const failures = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
     if (failures.length === 1) throw failures[0];
     if (failures.length) throw new AggregateError(failures, 'YouTube stream could not be stopped. Check YouTube Studio.');
+  }
+
+  /** YouTube takes a dropped stream up again when video returns, unless it has been ended in the meantime. */
+  private connectionChanged(outputId: string, broadcastId: string, connected: boolean): void {
+    this.outageWatches.get(outputId)?.abort();
+    this.outageWatches.delete(outputId);
+    // Before it is live, whoever is waiting for YouTube notices.
+    if (!this.live.has(outputId)) {
+      if (connected) this.reportProgress(outputId, 'Sending video to YouTube');
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.outageWatches.set(outputId, controller);
+    void (async () => {
+      do {
+        if (!connected) await wait(OUTAGE_CHECK_INTERVAL_MS, signal);
+        if (signal.aborted) return;
+        const over = await this.readBroadcastState(broadcastId, signal).then((state) => state === null || isOver(state), () => false);
+        if (signal.aborted) return;
+        if (over) { this.endedByYouTube(outputId, broadcastId); return; }
+      } while (!connected);
+    })();
+  }
+
+  /** Null when the broadcast is gone. */
+  private async readBroadcastState(broadcastId: string, signal: AbortSignal): Promise<string | undefined | null> {
+    const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(`liveBroadcasts?${new URLSearchParams({ id: broadcastId, part: 'id,status' })}`, { signal });
+    return result.items?.length === 0 ? null : result.items?.[0]?.status?.lifeCycleStatus;
+  }
+
+  private endedByYouTube(outputId: string, broadcastId: string): void {
+    this.endedBroadcasts.add(broadcastId);
+    this.failOutput(outputId, 'The stream has ended. It was ended on YouTube.');
+  }
+
+  private reportProgress(outputId: string, message: string): void {
+    try { this.output.reportStatus(outputId, { state: 'connecting', message }); }
+    catch { /* The encoder may already have stopped. */ }
+  }
+
+  private failOutput(outputId: string, message: string): void {
+    try { this.output.reportStatus(outputId, { state: 'error', message }); }
+    catch { /* The encoder may already have stopped. */ }
+    void this.stopStreaming(outputId).catch(() => undefined);
   }
 
   get isStarting(): boolean { return this.pendingStarts.size > 0; }
@@ -810,17 +896,16 @@ export class YouTubeLiveService {
   }
 
   private async completeBroadcastIfLive(broadcastId: string, transitionAttempted: boolean, signal: AbortSignal): Promise<void> {
-    const stateUrl = `liveBroadcasts?${new URLSearchParams({ id: broadcastId, part: 'id,status' })}`;
     while (true) {
       signal.throwIfAborted();
-      const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(stateUrl, { signal });
+      const state = await this.readBroadcastState(broadcastId, signal);
       // A broadcast deleted in YouTube Studio has nothing left to end.
-      if (result.items?.length === 0) return;
-      const state = result.items?.[0]?.status?.lifeCycleStatus;
+      if (state === null || isOver(state)) { this.endedBroadcasts.add(broadcastId); return; }
       if (!state) throw new Error('YouTube broadcast status could not be checked. Check YouTube Studio.');
       if (state === 'live' || state === 'testing') {
         const params = new URLSearchParams({ part: 'id,status', id: broadcastId, broadcastStatus: 'complete' });
         await this.apiRequest(`liveBroadcasts/transition?${params}`, { method: 'POST', signal }).catch(ignoreRedundantTransition);
+        this.endedBroadcasts.add(broadcastId);
         return;
       }
       // A transition may already have reached YouTube before its request was aborted.
@@ -860,46 +945,53 @@ export class YouTubeLiveService {
         throw error;
       });
     };
+    const startedAt = Date.now();
+    const milestones: string[] = [];
+    const reached = (what: string) => milestones.push(`${what} ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
     void (async () => {
       try {
         const streamUrl = `liveStreams?${new URLSearchParams({ id: streamId, part: 'id,status' })}`;
         for (let attempt = 0; ; attempt += 1) {
-          if (attempt >= 120) throw lastFailure ?? new Error('YouTube did not detect an incoming video stream. Check the encoder connection and try again.');
+          if (attempt >= MONITOR_ATTEMPTS) throw lastFailure ?? new Error('YouTube did not detect an incoming video stream. Check the encoder connection and try again.');
           const result = await tolerate(this.apiRequest<{ items?: YouTubeStreamResource[] }>(streamUrl, { signal }));
           if (signal.aborted) return;
           if (result?.items?.[0]?.status?.streamStatus === 'active') break;
-          await wait(MONITOR_INTERVAL_MS, signal);
+          await wait(monitorInterval(attempt), signal);
           if (signal.aborted) return;
         }
+        reached('YouTube has video after');
         const scheduledAt = startsItself ? NaN : Date.parse(scheduledStartTime);
         if (scheduledAt > Date.now()) this.output.reportStatus(outputId, { state: 'connecting', message: 'Ready. Goes live at the scheduled time.' });
         while (scheduledAt > Date.now()) {
           await wait(Math.min(10_000, scheduledAt - Date.now()), signal);
           if (signal.aborted) return;
         }
-        const stateUrl = `liveBroadcasts?${new URLSearchParams({ id: broadcastId, part: 'id,status' })}`;
         for (let attempt = 0; ; attempt += 1) {
-          if (attempt >= 120) throw lastFailure ?? new Error('YouTube did not finish starting the stream. Check YouTube Studio and try again.');
-          const result = await tolerate(this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(stateUrl, { signal }));
+          if (attempt >= MONITOR_ATTEMPTS) throw lastFailure ?? new Error('YouTube did not finish starting the stream. Check YouTube Studio and try again.');
+          const state = await tolerate(this.readBroadcastState(broadcastId, signal));
           if (signal.aborted) return;
-          const state = result?.items?.[0]?.status?.lifeCycleStatus;
           if (state === 'live') break;
-          if (state === 'complete' || state === 'revoked') throw new Error('YouTube ended or revoked this stream before it went live.');
+          if (state === null || isOver(state)) {
+            this.endedBroadcasts.add(broadcastId);
+            throw new Error('YouTube ended or revoked this stream before it went live.');
+          }
           // One that should start itself gets a while to do so before it is started from here.
           if (state && state !== 'liveStarting' && state !== 'testStarting' && !(startsItself && attempt < SELF_START_ATTEMPTS)) {
+            this.reportProgress(outputId, 'YouTube is starting the stream');
             await tolerate(transition(monitorStreamEnabled && state !== 'testing' ? 'testing' : 'live'));
             if (signal.aborted) return;
           }
-          await wait(MONITOR_INTERVAL_MS, signal);
+          await wait(monitorInterval(attempt), signal);
           if (signal.aborted) return;
         }
+        reached('live after');
+        // What part of the wait was YouTube's own is the first question when going live feels slow.
+        console.info(`[stream] youtube: ${milestones.join(', ')}`);
+        this.live.add(outputId);
         this.output.reportStatus(outputId, { state: 'live' });
       } catch (error) {
         if (controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : 'YouTube could not start the selected stream.';
-        try { this.output.reportStatus(outputId, { state: 'error', message }); }
-        catch { /* The encoder may already have stopped. */ }
-        await this.stopStreaming(outputId).catch(() => undefined);
+        this.failOutput(outputId, error instanceof Error ? error.message : 'YouTube could not start the selected stream.');
       } finally {
         if (this.transitionMonitors.get(outputId) === controller) this.transitionMonitors.delete(outputId);
       }

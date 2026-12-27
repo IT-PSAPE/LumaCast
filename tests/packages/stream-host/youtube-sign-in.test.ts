@@ -65,7 +65,7 @@ it('waits for the channel and secure storage before confirming in the browser, t
   expect(html).toContain('LumaCast');
   expect(html).not.toMatch(/code-example|credential-example|access-example|refresh-example/);
   expect(await service.getAccount()).toEqual(await connection);
-  fetcher.mockResolvedValueOnce(Response.json({ access_token: 'new-access' })).mockResolvedValueOnce(Response.json({ items: [] }));
+  fetcher.mockResolvedValueOnce(Response.json({ access_token: 'new-access' })).mockImplementation(async () => Response.json({ items: [] }));
   await expect(service.listBroadcasts()).resolves.toEqual([]);
   const refresh = fetcher.mock.calls[2]![1]!.body as URLSearchParams;
   expect(refresh.get('refresh_token')).toBe('refresh-example');
@@ -87,7 +87,7 @@ it('connects and refreshes an installer with only a public ID and the trusted to
     return result;
   };
   fetcher.mockImplementationOnce(requestToken).mockResolvedValueOnce(channel())
-    .mockImplementationOnce(requestToken).mockResolvedValueOnce(Response.json({ items: [] }));
+    .mockImplementationOnce(requestToken).mockImplementation(async () => Response.json({ items: [] }));
   const [account, response] = await Promise.all([connection, fetch(url)]);
   expect(account.channelId).toBe('id');
   expect(await response.text()).toContain('YouTube connected');

@@ -94,7 +94,8 @@ try {
   await account.getByText('Fixture channel').waitFor();
   await account.getByRole('button', { name: 'Disconnect', exact: true }).waitFor();
   assert(await callbackOK());
-  assert.deepEqual(await requests(), ['authorization_code', 'authorization_code', 'channels', 'refresh_token', 'liveBroadcasts']);
+  // The list takes a second request, which may still be on its way.
+  assert.deepEqual((await requests()).slice(0, 5), ['authorization_code', 'authorization_code', 'channels', 'refresh_token', 'liveBroadcasts']);
   const auth = await readFile(path.join(directory, 'stream', 'youtube-auth.json'), 'utf8');
   assert(JSON.parse(auth).encrypted && !auth.includes('fixture-'));
   console.log('Fixture connected. Verified OS storage, refresh and scheduled broadcast lookup.');
