@@ -755,9 +755,9 @@ test('system shortcuts register before Studio, suspend while recording and work 
   try {
     await withCast(directory, async (page, instance) => {
       await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
-      // Use a local feed with no network or projector output.
+      // A display that is not connected: the output turns on without a network or a window.
       await page.evaluate(() => localStorage.setItem('lumacast.output-channels', JSON.stringify([{
-        id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'stream' }, autoStart: false,
+        id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'display', displayId: 'not-connected' }, autoStart: false,
       }])));
       await page.reload();
       await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
@@ -844,6 +844,8 @@ test('the recovery notice shares one bottom-right stack above the status bar in 
       await page.keyboard.press('ControlOrMeta+2');
       await expect(page.locator('[data-stream-preview]')).toBeVisible();
       await checkPlacement();
+      // The notice about NDI outputs lies on top. Pointing at the pile opens it.
+      await stack.getByText('NDI outputs were left off', { exact: true }).hover();
       await stack.getByRole('status').filter({ hasText: 'Cast recovered' }).getByRole('button', { name: 'Dismiss' }).click();
       await expect(notice).toHaveCount(0);
     });
