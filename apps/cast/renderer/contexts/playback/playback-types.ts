@@ -123,6 +123,8 @@ export interface AudioValue extends MediaTransportValue {
 }
 
 export interface VideoValue extends MediaTransportValue {
+  /** The file cannot be played. Playing it again reads it again. */
+  failed: boolean;
   /** Play intent stays set while the decoder is buffering or catching up with the host. */
   requestedPlay: boolean;
   videoAssets: MediaAsset[];

@@ -423,6 +423,30 @@ test('slide view shortcuts work from a focused slide and appear in Settings', as
   }
 });
 
+test('a video plays on past a damaged spot and can still be scrubbed', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-recovery-'));
+  try {
+    await withCast(directory, async (page) => {
+      await page.getByRole('tab', { name: 'Videos', exact: true }).click();
+      await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/damaged-middle.mp4'));
+      const clip = page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'damaged-middle.mp4' });
+      const transport = page.getByRole('region', { name: 'Video transport' });
+      const slider = transport.getByRole('slider', { name: 'Video scrubber' });
+      const seconds = async () => Number(await slider.getAttribute('aria-valuenow') ?? await slider.inputValue());
+      await clip.click();
+      await transport.getByRole('button', { name: 'Loop video', exact: true }).click();
+      await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThan(5);
+      await expect(slider).toBeEnabled();
+      await expect(transport.getByRole('alert')).toHaveCount(0);
+      await transport.getByRole('button', { name: 'Pause', exact: true }).click();
+      await slider.press('Home');
+      await expect.poll(seconds).toBeLessThan(0.1);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('video markers follow a deck outside the playlist and keep Detach visible while scrolling', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-sync-'));
   try {

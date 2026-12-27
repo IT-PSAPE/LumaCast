@@ -52,7 +52,8 @@ export { useImageStandby } from './use-image-standby';
 export { useKImage } from './use-k-image';
 
 export type { VideoLayerHandle, VideoPoolStats, WarmVideoHandle } from './use-k-video';
-export { subscribeToVideoPool, getLayerVideoElement, getVideoPoolStats, retainVideoSource, warmVideoClaim, warmVideoSource, useKVideo } from './use-k-video';
+export { isVideoResuming } from './video-recovery';
+export { subscribeToVideoPool, getLayerVideoElement, getVideoPoolStats, isLayerVideoBroken, retainVideoSource, retryLayerVideo, warmVideoClaim, warmVideoSource, useKVideo } from './use-k-video';
 export { buildVideoBackgroundClaimKey, buildVideoNodeClaimKey } from './video-claim-keys';
 
 export { formatTimer, formatClock, useResolvedText } from './use-resolved-text';

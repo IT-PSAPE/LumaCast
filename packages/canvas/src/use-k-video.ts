@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ResolvedMediaState } from '@lumacast/composition';
+import { createVideoRecovery, findVideoLength } from './video-recovery';
 
 interface UseKVideoOptions {
   volume?: number;
@@ -24,6 +25,8 @@ interface LayerEntry {
   warmRefCount: number;
   options: UseKVideoOptions;
   cleanup: () => void;
+  /** Reads the file again after it could not be played. */
+  retry: () => void;
   lastUsedOrder: number;
 }
 
@@ -32,6 +35,8 @@ interface WarmClaimEntry {
   src: string;
   video: HTMLVideoElement;
   status: VideoEntryStatus;
+  /** The mounted video that took over this player. */
+  onStatusChange: ((status: VideoEntryStatus) => void) | null;
   cleanup: () => void;
   consumed: boolean;
   lastUsedOrder: number;
@@ -42,6 +47,7 @@ interface TrackedVideoState {
   media: ResolvedMediaState;
 }
 
+const MEDIA_ERR_DECODE = 3;
 const RETIRED_LAYER_LIMIT = 2;
 const RETIRED_CLAIM_LIMIT = 2;
 
@@ -268,22 +274,43 @@ function seekVideoToStart(video: HTMLVideoElement) {
   }
 }
 
-function attachEntryListeners<T extends { status: VideoEntryStatus; video: HTMLVideoElement; cleanup: () => void; lastUsedOrder: number }>(
+function attachEntryListeners<T extends { status: VideoEntryStatus; video: HTMLVideoElement; cleanup: () => void; retry?: () => void; lastUsedOrder: number }>(
   entry: T,
   onStatusChange: (nextStatus: VideoEntryStatus) => void,
   onPlaybackStateChange?: () => void,
+  needsLength = false,
 ) {
+  const recovery = createVideoRecovery(entry.video);
+  let stopFindingLength: (() => void) | null = null;
+  const setStatus = (nextStatus: VideoEntryStatus) => {
+    if (entry.status === nextStatus) return;
+    entry.status = nextStatus;
+    entry.lastUsedOrder = nextAccessOrder();
+    onStatusChange(nextStatus);
+  };
   const handleReady = () => {
     if (entry.status === 'loaded') return;
-    entry.status = 'loaded';
-    entry.lastUsedOrder = nextAccessOrder();
-    onStatusChange('loaded');
+    if (!needsLength || entry.video.duration !== Infinity) {
+      setStatus('loaded');
+      return;
+    }
+    stopFindingLength = findVideoLength(entry.video, () => {
+      stopFindingLength = null;
+      setStatus('loaded');
+    });
   };
   const handleError = () => {
-    if (entry.status === 'broken') return;
-    entry.status = 'broken';
-    entry.lastUsedOrder = nextAccessOrder();
-    onStatusChange('broken');
+    if (stopFindingLength) {
+      // The end cannot be read. The start may still play.
+      needsLength = false;
+      stopFindingLength();
+      stopFindingLength = null;
+      entry.video.load();
+      return;
+    }
+    // A file that is missing or of an unknown kind fails before it has loaded. One that only starts badly may still play.
+    if ((entry.status === 'loaded' || entry.video.error?.code === MEDIA_ERR_DECODE) && recovery.resume()) return;
+    setStatus('broken');
   };
   const handlePlayback = () => {
     entry.lastUsedOrder = nextAccessOrder();
@@ -301,12 +328,18 @@ function attachEntryListeners<T extends { status: VideoEntryStatus; video: HTMLV
     entry.video.removeEventListener('play', handlePlayback);
     entry.video.removeEventListener('pause', handlePlayback);
     entry.video.removeEventListener('ended', handlePlayback);
+    stopFindingLength?.();
+    recovery.dispose();
     destroyVideoElement(entry.video);
+  };
+  entry.retry = () => {
+    if (entry.status !== 'broken') return;
+    setStatus('loading');
+    entry.video.load();
   };
 
   if (entry.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    entry.status = 'loaded';
-    onStatusChange('loaded');
+    handleReady();
   } else {
     entry.video.load();
   }
@@ -361,14 +394,16 @@ function makeLayerEntry(src: string, options: UseKVideoOptions, warm: boolean): 
     warmRefCount: 0,
     options,
     cleanup: () => undefined,
+    retry: () => undefined,
     lastUsedOrder: nextAccessOrder(),
   };
   attachEntryListeners(entry, (nextStatus) => {
-    if (entry.refCount === 0 && entry.warmRefCount > 0 && nextStatus === 'loaded') {
-      seekVideoToStart(entry.video);
+    if (nextStatus === 'loaded') {
+      if (entry.refCount > 0) applyVideoOptions(entry.video, entry.options);
+      else if (entry.warmRefCount > 0) seekVideoToStart(entry.video);
     }
     notifyLayerListeners();
-  }, notifyLayerListeners);
+  }, notifyLayerListeners, true);
   return entry;
 }
 
@@ -386,6 +421,7 @@ function makeWarmClaimEntry(claimKey: string, src: string): WarmClaimEntry {
     src,
     video: createVideoElement(src, { autoplay: false, loop: false, muted: true, playbackRate: 1 }, 'auto'),
     status: 'loading',
+    onStatusChange: null,
     cleanup: () => undefined,
     consumed: false,
     lastUsedOrder: nextAccessOrder(),
@@ -394,6 +430,7 @@ function makeWarmClaimEntry(claimKey: string, src: string): WarmClaimEntry {
     if (nextStatus === 'loaded') {
       seekVideoToStart(entry.video);
     }
+    entry.onStatusChange?.(nextStatus);
     notifyLayerListeners();
   });
   return entry;
@@ -439,6 +476,17 @@ export function getLayerVideoElement(src: string | null): HTMLVideoElement | nul
   const entry = layerRegistry.get(src);
   if (!entry || entry.status !== 'loaded' || entry.refCount === 0) return null;
   return entry.video;
+}
+
+/** Whether the file on the video layer cannot be played. */
+export function isLayerVideoBroken(src: string | null): boolean {
+  const entry = src ? layerRegistry.get(src) : undefined;
+  return entry !== undefined && entry.refCount > 0 && entry.status === 'broken';
+}
+
+/** Reads a file that could not be played again, as it may have been repaired or its drive reconnected. */
+export function retryLayerVideo(src: string): void {
+  layerRegistry.get(src)?.retry();
 }
 
 function peekLayerEntry(src: string | null): LayerEntry | null {
@@ -505,6 +553,7 @@ export function retainVideoSource(src: string, initialOptions: UseKVideoOptions)
   } else {
     if (!layerRegistry.has(src)) layerRegistry.set(src, entry);
     reusedWarm = reusedWarm || entry.warmRefCount > 0;
+    if (entry.refCount === 0) entry.retry();
     seekVideoToStart(entry.video);
   }
   if (reusedWarm) warmHitCount += 1;
@@ -635,11 +684,12 @@ function buildDetachedVideo(src: string, options: UseKVideoOptions): WarmClaimEn
     src,
     video: createVideoElement(src, options, 'metadata'),
     status: 'loading',
+    onStatusChange: null,
     cleanup: () => undefined,
     consumed: true,
     lastUsedOrder: nextAccessOrder(),
   };
-  attachEntryListeners(entry, () => undefined);
+  attachEntryListeners(entry, (nextStatus) => entry.onStatusChange?.(nextStatus));
   return entry;
 }
 
@@ -710,14 +760,12 @@ export function useKVideo(
         : { status: 'loading' });
 
     const handleReady = () => {
-      entry.status = 'loaded';
       instanceStatuses.set(instanceId, 'loaded');
       notifyLayerListeners();
       commitTrackedState(setTracked, src, { status: 'loaded', resource: entry.video });
       if (!externalPlayback) applyVideoOptions(entry.video, committedOptionsRef.current);
     };
     const handleError = () => {
-      entry.status = 'broken';
       instanceStatuses.set(instanceId, 'broken');
       notifyLayerListeners();
       commitTrackedState(setTracked, src, { status: 'broken' });
@@ -726,20 +774,18 @@ export function useKVideo(
       notifyLayerListeners();
     };
 
-    entry.video.addEventListener('loadeddata', handleReady);
-    entry.video.addEventListener('error', handleError);
+    entry.onStatusChange = (nextStatus) => {
+      if (nextStatus === 'loaded') handleReady();
+      else if (nextStatus === 'broken') handleError();
+    };
     entry.video.addEventListener('play', handlePlaybackStateChange);
     entry.video.addEventListener('pause', handlePlaybackStateChange);
     entry.video.addEventListener('ended', handlePlaybackStateChange);
-    if (entry.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-      handleReady();
-    } else if (adoptedClaimRef.current == null) {
-      entry.video.load();
-    }
+    if (entry.status === 'loaded') handleReady();
+    else if (adoptedClaimRef.current == null) entry.video.load();
 
     return () => {
-      entry.video.removeEventListener('loadeddata', handleReady);
-      entry.video.removeEventListener('error', handleError);
+      entry.onStatusChange = null;
       entry.video.removeEventListener('play', handlePlaybackStateChange);
       entry.video.removeEventListener('pause', handlePlaybackStateChange);
       entry.video.removeEventListener('ended', handlePlaybackStateChange);
@@ -756,7 +802,7 @@ export function useKVideo(
         pendingConsumedClaimCleanup.set(entry.video, timerId);
       } else {
         unregisterDetachedInstance(entry.video);
-        destroyVideoElement(entry.video);
+        entry.cleanup();
         notifyLayerListeners();
       }
       videoRef.current = null;

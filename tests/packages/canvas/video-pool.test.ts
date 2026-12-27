@@ -15,8 +15,12 @@ it('counts a video on the video layer while it loads or is paused, not one kept 
   expect(getVideoPoolStats()).toMatchObject({ layerHeldCount: 1, layerPlayingCount: 0, layerLoadedCount: 0 });
   video.dispatchEvent(new Event('loadeddata'));
   expect(getVideoPoolStats()).toMatchObject({ layerHeldCount: 1, layerPlayingCount: 0, layerLoadedCount: 1 });
-  video.dispatchEvent(new Event('error'));
-  expect(getVideoPoolStats().layerHeldCount).toBe(0);
   held.release();
+  created.mockClear();
+  const missing = retainVideoSource('missing.mp4', options);
+  expect(getVideoPoolStats().layerHeldCount).toBe(1);
+  (created.mock.results[0]!.value as HTMLVideoElement).dispatchEvent(new Event('error'));
+  expect(getVideoPoolStats().layerHeldCount).toBe(0);
+  missing.release();
   warm.release();
 });
