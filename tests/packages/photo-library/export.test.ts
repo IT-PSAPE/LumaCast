@@ -56,12 +56,15 @@ it("measures photos only when no export is at work", async () => {
   const measure = vi.fn(fakeEngine().measure);
   const library = await Library.create({ measure, encode: async () => { await gate; return Buffer.from("x"); } });
   await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
   await mkdir(library.file("out"));
   await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out") });
+  // The export is at work before the next photo arrives, however slow the machine is.
+  await library.run("import_photos", { paths: [await library.shot("in/2.jpg", { taken: at(2) })] });
   await new Promise((resolve) => setTimeout(resolve, 150));
-  expect(measure).not.toHaveBeenCalled();
+  expect(measure).toHaveBeenCalledOnce();
   release();
-  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledTimes(2));
 });
 
 it("never exports another picture under an old photo's edits", async () => {

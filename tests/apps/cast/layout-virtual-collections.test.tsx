@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createRef, useCallback } from 'react';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BinShell } from '../../../apps/cast/renderer/components/layout/bin-shell';
 import { BinPanelLayout } from '../../../apps/cast/renderer/components/layout/collection-layout';
 import { ThumbnailGrid, VirtualizedThumbnailGrid } from '../../../apps/cast/renderer/components/layout/thumbnail-grid';
@@ -32,6 +32,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); viewport.remove(); vi.restoreAllMocks(); });
+// The list library notices the end of scrolling with a 150 ms timer it never clears. Let it run while there still is a window.
+afterAll(() => new Promise((resolve) => { setTimeout(resolve, 200); }));
 
 function ListHarness({ active, retained = [], onScrollRef }: {
   active?: number | null;
