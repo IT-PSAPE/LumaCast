@@ -23,7 +23,7 @@ interface ActiveStreaming {
   wentLive: boolean;
   recorder: MediaRecorder;
   captureGeneration: number;
-  restartCapture: (generation: number) => void;
+  restartCapture: (generation: number, unreadable?: boolean) => void;
   captureStream: MediaStream;
   startedAt: number;
   writeQueue: MediaChunkQueue;
@@ -38,6 +38,10 @@ interface ActiveStreaming {
   health: ChunkHealthMonitor;
 }
 
+/** A recorder that has delivered nothing after this long is not going to. */
+const SILENT_CAPTURE_MS = 8_000;
+
+const saysItEnded = (message = ''): boolean => /\bstream has ended\./i.test(message);
 /** Ending it now also ends its YouTube stream, for good. */
 const endsForGood = (active: ActiveStreaming): boolean => active.wentLive && active.broadcastId !== '';
 
@@ -292,7 +296,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     // The host still flushes what it has. To the operator the stream they ended is over.
     if (streaming.current.get(outputId)?.stopRequested && (status.state === 'live' || status.state === 'connecting')) return;
     if (status.captureGeneration !== undefined) {
-      streaming.current.get(outputId)?.restartCapture(status.captureGeneration);
+      streaming.current.get(outputId)?.restartCapture(status.captureGeneration, status.captureUnreadable);
     }
     const previousStatus = outputStatusRef.current[outputId];
     const previousState = previousStatus?.state ?? 'stopped';
@@ -324,7 +328,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     }
     if (visibleStatus.state === 'error') {
       const active = streaming.current.get(outputId);
-      const over = active !== undefined && endsForGood(active);
+      const over = active !== undefined && (endsForGood(active) || saysItEnded(visibleStatus.message));
       if (visibleStatus.message) reportFailure(outputId, visibleStatus.message, active?.stopRequested || over ? null : undefined);
       if (outputId === 'zoom' && zoomStreaming.current) zoomActions.current.disposeActive(false);
       else if (active) {
@@ -514,11 +518,20 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         writeQueue: new MediaChunkQueue(), recovering: false, ending: false, discardWrites: false, stopRequested: false, failure: null, health: createHealth(),
       };
       streaming.current.set(outputId, active);
+      const skipCaptureType = () => { if (captureTypes.length > 1) captureTypes.shift(); };
       const bindRecorder = (currentRecorder: MediaRecorder, generation: number) => {
         const health = active.health;
         const queue = active.writeQueue;
+        const breaks = (error: unknown) => {
+          if (active.recorder !== currentRecorder) return;
+          // It would most likely fail the same way again.
+          skipCaptureType();
+          recover(error);
+        };
+        const silence = window.setTimeout(() => breaks(new Error('The capture delivers nothing.')), SILENT_CAPTURE_MS);
         currentRecorder.addEventListener('dataavailable', (event) => {
           if (event.data.size === 0 || active.recorder !== currentRecorder) return;
+          window.clearTimeout(silence);
           const arrivedAt = performance.now();
           const accepted = queue.enqueue(event.data, async (chunk) => {
             if (active.discardWrites || active.recorder !== currentRecorder) return;
@@ -529,22 +542,19 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
           }, () => health.writeFinished(performance.now() - arrivedAt));
           if (accepted) health.chunkArrived();
         });
-        currentRecorder.addEventListener('error', (event) => {
-          if (active.recorder !== currentRecorder) return;
-          // It would most likely fail the same way again.
-          if (captureTypes.length > 1) captureTypes.shift();
-          recover((event as ErrorEvent).error ?? new Error('The capture failed.'));
-        });
+        currentRecorder.addEventListener('error', (event) => breaks((event as ErrorEvent).error ?? new Error('The capture failed.')));
         currentRecorder.addEventListener('stop', () => {
+          window.clearTimeout(silence);
           if (active.recorder === currentRecorder) recover(new Error('The capture stopped by itself.'));
         });
       };
-      active.restartCapture = (generation) => {
+      active.restartCapture = (generation, unreadable = false) => {
         if (!Number.isSafeInteger(generation) || generation <= active.captureGeneration || active.ending) return;
         const previous = { recorder: active.recorder, stream: active.captureStream };
         let stream: MediaStream | null = null;
         active.captureGeneration = generation;
         active.recovering = false;
+        if (unreadable) skipCaptureType();
         try {
           stream = openCapture();
           const replacement = createRecorder(stream);
@@ -557,8 +567,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         } catch (error) {
           if (stream && stream !== active.captureStream) stopProgramCapture(stream);
           recover(error);
-          return;
         }
+        if (active.recorder === previous.recorder) return;
         // The old recorder's final chunks and stop event belong to the old stream.
         if (previous.recorder.state === 'recording') previous.recorder.stop();
         stopProgramCapture(previous.stream);
@@ -571,8 +581,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       if (captureStream) stopProgramCapture(captureStream);
       if (streaming.current.get(outputId)?.id === streamId) streaming.current.delete(outputId);
       if (streamId) await api.stopStreaming(streamId).catch(() => undefined);
+      const failureMessage = outputFailureMessage(outputId, error, outputId === 'youtube'
+        ? 'YouTube output could not start. Check the stream details and try again.'
+        : 'Stream output could not start. Check the destination settings and try again.');
       // What just refused to start cannot be offered again.
-      if (/already ended/.test(ipcErrorMessage(error))) forgetBroadcast(broadcastId);
+      const over = broadcastId !== '' && saysItEnded(failureMessage);
+      if (over) forgetBroadcast(broadcastId);
       if (cancelledStartingOutputs.current.has(outputId)) {
         if (mountedRef.current) {
           const stopped = { state: 'stopped' as const, outputId };
@@ -581,14 +595,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         }
         return;
       }
-      const failureMessage = outputFailureMessage(outputId, error, outputId === 'youtube'
-        ? 'YouTube output could not start. Check the stream details and try again.'
-        : 'Stream output could not start. Check the destination settings and try again.');
       const failed = { state: 'error' as const, outputId, message: failureMessage };
       outputStatusRef.current[outputId] = failed;
       if (mountedRef.current) {
         setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-        reportFailure(outputId, outputId === 'youtube' ? failureMessage : `Could not start streaming: ${failureMessage}`);
+        reportFailure(outputId, outputId === 'youtube' ? failureMessage : `Could not start streaming: ${failureMessage}`, over ? null : undefined);
       }
     } finally {
       startingOutputs.current.delete(outputId);

@@ -167,6 +167,9 @@ describe('a YouTube stream that is over', () => {
     await waitFor(() => expect(setup.result.current.streamServiceSettingsLoaded).toBe(true));
     await act(async () => { setup.result.current.goLiveForService('youtube'); });
     await waitFor(() => expect(setup.result.current.streamServiceSettings.youtube.broadcastId).toBe(''));
+    // Trying again would go to the saved stream key.
+    expect(messages()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('can be started again when it never went live', async () => {

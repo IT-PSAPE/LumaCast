@@ -98,6 +98,29 @@ it.each([
   expect(stop).not.toHaveBeenCalled();
 });
 
+it('tries the next kind of capture when a recorder delivers nothing or the encoder cannot read it', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const { restart, report } = await startStream();
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(restart.mock.calls).toEqual([['stream', 0, false]]);
+    await report({ state: 'connecting', captureGeneration: 1 });
+    expect(recorders[1]!.options.mimeType).toBe('video/webm;codecs=vp8,opus');
+    await act(async () => { recorders[1]!.chunk(); await vi.advanceTimersByTimeAsync(20_000); });
+    expect(restart).toHaveBeenCalledOnce();
+    await report({ state: 'connecting', captureGeneration: 2, captureUnreadable: true });
+    expect(recorders[2]!.options.mimeType).toBe('video/webm;codecs=vp9,opus');
+  } finally { vi.useRealTimers(); }
+});
+
+it('leaves no old capture running when the new one cannot start', async () => {
+  const { restart, report } = await startStream();
+  vi.spyOn(FakeRecorder.prototype, 'start').mockImplementationOnce(() => { throw new Error('No encoder.'); });
+  await report({ state: 'connecting', captureGeneration: 1 });
+  expect(recorders.map(({ state }) => state)).toEqual(['inactive', 'inactive']);
+  expect(restart.mock.calls).toEqual([['stream', 1, false]]);
+});
+
 it('ends the stream when it cannot be started again, and says so', async () => {
   const { stop, restart } = await startStream();
   restart.mockRejectedValueOnce(new Error("Error invoking remote method 'stream:restart-output': Error: The stream session was not found."));

@@ -72,7 +72,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   } else if (channel.error) {
     detail = { tone: 'error', text: channel.error };
   } else if (displayedBroadcast) {
-    detail = { tone: 'default', text: displayedBroadcast.status === 'live' ? 'Live on YouTube without video' : formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
+    detail = { tone: 'default', text: displayedBroadcast.status === 'live' ? 'Live on YouTube' : formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
 
   const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
