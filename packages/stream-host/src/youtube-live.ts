@@ -731,7 +731,9 @@ export class YouTubeLiveService {
 
   private async readJson<T>(response: Response): Promise<T> {
     if (response.status === 204) return undefined as T;
-    try { return await response.json() as T; }
+    // Outside the try: a connection that drops here is a network failure, not a bad answer.
+    const text = await response.text();
+    try { return JSON.parse(text) as T; }
     catch {
       // An outage answers with a page. The status says what happened.
       if (!response.ok) return undefined as T;
@@ -812,6 +814,8 @@ export class YouTubeLiveService {
     while (true) {
       signal.throwIfAborted();
       const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(stateUrl, { signal });
+      // A broadcast deleted in YouTube Studio has nothing left to end.
+      if (result.items?.length === 0) return;
       const state = result.items?.[0]?.status?.lifeCycleStatus;
       if (!state) throw new Error('YouTube broadcast status could not be checked. Check YouTube Studio.');
       if (state === 'live' || state === 'testing') {
@@ -836,8 +840,11 @@ export class YouTubeLiveService {
     // reported only when YouTube never gets there.
     let lastFailure: unknown = null;
     const tolerate = async <T>(request: Promise<T>): Promise<T | undefined> => {
-      try { return await request; }
-      catch (error) {
+      try {
+        const result = await request;
+        lastFailure = null;
+        return result;
+      } catch (error) {
         signal.throwIfAborted();
         if (!(error instanceof YouTubeRequestError ? error.passing : error instanceof TypeError)) throw error;
         lastFailure = error;
@@ -847,7 +854,11 @@ export class YouTubeLiveService {
     const transition = async (target: 'testing' | 'live') => {
       this.transitionAttempts.add(outputId);
       const params = new URLSearchParams({ part: 'id,status', id: broadcastId, broadcastStatus: target });
-      await this.apiRequest(`liveBroadcasts/transition?${params}`, { method: 'POST', signal }).catch(ignoreRedundantTransition);
+      await this.apiRequest(`liveBroadcasts/transition?${params}`, { method: 'POST', signal }).catch(ignoreRedundantTransition).catch((error: unknown) => {
+        // YouTube refused, so there is no start under way that a stop would have to wait for.
+        if (error instanceof YouTubeRequestError && error.status < 500) this.transitionAttempts.delete(outputId);
+        throw error;
+      });
     };
     void (async () => {
       try {
@@ -860,7 +871,6 @@ export class YouTubeLiveService {
           await wait(MONITOR_INTERVAL_MS, signal);
           if (signal.aborted) return;
         }
-        lastFailure = null;
         const scheduledAt = startsItself ? NaN : Date.parse(scheduledStartTime);
         if (scheduledAt > Date.now()) this.output.reportStatus(outputId, { state: 'connecting', message: 'Ready. Goes live at the scheduled time.' });
         while (scheduledAt > Date.now()) {

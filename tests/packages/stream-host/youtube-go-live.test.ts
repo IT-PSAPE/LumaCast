@@ -55,7 +55,7 @@ function setup({ address = 'rtmps://a.rtmps.youtube.com/live2', contentDetails =
     const last = output.reportStatus.mock.lastCall?.[1] as { state: string; message?: string } | undefined;
     return last?.state === 'error' ? providerErrorMessage('YouTube', last.message, 'fallback') : last?.state;
   };
-  return { service, output, fetcher, calls, shown, setState: (next: string) => { state = next; } };
+  return { service, output, fetcher, calls, shown, setState: (next: string) => { state = next; }, setStreamStatus: (next: string) => { stream.status.streamStatus = next; } };
 }
 
 const failure = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => providerErrorMessage('YouTube', error, 'fallback'));
@@ -140,6 +140,27 @@ describe('going live on YouTube', () => {
     expect(shown()).toBe(message);
     expect(calls.filter((call) => call === 'live')).toHaveLength(1);
     expect(output.stop).toHaveBeenCalledWith('output');
+  });
+
+  it('can start again after YouTube refused', async () => {
+    const { service, output, shown } = setup({ transitions: [() => refusal(403, 'liveStreamingNotEnabled')] });
+    await service.startBroadcast('broadcast', settings);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown()).not.toBe('live');
+    await service.startBroadcast('broadcast', settings);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(output.start).toHaveBeenCalledTimes(2);
+    expect(shown()).toBe('live');
+  });
+
+  it('survives an answer that is cut off, and does not blame it later', async () => {
+    const { service, fetcher, calls, shown, setStreamStatus } = setup();
+    setStreamStatus('inactive');
+    await service.startBroadcast('broadcast', settings);
+    fetcher.mockResolvedValueOnce({ ok: true, status: 200, text: async () => { throw new TypeError('terminated'); } } as never);
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(calls).toEqual([]);
+    expect(shown()).toBe('YouTube has not received video yet. Check the encoder connection, then try again.');
   });
 
   it('gives up with the last refusal', async () => {
