@@ -34,6 +34,9 @@ it('restarts the encoder after a disconnect and discards chunks from the previou
       '-filter_threads', '2', '-probesize', '1048576', '-analyzeduration', '100000', '-threads',
     ]));
     expect(args.slice(input, input + 2)).toEqual(['-i', 'pipe:0']);
+    // Without the first, sound crackles; without the second, a dead connection goes unnoticed for minutes.
+    expect(args[args.indexOf('-af') + 1]).toMatch(/^aresample=async=/);
+    expect(args[args.indexOf('-rw_timeout') + 1]).toBe('8000000');
     first.stderr.write('dup_fr');
     first.stderr.write('ames=14\ndrop_frames=3\nprogress=continue\n');
     expect(send).toHaveBeenCalledWith('stream:output-status', expect.objectContaining({ droppedFrames: 3, repeatedFrames: 14 }));
@@ -110,8 +113,7 @@ it('starts again with what the connection can carry, then smaller, and at full q
     await run.sending(1, 2400);
     expect(run.last()).toMatchObject({ state: 'live', reducedBitrateKbps: 2400 });
 
-    // Nothing at all came through: that is an interruption, not a very slow connection.
-    await run.sending(9, 0);
+    await run.sending(9, 2400);
     run.output.restart(run.id, 1, true);
     await vi.advanceTimersByTimeAsync(0);
     expect(run.argument('-b:v')).toBe('1700k');
@@ -124,6 +126,47 @@ it('starts again with what the connection can carry, then smaller, and at full q
     expect(run.argument('-s:v')).toBe('1920x1080');
     await run.sending(1, 6000);
     expect(run.last()).not.toHaveProperty('reducedBitrateKbps');
+  } finally { run.done(); }
+});
+
+it('keeps its quality through interruptions, however long the server takes to answer', async () => {
+  const run = external();
+  try {
+    await run.sending(12, 6000);
+    run.output.reportStatus(run.id, { state: 'live' });
+    await run.sending(9, 0);
+    run.output.restart(run.id, 0, true);
+    // The server accepts each connection and says nothing, so media piles up again before anything is sent.
+    for (let generation = 1; generation < 8; generation += 1) {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(run.encoders).toHaveLength(generation + 1);
+      run.output.restart(run.id, generation, true);
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(run.argument('-b:v')).toBe('6000k');
+    await run.sending(1, 6000);
+    expect(run.last()).toMatchObject({ state: 'live' });
+    expect(run.last()).not.toHaveProperty('reducedBitrateKbps');
+  } finally { run.done(); }
+});
+
+it('is still connecting, not reconnecting, until it has been live, and asks for another kind of capture when it cannot read one', async () => {
+  const run = external();
+  try {
+    run.breaks('Error opening input: Invalid data found when processing input\n');
+    expect(run.last()).toMatchObject({ state: 'connecting' });
+    expect(run.last()).not.toHaveProperty('reconnectAttempt');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(run.last()).toMatchObject({ captureGeneration: 1, captureUnreadable: true });
+    run.breaks('Error opening output files: Connection refused\n');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(run.last()).toMatchObject({ captureGeneration: 2 });
+    expect(run.last()).not.toHaveProperty('captureUnreadable');
+    await run.sending(1, 6000);
+    run.breaks();
+    for (let second = 0; second < 310; second += 5) { await vi.advanceTimersByTimeAsync(5000); run.breaks(); }
+    // It can be tried again, so it has not ended.
+    expect(run.last()).toMatchObject({ state: 'error', message: 'The streaming server could not be reached. Check your internet connection and try again.' });
   } finally { run.done(); }
 });
 

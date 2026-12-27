@@ -58,6 +58,8 @@ interface StreamingSession {
   /** As asked for. `settings` holds less while the output has to make do with less. */
   readonly fullSettings: StreamOutputSettings;
   reducedBitrateKbps: number | null;
+  /** The last encoder could make nothing of what the recorder gave it. */
+  captureUnreadable: boolean;
   /** The encoder's last complaints, for the log. */
   complaints: string[];
 }
@@ -90,10 +92,13 @@ const STEADY_MS = 10_000;
 /** How far back the sending rate is measured. */
 const SENT_WINDOW_MS = 8_000;
 const MIN_REDUCED_BITRATE_KBPS = 500;
+/** With less than this getting through, the connection is interrupted rather than slow. */
+const INTERRUPTED_KBPS = 300;
 const REDUCED_LINES = 720;
 /** An output that ran this long starts again at full quality: what slowed it down is probably over. */
 const RECOVERED_MS = 5 * 60_000;
 const MAX_COMPLAINTS = 4;
+const UNREACHABLE = 'The streaming server could not be reached. Check your internet connection and try again.';
 
 const WRITE_TIMEOUT_MS = 10_000;
 const STOP_WRITE_GRACE_MS = 2_000;
@@ -193,7 +198,7 @@ export class StreamOutput {
       repeatedFrames: 0, repeatedFramesBase: 0,
       externallyLive: false,
       captureGeneration: 0, receivedMedia: false, hasProgress: false, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
-      onConnection, connected: false, sendingSince: null, outageSince: null, sent: [], fullSettings: settings, reducedBitrateKbps: null, complaints: [],
+      onConnection, connected: false, sendingSince: null, outageSince: null, sent: [], fullSettings: settings, reducedBitrateKbps: null, captureUnreadable: false, complaints: [],
     };
     this.active.set(session.id, session);
     session.startupTimer = setTimeout(() => this.failStartup(session), this.retryOptions.startupTimeoutMs);
@@ -252,7 +257,8 @@ export class StreamOutput {
     // The renderer may ask again before it hears of the encoder that is already on its way.
     if (session.stopping || session.reconnecting || captureGeneration !== session.captureGeneration) return;
     this.markDataLoss(session);
-    this.scheduleReconnect(session, session.child, behind);
+    const throughput = behind ? this.throughputKbps(session) : 0;
+    this.scheduleReconnect(session, session.child, throughput >= INTERRUPTED_KBPS ? throughput : null);
   }
 
   /** Number of stream outputs that have not finished stopping. */
@@ -341,6 +347,11 @@ export class StreamOutput {
     })));
   }
 
+  /** One that has never been live is still connecting for the first time. */
+  private attempt(session: StreamingSession): Partial<StreamRuntimeStatus> {
+    return session.statusMode === 'transport' || session.externallyLive ? { reconnectAttempt: session.retryCount } : {};
+  }
+
   private figures(session: StreamingSession): Partial<StreamRuntimeStatus> {
     return {
       bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session), repeatedFrames: session.repeatedFramesBase + session.repeatedFrames,
@@ -366,7 +377,7 @@ export class StreamOutput {
       '-c:a', 'aac', '-b:a', String(settings.audioBitrateKbps) + 'k',
       '-ar', '48000', '-ac', '2',
       // Otherwise a server that goes silent is noticed only when the system gives up on it, minutes later.
-      ...(outputFormat === 'flv' ? ['-rw_timeout', '10000000'] : []),
+      ...(outputFormat === 'flv' ? ['-rw_timeout', '8000000'] : []),
       '-f', outputFormat, destination,
     ];
   }
@@ -412,6 +423,7 @@ export class StreamOutput {
       }
       // One that was killed to start again has been logged with its reason.
       if (signal !== 'SIGKILL') this.log(session, `encoder ended by itself (${signal ?? code}): ${session.complaints.join(' | ') || 'no reason given'}`);
+      session.captureUnreadable = session.sendingSince === null && session.complaints.some((line) => line.includes('Error opening input'));
       this.scheduleReconnect(session, child);
     });
   }
@@ -435,18 +447,20 @@ export class StreamOutput {
     session.sent = [...session.sent.filter((sample) => at - sample.at <= SENT_WINDOW_MS), { at, bytes }];
   }
 
+  /** What got through lately; 0 while that is not known. */
+  private throughputKbps({ sent }: StreamingSession): number {
+    const [first, last] = [sent[0], sent.at(-1)];
+    if (!first || !last || last.at - first.at < 2_000 || Date.now() - last.at > 3_000) return 0;
+    return (last.bytes - first.bytes) * 8 / (last.at - first.at);
+  }
+
   /**
-   * Asks for less than what just got through, or for clearly less when next to nothing did, which is an interruption
-   * and says nothing about the connection. When that has not been enough, the picture gets smaller too: a lower
+   * Asks for less than what just got through. When that has not been enough, the picture gets smaller too: a lower
    * bitrate alone hardly helps a computer that cannot keep up.
    */
-  private reduceQuality(session: StreamingSession): void {
-    const { settings, sent } = session;
-    const [first, last] = [sent[0], sent.at(-1)];
-    const elapsed = first && last ? last.at - first.at : 0;
-    const managed = elapsed >= 2_000 ? (last!.bytes - first!.bytes) * 8 / elapsed * 0.85 - settings.audioBitrateKbps : 0;
-    const wanted = settings.videoBitrateKbps * 0.7;
-    const target = Math.max(MIN_REDUCED_BITRATE_KBPS, managed >= MIN_REDUCED_BITRATE_KBPS ? Math.min(wanted, managed) : wanted);
+  private reduceQuality(session: StreamingSession, throughputKbps: number): void {
+    const { settings } = session;
+    const target = Math.max(MIN_REDUCED_BITRATE_KBPS, Math.min(settings.videoBitrateKbps * 0.7, throughputKbps * 0.85 - settings.audioBitrateKbps));
     const scale = session.reducedBitrateKbps === null ? 1 : Math.min(1, REDUCED_LINES / Math.min(settings.width, settings.height));
     session.reducedBitrateKbps = Math.min(settings.videoBitrateKbps, Math.round(target / 50) * 50);
     session.settings = {
@@ -466,14 +480,15 @@ export class StreamOutput {
     console.warn(`[stream] ${session.outputId}: ${text}`);
   }
 
-  private scheduleReconnect(session: StreamingSession, failedChild: OutputProcess, behind = false): void {
+  /** `throughputKbps` is what got through when the output had more than that to send. */
+  private scheduleReconnect(session: StreamingSession, failedChild: OutputProcess, throughputKbps: number | null = null): void {
     if (!this.isActive(session) || session.stopping || session.failure || session.child !== failedChild || session.retryTimer) return;
     session.reconnecting = true;
     if (session.sendingSince !== null && Date.now() - session.sendingSince >= RECOVERED_MS) {
       session.settings = session.fullSettings;
       session.reducedBitrateKbps = null;
     }
-    if (behind) this.reduceQuality(session);
+    if (throughputKbps !== null) this.reduceQuality(session, throughputKbps);
     session.sendingSince = null;
     session.outageSince ??= Date.now();
     if (session.hasProgress) this.clearStartupTimer(session);
@@ -484,7 +499,9 @@ export class StreamOutput {
       if (session.failure || session.stopping) return;
     }
     if (session.statusMode === 'external' && Date.now() - session.outageSince >= this.retryOptions.reconnectWindowMs) {
-      this.failSession(session, new Error(`The stream has ended. The connection was lost for ${Math.round(this.retryOptions.reconnectWindowMs / 60_000)} minutes.`));
+      this.failSession(session, new Error(session.externallyLive
+        ? `The stream has ended. The connection was lost for ${Math.round(this.retryOptions.reconnectWindowMs / 60_000)} minutes.`
+        : UNREACHABLE));
       return;
     }
     if (session.retryCount >= this.retryOptions.maxRetries) {
@@ -493,7 +510,7 @@ export class StreamOutput {
     }
 
     session.retryCount += 1;
-    const delay = behind ? 0 : reconnectDelayMs(session.retryCount, {
+    const delay = throughputKbps !== null ? 0 : reconnectDelayMs(session.retryCount, {
       baseDelayMs: this.retryOptions.retryDelayMs,
       maxDelayMs: this.retryOptions.maxRetryDelayMs,
       jitter: this.retryOptions.retryJitter,
@@ -501,9 +518,9 @@ export class StreamOutput {
     });
     this.sendStatus({
       state: 'connecting',
-      reconnectAttempt: session.retryCount,
+      ...this.attempt(session),
       nextRetryMs: delay,
-      message: behind ? 'The stream fell behind. Starting again at a lower bitrate.' : `Connection lost. Reconnecting (attempt ${session.retryCount}).`,
+      message: throughputKbps !== null ? 'The stream fell behind. Starting again at a lower bitrate.' : `Connection lost. Reconnecting (attempt ${session.retryCount}).`,
     }, session.outputId, session);
     session.retryTimer = setTimeout(() => {
       session.retryTimer = null;
@@ -542,8 +559,9 @@ export class StreamOutput {
       // The renderer tags subsequent chunks so late data from the old recorder is ignored.
       this.sendStatus({
         state: 'connecting',
-        reconnectAttempt: session.retryCount,
+        ...this.attempt(session),
         captureGeneration: session.captureGeneration,
+        ...(session.captureUnreadable ? { captureUnreadable: true as const } : {}),
         message: 'Restarting stream capture.',
       }, session.outputId, session);
     }, delay);
@@ -576,7 +594,7 @@ export class StreamOutput {
   private failStartup(session: StreamingSession): void {
     session.startupTimer = null;
     if (!this.isActive(session) || session.stopping || session.failure) return;
-    const message = session.retryCount > 0 ? 'The streaming server could not be reached. Check your internet connection and try again.'
+    const message = session.retryCount > 0 ? UNREACHABLE
       : !session.receivedMedia ? 'No media reached the streaming encoder. Check the program output and try again.'
         : 'The streaming encoder did not start sending data. Check the server and output settings, then try again.';
     this.failSession(session, new Error(message));

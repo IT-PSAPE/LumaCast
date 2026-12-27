@@ -499,6 +499,8 @@ export interface StreamRuntimeStatus {
   reducedBitrateKbps?: number;
   /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
   captureGeneration?: number;
+  /** The encoder could not read the last capture, so the next one should be of another kind. */
+  captureUnreadable?: true;
 }
 
 export interface RecoveryFile {
