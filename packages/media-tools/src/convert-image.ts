@@ -6,6 +6,9 @@ import sharp, { type Metadata, type Sharp, type SharpOptions } from 'sharp';
 import { chosenDetails, writeDetails } from './picture-details';
 import { isDiskFull, MediaToolError } from './run';
 
+// sharp otherwise keeps the last pictures open, and Windows will not move or delete an open file.
+sharp.cache(false);
+
 const mostPixels = 100_000_000;
 /** The longest side each format can hold, tried with the encoders in the installed sharp. PNG and TIFF have no limit here. */
 const longestSides: Partial<Record<ImageFormat, number>> = { jpg: 65_500, webp: 16_383, avif: 16_384 };
