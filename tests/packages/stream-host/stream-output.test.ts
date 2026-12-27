@@ -31,7 +31,7 @@ it('restarts the encoder after a disconnect and discards chunks from the previou
     const args = spawnEncoder.mock.calls[0]![1] as string[];
     const input = args.indexOf('-i');
     expect(args.slice(0, input)).toEqual(expect.arrayContaining([
-      '-filter_threads', '2', '-probesize', '1048576', '-analyzeduration', '1000000', '-threads',
+      '-filter_threads', '2', '-probesize', '1048576', '-analyzeduration', '100000', '-threads',
     ]));
     expect(args.slice(input, input + 2)).toEqual(['-i', 'pipe:0']);
     first.stderr.write('dup_fr');
@@ -55,4 +55,99 @@ it('restarts the encoder after a disconnect and discards chunks from the previou
     output.killAll();
     vi.useRealTimers();
   }
+});
+
+const SETTINGS = {
+  width: 1920, height: 1080, frameRate: 30, videoBitrateKbps: 6000, audioBitrateKbps: 160,
+  rateControl: 'cbr' as const, encoder: 'libopenh264' as const, encoderQuality: 60, hardwareEncoding: false, keyframeIntervalSeconds: 2,
+};
+
+/** An output whose service decides when it is live, as for YouTube, with a new encoder for each start. */
+function external(options = {}) {
+  vi.useFakeTimers();
+  configureMediaEngine({ vendorDirectory: '/unused' });
+  const encoders: ReturnType<typeof encoder>[] = [];
+  const spawnEncoder = vi.fn((_engine: string, _args: string[]) => { encoders.push(encoder()); return encoders.at(-1)!; });
+  const send = vi.fn();
+  const onConnection = vi.fn();
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const output = new StreamOutput(() => ({ isDestroyed: () => false, send }) as never,
+    spawnEncoder as unknown as typeof spawn, { retryDelayMs: 1000, retryJitter: 0, ...options });
+  const id = output.start('rtmps://a.rtmps.youtube.com:443/live2/abcd-efgh-secret', SETTINGS, 'youtube', 'external', onConnection);
+  let bytes = 0;
+  return {
+    output, id, encoders, onConnection, log,
+    last: () => send.mock.lastCall![1] as Record<string, unknown>,
+    argument: (name: string) => { const args = spawnEncoder.mock.lastCall![1]; return args[args.indexOf(name) + 1]; },
+    /** Sends for a while at a rate, reporting twice a second. */
+    sending: async (seconds: number, kbps: number) => {
+      for (let step = 0; step < seconds * 2; step += 1) {
+        bytes += kbps * 1000 / 8 / 2;
+        encoders.at(-1)!.stderr.write(`total_size=${bytes}\nprogress=continue\n`);
+        await vi.advanceTimersByTimeAsync(500);
+      }
+    },
+    breaks: (reason = '') => { const child = encoders.at(-1)!; child.stderr.write(reason); child.exitCode = 1; child.emit('close', 1, null); },
+    done: () => { output.killAll(); log.mockRestore(); vi.useRealTimers(); },
+  };
+}
+
+it('starts again with what the connection can carry, then smaller, and at full quality once it has been fine', async () => {
+  const run = external();
+  try {
+    await run.sending(12, 3000);
+    run.output.reportStatus(run.id, { state: 'live' });
+    run.output.restart(run.id, 0, true);
+    expect(run.last()).toMatchObject({ state: 'connecting', reconnectAttempt: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.encoders).toHaveLength(2);
+    // The renderer asks once more before it has heard of the new encoder.
+    run.output.restart(run.id, 0, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.encoders).toHaveLength(2);
+    expect(run.argument('-b:v')).toBe('2400k');
+    expect(run.argument('-s:v')).toBe('1920x1080');
+    await run.sending(1, 2400);
+    expect(run.last()).toMatchObject({ state: 'live', reducedBitrateKbps: 2400 });
+
+    // Nothing at all came through: that is an interruption, not a very slow connection.
+    await run.sending(9, 0);
+    run.output.restart(run.id, 1, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run.argument('-b:v')).toBe('1700k');
+    expect(run.argument('-s:v')).toBe('1280x720');
+
+    await run.sending(301, 1700);
+    run.output.restart(run.id, 2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(run.argument('-b:v')).toBe('6000k');
+    expect(run.argument('-s:v')).toBe('1920x1080');
+    await run.sending(1, 6000);
+    expect(run.last()).not.toHaveProperty('reducedBitrateKbps');
+  } finally { run.done(); }
+});
+
+it('says when the connection comes and goes, and ends after five minutes without one', async () => {
+  const run = external();
+  try {
+    expect(run.onConnection).not.toHaveBeenCalled();
+    await run.sending(1, 6000);
+    run.output.reportStatus(run.id, { state: 'live' });
+    expect(run.onConnection.mock.calls).toEqual([[true]]);
+    run.breaks('Error opening output rtmps://a.rtmps.youtube.com:443/live2/abcd-efgh-secret: Broken pipe\n');
+    expect(run.onConnection.mock.calls).toEqual([[true], [false]]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await run.sending(12, 6000);
+    expect(run.onConnection.mock.calls).toEqual([[true], [false], [true]]);
+
+    run.breaks();
+    // Every attempt fails at once.
+    for (let second = 0; second < 280; second += 5) { await vi.advanceTimersByTimeAsync(5000); run.breaks(); }
+    expect(run.last()).toMatchObject({ state: 'connecting' });
+    for (let second = 0; second < 30; second += 5) { await vi.advanceTimersByTimeAsync(5000); run.breaks(); }
+    expect(run.last()).toMatchObject({ state: 'error', message: 'The stream has ended. The connection was lost for 5 minutes.' });
+    const lines = run.log.mock.calls.flat().join('\n');
+    expect(lines).toContain('encoder ended by itself (1): Error opening output');
+    expect(lines).not.toContain('secret');
+  } finally { run.done(); }
 });
