@@ -6,7 +6,7 @@ import {
   createDefaultStreamServiceSettings, createDefaultYouTubeStreamDraft, createDefaultZoomMeetingSetup,
   type StreamAPI, type StreamServiceSettings, type YouTubeBroadcast, type ZoomMeeting,
 } from '@lumacast/stream-model';
-import { Toaster } from '@lumacast/ui';
+import { ConfirmProvider, Toaster } from '@lumacast/ui';
 import { YouTubeChannelCard } from '../../../packages/stream-studio/src/features/channels/youtube-channel-card';
 import { ZoomChannelCard } from '../../../packages/stream-studio/src/features/channels/zoom-channel-card';
 
@@ -59,10 +59,10 @@ async function show(channel: 'YouTube' | 'Zoom', api: Api, initial: (settings: S
   function Harness() {
     const [value, setValue] = useState(settings);
     settings = value;
-    return <><Card
+    return <ConfirmProvider><Card
       api={api as unknown as StreamAPI} settings={value} onChange={setValue} status={{ state: live ? 'live' : 'stopped' } as never} outputActive={live}
       startedAt={live ? NOW : null} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()} onRemove={vi.fn()}
-    /><Toaster /></>;
+    /><Toaster /></ConfirmProvider>;
   }
   await act(async () => { render(<Harness />); });
 }
