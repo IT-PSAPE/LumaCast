@@ -114,7 +114,7 @@ export interface SeenOutputs {
   live: ReadonlySet<StreamOutput>;
 }
 
-const STREAMS: readonly StreamOutput[] = ['youtube', 'zoom', 'custom'];
+const STREAMS: readonly StreamOutput[] = ['youtube', 'zoom'];
 
 export function seeOutputs(before: SeenOutputs | null, states: SeenOutputs['states']): SeenOutputs {
   return {

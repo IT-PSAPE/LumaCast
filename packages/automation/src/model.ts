@@ -64,8 +64,12 @@ export const TRIGGER_TYPES = [
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 
 /** Where Stream can send its Program picture, plus the two files it can write. */
-export const STREAM_OUTPUTS = ['youtube', 'zoom', 'custom', 'recording', 'replay', 'ndi'] as const;
+export const STREAM_OUTPUTS = ['youtube', 'zoom', 'recording', 'replay'] as const;
 export type StreamOutput = (typeof STREAM_OUTPUTS)[number];
+/** Stream had these up to LumaCast 0.6.0. A cue or trigger saved with one still opens, but the output is gone. */
+export const FORMER_STREAM_OUTPUTS = ['custom', 'ndi'] as const;
+export type SavedStreamOutput = StreamOutput | (typeof FORMER_STREAM_OUTPUTS)[number];
+export const isStreamOutput = (value: unknown): value is StreamOutput => (STREAM_OUTPUTS as readonly unknown[]).includes(value);
 
 export type TriggerBindingTargetType = 'cue' | 'automation';
 
@@ -86,7 +90,7 @@ export type CuePayload =
   | { action: LifecycleAction; target: LifecycleTarget }
   | { slideId: Id }
   | { timerId: Id }
-  | { output: StreamOutput }
+  | { output: SavedStreamOutput }
   | StreamSceneTarget
   | StreamSourceTarget
   | Record<string, never>;

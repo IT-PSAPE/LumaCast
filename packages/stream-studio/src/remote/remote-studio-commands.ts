@@ -1,7 +1,7 @@
 import { captureAudioEnabledForMixer, parseRemoteStudioCommand, type RemoteChannelId, type RemoteStudioCommand, type StreamSource } from '@lumacast/stream-model';
 import { transitionOptions } from '../application/program-controls';
 import { channelRoute, toggleChannelOutput } from '../audio/channel-route';
-import { CHANNEL_LABELS, NDI_NAME_STORAGE_KEY } from '../features/channels';
+import { CHANNEL_LABELS } from '../features/channels';
 import { scrubText } from './scrub-text';
 import { findSceneSource, isServiceConfigured, studioSecrets, type RemoteService } from './remote-studio-state';
 import type { RemoteStudioSourceValue } from './remote-studio-source';
@@ -28,12 +28,8 @@ const ANSWER_WITHIN_MS = 4_000;
 /** The same limits as the fields on the host's own page. */
 const DURATION_MS = { min: 50, max: 5000 } as const;
 
-function ndiSenderName(fallback: string): string {
-  try { return window.localStorage.getItem(NDI_NAME_STORAGE_KEY)?.trim() || fallback; } catch { return fallback; }
-}
-
 async function startChannel(id: RemoteChannelId, studio: RemoteStudioSourceValue, { current, settle }: RemoteCommandPort): Promise<RemoteCommandResult> {
-  const { recording, replayBuffer, streaming, ndi } = studio.features;
+  const { recording, replayBuffer, streaming } = studio.features;
   const failed = (message: string | null | undefined) => refuse(message || `${CHANNEL_LABELS[id]} could not start`);
   switch (id) {
     case 'recording':
@@ -50,15 +46,6 @@ async function startChannel(id: RemoteChannelId, studio: RemoteStudioSourceValue
       await replayBuffer.startReplayBuffer();
       await settle();
       return current()?.features.replayBuffer.isActive() ? OK : failed(current()?.features.replayBuffer.replayBufferError);
-    case 'ndi': {
-      if (!studio.ndiAvailable) return refuse('NDI is not available on the host');
-      if (ndi.studioOwnsSender) return OK;
-      if (ndi.sendOwner !== null) return refuse('NDI is in use by another output on the host');
-      void ndi.startSending(ndiSenderName(studio.defaultNdiName), 1);
-      await settle();
-      const next = current()?.features.ndi;
-      return next?.studioOwnsSender ? OK : failed(next?.sendError);
-    }
     default: {
       const service: RemoteService = id;
       if (streaming.isOutputActive(service)) return OK;
@@ -74,11 +61,10 @@ async function startChannel(id: RemoteChannelId, studio: RemoteStudioSourceValue
   }
 }
 
-function stopChannel(id: RemoteChannelId, { features: { recording, replayBuffer, streaming, ndi } }: RemoteStudioSourceValue): RemoteCommandResult {
+function stopChannel(id: RemoteChannelId, { features: { recording, replayBuffer, streaming } }: RemoteStudioSourceValue): RemoteCommandResult {
   switch (id) {
     case 'recording': recording.stopRecording(); break;
     case 'replay': replayBuffer.stopReplayBuffer(); break;
-    case 'ndi': void ndi.stopSending(); break;
     default: streaming.stopStreaming(id);
   }
   return OK;

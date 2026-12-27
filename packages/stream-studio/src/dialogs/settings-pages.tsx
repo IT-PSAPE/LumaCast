@@ -1,12 +1,9 @@
 import { type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from 'react';
-import { Banner, Checkbox, Field, NumberField, Button, SegmentedControl, Select, Slider, Switch, TextField, Textarea } from '@lumacast/ui';
+import { Banner, Checkbox, Field, NumberField, Button, Select, Slider, Switch, TextField } from '@lumacast/ui';
 import type { AudioOutputDeviceOption } from '../audio/audio-output-devices';
 import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
-import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type StreamServiceSettings, type VideoEncoderFamily, type YouTubeBroadcastDraft, type YouTubePrivacy, hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, getStreamKey, updateStreamServiceSettings, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId } from '@lumacast/stream-model';
+import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type VideoEncoderFamily, hardwareEncodingLabelForPlatform, type StreamPlatform } from '@lumacast/stream-model';
 import { type SettingsDraftErrors } from './settings-draft';
-import { StreamKeyField } from './stream-key-field';
-import { CustomServerField } from './custom-server-field';
-import { LegacyStreamKeyNotice } from './legacy-stream-key-notice';
 import type { YouTubeChannel, ZoomChannel } from '../features/channels';
 import './settings-dialog.css';
 
@@ -94,95 +91,6 @@ export function GeneralPage({ seconds, disabled, onChange }: { seconds: number; 
         </Select>
       </Field>
     </div>
-  );
-}
-
-export function StreamPage({
-  settings,
-  locked,
-  saveError,
-  onChangeService,
-  onUpdate,
-  onUpdateYoutube,
-}: {
-  settings: StreamServiceSettings;
-  locked: boolean;
-  saveError: string | null;
-  onChangeService: (service: StreamServiceId) => void;
-  onUpdate: (patch: Partial<StreamServiceSettings>) => void;
-  onUpdateYoutube: (patch: Partial<YouTubeBroadcastDraft>) => void;
-}) {
-  const preset = getStreamService(settings.service);
-  const validationMessage = validateStreamServiceSettings(settings);
-  return (
-    <fieldset className="settings-page settings-stream-fields" disabled={locked} aria-label="Streaming destinations">
-      {locked && <Banner tone="info" size="sm">Streaming destinations are locked during setup or output.</Banner>}
-      <div className="popover-heading"><strong>Service</strong></div>
-      <Field>
-        <Field.Label>Service</Field.Label>
-        <Select
-          value={settings.service}
-          onValueChange={onChangeService}
-        >
-          {STREAM_SERVICES.map((service) => <Select.Option key={service.id} value={service.id}>{service.label}</Select.Option>)}
-        </Select>
-      </Field>
-      {settings.service === 'custom' ? (
-        <CustomServerField value={settings.customServer} onValueChange={(customServer) => onUpdate({ customServer })} />
-      ) : (
-        <Field>
-          <Field.Label>Server</Field.Label>
-          <Select
-            value={settings.serverId}
-            onValueChange={(serverId) => onUpdate({ serverId })}
-          >
-            {preset.servers.map((server) => <Select.Option key={server.id} value={server.id}>{server.label}</Select.Option>)}
-          </Select>
-        </Field>
-      )}
-      <StreamKeyField label={preset.keyLabel} value={getStreamKey(settings)} onValueChange={(streamKey) => onUpdate({ streamKey })} />
-      {settings.legacyKeyNeedsReentry
-        ? <LegacyStreamKeyNotice onDiscard={() => onUpdate({ legacyKeyNeedsReentry: false })} />
-        : validationMessage && <Banner tone="warning" size="sm">{validationMessage}</Banner>}
-      {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
-      {settings.service === 'youtube' && (
-        <>
-          <div className="popover-heading video-heading"><strong>Broadcast</strong></div>
-          <Field>
-            <Field.Label>Title</Field.Label>
-            <TextField
-              maxLength={100}
-              value={settings.youtube.title}
-              onValueChange={(title) => onUpdateYoutube({ title })}
-            />
-          </Field>
-          <Field>
-            <Field.Label>Description</Field.Label>
-            <Textarea
-              rows={3}
-              maxLength={5000}
-              value={settings.youtube.description}
-              onValueChange={(description) => onUpdateYoutube({ description })}
-            />
-          </Field>
-          <Field>
-            <Field.Label>Privacy</Field.Label>
-            <SegmentedControl
-              label="Broadcast privacy"
-              value={settings.youtube.privacy}
-              onValueChange={(value) => {
-                const next = Array.isArray(value) ? value[0] : value;
-                if (next) onUpdateYoutube({ privacy: next as YouTubePrivacy });
-              }}
-            >
-              <SegmentedControl.Label value="public">Public</SegmentedControl.Label>
-              <SegmentedControl.Label value="unlisted">Unlisted</SegmentedControl.Label>
-              <SegmentedControl.Label value="private">Private</SegmentedControl.Label>
-            </SegmentedControl>
-          </Field>
-        </>
-      )}
-    </fieldset>
   );
 }
 
@@ -711,16 +619,10 @@ function AccountRow({ label, name, hint, connected, busy, locked, onConnect, onD
 export interface ChannelsPageProps {
   youtube: Pick<YouTubeChannel, 'account' | 'accountBusy' | 'accountLoading' | 'settingsError' | 'selectionLocked' | 'connectAccount' | 'disconnectAccount'>;
   zoom: Pick<ZoomChannel, 'account' | 'accountBusy' | 'accountLoading' | 'accountError' | 'meetingChangesLocked' | 'connectAccount' | 'disconnectAccount'>;
-  /** The draft stream-service settings; the custom server fields are unavailable without them. */
-  settings: StreamServiceSettings | null;
-  /** The custom server's output is running, so its fields cannot change. */
-  customLocked: boolean;
-  saveError: string | null;
-  onUpdate: (patch: Partial<StreamServiceSettings>) => void;
 }
 
-/** Where outputs are connected: the YouTube and Zoom accounts and the custom server. */
-export function ChannelsPage({ youtube, zoom, settings, customLocked, saveError, onUpdate }: ChannelsPageProps) {
+/** The accounts outputs are connected with. */
+export function ChannelsPage({ youtube, zoom }: ChannelsPageProps) {
   return (
     <div className="settings-page">
       <AccountRow
@@ -745,17 +647,6 @@ export function ChannelsPage({ youtube, zoom, settings, customLocked, saveError,
         onDisconnect={() => void zoom.disconnectAccount()}
         error={zoom.accountError}
       />
-      <div className="popover-heading video-heading"><strong>Custom server</strong></div>
-      {settings ? (
-        <fieldset className="settings-page settings-stream-fields" disabled={customLocked} aria-label="Custom server">
-          <CustomServerField value={settings.customServer} onValueChange={(customServer) => onUpdate({ service: 'custom', customServer })} />
-          <StreamKeyField label="Stream key" value={getStreamKey(updateStreamServiceSettings(settings, { service: 'custom' }))} onValueChange={(streamKey) => onUpdate({ service: 'custom', streamKey })} />
-          {settings.legacyKeyNeedsReentry && <LegacyStreamKeyNotice onDiscard={() => onUpdate({ legacyKeyNeedsReentry: false })} />}
-          {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
-        </fieldset>
-      ) : (
-        <Banner tone="warning" size="sm">Stream service settings unavailable</Banner>
-      )}
     </div>
   );
 }

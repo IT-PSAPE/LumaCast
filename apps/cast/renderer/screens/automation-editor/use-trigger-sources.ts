@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import {
   ANY_STREAM, STREAM_OUTPUT_LABELS, STREAM_OUTPUTS, clockSettings, findNamed, triggerSceneName,
-  type TriggerBinding, type TriggerType,
+  type SavedStreamOutput, type TriggerBinding, type TriggerType,
 } from '@lumacast/automation';
 import type { Timer } from '@lumacast/composition';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -82,6 +82,9 @@ export function useTriggerSources(): TriggerSources {
         const name = triggerSceneName(config);
         return (scenes ? findNamed(scenes, sourceId, name)?.name : name) ?? 'Missing scene';
       }
+      case 'output.started':
+      case 'output.stopped':
+      case 'output.failed': return sourceId === ANY_STREAM ? 'Any stream' : STREAM_OUTPUT_LABELS[sourceId as SavedStreamOutput] ?? 'App';
       default: return sourceChoices(triggerType).find(({ value }) => value === sourceId)?.label ?? 'App';
     }
   }, [items, mediaAssets, overlays, scenes, slideName, sourceChoices, timers]);

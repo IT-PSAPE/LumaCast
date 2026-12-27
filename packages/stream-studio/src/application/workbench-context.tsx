@@ -62,7 +62,6 @@ export interface WorkbenchDockRuntime {
 export interface WorkbenchDockActions {
   openSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
-  openNdiOutput: () => void;
   openSourceProperties: (sourceId: string) => void;
   startSelectedDestinations: () => void;
   beginProviderOperation: () => () => void;

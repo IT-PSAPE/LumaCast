@@ -32,7 +32,7 @@ vi.mock('../../../apps/cast/renderer/features/observability', () => ({
 vi.mock('@lumacast/stream-studio', async () => {
   const { createElement } = await import('react');
   return {
-    CHANNEL_KINDS: ['youtube', 'zoom', 'recording', 'ndi', 'replay', 'custom'],
+    CHANNEL_KINDS: ['youtube', 'zoom', 'recording', 'replay'],
     useChannelVisibility: () => fixture.visibility,
     useStreamStudio: () => fixture.studio,
     useWorkbenchContext: () => fixture.context,

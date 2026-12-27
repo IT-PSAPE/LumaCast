@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { StreamNdiAPI, AudioTrack, StreamProject, StreamSource } from '@lumacast/stream-model';
 import type { UseCaptureResult } from '../features/capture';
 import { subscribeToCanvasFrames } from '../canvas/canvas-frames';
-import { ndiAudioChannels, ndiOutputFormat, type NdiAudio, type NdiOutputFormat } from '../output/ndi-media';
+import { ndiAudioChannels, ndiOutputFormat, type NdiAudio } from '../output/ndi-media';
 import { createNdiVideoReceiver, type NdiVideoReceiver } from '../output/ndi-video-receiver';
 import { discardNdiMediaPort, waitForNdiMediaPort } from '../output/ndi-media-port';
 import { createNdiVideoSender, type NdiVideoSender } from '../output/ndi-video-sender';
@@ -29,12 +29,10 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   const receivers = useRef(new Map<string, ReceiveSession>());
   const receiverTeardowns = useRef(new Set<Promise<void>>());
   const sender = useRef<SendSession | null>(null);
-  const studioOwner = useRef(Symbol('Stream NDI control'));
   const [sendOwner, setSendOwner] = useState<symbol | null>(null);
   const [sendRevision, setSendRevision] = useState(0);
   const [sendErrors, setSendErrors] = useState<ReadonlyMap<symbol, string>>(() => new Map());
   const [sending, setSending] = useState(false);
-  const [activeFormat, setActiveFormat] = useState<NdiOutputFormat | null>(null);
   const [missedFrames, setMissedFrames] = useState(0);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -49,7 +47,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       const next = new Map(errors); next.delete(owner); return next;
     });
   }, []);
-  const stopSending = useCallback(async (owner = studioOwner.current) => {
+  const stopSending = useCallback(async (owner: symbol) => {
     const session = sender.current;
     if (!session || session.owner !== owner) return;
     if (session.stopTask) return session.stopTask;
@@ -71,7 +69,6 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       if (id) await api?.stopSend(id).catch((error) => current.current.onError(`NDI output: ${String(error)}`));
       if (sender.current === session) {
         sender.current = null;
-        setActiveFormat(null);
         setSendOwner(null);
         // Notify waiters even when React batches acquisition and release.
         setSendRevision((revision) => revision + 1);
@@ -204,7 +201,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     current.current.onError(message);
   };
 
-  const startSending = async (senderName: string, audioTrack: AudioTrack, owner = studioOwner.current) => {
+  const startSending = async (senderName: string, audioTrack: AudioTrack, owner: symbol) => {
     if (sender.current) return;
     clearSendError(owner);
     if (!api || !current.current.project || !programCanvas.current) {
@@ -219,7 +216,6 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     try {
       const output = current.current.project.output;
       const format = ndiOutputFormat(output);
-      setActiveFormat(format);
       const size = { width: format.width, height: format.height };
       const fps = format.frameRateN / format.frameRateD;
       session.creation = api.startSend({ senderName: senderName.trim(), ...format });
@@ -294,10 +290,8 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     receivers.current.delete(runtimeId);
     setRetry((value) => value + 1);
   };
-  const studioOwnsSender = sendOwner === studioOwner.current;
   return {
-    sending, starting, stopping, activeFormat, missedFrames, sendOwner, sendRevision, studioOwnsSender,
-    sendError: sendErrors.get(studioOwner.current) ?? null, sendErrors,
+    sending, starting, stopping, missedFrames, sendOwner, sendRevision, sendErrors,
     sourceErrors, startSending, stopSending, getSendOwner, clearSendError, retrySource,
   };
 }

@@ -1,34 +1,20 @@
-import type { Dispatch, SetStateAction } from 'react';
 import type { VideoEncoderFamily } from '@lumacast/stream-model';
-import { NdiDialog } from '../dialogs/ndi-dialog';
 import { NameDialog } from '../dialogs/name-dialog';
 import { StreamDialog } from '../dialogs/stream-dialog';
 import { ApplicationAudioPicker, CapturePicker } from '../dialogs/pickers';
 import { useWorkbenchContext } from './workbench-context';
 
 export interface AppDialogsProps {
-  appName: string;
-  ndiOutputDialogOpen: boolean;
-  setNdiOutputDialogOpen: Dispatch<SetStateAction<boolean>>;
   videoEncoderOptions: ReadonlyArray<{ value: VideoEncoderFamily; label: string }>;
   systemVideoEncoder: VideoEncoderFamily | null;
 }
 
-/** Every modal the shell can open: NDI, scene/collection/profile names, stream, and pickers for existing sources. */
-export function AppDialogs({
-  appName, ndiOutputDialogOpen, setNdiOutputDialogOpen,
-  videoEncoderOptions, systemVideoEncoder,
-}: AppDialogsProps) {
-  const { api, platform, working, features, runtime } = useWorkbenchContext();
-  const { workspace, scenes, streaming, capture, ndi, program } = features;
+/** Every modal the shell can open: scene/collection/profile names, stream, and pickers for existing sources. */
+export function AppDialogs({ videoEncoderOptions, systemVideoEncoder }: AppDialogsProps) {
+  const { platform, working, features, runtime } = useWorkbenchContext();
+  const { workspace, scenes, streaming, capture } = features;
   const { project, activeScene, providerOperationCount, editorRuntimes } = runtime;
   return <>
-    {ndiOutputDialogOpen && <NdiDialog api={api.ndi} appName={appName} onClose={() => setNdiOutputDialogOpen(false)}
-      sending={ndi.studioOwnsSender && ndi.sending} starting={ndi.studioOwnsSender && ndi.starting} stopping={ndi.studioOwnsSender && ndi.stopping}
-      inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender} onStart={ndi.startSending} onStop={ndi.stopSending}
-      activeFormat={ndi.studioOwnsSender ? ndi.activeFormat : null}
-      output={program.programProject?.output} />}
-
     {scenes.sceneDialog && <NameDialog
       noun="Scene"
       mode={scenes.sceneDialog}

@@ -1,9 +1,9 @@
 // Pure, UI-free helpers backing the Settings dialog's OK/Cancel/Apply model.
 // The dialog buffers every edit in a `SettingsDraft` taken from the live
-// project/audio/recording/stream-service state when it opens; Apply/OK diff
+// project/audio/recording state when it opens; Apply/OK diff
 // that draft against the last-committed baseline and hand the dialog only the
 // groups that actually changed, so unrelated callbacks are never invoked.
-import { type StreamAudioSettings, type StreamOutputConfiguration, type StreamRecordingPreferences, type StreamServiceSettings, isVideoEncoderAvailableOnPlatform, type StreamPlatform, validateRecordingFilenameFormat } from '@lumacast/stream-model';
+import { type StreamAudioSettings, type StreamOutputConfiguration, type StreamRecordingPreferences, isVideoEncoderAvailableOnPlatform, type StreamPlatform, validateRecordingFilenameFormat } from '@lumacast/stream-model';
 import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
 
 export type SettingsPage = 'general' | 'stream' | 'output' | 'audio' | 'video' | 'hotkeys' | 'advanced';
@@ -13,11 +13,6 @@ export interface SettingsDraft {
   audioSettings: StreamAudioSettings;
   recordingPreferences: StreamRecordingPreferences;
   replayBufferDurationSeconds: number;
-  streamServiceSettings: StreamServiceSettings | null;
-}
-
-export function cloneStreamServiceSettings(settings: StreamServiceSettings): StreamServiceSettings {
-  return { ...settings, streamKeys: { ...settings.streamKeys }, youtube: { ...settings.youtube }, zoom: { ...settings.zoom } };
 }
 
 export function createSettingsDraft(
@@ -25,14 +20,12 @@ export function createSettingsDraft(
   audioSettings: StreamAudioSettings,
   recordingPreferences: StreamRecordingPreferences,
   replayBufferDurationSeconds: number,
-  streamServiceSettings?: StreamServiceSettings | null,
 ): SettingsDraft {
   return {
     output: { ...output, recordingAudioTracks: [...output.recordingAudioTracks] },
     audioSettings: { ...audioSettings },
     recordingPreferences: { ...recordingPreferences },
     replayBufferDurationSeconds,
-    streamServiceSettings: streamServiceSettings ? cloneStreamServiceSettings(streamServiceSettings) : null,
   };
 }
 
@@ -59,7 +52,6 @@ export interface SettingsDraftPatches {
   audioSettingsPatch?: Partial<StreamAudioSettings>;
   recordingPreferencesPatch?: Partial<StreamRecordingPreferences>;
   replayBufferDurationSeconds?: number;
-  streamServiceSettings?: StreamServiceSettings;
 }
 
 /** Diffs `draft` against `baseline`, returning only the groups that changed. */
@@ -74,30 +66,7 @@ export function applySettingsDraft(draft: SettingsDraft, baseline: SettingsDraft
   if (draft.replayBufferDurationSeconds !== baseline.replayBufferDurationSeconds) {
     patches.replayBufferDurationSeconds = draft.replayBufferDurationSeconds;
   }
-  if (draft.streamServiceSettings && streamServiceSettingsDiffer(draft.streamServiceSettings, baseline.streamServiceSettings)) {
-    patches.streamServiceSettings = draft.streamServiceSettings;
-  }
   return patches;
-}
-
-/**
- * Field-by-field equivalent of the other `diffKeys` calls above, for
- * `StreamServiceSettings`. `diffKeys` itself can't be reused directly: its
- * `youtube` field is a nested object that `cloneStreamServiceSettings` always
- * recreates with a new reference, so a top-level `diffKeys` call would treat
- * it as "changed" on every comparison via reference inequality. Diffing the
- * two levels separately (both of plain primitive fields) avoids that false
- * positive.
- */
-export function streamServiceSettingsDiffer(next: StreamServiceSettings, previous: StreamServiceSettings | null): boolean {
-  if (!previous) return true;
-  const { youtube: nextYoutube, zoom: nextZoom, streamKeys: nextKeys, ...nextRest } = next;
-  const { youtube: previousYoutube, zoom: previousZoom, streamKeys: previousKeys, ...previousRest } = previous;
-  return diffKeys(nextRest, previousRest) !== undefined
-    || Object.keys(nextKeys).length !== Object.keys(previousKeys).length
-    || diffKeys(nextKeys, previousKeys) !== undefined
-    || diffKeys(nextYoutube, previousYoutube) !== undefined
-    || diffKeys(nextZoom, previousZoom) !== undefined;
 }
 
 export function isSettingsDraftDirty(draft: SettingsDraft, baseline: SettingsDraft): boolean {
@@ -133,12 +102,7 @@ function checkEvenRange(errors: SettingsDraftErrors, field: SettingsErrorField, 
   if (!errors[field] && (!Number.isInteger(value) || value % 2 !== 0)) errors[field] = `${label} must be an even number.`;
 }
 
-/**
- * Field-level validation for the whole draft. Deliberately does not validate
- * `streamServiceSettings` completeness (an empty stream key is a normal "not
- * configured yet" state, not an error that should block saving unrelated
- * settings) — the dialog shows that as a separate, non-blocking status note.
- */
+/** Field-level validation for the whole draft. */
 export function validateSettingsDraft(draft: SettingsDraft, platform: StreamPlatform): SettingsDraftErrors {
   const errors: SettingsDraftErrors = {};
   const { output } = draft;

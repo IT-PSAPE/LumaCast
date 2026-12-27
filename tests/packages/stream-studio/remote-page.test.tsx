@@ -18,7 +18,7 @@ const studio = (patch: Partial<RemoteStudioState> = {}): RemoteStudioState => ({
   mixer: [{ sourceId: 'mic', name: 'Mic', volume: 1, muted: false }],
   channels: [
     { id: 'youtube', name: 'YouTube', state: 'off', message: null, startedAtMs: null, canStart: true },
-    { id: 'custom', name: 'Custom server', state: 'off', message: null, startedAtMs: null, canStart: false },
+    { id: 'zoom', name: 'Zoom', state: 'off', message: null, startedAtMs: null, canStart: false },
     { id: 'recording', name: 'Recording', state: 'on', message: null, startedAtMs: Date.now() - 5000, canStart: true },
     { id: 'replay', name: 'Replay buffer', state: 'on', message: null, startedAtMs: 1, canStart: true, canSave: true },
   ],
@@ -100,7 +100,7 @@ describe('remote Stream page', () => {
     expect(send).toHaveBeenLastCalledWith({ type: 'stopChannel', channelId: 'recording' });
     fireEvent.click(screen.getByRole('button', { name: 'Save replay' }));
     expect(send).toHaveBeenLastCalledWith({ type: 'saveReplay' });
-    expect(screen.getByRole('button', { name: 'Start Custom server' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Start Zoom' })).toHaveProperty('disabled', true);
     openTab('Sources');
     fireEvent.click(screen.getByRole('button', { name: 'Show Camera' }));
     expect(send).toHaveBeenLastCalledWith({ type: 'setSourceVisible', sceneId: 'one', sourceId: 'cam', visible: true });

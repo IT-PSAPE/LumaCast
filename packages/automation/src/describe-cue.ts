@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
-import type { Cue, CueClearLayer, CueKind, LifecycleAction, LifecycleTarget, StreamOutput, StreamSceneTarget, StreamSourceTarget } from './model';
+import type { Cue, CueClearLayer, CueKind, LifecycleAction, LifecycleTarget, SavedStreamOutput, StreamSceneTarget, StreamSourceTarget } from './model';
 import { findNamed } from './trigger-watch';
 
 export const CUE_KIND_LABELS: Record<CueKind, string> = {
@@ -33,8 +33,8 @@ export const CUE_KIND_LABELS: Record<CueKind, string> = {
   'replay.save': 'Save replay',
 };
 
-/** The names Stream shows for its outputs. */
-export const STREAM_OUTPUT_LABELS: Record<StreamOutput, string> = {
+/** The names Stream shows for its outputs, and those it used to have. */
+export const STREAM_OUTPUT_LABELS: Record<SavedStreamOutput, string> = {
   youtube: 'YouTube',
   zoom: 'Zoom',
   custom: 'Custom server',
@@ -187,7 +187,7 @@ function describeTarget(cue: DescribedCue, context: DescribeCueContext): string 
     }
     case 'output.start':
     case 'output.stop': {
-      const output = (cue.payload as { output?: StreamOutput }).output;
+      const output = (cue.payload as { output?: SavedStreamOutput }).output;
       return output ? STREAM_OUTPUT_LABELS[output] : null;
     }
     default:

@@ -554,7 +554,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   };
 
   const goLive = () => goLiveForService(streamServiceSettings.service);
-  const openStreamDialog = () => setStreamDialogOpen(true);
+  const openStreamDialog = () => {
+    // A server saved by an earlier version stays saved, but the dialog no longer offers it.
+    setStreamServiceSettings((current) => current.service === 'custom' ? updateStreamServiceSettings(current, { service: 'youtube' }) : current);
+    setStreamDialogOpen(true);
+  };
 
   const isOutputActive = (outputId: string) => streaming.current.has(outputId) || startingOutputs.current.has(outputId) || (outputId === 'zoom' && zoomStreaming.current !== null);
 

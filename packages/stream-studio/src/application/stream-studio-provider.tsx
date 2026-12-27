@@ -97,7 +97,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const providerOperations = useProviderOperations();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const windowShortcutsEnabled = useRef(false);
-  const [ndiOutputDialogOpen, setNdiOutputDialogOpen] = useState(false);
   const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
 
   const settingsOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -356,7 +355,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
         const feed = hostFeeds.find((candidate) => candidate.id === id);
         if (feed) features.sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
       } },
-      openNdiOutput: () => setNdiOutputDialogOpen(true),
       openSourceProperties,
       startSelectedDestinations: startOperatorDestinations,
       beginProviderOperation: providerOperations.begin,
@@ -372,7 +370,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
 
   const remoteSource: RemoteStudioSourceValue | null = workbenchContext && {
     ...workbenchContext, features: ownFeatures, programCanvasRef, runInternal,
-    ndiAvailable: Boolean(api.ndi), defaultNdiName: `${appName} Program`,
   };
 
   const studio: StreamStudioContextValue = {
@@ -442,7 +439,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
           {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
             onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
           <AppDialogs
-            appName={appName} ndiOutputDialogOpen={ndiOutputDialogOpen} setNdiOutputDialogOpen={setNdiOutputDialogOpen}
             videoEncoderOptions={videoEncoderOptions}
             systemVideoEncoder={systemVideoEncoder}
           />

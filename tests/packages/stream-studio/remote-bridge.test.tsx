@@ -128,7 +128,7 @@ describe('published state', () => {
     // Front source first, as the source list shows them.
     expect(state.scenes[0]!.sources.map(({ kind }) => kind)).toEqual(['microphone', 'camera', 'browser', 'text']);
     expect(state.mixer.map(({ name }) => name)).toContain('Mic');
-    expect(state.channels.find(({ id }) => id === 'custom')).toMatchObject({ state: 'off', canStart: true });
+    expect(state.channels.find(({ id }) => id === 'youtube')).toMatchObject({ state: 'off', canStart: true });
     const text = JSON.stringify(state);
     for (const secret of SECRETS) expect(text).not.toContain(secret);
     expect(text).not.toMatch(/:\/\//);
@@ -228,7 +228,7 @@ describe('the lock on this operator', () => {
     }
     const { features } = studio.context();
     expect(liveOf(studio.context())).toEqual(before);
-    expect([features.recording.isActive(), features.replayBuffer.isActive(), features.streaming.isOutputActive('custom'), features.streaming.streamDialogOpen]).toEqual([false, false, false, false]);
+    expect([features.recording.isActive(), features.replayBuffer.isActive(), features.streaming.isOutputActive('youtube'), features.streaming.streamDialogOpen]).toEqual([false, false, false, false]);
     // The same key works once the role is back, so the refusal above was the lock.
     studio.update({ lockedReason: null, watched: false });
     act(() => hotkey.press!('switchScene:two'));
@@ -251,10 +251,10 @@ describe('the lock on this operator', () => {
     const studio = await mount({ lockedReason: 'Alex controls Stream' });
     const { streaming, recording, replayBuffer } = studio.context().features;
     await act(async () => {
-      await Promise.all([streaming.goLiveForService('custom'), streaming.startSelectedDestinations(), recording.startRecording(), replayBuffer.startReplayBuffer()]);
+      await Promise.all([streaming.goLiveForService('youtube'), streaming.startSelectedDestinations(), recording.startRecording(), replayBuffer.startReplayBuffer()]);
     });
     const { features } = studio.context();
-    expect(features.streaming.isOutputActive('custom')).toBe(false);
+    expect(features.streaming.isOutputActive('youtube')).toBe(false);
     expect(features.streaming.streamDialogOpen).toBe(false);
     expect(features.recording.isActive()).toBe(false);
     expect(features.replayBuffer.isActive()).toBe(false);
@@ -292,7 +292,7 @@ describe('control from outside the page', () => {
   it('says what is live as it changes, and hands the runner over only while there is a project', async () => {
     const studio = await mount({ studioMode: false });
     expect(studio.live).toHaveLength(1);
-    expect(studio.live[0]).toMatchObject({ collectionId: expect.any(String), programSceneId: studio.first, channels: { youtube: 'off', recording: 'off', ndi: 'off' } });
+    expect(studio.live[0]).toMatchObject({ collectionId: expect.any(String), programSceneId: studio.first, channels: { youtube: 'off', recording: 'off', replay: 'off' } });
     expect(await studio.send({ type: 'transition', sceneId: 'two' })).toEqual([{ ok: true }]);
     await studio.advance(1_000);
     expect(studio.live.at(-1)).toMatchObject({ programSceneId: 'two' });

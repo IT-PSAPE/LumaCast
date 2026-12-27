@@ -104,6 +104,7 @@ it('starts outputs, and does not load Stream to stop something that cannot be ru
   await perform('replay.save');
   expect(run.mock.calls.map(([command]) => command)).toEqual([{ type: 'startChannel', channelId: 'recording' }, { type: 'stopChannel', channelId: 'recording' }, { type: 'saveReplay' }]);
   run.mockClear();
+  await expect(perform('output.start', { output: 'ndi' })).rejects.toThrow('Stream no longer has NDI as a channel');
   useStreamControl.setState({ run: null, live: null });
   await perform('output.stop', { output: 'recording' });
   await expect(perform('replay.save')).rejects.toThrow('Start the replay buffer first');
