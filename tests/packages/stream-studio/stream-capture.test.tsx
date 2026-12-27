@@ -1,60 +1,119 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI } from '@lumacast/stream-model';
-import { Toaster } from '@lumacast/ui';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
+import { Toaster, useToast } from '@lumacast/ui';
 import { buildStreamOutputSettings } from '../../../packages/stream-studio/src/features/streaming/output-status';
 import { useStreaming } from '../../../packages/stream-studio/src/features/streaming/use-streaming';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(async () => {
+  act(() => { useToast().dismissAll(); });
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-it('stops a stalled stream after the bounded queue fills and drains accepted chunks', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const recorders: FakeRecorder[] = [];
-  class FakeRecorder extends EventTarget {
-    static isTypeSupported() { return true; }
-    state = 'inactive';
-    timeslice = 0;
-    constructor() { super(); recorders.push(this); }
-    start(timeslice: number) { this.state = 'recording'; this.timeslice = timeslice; }
-    stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
-    chunk() {
-      const data = { size: 1, arrayBuffer: async () => new ArrayBuffer(1) };
-      this.dispatchEvent(Object.assign(new Event('dataavailable'), { data }));
-    }
+const recorders: FakeRecorder[] = [];
+class FakeRecorder extends EventTarget {
+  static supported = (_type: string) => true;
+  static isTypeSupported(type: string) { return FakeRecorder.supported(type); }
+  state = 'inactive';
+  timeslice = 0;
+  constructor(_stream: unknown, readonly options: MediaRecorderOptions) { super(); recorders.push(this); }
+  start(timeslice: number) { this.state = 'recording'; this.timeslice = timeslice; }
+  stop() { this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+  chunk() {
+    const data = { size: 1, arrayBuffer: async () => new ArrayBuffer(1) };
+    this.dispatchEvent(Object.assign(new Event('dataavailable'), { data }));
   }
-  class FakeStream {
-    getVideoTracks() { return []; }
-    getTracks() { return []; }
-  }
+}
+class FakeStream {
+  getVideoTracks() { return []; }
+  getTracks() { return []; }
+}
+
+async function startStream() {
+  recorders.length = 0;
   vi.stubGlobal('MediaRecorder', FakeRecorder);
   vi.stubGlobal('MediaStream', FakeStream);
-  const write = vi.fn().mockImplementationOnce(() => gate).mockResolvedValue(undefined);
-  const stop = vi.fn().mockResolvedValue(undefined);
+  let report!: (status: StreamRuntimeStatus) => void;
+  const write = vi.fn(async (_id: string, _chunk: ArrayBuffer, _generation: number) => undefined as void);
+  const stop = vi.fn(async () => false);
+  const restart = vi.fn(async () => undefined);
   const api = {
     loadStreamServiceSettings: async () => createDefaultStreamServiceSettings(),
-    onStreamStatus: () => () => undefined,
-    startStreaming: async () => 'stream', writeStreamingChunk: write, stopStreaming: stop,
+    onStreamStatus: (listener: typeof report) => { report = listener; return () => undefined; },
+    startStreaming: async () => 'stream', writeStreamingChunk: write, stopStreaming: stop, restartStreaming: restart,
   } as unknown as StreamAPI;
   render(<Toaster />);
   const setActionError = vi.fn();
   const project = createDefaultProject('darwin');
+  const mixer = { resume: async () => undefined, destinationFor: () => ({ stream: { getAudioTracks: () => [] } }) } as never;
   const canvas = { current: { captureStream: () => new FakeStream() } as unknown as HTMLCanvasElement };
   const { result } = renderHook(() => useStreaming({ api, project, programCanvasRef: canvas,
-    ensureMixer: () => ({ resume: async () => undefined, destinationFor: () => ({ stream: { getAudioTracks: () => [] } }) }) as never,
-    setActionError,
+    ensureMixer: () => mixer, setActionError,
   }));
   await act(async () => {
     await result.current.startStreaming('rtmp://example.com/live/key', buildStreamOutputSettings(project.output));
   });
-  const recorder = recorders[0]!;
-  expect(recorder.timeslice).toBe(500);
-  act(() => { for (let index = 0; index < 17; index += 1) recorder.chunk(); });
-  expect(recorder.state).toBe('inactive');
-  expect(screen.getByRole('alert').textContent).toContain('Media writes could not keep up');
+  return { result, write, stop, restart, settings: buildStreamOutputSettings(project.output), report: (status: StreamRuntimeStatus) => act(async () => { report({ outputId: 'primary', ...status }); }) };
+}
+
+beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined); FakeRecorder.supported = () => true; });
+
+it('starts a new capture instead of ending the stream when the output falls behind', async () => {
+  const { result, write, stop, restart, settings, report } = await startStream();
+  const first = recorders[0]!;
+  expect(first.timeslice).toBe(500);
+  expect(first.options).toMatchObject({ mimeType: 'video/x-matroska;codecs=avc1,opus', videoBitsPerSecond: settings.videoBitrateKbps * 2000 });
+  await report({ state: 'live' });
+  write.mockImplementation(() => new Promise(() => undefined));
+  await act(async () => { for (let index = 0; index < 17; index += 1) first.chunk(); });
+  expect(restart.mock.calls).toEqual([['stream', 0, true]]);
   expect(stop).not.toHaveBeenCalled();
-  await act(async () => { release(); });
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  write.mockReset();
+  await report({ state: 'connecting', reconnectAttempt: 1, captureGeneration: 1 });
+  expect(first.state).toBe('inactive');
+  expect(recorders).toHaveLength(2);
+  await act(async () => { first.chunk(); recorders[1]!.chunk(); });
+  expect(write.mock.calls.map(([id, , generation]) => [id, generation])).toEqual([['stream', 1]]);
+  await report({ state: 'live', reducedBitrateKbps: 4200 });
+  expect(screen.getByText('Stream quality lowered')).toBeTruthy();
+  expect(result.current.outputStatuses.primary?.state).toBe('live');
+  expect(result.current.reconnectCount).toBe(1);
+});
+
+it.each([
+  ['a recorder that fails, with the next kind of capture', (recorder: FakeRecorder) => { recorder.dispatchEvent(new Event('error')); recorder.stop(); }, 'video/webm;codecs=vp8,opus'],
+  ['a recorder that stops by itself', (recorder: FakeRecorder) => { recorder.stop(); }, 'video/x-matroska;codecs=avc1,opus'],
+])('carries on after %s', async (_name, breakDown, mimeType) => {
+  const { stop, restart, report } = await startStream();
+  await act(async () => { breakDown(recorders[0]!); });
+  expect(restart.mock.calls).toEqual([['stream', 0, false]]);
+  await report({ state: 'connecting', reconnectAttempt: 1, captureGeneration: 1 });
+  expect(recorders[1]).toMatchObject({ state: 'recording', options: { mimeType } });
+  expect(stop).not.toHaveBeenCalled();
+});
+
+it('ends the stream when it cannot be started again, and says so', async () => {
+  const { stop, restart } = await startStream();
+  restart.mockRejectedValueOnce(new Error("Error invoking remote method 'stream:restart-output': Error: The stream session was not found."));
+  await act(async () => { recorders[0]!.stop(); });
   await waitFor(() => expect(stop).toHaveBeenCalledWith('stream'));
-  expect(write).toHaveBeenCalledTimes(16);
+  expect(screen.getByRole('alert').textContent).toContain('The stream session was not found');
+});
+
+it('writes what the recorder still holds before it ends the stream', async () => {
+  const { result, write, stop } = await startStream();
+  let written!: () => void;
+  write.mockImplementationOnce(() => new Promise<void>((resolve) => { written = resolve; }));
+  await act(async () => { recorders[0]!.chunk(); });
+  await act(async () => { result.current.stopStreaming('primary'); });
+  expect(recorders[0]!.state).toBe('inactive');
+  expect(stop).not.toHaveBeenCalled();
+  await act(async () => { written(); });
+  await waitFor(() => expect(stop).toHaveBeenCalledWith('stream'));
 });

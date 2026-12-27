@@ -62,7 +62,7 @@ export class AudioMixerEngine {
   private readonly meterSamples = new Float32Array(METER_WINDOW);
 
   constructor(options: AudioMixerEngineOptions = {}) {
-    this.context = options.context ?? new AudioContext({ sampleRate: 48_000 });
+    this.context = options.context ?? new AudioContext({ sampleRate: 48_000, latencyHint: 'playback' });
     this.monitorDestination = options.monitorDestination ?? this.context.destination;
     this.destinations = AUDIO_TRACKS.map(() => this.context.createMediaStreamDestination());
     // MediaRecorder needs audio samples even when no sources feed the mixer.

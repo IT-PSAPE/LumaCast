@@ -5,6 +5,9 @@ const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 const MAX_PENDING_BYTES = 32 * 1024 * 1024;
 const MAX_PENDING_CHUNKS = 16;
 
+/** More media came than the consumer could take. */
+export class MediaBacklogError extends Error {}
+
 export class MediaChunkQueue {
   private tail: Promise<void> = Promise.resolve();
   private pendingBytes = 0;
@@ -23,7 +26,7 @@ export class MediaChunkQueue {
       || this.pendingChunks >= MAX_PENDING_CHUNKS) {
       this.failed = true;
       const reason = chunk.size > MAX_CHUNK_BYTES ? 'A media chunk exceeded the supported size.' : 'Media writes could not keep up with capture.';
-      onFailure(new Error(`${reason} The output was stopped to preserve the captured data.`));
+      onFailure(new MediaBacklogError(`${reason} The output was stopped to preserve the captured data.`));
       return false;
     }
     this.pendingBytes += chunk.size;
