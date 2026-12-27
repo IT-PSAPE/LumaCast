@@ -140,6 +140,12 @@ function itemRefsEqual(left: ItemRef | null, right: ItemRef | null): boolean {
   return left.type === right.type && left.id === right.id;
 }
 
+function sameScope(left: AutomationRun, right: AutomationRun): boolean {
+  if (left.scope !== right.scope) return false;
+  if (left.scope === 'item') return itemRefsEqual(left.boundContextId as ItemRef | null, right.boundContextId as ItemRef | null);
+  return left.boundContextId === right.boundContextId;
+}
+
 // A delay that can be aborted mid-flight. Aborting resolves the promise so the
 // awaiting automation loop unwinds immediately instead of hanging. A 0ms delay with
 // a run still schedules a task so a step-less loop yields (and can be
@@ -232,11 +238,11 @@ export interface AutomationRuntime {
   runCue(cue: Cue): Promise<void>;
   /** Start a tracked Automation Run bound to `scopeContext`; walks `automation.steps` and loops per `automation.loopEnabled`/`loopCount`. */
   startAutomationRun(automation: Automation, resolveCue: (cueId: Id) => Cue | undefined, scopeContext: AutomationScopeContext): Promise<void>;
-  /** Scope exit sweep: expire Runs whose bound context no longer matches, applying each Run's authored on-exit behavior (Cancel, Revert, or none). Global Runs never exit. */
+  /** Scope exit sweep: expire Runs whose bound context no longer matches, applying each Run's authored on-exit behavior (Cancel, Revert, or none). A Run that has already ended is still reverted. Global Runs never exit. */
   handleScopeChange(newSlideId: Id | null, resolveItemRef: (slideId: Id) => ItemRef | null): void;
   /** Track live slide identity, expire outgoing scopes, then fire its Exit bindings once. */
   setLiveSlide(newSlideId: Id | null, data: AutomationTriggerData): void;
-  /** Cancel or Revert every Run matching `target` (an automation id, or `'*'` for all), excluding `selfRunId`. */
+  /** Cancel or Revert every Run matching `target` (an automation id, or `'*'` for all), excluding `selfRunId`. Includes ended Runs that still wait for their Scope exit. */
   applyLifecycle(action: LifecycleAction, target: LifecycleTarget, selfRunId: string | null): void;
   /**
    * Fire every enabled binding for `(triggerType, sourceId)`, or only `bindingId` when the caller already matched its
@@ -254,6 +260,8 @@ export interface AutomationRuntime {
  */
 export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts): AutomationRuntime {
   const runs = new Map<string, AutomationRun>();
+  /** Runs that have ended but whose effects still have to be undone when their scope exits. */
+  const awaitingRevert = new Map<string, AutomationRun>();
   let runCounter = 0;
   let liveSlideId: Id | null = null;
   let liveItem: ItemRef | null = null;
@@ -360,19 +368,36 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
     getPorts().observability?.record('error', 'Cue failed', { cueId: cue.id, kind: cue.kind, error: errorMessage(error) }, 'error');
   }
 
-  // Cancel or Revert targeted Runs. `'*'` hits every active Run; an automation id
-  // hits every running instance of that Automation. The invoking Run is spared so
+  // An ended Run keeps its effects until its scope exits. Firing again in the same
+  // scope takes over the earlier Run's effects, so a slide shown all day holds one entry.
+  function awaitRevert(run: AutomationRun): void {
+    if (run.scope === 'global' || run.onScopeExit !== 'revert' || run.appliedCues.size === 0) return;
+    for (const earlier of awaitingRevert.values()) {
+      if (earlier.automationId !== run.automationId || !sameScope(earlier, run)) continue;
+      run.appliedCues = new Set([...earlier.appliedCues, ...run.appliedCues]);
+      awaitingRevert.delete(earlier.runId);
+    }
+    awaitingRevert.set(run.runId, run);
+  }
+
+  function forgetRun(run: AutomationRun): void {
+    runs.delete(run.runId);
+    awaitingRevert.delete(run.runId);
+  }
+
+  // Cancel or Revert targeted Runs. `'*'` hits every Run; an automation id
+  // hits every instance of that Automation. The invoking Run is spared so
   // a "reset everything" Automation can clear others and keep executing.
   function applyLifecycle(action: LifecycleAction, target: LifecycleTarget, selfRunId: string | null): void {
     const targets: AutomationRun[] = [];
-    for (const run of runs.values()) {
+    for (const run of [...awaitingRevert.values(), ...runs.values()]) {
       if (selfRunId && run.runId === selfRunId) continue;
       if (target === '*' || run.automationId === target) targets.push(run);
     }
     for (const run of targets) {
       if (action === 'revert') revertRun(run);
       else cancelRun(run);
-      runs.delete(run.runId);
+      forgetRun(run);
     }
   }
 
@@ -572,7 +597,8 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
       }
     } finally {
       run.aborters.clear();
-      runs.delete(run.runId);
+      // Gone already when Cancel, Revert or Scope exit ended it: those have dealt with its effects.
+      if (runs.delete(run.runId)) awaitRevert(run);
       // An error thrown out of the walk (not a Cue abort) also ends the run as failed.
       let outcome: AutomationRunOutcome = 'failed';
       if (!failed) outcome = completed ? 'finished' : run.cancelled ? 'cancelled' : 'failed';
@@ -586,17 +612,17 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
   // alone; 'none' Runs keep going.
   function handleScopeChange(newSlideId: Id | null, resolveItemRef: (slideId: Id) => ItemRef | null): void {
     const newItemRef = newSlideId ? resolveItemRef(newSlideId) : null;
-    for (const run of [...runs.values()]) {
+    for (const run of [...awaitingRevert.values(), ...runs.values()]) {
       let exited = false;
       if (run.scope === 'slide') exited = run.boundContextId !== newSlideId;
       else if (run.scope === 'item') exited = !itemRefsEqual(run.boundContextId as ItemRef | null, newItemRef);
       if (!exited) continue;
       if (run.onScopeExit === 'cancel') {
         cancelRun(run);
-        runs.delete(run.runId);
+        forgetRun(run);
       } else if (run.onScopeExit === 'revert') {
         revertRun(run);
-        runs.delete(run.runId);
+        forgetRun(run);
       }
     }
   }

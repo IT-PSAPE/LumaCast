@@ -58,6 +58,43 @@ describe('automation runs', () => {
     expect(runtime.runs.size).toBe(0);
   });
 
+  describe('that have ended', () => {
+    const short: Automation = { ...automation, steps: [{ id: 'start', kind: 'cue', cueId: 'cue' }] };
+    const onSlide = { scope: 'slide', boundContextId: 'one', onScopeExit: 'revert' } as const;
+
+    it('are undone once when their slide is left, however often they ran', async () => {
+      const { runtime, playback } = setup();
+      await runtime.startAutomationRun(short, () => cue, onSlide);
+      await runtime.startAutomationRun(short, () => cue, onSlide);
+      expect(runtime.runs.size).toBe(0);
+      runtime.handleScopeChange('one', () => null);
+      expect(playback.clearOverlay).not.toHaveBeenCalled();
+      runtime.handleScopeChange('two', () => null);
+      runtime.handleScopeChange('three', () => null);
+      expect(playback.clearOverlay).toHaveBeenCalledExactlyOnceWith('overlay');
+    });
+
+    it('are undone when a later cue stopped them', async () => {
+      const { runtime, playback, perform } = setup();
+      perform.mockRejectedValue(new Error('gone'));
+      const failing: Automation = { ...short, steps: [...short.steps, { id: 'timer', kind: 'cue', cueId: 'timer' }] };
+      const timer: Cue = { ...cue, id: 'timer', kind: 'timer.start', payload: { timerId: 'sermon' } };
+      await runtime.startAutomationRun(failing, (id) => (id === 'timer' ? timer : cue), onSlide);
+      runtime.handleScopeChange('two', () => null);
+      expect(playback.clearOverlay).toHaveBeenCalledExactlyOnceWith('overlay');
+    });
+
+    it('stay as they are after Cancel, or when they do not revert', async () => {
+      const { runtime, playback } = setup();
+      await runtime.startAutomationRun(short, () => cue, onSlide);
+      runtime.applyLifecycle('cancel', 'auto', null);
+      await runtime.startAutomationRun(short, () => cue, { ...onSlide, onScopeExit: 'cancel' });
+      await runtime.startAutomationRun(short, () => cue, { scope: 'global', boundContextId: null, onScopeExit: 'revert' });
+      runtime.handleScopeChange('two', () => null);
+      expect(playback.clearOverlay).not.toHaveBeenCalled();
+    });
+  });
+
   it('aborts all parallel waits when a cue fails', async () => {
     const { runtime, playback, clock, onProgress } = setup();
     vi.mocked(playback.activateOverlay).mockImplementation(() => { throw new Error('offline'); });
