@@ -325,11 +325,13 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
   };
 
   /** The page that drew every output is gone, so nothing feeds them: encoders end now and recordings are finalized. */
-  const pageLost = (): void => {
+  const pageLost = (crashed = false): void => {
     shortcutGeneration += 1;
     shortcutServices?.globalHotkeys.unregisterAll();
     if (!services) return;
     workspaceShutdown?.pageLost();
+    // Nobody decided to end the stream, and the page is back in a moment.
+    if (crashed) services.youtubeLive.leaveOpen();
     services.streamOutput.killAll();
     void host.teardown().catch((error: unknown) => console.error('[stream] outputs of a lost page could not all be ended', error));
   };
@@ -425,8 +427,8 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
         hardenPopupWebContents(popup.webContents);
       });
       // `did-navigate` is the main frame's own page change. A denied or cancelled navigation never gets that far.
-      window.webContents.on('did-navigate', pageLost);
-      window.webContents.on('render-process-gone', pageLost);
+      window.webContents.on('did-navigate', () => pageLost());
+      window.webContents.on('render-process-gone', (_event, { reason }) => pageLost(reason !== 'clean-exit'));
       // On macOS a normal close can leave the app running without a
       // workbench. A shortcuts-only session has no Studio quit gate.
       window.webContents.on('destroyed', () => { if (!services) pageLost(); });

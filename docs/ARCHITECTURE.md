@@ -191,8 +191,9 @@ five minutes without trouble, the next start is at full quality.
 
 A live YouTube stream stays open through all of this. LumaCast ends it only
 when the operator does, when LumaCast closes or after five minutes without a
-connection. YouTube cannot start an ended stream again, so it leaves the list
-at once. One that never went live stays on it.
+connection. After a crash it can be taken up again from the channel. YouTube
+cannot start an ended stream again, so it leaves the list at once. One that
+never went live stays on it.
 
 An online video is a browser source that opens the platform's own embedded
 player, or the page itself, and shows nothing but its video. A script in an

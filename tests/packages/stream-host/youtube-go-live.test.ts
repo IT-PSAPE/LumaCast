@@ -110,7 +110,7 @@ describe('going live on YouTube', () => {
       () => refusal(403, 'invalidTransition'),
     ] });
     await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(calls).toEqual(['live', 'live', 'live', 'live', 'live']);
     expect(shown()).toBe('live');
   });
@@ -173,11 +173,13 @@ describe('going live on YouTube', () => {
     expect(shown()).toBe('YouTube has not received video yet. Check the encoder connection, then try again.');
   });
 
-  it('gives up with the last refusal', async () => {
-    const { service, shown } = setup({ transitions: Array.from({ length: 200 }, () => () => refusal(403, 'errorStreamInactive')) });
+  it('gives up with the last refusal, having asked sparingly', async () => {
+    const { service, calls, shown } = setup({ transitions: Array.from({ length: 200 }, () => () => refusal(403, 'errorStreamInactive')) });
     await service.startBroadcast('broadcast', settings);
     await vi.advanceTimersByTimeAsync(200_000);
     expect(shown()).toBe('YouTube has not received video yet. Check the encoder connection, then try again.');
+    // Each one costs as much of the daily limit as fifty other requests.
+    expect(calls.length).toBeLessThan(40);
   });
 
   it('goes through the preview when the stream has one', async () => {
@@ -257,7 +259,7 @@ describe('keeping and ending a YouTube stream', () => {
     await goLive();
     setState(state);
     connection(false);
-    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.advanceTimersByTimeAsync(16_000);
     expect(shown()).toBe('The stream has ended. It was ended on YouTube.');
     expect(output.stop).toHaveBeenCalledWith('output');
     expect(await service.stopStreaming('output')).toBe(true);
@@ -272,6 +274,53 @@ describe('keeping and ending a YouTube stream', () => {
     setState('complete');
     await service.getLiveDetails('broadcast');
     expect(shown()).toBe('The stream has ended. It was ended on YouTube.');
+  });
+
+  it('is not misled by a single answer without the stream', async () => {
+    const { service, fetcher, goLive, calls, shown } = setup();
+    await goLive();
+    fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
+    await service.getLiveDetails('broadcast');
+    fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
+    await service.getLiveDetails('broadcast');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(shown()).toBe('live');
+    expect(calls).toEqual(['live']);
+  });
+
+  it('leaves a stream that was live already alone until it is live from here', async () => {
+    const { service, calls, goLive, setState, setStreamStatus } = setup();
+    setState('live');
+    setStreamStatus('inactive');
+    await service.startBroadcast('broadcast', settings);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await service.stopStreaming('output')).toBe(false);
+    expect(calls).toEqual([]);
+    expect(await offered(service)).toEqual(['broadcast']);
+    setStreamStatus('active');
+    await goLive();
+    expect(await service.stopStreaming('output')).toBe(true);
+    expect(calls).toEqual(['complete']);
+  });
+
+  it('can take a live stream up again after its page crashed', async () => {
+    const { service, calls, goLive } = setup();
+    await goLive();
+    service.leaveOpen();
+    await service.stopAll();
+    expect(calls).toEqual(['live']);
+    expect(await offered(service)).toEqual(['broadcast']);
+    await goLive();
+  });
+
+  it('still ends the one the operator ended when the page crashes', async () => {
+    const { service, calls, goLive, fetcher } = setup();
+    await goLive();
+    fetcher.mockResolvedValueOnce(refusal(400, 'invalidValue'));
+    await expect(service.stopStreaming('output')).rejects.toThrow();
+    service.leaveOpen();
+    await service.stopAll();
+    expect(calls).toEqual(['live', 'complete']);
   });
 
   it('refuses one that is already over and takes it off the list', async () => {
