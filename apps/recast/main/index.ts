@@ -6,6 +6,7 @@ import { installApplicationMenu } from './application-menu';
 import { FolderMemory } from './folder-memory';
 import { registerHandlers, type ExportState } from './handlers';
 import { createInspector } from './inspect';
+import { Leftovers } from './leftovers';
 import { Measures } from './measures';
 import { mediaResponse } from './media-response';
 import { OpenFiles } from './open-files';
@@ -72,10 +73,12 @@ else {
     const measures = new Measures(tools);
     const files = new OpenFiles(createInspector(tools, pdfs), (id) => { previews.forget(id); measures.forget(id); });
     const folder = new FolderMemory(path.join(app.getPath('userData'), 'recast.json'), app.getPath('downloads'));
+    const leftovers = new Leftovers(path.join(app.getPath('userData'), 'unfinished.json'));
+    void leftovers.clear();
     protocol.handle(MEDIA_SCHEME, (request) => mediaResponse(request, files, windowOrigin));
     await tools.find();
 
-    registerHandlers({ files, tools, pdfs, previews, measures, folder }, exporting, (event) => {
+    registerHandlers({ files, tools, pdfs, previews, measures, folder, leftovers }, exporting, (event) => {
       const frame = event.senderFrame;
       if (!window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame.parent || !trusted(frame.url)) {
         throw new Error('The Recast window is unavailable.');
