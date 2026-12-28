@@ -147,7 +147,8 @@ export class NodeServer {
         this.upgrade(request, socket, head);
       } catch (error) {
         const { status, message } = error instanceof Refusal ? error : new Refusal(400, 'Bad request');
-        socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nconnection: close\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(message)}\r\n\r\n${message}`);
+        // No timeout applies to an upgraded socket, so a peer that never closes its side would hold it for ever.
+        socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nconnection: close\r\ncontent-type: text/plain\r\ncontent-length: ${Buffer.byteLength(message)}\r\n\r\n${message}`, () => socket.destroy());
       }
     });
   }

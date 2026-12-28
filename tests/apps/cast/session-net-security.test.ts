@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type net from 'node:net';
+import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_PROTOCOL_VERSION } from '@lumacast/protocol';
 import { NOTES, decodeBeaconDatagram, decodeNote, encodeBeacon } from '../../../apps/cast/main/session/discovery';
@@ -336,6 +336,17 @@ describe('strangers', () => {
     }));
     expect([settled, refused], `after ${Date.now() - startedAt} ms`).toEqual([12, 4]);
     expect(follows(ben, ana)).toBe(true);
+  });
+
+  it('cannot keep a refused connection open by never closing its side', async () => {
+    const socket = net.connect({ port: ana.port, host: '127.0.0.1', allowHalfOpen: true });
+    cleanups.push(() => { socket.destroy(); });
+    let answer = '';
+    socket.on('data', (data: Buffer) => { answer += data.toString(); });
+    socket.write('GET /nowhere HTTP/1.1\r\nhost: a\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n');
+    await vi.waitFor(() => expect(answer).toMatch(/^HTTP\/1\.1 4\d\d /));
+    const { session } = ana.service as unknown as { session: { node: { server: { sockets: Map<net.Socket, string> } } } };
+    await vi.waitFor(() => expect([...session.node.server.sockets.keys()].some((held) => held.remotePort === socket.localPort)).toBe(false));
   });
 
   it('cannot change the key behind the code after seeing the host’s half', async () => {
