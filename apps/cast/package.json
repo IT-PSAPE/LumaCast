@@ -19,9 +19,9 @@
   "scripts": {
     "ensure:native-deps": "node ../../scripts/ensure-rollup-native.cjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "predev": "npm run ensure:native-deps",
+    "predev": "npm run ensure:native-deps && node ../../tool/separate-glib.mjs",
     "dev": "node script/dev.mjs dev",
-    "prebuild": "npm run ensure:native-deps",
+    "prebuild": "npm run ensure:native-deps && node ../../tool/separate-glib.mjs",
     "build": "electron-vite build",
     "prepreview": "npm run ensure:native-deps",
     "preview": "node script/dev.mjs preview",

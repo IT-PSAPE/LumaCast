@@ -339,6 +339,10 @@ jobs:
         if: inputs.app == 'flux'
         run: node tool/ci/packaged-photo-engine.mjs apps/flux/dist
 
+      - name: Load the packages of the packaged app
+        if: inputs.app == 'cast'
+        run: node tool/ci/packaged-cast-modules.mjs apps/cast/dist
+
       - name: Verify macOS updater framework links
         if: matrix.platform == 'macos'
         shell: bash
