@@ -168,9 +168,19 @@ std::shared_ptr<Prepared> prepare(Photo& photo, const RecipeDef& recipe, const s
 void Prepared::need(Photo& photo, const RecipeDef& recipe, const std::string& spotsKey) {
   const auto uses = [](const LocalAdjust& a) { return a.exposure != 0 || a.highlights != 0 || a.shadows != 0 || a.clarity != 0 || a.dehaze != 0; };
   bool wanted = uses(recipe.adjust);
-  for (const MaskDef& m : recipe.masks) wanted = wanted || (m.enabled && uses(m.adjust));
+  GuideParts parts{recipe.adjust.clarity != 0, recipe.adjust.dehaze != 0};
+  for (const MaskDef& m : recipe.masks) {
+    if (!m.enabled) continue;
+    wanted = wanted || uses(m.adjust);
+    parts = {parts.clarity || m.adjust.clarity != 0, parts.haze || m.adjust.dehaze != 0};
+  }
   std::lock_guard<std::mutex> lock(mutex_);
-  if (wanted && !guide_) guide_ = photo.guide(recipe, spotsKey);
+  if (!wanted || (guide_ && guide_->parts.covers(parts))) return;
+  if (guide_) {
+    parts = {parts.clarity || guide_->parts.clarity, parts.haze || guide_->parts.haze};
+    replaced_.push_back(guide_);
+  }
+  guide_ = photo.guide(recipe, spotsKey, parts);
 }
 
 }  // namespace flux

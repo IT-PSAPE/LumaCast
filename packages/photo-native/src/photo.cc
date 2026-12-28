@@ -173,16 +173,20 @@ void Photo::forgetRepairs() {
   healed_.clear();
 }
 
-std::shared_ptr<const SceneGuide> Photo::guide(const RecipeDef& recipe, const std::string& spotsKey) {
+std::shared_ptr<const SceneGuide> Photo::guide(const RecipeDef& recipe, const std::string& spotsKey, GuideParts parts) {
   const std::string key = guideKey(recipe, spotsKey);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (guideKey_ == key)
-      if (auto kept = guide_.lock()) return kept;
+      if (auto kept = guide_.lock()) {
+        if (kept->parts.covers(parts)) return kept;
+        // With what it already had, so that two sliders do not take turns.
+        parts = {parts.clarity || kept->parts.clarity, parts.haze || kept->parts.haze};
+      }
   }
   int pick = 0;
   while (pick + 1 < static_cast<int>(levels.size()) && std::max(levels[pick + 1]->width, levels[pick + 1]->height) >= kGuideEdge) pick++;
-  auto made = std::make_shared<const SceneGuide>(makeGuide(*this, *healed(pick, recipe, spotsKey), recipe));
+  auto made = std::make_shared<const SceneGuide>(makeGuide(*this, *healed(pick, recipe, spotsKey), recipe, parts));
   std::lock_guard<std::mutex> lock(mutex_);
   guideKey_ = key;
   guide_ = made;

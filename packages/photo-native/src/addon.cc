@@ -371,11 +371,9 @@ Napi::Value AutoLightFor(const Napi::CallbackInfo& info) {
     const ViewMap view = finishedView(*photo, job);
     const PixelRect all = wantedPart(view, job);
     const auto prepared = prepare(*photo, job.recipe, spotsKey(job.recipe), view, all);
-    LocalAdjust any;
-    any.exposure = 1;
-    std::swap(recipe->adjust, any);
+    a.exposure = 1;  // some light will be tried, so its map is needed next to what the recipe reads itself
     prepared->need(*photo, *recipe, spotsKey(job.recipe));
-    std::swap(recipe->adjust, any);
+    a.exposure = 0;
     const AutoLight found = autoLight(
         all.width, all.height,
         [&](const AutoLight& light) {

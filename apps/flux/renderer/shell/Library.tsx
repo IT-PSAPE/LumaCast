@@ -4,7 +4,7 @@ import { AutoPopover } from '../dialogs/AutoPopover';
 import { LibraryHeader } from '../photos/LibraryHeader';
 import { LoupeBar } from '../photos/LoupeBar';
 import { Tiles } from '../photos/Tiles';
-import { Stage } from '../stage/Stage';
+import { Stage, StageAhead } from '../stage/Stage';
 import { useSession } from '../state/context';
 import { limits } from '../state/prefs';
 import { useFlux } from '../state/store';
@@ -46,6 +46,7 @@ export const Library = memo(function Library() {
         ) : grid ? (
           <Panel.Body>
             <Tiles rows list={list} onOpen={edit} />
+            <StageAhead />
           </Panel.Body>
         ) : (
           <>

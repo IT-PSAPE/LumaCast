@@ -7,7 +7,7 @@ import { useSession } from '../state/context';
 import { useFlux, useStore } from '../state/store';
 import { activePhoto, activeRecipe, isEdited, originalRecipe, shownPhotos } from '../state/view';
 import { CropOverlay } from './CropOverlay';
-import { prepare, useFrame } from './frames';
+import { prepare, stopPreparing, useFrame } from './frames';
 import { MaskOverlay } from './MaskOverlay';
 import { Picture } from './Picture';
 import { placeOf, useDrag, type Place } from './place';
@@ -73,7 +73,7 @@ function View({ photo, recipe: edited, room, onOpen }: { photo: Photo; recipe: R
   const box = boxOf(room, picture, view, margin, ratio);
   const place = placeOf(photo, recipe, box, picture, cropping);
 
-  const { shown: base, failed, retry } = useFrame(fitRequest(photo, recipe, room, ratio, cropping));
+  const { shown: base, settled, failed, retry } = useFrame(fitRequest(photo, recipe, room, ratio, cropping));
   const region = view === 'fit' ? null : seenRegion(room, box);
   const { shown: detail } = useFrame(
     region && view !== 'fit'
@@ -94,7 +94,10 @@ function View({ photo, recipe: edited, room, onOpen }: { photo: Photo; recipe: R
   useEffect(() => {
     if (base?.frame.histogram && !compare) store.set({ histogram: { id: base.id, counts: base.frame.histogram } });
   }, [base, compare, store]);
-  useNeighbours(photo, room, ratio, base !== null && !cropping);
+  useNeighbours(photo, room, ratio, settled && !cropping);
+  useEffect(() => {
+    lastRoom = room;
+  }, [room]);
 
   const tilt = cropping && recipe.straighten ? recipe.straighten : 0;
   const late = useLate(!base && !failed, 500);
@@ -176,7 +179,7 @@ function View({ photo, recipe: edited, room, onOpen }: { photo: Photo; recipe: R
           ) : (
             <>
               <div className="absolute bg-tertiary" style={cropping ? part(shownCrop(photo, recipe)) : FILL} />
-              <Thumb photo={photo} className="absolute" style={cropping ? part(shownCrop(photo, recipe)) : FILL} />
+              <Thumb exact photo={photo} className="absolute" style={cropping ? part(shownCrop(photo, recipe)) : FILL} />
               {preview ? (
                 <img alt="" draggable={false} src={window.lumaflux.previewUrl(photo.id)} className="absolute" style={FILL} />
               ) : null}
@@ -298,8 +301,31 @@ function useNeighbours(photo: Photo, room: Size, ratio: number, ready: boolean) 
     const next = [shown[index + 1], shown[index + 2], shown[index - 1]].filter((one) => one !== undefined);
     // Not for photos that are only passed.
     const timer = window.setTimeout(() => void prepare(next.map((one) => fitRequest(one, one.recipe, room, ratio, false))), 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      stopPreparing();
+    };
   }, [photo.id, room, ratio, ready, store]);
+}
+
+/** Where a photo was last shown large. Before that a guess will do: the file is read by then, and a picture of another size stands in. */
+let lastRoom: Size | null = null;
+
+/** For the grid: has the photo that is chosen there ready for when it is opened. Not for photos that are only passed. */
+export function StageAhead() {
+  const photo = useFlux(activePhoto);
+  useEffect(() => {
+    if (!photo) return;
+    const timer = window.setTimeout(() => {
+      const room = lastRoom ?? { width: window.innerWidth * 0.7, height: window.innerHeight * 0.7 };
+      void prepare([fitRequest(photo, photo.recipe, room, window.devicePixelRatio, false)], 'grid-ahead');
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      stopPreparing();
+    };
+  }, [photo]);
+  return null;
 }
 
 function useSize(element: RefObject<HTMLElement | null>): Size | null {

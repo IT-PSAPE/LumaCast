@@ -21,7 +21,14 @@ struct GuidedMap {
   Plane slope, offset;
 };
 
+// The maps beyond `base`, which each take as long as it does and which most recipes do not read.
+struct GuideParts {
+  bool clarity = false, haze = false;
+  bool covers(const GuideParts& other) const { return (clarity || !other.clarity) && (haze || !other.haze); }
+};
+
 struct SceneGuide {
+  GuideParts parts;
   GuidedMap base;   // broad light and shade, for highlights and shadows
   GuidedMap local;  // the surroundings a detail stands out from, for clarity
   GuidedMap fine;   // the picture without its finest texture, for clarity
@@ -30,7 +37,7 @@ struct SceneGuide {
 };
 
 std::string guideKey(const RecipeDef& recipe, const std::string& spotsKey);
-SceneGuide makeGuide(const Photo& photo, const Level& level, const RecipeDef& recipe);
+SceneGuide makeGuide(const Photo& photo, const Level& level, const RecipeDef& recipe, const GuideParts& parts);
 
 void boxBlur(Plane& plane, int radius);
 

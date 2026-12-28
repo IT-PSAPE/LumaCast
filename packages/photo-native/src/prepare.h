@@ -44,6 +44,7 @@ class Prepared {
   double scale() const { return 1 / warp.density(); }  // finished pixels for one of the photo's
   mutable std::mutex mutex_;  // several renders may share what is prepared
   std::shared_ptr<const SceneGuide> guide_;
+  std::vector<std::shared_ptr<const SceneGuide>> replaced_;  // a render under way may still read them; two at most
   Plane stops_, root_, base_, local_, haze_, texture_, edges_;
 };
 

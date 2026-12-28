@@ -123,15 +123,19 @@ if (!app.requestSingleInstanceLock()) {
         connectWindowToEngine,
       );
       engine = engineClient;
-      const thumbnails = new Thumbnails(path.join(dataDir, 'thumbnails'), engineClient.engine);
-      const activeCommands = new Commands(service, engineClient.engine, {
+      const thumbnails: Thumbnails = new Thumbnails(path.join(dataDir, 'thumbnails'), engineClient.engine, () => activeCommands.exports.idle());
+      const activeCommands: Commands = new Commands(service, engineClient.engine, {
         copies: { settingsFile: path.join(dataDir, 'copy-folder.json'), folder: path.join(app.getPath('pictures'), 'LumaFlux') },
         // A RAW file is slow to read, so its picture is made in the same go.
         beforeMeasure: async (photo) => isRawFile(photo.path) && thumbnails.get(photo, 'background'),
       });
       commands = activeCommands;
 
-      const syncPaths = () => engineClient.setPaths(service.allPhotos());
+      const syncPaths = () => {
+        const photos = service.allPhotos();
+        engineClient.setPaths(photos);
+        thumbnails.follow(photos);
+      };
       syncPaths();
       const changes = createChangeBroadcaster(() => sendToWindow(CATALOG_CHANGE_CHANNEL));
       broadcaster = changes;
@@ -154,6 +158,7 @@ if (!app.requestSingleInstanceLock()) {
       const lumaflux = createLumafluxProtocol({
         photo: (id) => service.photo(id),
         thumbnail: (photo) => thumbnails.show(photo),
+        last: (photo) => thumbnails.last(photo),
         preview: async (photo) => (isRawFile(photo.path) ? engineClient.engine.embeddedPreview(photo.path, PREVIEW_EDGE) : null),
         onFailure: (id) => void activeCommands.originals.check([id]).catch(() => {}),
       });
