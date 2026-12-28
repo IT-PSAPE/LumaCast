@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Makes one small picture with the addon and sharp out of a packaged Lumaflux,
 // in the Electron it ships with. electron-builder compiles the addon again for
-// that Electron, so the unit tests say nothing about the one users get.
+// that Electron, so the unit tests say nothing about the one users get. It also
+// loads every other package the main process asks for: electron-builder.yml
+// leaves files out of them that nothing should need.
 //
 //   node tool/ci/packaged-photo-engine.mjs [folder with the unpacked app]
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,7 +47,31 @@ async function draw(resources) {
   assert.ok(seen[0] > 150 && seen[0] < 230, `One stop more should make grey 128 lighter, not ${seen[0]}.`);
   // An error raised in C++ has to arrive as one.
   await assert.rejects(native.openRaw(self, false, null, 'interactive'));
+  await load(resources, require);
   process.stdout.write(`The packaged photo engine works (Electron ${process.versions.electron}, ${process.platform} ${process.arch}).\n`);
+}
+
+/** Loads what the built main process names, and reads a document with pdf-parse, which picks its copy of pdf.js then. */
+async function load(resources, require) {
+  const built = path.join(resources, 'app.asar', 'out', 'main');
+  const code = fs.readdirSync(built, { recursive: true }).filter((name) => name.endsWith('.js')).map((name) => fs.readFileSync(path.join(built, name), 'utf8')).join('\n');
+  const names = new Set([...code.matchAll(/\b(?:require|import)\("([^".][^"]*)"\)/g)].map(([, name]) => name).filter((name) => name !== 'electron' && !isBuiltin(name)));
+  // The SDKs of the providers are asked for by another name of `require`.
+  for (const name of [...names, '@anthropic-ai/sdk', 'openai']) assert.ok(require(name), name);
+  assert.ok(names.has('sharp') && names.has('pdf-parse/lib/pdf-parse.js') && names.has('mammoth'), `Found only ${[...names].join(', ')}.`);
+  const text = 'BT /F1 12 Tf 10 50 Td (Lumaflux) Tj ET';
+  const objects = [
+    '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${text.length}>>stream\n${text}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+  ];
+  let pdf = '%PDF-1.4\n', table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  objects.forEach((object, i) => {
+    table += `${String(pdf.length).padStart(10, '0')} 00000 n \n`;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  pdf += `${table}trailer\n<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`;
+  assert.equal((await require('pdf-parse/lib/pdf-parse.js')(Uint8Array.from(Buffer.from(pdf)))).text.trim(), 'Lumaflux');
 }
 
 if (process.argv[2] === '--inside') {

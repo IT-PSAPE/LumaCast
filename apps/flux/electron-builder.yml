@@ -48,6 +48,11 @@ artifactBuildStarted: "@lumacast/flux/script/archive-mac.mjs"
 
 # electron-builder compiles @lumacast/photo-native for the packaged platform, so
 # only the finished addon, its loader and the licences of what is in it ship.
+#
+# What the build has already put into out/ (the window, and the workspace
+# packages) keeps its licences here but not its code. The packages that the main
+# process does load leave out their sources, their source maps, and the copies
+# of pdf.js and mammoth that nothing asks for.
 files:
   - out/**/*
   - resources/**/*
@@ -55,6 +60,12 @@ files:
   - "!node_modules/@lumacast/photo-native/vendor/**/*.{h,c,cpp}"
   - "!node_modules/@lumacast/photo-native/{bin,build}/**/*"
   - node_modules/@lumacast/photo-native/build/Release/photo_native.node
+  - "!node_modules/{react,react-dom,scheduler,@base-ui/react,@phosphor-icons/react}/!(LICENSE|package.json){,/**/*}"
+  - "!node_modules/@lumacast/{agent-chat,agent-host,agent-model,desktop,kernel,photo-imaging,photo-library,photo-model,selection,ui}/src"
+  - "!node_modules/{openai,@anthropic-ai/sdk,zod}/src/**/*.ts"
+  - "!node_modules/**/*.{map,mts,cts}"
+  - "!node_modules/pdf-parse/lib/pdf.js/!(v1.10.100)"
+  - "!node_modules/mammoth/mammoth.browser*.js"
 
 # Sharp (libvips) and the photo engine are native code: they must sit as real
 # files on disk, not inside the asar archive.
