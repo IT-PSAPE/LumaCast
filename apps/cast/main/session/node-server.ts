@@ -32,6 +32,8 @@ export const UPGRADE_PROTOCOL = 'lumacast-session';
 const SMALL_BODY = { maxBytes: 8 * 1024, maxBatchMessages: 1, maxElements: 64, maxDepth: 4 };
 const MEDIA_WINDOW_MS = 30_000;
 const MAX_CONNECTIONS = 256;
+/** Half of them, so one machine that holds connections open cannot keep everybody else out. */
+const MAX_CONNECTIONS_PER_ADDRESS = 128;
 const IDLE_MS = 30_000;
 const MAX_UPLOADS_PER_MEMBER = 4;
 
@@ -112,7 +114,7 @@ function parseRange(value: string, size: number): { start: number; end: number }
 /** One per machine, only while it is in a session. Everything here faces the local network. */
 export class NodeServer {
   private readonly server: http.Server;
-  private readonly sockets = new Set<Duplex>();
+  private readonly sockets = new Map<Duplex, string>();
   private readonly uploads = new Map<string, number>();
   /** Everything an unadmitted machine can cause: join requests and questions. */
   private readonly joinLimit = new RateLimiter(60_000, 6, 20);
@@ -128,7 +130,12 @@ export class NodeServer {
     this.server.maxConnections = MAX_CONNECTIONS;
     this.server.timeout = IDLE_MS;
     this.server.on('connection', (socket) => {
-      this.sockets.add(socket);
+      const address = socket.remoteAddress ?? '';
+      if ([...this.sockets.values()].filter((other) => other === address).length >= MAX_CONNECTIONS_PER_ADDRESS) {
+        socket.destroy();
+        return;
+      }
+      this.sockets.set(socket, address);
       socket.once('close', () => this.sockets.delete(socket));
     });
     this.server.on('request', (request, response) => void this.handle(request, response));
@@ -175,7 +182,7 @@ export class NodeServer {
     if (!this.server.listening) return;
     const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
     this.options.onPortChange?.(0);
-    for (const socket of this.sockets) socket.destroy();
+    for (const socket of this.sockets.keys()) socket.destroy();
     await closed;
   }
 
@@ -262,6 +269,8 @@ export class NodeServer {
     if (hello.version !== SESSION_PROTOCOL_VERSION) throw new Refusal(426, 'The host runs a different version of LumaCast.');
     if (hello.sessionId !== sessionId || hello.to !== identity.id) throw new Refusal(404, 'Not found');
     this.requireHost();
+    // The host is in its own roster, and its id is public, so a stranger could hold a place open under it.
+    if (hello.from === identity.id) throw new Refusal(403, 'Forbidden');
     const publicKey = this.options.channelKey(hello.from);
     if (!publicKey) throw new Refusal(403, 'Forbidden');
 
