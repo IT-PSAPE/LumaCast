@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Modal, Select, type MenuEntry } from '@lumacast/ui';
+import { Button, Modal, Select, useConfirm, type MenuEntry } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
 import { getStreamService } from '@lumacast/stream-model';
 import { formatElapsed } from '../../shared/format-elapsed';
@@ -40,6 +40,8 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   const channel = useYouTubeChannel({ api, settings, onChange, status, outputActive, onOperationStart, detailsShown: running || detailsOpen });
   const { account, accountLoading, scheduledBroadcasts, displayedBroadcast, details, selectionLocked, canUseManualOutput } = channel;
   const broadcastId = settings.youtube.broadcastId;
+  const confirm = useConfirm();
+  const reconnecting = status.state === 'connecting' && status.reconnectAttempt !== undefined;
   const loading = accountLoading || channel.broadcastsLoading;
   const manual = !account && canUseManualOutput;
   const notConnected = !account && !canUseManualOutput && !loading && !running && status.state !== 'error';
@@ -54,24 +56,35 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
     : scheduledBroadcasts;
   const manualServer = getStreamService('youtube').servers.find((server) => server.id === channel.youtubeSettings.serverId);
   const manualTitle = manualServer?.url.startsWith('rtmp:') ? 'Manual RTMP' : 'Manual RTMPS';
-  const canStart = !selectionLocked && !loading && (Boolean(broadcastId) || manual);
+  const canStart = !selectionLocked && !loading && (displayedBroadcast !== null || (Boolean(broadcastId) && channel.error !== '') || manual);
 
   let detail: { tone: 'default' | 'error'; text: string } | null = null;
   if (status.state === 'error') {
     detail = { tone: 'error', text: providerErrorMessage('YouTube', status.message, 'YouTube streaming failed.') };
   } else if (status.state === 'connecting') {
-    detail = { tone: 'default', text: status.reconnectAttempt !== undefined ? `Reconnecting · attempt ${status.reconnectAttempt}` : status.message ?? 'Waiting for YouTube to receive the stream' };
+    detail = { tone: 'default', text: reconnecting ? `Attempt ${status.reconnectAttempt}` : status.message ?? 'Connecting to YouTube' };
   } else if (status.state === 'live') {
     const health = details && details.health !== 'waiting' ? HEALTH_LABELS[details.health] : null;
     const viewers = details?.currentViewers;
-    detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, formatKbps(status.bitrateKbps)]) };
+    detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, status.reducedBitrateKbps !== undefined ? 'Reduced quality' : null, formatKbps(status.bitrateKbps)]) };
+  } else if (outputActive) {
+    detail = { tone: 'default', text: 'Ending the stream…' };
   } else if (channel.error) {
     detail = { tone: 'error', text: channel.error };
   } else if (displayedBroadcast) {
-    detail = { tone: 'default', text: formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
+    detail = { tone: 'default', text: displayedBroadcast.status === 'live' ? 'Live on YouTube' : formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
 
-  const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : undefined;
+  const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
+  const endStream = async () => {
+    const ok = await confirm({
+      title: 'End this YouTube stream?',
+      description: 'It stops for everyone watching and cannot be started again.',
+      confirmLabel: 'End Stream',
+      tone: 'danger',
+    });
+    if (ok) onStop();
+  };
   const menu: MenuEntry[] = [
     { id: 'youtube.edit', label: 'Edit stream…', disabled: !account || !broadcastId || channel.hasStaleSelection, onSelect: channel.openEdit },
     { id: 'youtube.copy', label: 'Copy link', disabled: !broadcastId, onSelect: () => void channel.copyLink() },
@@ -100,7 +113,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
           <ChannelCard.Target>
             <Select
               aria-label="YouTube stream"
-              value={manual ? 'manual' : broadcastId}
+              value={manual ? 'manual' : options.some((broadcast) => broadcast.id === broadcastId) ? broadcastId : ''}
               placeholder={loading ? 'Loading streams…' : 'Choose a stream'}
               disabled={selectionLocked || loading}
               onValueChange={(value) => {
@@ -110,13 +123,15 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
               }}
             >
               {manual ? <Select.Option value="manual">{settings.youtube.title || manualTitle}</Select.Option> : null}
-              {options.map((broadcast) => <Select.Option key={broadcast.id} value={broadcast.id} textValue={broadcast.title}>{joinDetail([broadcast.title, formatScheduleShort(broadcast.scheduledStartTime, now)])}</Select.Option>)}
+              {options.map((broadcast) => <Select.Option key={broadcast.id} value={broadcast.id} textValue={broadcast.title}>{joinDetail([broadcast.title, broadcast.status === 'live' && !running ? 'Live now' : formatScheduleShort(broadcast.scheduledStartTime, now)])}</Select.Option>)}
               {account && options.length > 0 ? <Select.Separator /> : null}
               {account ? <Select.Option value={NEW_STREAM}>New stream…</Select.Option> : null}
             </Select>
           </ChannelCard.Target>
           <ChannelCard.Actions>
-            <ChannelRunActions name="YouTube" state={state} canStart={canStart} onStart={onGoLive} onStop={onStop} cancelsConnect={status.reconnectAttempt === undefined} />
+            {(state === 'live' || reconnecting) && !manual
+              ? <Button variant="danger" aria-label="End YouTube stream" onClick={() => void endStream()}>End</Button>
+              : <ChannelRunActions name="YouTube" state={state} canStart={canStart} onStart={onGoLive} onStop={onStop} cancelsConnect={!reconnecting} />}
           </ChannelCard.Actions>
         </>}
       {detail?.text ? detail.tone === 'error' ? <ChannelCard.Problem message={detail.text} /> : <ChannelCard.Detail>{detail.text}</ChannelCard.Detail> : null}

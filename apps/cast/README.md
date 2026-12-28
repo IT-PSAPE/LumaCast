@@ -155,6 +155,10 @@ menu. A new one starts with the settings of the last one, a week later.
 While a stream is live, YouTube fixes its start time, latency and auto
 start. People who connected Zoom before editing was added reconnect once.
 
+Going live takes YouTube about ten seconds: it has to receive video before it
+starts a stream. If the connection drops, the stream stays open and LumaCast
+reconnects for up to five minutes. End stops it for good.
+
 On Windows and macOS, Zoom output automatically requests a spotlight for
 the program feed. If Zoom needs more participants with video on, Cast
 keeps sending and retries. The Zoom channel shows any spotlight warning.

@@ -179,8 +179,21 @@ Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep only the newest live frame. Generated
 tracks feed encoders when available, with canvas capture as a fallback.
 Browser sources and Zoom bound work by acknowledging frames. Recording
-and stream writes retain order and stop on sustained backpressure.
-Show NDI uses its own sender clocks and GPU frame leases.
+and stream writes retain order. A recording stops on sustained
+backpressure. Show NDI uses its own sender clocks and GPU frame leases.
+
+A stream is recorded in the renderer, as H.264 where the system can, and
+encoded again by FFmpeg in main, which also spaces the sound evenly. When
+the recorder, the encoder or the connection fails, main starts a new encoder
+and asks the renderer for a new capture. An output that cannot keep up starts
+again at the bitrate that got through, and then at 720 lines as well. After
+five minutes without trouble, the next start is at full quality.
+
+A live YouTube stream stays open through all of this. LumaCast ends it only
+when the operator does, when LumaCast closes or after five minutes without a
+connection. After a crash it can be taken up again from the channel. YouTube
+cannot start an ended stream again, so it leaves the list at once. One that
+never went live stays on it.
 
 An online video is a browser source that opens the platform's own embedded
 player, or the page itself, and shows nothing but its video. A script in an

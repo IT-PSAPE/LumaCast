@@ -147,6 +147,9 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
   } else {
     // What YouTube or its address says is the only clue to these, so it is shown as it is.
     if (/^(?:YouTube refused the request|LumaCast cannot stream to the address YouTube gave): \S/.test(message)) return message;
+    // How it ended is already in plain words.
+    if (/^The stream has ended\. \S/.test(message)) return message;
+    if (/broadcast completion timed out|YouTube streams? could not (?:all )?be stopped/i.test(message)) return 'YouTube did not end the stream. Check YouTube Studio.';
     const configurationError = youtubeClientErrorMessage(message);
     if (configurationError) return configurationError;
     if (/^Google token (exchange|refresh) failed/i.test(message)) {

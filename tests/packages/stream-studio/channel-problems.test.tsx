@@ -2,10 +2,11 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
-import { Toaster, useToast } from '@lumacast/ui';
+import { ConfirmProvider, Toaster, useToast } from '@lumacast/ui';
 import { useYouTubeChannel } from '../../../packages/stream-studio/src/features/channels/use-youtube-channel';
 import { YouTubeChannelCard } from '../../../packages/stream-studio/src/features/channels/youtube-channel-card';
 import { useRecording } from '../../../packages/stream-studio/src/features/recording/use-recording';
+import { providerSessions } from '../../../packages/stream-studio/src/shared/provider-session';
 import { describeProblem } from '../../../packages/stream-studio/src/shared/problem';
 
 const NOW = Date.parse('2026-12-24T09:20:00Z');
@@ -26,17 +27,21 @@ function createApi(list: () => Promise<unknown>) {
 }
 type Api = ReturnType<typeof createApi>;
 
-/** The window with its notifications stays; the card comes and goes with the page. */
-function Page({ api, open = true, status = 'stopped' }: { api: Api; open?: boolean; status?: StreamRuntimeStatus['state'] }) {
+const chosen = () => {
   const settings = createDefaultStreamServiceSettings();
   settings.youtube.broadcastId = broadcast.id;
-  return <>
+  return settings;
+};
+
+/** The window with its notifications stays; the card comes and goes with the page. */
+function Page({ api, open = true, status = 'stopped' }: { api: Api; open?: boolean; status?: StreamRuntimeStatus['state'] }) {
+  return <ConfirmProvider>
     {open ? <YouTubeChannelCard
-      api={api as unknown as StreamAPI} settings={settings} onChange={vi.fn()} status={{ state: status }} outputActive={status === 'live'}
+      api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: status }} outputActive={status === 'live'}
       startedAt={null} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
     /> : null}
     <Toaster />
-  </>;
+  </ConfirmProvider>;
 }
 const card = () => within(screen.getByRole('region', { name: 'YouTube' }));
 const notifications = () => screen.queryAllByRole('alert').filter((element) => element.closest('[aria-label="Notifications"]'));
@@ -165,4 +170,36 @@ it('says why a recording did not start, and starts it again from there', async (
   expect(openRecording).toHaveBeenCalledTimes(calls * 2);
   expect(notifications()).toHaveLength(1);
   vi.unstubAllGlobals();
+});
+
+it('ends a live stream only once that is confirmed', async () => {
+  const api = createApi(async () => [{ ...broadcast, status: 'live' }]);
+  const onStop = vi.fn();
+  render(<ConfirmProvider><YouTubeChannelCard
+    api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: 'live', reducedBitrateKbps: 4200, bitrateKbps: 4100 }} outputActive
+    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onStop={onStop} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+  /></ConfirmProvider>);
+  await act(async () => { await Promise.resolve(); });
+  expect(card().getByText(/Reduced quality/)).toBeTruthy();
+  await press('End YouTube stream');
+  expect(within(screen.getByRole('alertdialog')).getByText('It stops for everyone watching and cannot be started again.')).toBeTruthy();
+  await press('Cancel');
+  expect(onStop).not.toHaveBeenCalled();
+  await press('End YouTube stream');
+  await press('End Stream');
+  expect(onStop).toHaveBeenCalledOnce();
+});
+
+it('does not offer a stream YouTube no longer lists', async () => {
+  const next = { ...broadcast, id: 'broadcast2', title: 'Next Sunday' };
+  let list = [broadcast, next];
+  const api = createApi(async () => list);
+  const view = render(<Page api={api} />);
+  await waitFor(() => expect(card().getByText(/Sunday Service/)).toBeTruthy());
+  expect(card().getByRole('button', { name: 'Start YouTube' })).toHaveProperty('disabled', false);
+  list = [next];
+  await act(async () => { await providerSessions(api as unknown as StreamAPI).youtube.check(true); });
+  view.rerender(<Page api={api} />);
+  expect(card().queryByText(/Sunday Service/)).toBeNull();
+  expect(card().getByRole('button', { name: 'Start YouTube' })).toHaveProperty('disabled', true);
 });

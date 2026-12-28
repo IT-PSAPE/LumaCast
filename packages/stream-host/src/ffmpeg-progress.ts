@@ -4,6 +4,8 @@ export interface FfmpegProgressUpdate {
   /** Frames ffmpeg reports as dropped (`drop_frames=`; older builds print `drop=`). */
   droppedFrames?: number;
   repeatedFrames?: number;
+  /** Bytes sent so far. */
+  sentBytes?: number;
 }
 
 /**
@@ -18,6 +20,10 @@ export function parseFfmpegProgressLine(line: string): FfmpegProgressUpdate | nu
   if (key === 'bitrate') {
     const parsed = Number.parseFloat(value.replace(/kbits\/s$/, '').trim());
     return Number.isFinite(parsed) ? { bitrateKbps: Math.max(0, Math.round(parsed)) } : null;
+  }
+  if (key === 'total_size') {
+    const sentBytes = /^\d+$/.test(value) ? Number(value) : NaN;
+    return Number.isSafeInteger(sentBytes) ? { sentBytes } : null;
   }
   if (key === 'drop_frames' || key === 'drop' || key === 'dup_frames' || key === 'dup') {
     if (!/^\d+$/.test(value)) return null;

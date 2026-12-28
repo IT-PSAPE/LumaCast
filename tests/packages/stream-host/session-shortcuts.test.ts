@@ -43,3 +43,33 @@ it.each([false, true])('releases the system-wide shortcuts on teardown and takes
     expect([...held].sort()).toEqual(before);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+it.each([
+  ['a crash leaves the YouTube stream open', 'render-process-gone', { reason: 'crashed' }, ['leaveOpen', 'stopAll']],
+  ['a page that is left ends it', 'did-navigate', {}, ['stopAll']],
+])('%s', async (_name, event, details, expected) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-page-lost-'));
+  try {
+    const handlers = new Map<string, (event: object, details: object) => void>();
+    const window = { webContents: { on: (name: string, handler: never) => { handlers.set(name, handler); }, isDestroyed: () => false }, isDestroyed: () => false };
+    const calls: string[] = [];
+    const stop = () => ({ closeAll: vi.fn(), stopAll: vi.fn() });
+    const host = createStreamHost({
+      dataDirectory: directory, resources: { mediaEngine: {} } as never, getWindow: () => window as never, isTrustedUrl: () => true, env: {},
+      overrides: {
+        createServices: (({ shortcutServices }: { shortcutServices: object }) => ({
+          ...shortcutServices, browserSources: stop(), applicationAudio: stop(), zoomStreaming: stop(), streamOutput: { ...stop(), killAll: vi.fn() }, recordings: stop(), recordingPreferences: { load: async () => undefined },
+          youtubeLive: { leaveOpen: () => { calls.push('leaveOpen'); }, stopAll: async () => { calls.push('stopAll'); } },
+        })) as never,
+        registerIpc: () => () => undefined,
+        registerNdi: () => ({ unregister: vi.fn(), close: async () => undefined }) as never,
+      },
+    });
+    await host.prepareStreamShortcuts();
+    host.start();
+    host.attachWindow(window as never);
+    handlers.get(event)!({}, details);
+    await host.teardown();
+    expect(calls).toEqual(expected);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

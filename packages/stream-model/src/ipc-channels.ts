@@ -73,6 +73,7 @@ export const IPC_CHANNELS = {
   zoomMediaPort: 'stream:zoom-media-port',
   writeStreamingChunk: 'stream:write-output-chunk',
   cancelStreamStart: 'stream:cancel-start',
+  restartStreaming: 'stream:restart-output',
   stopStreaming: 'stream:stop-output',
   setGlobalHotkeys: 'stream:set-global-hotkeys',
   streamStatus: 'stream:output-status',

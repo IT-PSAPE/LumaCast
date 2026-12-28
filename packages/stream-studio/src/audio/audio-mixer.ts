@@ -14,6 +14,12 @@ import { loadRnnoiseWasm } from './rnnoise-wasm';
 
 /** Samples per meter reading: longer than the 80 ms between readings at 48 kHz, so no peak falls between two. */
 const METER_WINDOW = 4096;
+/** Long enough for the audio device to have asked for sound once. */
+const FIRST_READ_MS = 60;
+/** Sound held back from a stream, for when its sender is late. The browser keeps up to 100 ms. */
+const RESERVE_MS = 40;
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface AudioRoute {
   input: AudioNode;
@@ -35,6 +41,8 @@ interface AudioRoute {
   audioMonitoring: AudioMonitoring;
   programActive: boolean;
   mediaElement?: HTMLMediaElement;
+  /** What feeds `input` when the sound comes from a stream. */
+  streamSource?: MediaStreamAudioSourceNode;
 }
 
 type AudioRouteSettings = Pick<StreamSource, 'volume' | 'muted' | 'balance' | 'audioFilters' | 'audioMonitoring' | 'audioTracks'> & { programActive?: boolean };
@@ -62,7 +70,7 @@ export class AudioMixerEngine {
   private readonly meterSamples = new Float32Array(METER_WINDOW);
 
   constructor(options: AudioMixerEngineOptions = {}) {
-    this.context = options.context ?? new AudioContext({ sampleRate: 48_000 });
+    this.context = options.context ?? new AudioContext({ sampleRate: 48_000, latencyHint: 'playback' });
     this.monitorDestination = options.monitorDestination ?? this.context.destination;
     this.destinations = AUDIO_TRACKS.map(() => this.context.createMediaStreamDestination());
     // MediaRecorder needs audio samples even when no sources feed the mixer.
@@ -118,7 +126,8 @@ export class AudioMixerEngine {
     const tracks = stream.getAudioTracks();
     if (tracks.length === 0) return true;
     const audioOnlyStream = new MediaStream(tracks);
-    const input = this.context.createMediaStreamSource(audioOnlyStream);
+    const streamSource = this.context.createMediaStreamSource(audioOnlyStream);
+    const input = this.context.createGain();
     const inputGain = this.context.createGain();
     const gain = this.context.createGain();
     const gainFilter = this.context.createGain();
@@ -127,14 +136,33 @@ export class AudioMixerEngine {
     if (this.routeGenerations.get(sourceId) !== generation) {
       noiseSuppressionNode?.destroy();
       filterProcessor?.disconnect();
-      input.disconnect();
       inputGain.disconnect();
       gain.disconnect();
       gainFilter.disconnect();
       return false;
     }
-    this.openRoute(sourceId, settings, { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor });
+    this.openRoute(sourceId, settings, { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor, streamSource });
+    void this.connectWithReserve(streamSource, input, () => this.routes.get(sourceId)?.input === input);
     return settings.audioFilters?.noiseSuppression !== true || noiseSuppressionNode !== null;
+  }
+
+  /**
+   * The browser passes a stream on with nothing in reserve, so every time its sender is a moment late 10 ms of sound go
+   * missing. It keeps what arrives while nobody reads, but only once somebody has read.
+   */
+  private async connectWithReserve(source: MediaStreamAudioSourceNode, input: GainNode, isCurrent: () => boolean): Promise<void> {
+    input.gain.value = 0;
+    source.connect(input);
+    if (this.context.state !== 'running') {
+      await new Promise((resolve) => { this.context.addEventListener('statechange', resolve, { once: true }); });
+    }
+    await wait(FIRST_READ_MS);
+    if (!isCurrent()) return;
+    source.disconnect();
+    await wait(RESERVE_MS);
+    if (!isCurrent()) return;
+    source.connect(input);
+    input.gain.value = 1;
   }
 
   async addMediaElement(sourceId: string, element: HTMLMediaElement, settings: AudioRouteSettings): Promise<boolean> {
@@ -263,7 +291,7 @@ export class AudioMixerEngine {
   }
 
   /** Wires a source's nodes into filters, fader, balance, its meters, the recorded tracks and the monitor output. */
-  private openRoute(sourceId: string, settings: AudioRouteSettings, source: Pick<AudioRoute, 'input' | 'inputGain' | 'gain' | 'gainFilter' | 'noiseSuppressionNode' | 'filterProcessor' | 'mediaElement'>): void {
+  private openRoute(sourceId: string, settings: AudioRouteSettings, source: Pick<AudioRoute, 'input' | 'inputGain' | 'gain' | 'gainFilter' | 'noiseSuppressionNode' | 'filterProcessor' | 'mediaElement' | 'streamSource'>): void {
     const { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor } = source;
     const compressor = this.context.createDynamicsCompressor();
     const limiter = this.context.createDynamicsCompressor();
@@ -312,6 +340,7 @@ export class AudioMixerEngine {
   private removeRoute(sourceId: string): void {
     const route = this.routes.get(sourceId);
     if (!route) return;
+    route.streamSource?.disconnect();
     route.input.disconnect();
     route.inputGain.disconnect();
     route.gain.disconnect();

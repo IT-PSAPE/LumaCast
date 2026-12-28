@@ -495,8 +495,12 @@ export interface StreamRuntimeStatus {
   reconnectAttempt?: number;
   /** Delay before the next reconnect attempt starts, in milliseconds. */
   nextRetryMs?: number;
+  /** Set once the output had to send less than its settings ask for to keep up. */
+  reducedBitrateKbps?: number;
   /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
   captureGeneration?: number;
+  /** The encoder could not read the last capture, so the next one should be of another kind. */
+  captureUnreadable?: true;
 }
 
 export interface RecoveryFile {
@@ -602,7 +606,10 @@ export interface StreamAPI {
   stopZoomStreaming(id: string): Promise<void>;
   writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
   cancelStreamStart(provider: 'youtube' | 'zoom'): Promise<void>;
-  stopStreaming(id: string): Promise<void>;
+  /** Starts the output's encoder again and asks for a new capture. `behind` when media came faster than it could be sent, which lowers the bitrate. */
+  restartStreaming(id: string, captureGeneration: number, behind: boolean): Promise<void>;
+  /** True when this also ended a YouTube stream, which can never be started again. */
+  stopStreaming(id: string): Promise<boolean>;
   setGlobalHotkeys(hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>): Promise<void>;
   onGlobalHotkey(listener: (action: StreamHotkeyAction) => void): () => void;
   onStreamStatus(listener: (status: StreamRuntimeStatus) => void): () => void;

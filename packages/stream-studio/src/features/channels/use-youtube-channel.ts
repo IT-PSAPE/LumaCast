@@ -50,7 +50,7 @@ export interface YouTubeChannel {
   accountLoading: boolean;
   accountBusy: boolean;
   broadcasts: YouTubeBroadcast[];
-  /** Broadcasts that are not complete: the ones that can be streamed to. */
+  /** Broadcasts that are not over: the ones that can be streamed to. */
   scheduledBroadcasts: YouTubeBroadcast[];
   broadcastsLoading: boolean;
   /** Why the last sign-in or request failed, or ''. */
@@ -67,7 +67,7 @@ export interface YouTubeChannel {
   detailsLoading: boolean;
   detailsError: string;
   selectedBroadcast: YouTubeBroadcast | undefined;
-  /** The selected broadcast, kept from the last list that held it so a refresh does not blank the display. */
+  /** The selected broadcast. One the list no longer holds counts only while it is being streamed to or the list is not known. */
   displayedBroadcast: YouTubeBroadcast | null;
   hasManagedSelection: boolean;
   hasStaleSelection: boolean;
@@ -127,14 +127,13 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   const accountChannelId = account?.channelId ?? '';
   const details = detailsResult?.broadcastId === settings.youtube.broadcastId ? detailsResult.details : null;
   const validationMessage = validateStreamServiceSettings(youtubeSettings);
-  const scheduledBroadcasts = broadcasts.filter((broadcast) => broadcast.status !== 'complete');
+  const scheduledBroadcasts = broadcasts.filter((broadcast) => broadcast.status !== 'complete' && broadcast.status !== 'revoked');
   const selectedBroadcast = scheduledBroadcasts.find((broadcast) => broadcast.id === settings.youtube.broadcastId);
   useEffect(() => {
     const latestSelectedBroadcast = broadcasts.find((broadcast) => broadcast.id === settings.youtube.broadcastId);
     if (latestSelectedBroadcast) knownBroadcastRef.current = latestSelectedBroadcast;
   }, [broadcasts, settings.youtube.broadcastId]);
   const cachedSelectedBroadcast = knownBroadcastRef.current?.id === settings.youtube.broadcastId ? knownBroadcastRef.current : null;
-  const displayedBroadcast = selectedBroadcast ?? cachedSelectedBroadcast;
   const outputIsRunning = status.state === 'connecting' || status.state === 'live';
   const hasManagedSelection = Boolean(settings.youtube.broadcastId);
   const canUseManualOutput = !account && validationMessage === null;
@@ -142,6 +141,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
   const selectionLocked = Boolean(selectionLockedProp || outputIsRunning || outputActive);
   const selectionLockedRef = useRef(selectionLocked);
   selectionLockedRef.current = selectionLocked;
+  const displayedBroadcast = selectedBroadcast ?? (selectionLocked || broadcastsLoading || error ? cachedSelectedBroadcast : null);
   const hasStaleSelection = Boolean(settings.youtube.broadcastId && !selectedBroadcast);
 
   useEffect(() => {
