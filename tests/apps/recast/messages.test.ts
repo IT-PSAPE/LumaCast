@@ -6,7 +6,7 @@ import type { Run } from '../../../apps/recast/renderer/store';
 
 const file: FileInfo = { id: 'a', name: 'opening-night.mov', bytes: 1, extension: 'mov', kind: 'video', playable: true };
 const run = (more: Partial<Run> = {}): Run => ({
-  phase: 'running', kind: 'video', format: 'mp4', targets: ['a', 'b', 'c'], again: false, current: 'b', fraction: 0.52, secondsLeft: 540,
+  phase: 'running', kind: 'video', format: 'mp4', targets: ['a', 'b', 'c'], again: false, working: ['b'], current: 'b', fraction: 0.52, secondsLeft: 540,
   saved: [], failed: [], left: [], stopped: false, folder: 'Movies', ...more,
 });
 const saved = (...ids: string[]) => ids.map((id) => ({ id, name: `${id}.mp4`, bytes: 1e9, files: 1 }));

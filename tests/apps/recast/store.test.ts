@@ -217,6 +217,16 @@ describe('an export', () => {
     state = exportEvent(exportEvent(state, { type: 'progress', fraction: 0.5 }), { type: 'progress', fraction: 0.4 });
     expect([state.selected, state.run!.fraction]).toEqual(['b', 0.5]);
   });
+  it('stays with a file until it is made when several are made at once', () => {
+    let state = three();
+    const shown = (event: ExportEvent) => { state = exportEvent(state, event); return [state.selected, state.run!.current]; };
+    expect(shown({ type: 'started', id: 'a' })).toEqual(['a', 'a']);
+    expect(shown({ type: 'started', id: 'b' })).toEqual(['a', 'a']);
+    expect(shown(saved('b'))).toEqual(['a', 'a']);
+    expect(shown({ type: 'started', id: 'c' })).toEqual(['a', 'a']);
+    expect(shown({ type: 'failed', id: 'a', problem: 'other' })).toEqual(['c', 'c']);
+    expect(shown(saved('c'))).toEqual(['c', 'c']);
+  });
   it('covers what is not saved yet once it was stopped, until something changes', () => {
     let state = endRun(exportEvent(three(), saved('a')), summary({ saved: ['a'], left: ['b', 'c'], stopped: true }));
     expect(outcomeOf(state.run!)).toBe('stopped');

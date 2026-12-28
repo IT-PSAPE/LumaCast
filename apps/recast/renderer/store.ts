@@ -28,6 +28,9 @@ export interface Run {
   divided?: boolean;
   /** Trying again after a failure. */
   again: boolean;
+  /** Being made right now, in the order they were started. */
+  working: string[];
+  /** The one of them on screen. It stays there until it is made. */
   current?: string;
   fraction: number;
   secondsLeft?: number;
@@ -337,7 +340,7 @@ export function startRun(state: State, targets: string[], again = false): State 
     optionsOpen: false,
     items: state.items.map((item) => targets.includes(item.file.id) ? { ...item, failed: false, saved: false } : item),
     run: {
-      phase: 'running', kind: choices.kind, format: choices.format, targets, again, fraction: 0, left: [], stopped: false,
+      phase: 'running', kind: choices.kind, format: choices.format, targets, again, working: [], fraction: 0, left: [], stopped: false,
       divided: choices.kind === 'video' && state.items.some(({ file, edit }) => targets.includes(file.id) && resultCount(edit, file.duration) > 1),
       saved: old?.saved ?? [], failed: old?.failed.filter((failure) => !targets.includes(failure.id)) ?? [], folder: old?.folder ?? '',
     },
@@ -347,22 +350,35 @@ export function startRun(state: State, targets: string[], again = false): State 
 /** A ZIP fails as a whole. Only a file that moved is to blame itself. */
 function isToBlame(run: Run, problem: ExportProblem): boolean { return run.kind !== 'archive' || run.format !== 'zip' || problem === 'moved'; }
 
+/** Shows a file until it is made, then the one started last. With several at once, showing each as it starts would leave no time to see any. */
+function follow(state: State, run: Run, working: string[]): State & { run: Run } {
+  const current = working.length && !working.includes(run.current ?? '') ? working.at(-1)! : run.current;
+  const selected = state.archive || current === undefined || current === run.current ? state.selected : current;
+  return { ...state, selected, run: { ...run, working, current } };
+}
+
 export function exportEvent(state: State, event: ExportEvent): State {
   const { run } = state;
   if (!run || run.phase === 'ended') return state;
   switch (event.type) {
-    case 'started': return { ...state, run: { ...run, current: event.id }, selected: state.archive ? state.selected : event.id };
+    case 'started': return follow(state, run, [...run.working, event.id]);
     case 'progress': return { ...state, run: { ...run, fraction: Math.max(run.fraction, event.fraction), secondsLeft: event.secondsLeft } };
-    case 'saved': return {
-      ...state,
-      items: state.items.map((item) => item.file.id === event.id ? { ...item, saved: true, failed: false } : item),
-      run: { ...run, saved: [...run.saved.filter((entry) => entry.id !== event.id), { id: event.id, name: event.name, bytes: event.bytes, files: event.files }] },
-    };
-    case 'failed': return {
-      ...state,
-      items: state.items.map((item) => item.file.id === event.id ? { ...item, failed: isToBlame(run, event.problem), saved: false } : item),
-      run: { ...run, failed: [...run.failed.filter((entry) => entry.id !== event.id), { id: event.id, problem: event.problem, detail: event.detail }] },
-    };
+    case 'saved': {
+      const next = follow(state, run, run.working.filter((id) => id !== event.id));
+      return {
+        ...next,
+        items: state.items.map((item) => item.file.id === event.id ? { ...item, saved: true, failed: false } : item),
+        run: { ...next.run, saved: [...run.saved.filter((entry) => entry.id !== event.id), { id: event.id, name: event.name, bytes: event.bytes, files: event.files }] },
+      };
+    }
+    case 'failed': {
+      const next = follow(state, run, run.working.filter((id) => id !== event.id));
+      return {
+        ...next,
+        items: state.items.map((item) => item.file.id === event.id ? { ...item, failed: isToBlame(run, event.problem), saved: false } : item),
+        run: { ...next.run, failed: [...run.failed.filter((entry) => entry.id !== event.id), { id: event.id, problem: event.problem, detail: event.detail }] },
+      };
+    }
   }
 }
 
