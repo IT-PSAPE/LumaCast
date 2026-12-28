@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import type { StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { audioInputCaptureConstraints, cameraAudioRestoreAttemptKey, getInputCaptureStream, inputRestoreAttemptKey, listInputDevices, type InputCaptureKind } from './helpers';
 import type { CaptureCore } from './capture-core';
@@ -116,4 +117,14 @@ export function useInputRestore(core: CaptureCore, params: UseCaptureParams, lif
       });
     }
   }, [activeSourceIdsRef, allSources, allSourcesRef, attachRuntime, clearSourceStatus, inputDeviceRevision, inputRestoreSignature, projectRef, reportCameraAudioFailure, setActionError, setRuntimeRevision, setSourceStatus, stopRuntimeRaw, runtimeOwnershipEpochs, runtimeRevision, restoreBlockedProject, runtimes, captureSessionGeneration, inputRestoreAttempts, inputRestoreInFlight, setInputDeviceOptions]);
+
+  /** Asks for a device again. It is asked for once by itself, and another app may have let go of it since. */
+  const retryInput = useCallback((source: Pick<StreamSource, 'id'>) => {
+    for (const key of inputRestoreAttempts.current) {
+      if (key.startsWith(`${source.id}:`)) inputRestoreAttempts.current.delete(key);
+    }
+    setRuntimeRevision((value) => value + 1);
+  }, [inputRestoreAttempts, setRuntimeRevision]);
+
+  return { retryInput };
 }

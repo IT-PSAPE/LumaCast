@@ -61,3 +61,15 @@ it.each([false, true])('abandons a stalled write without publishing when recover
   expect(write).toHaveBeenCalledOnce();
   expect(result.current.isActive()).toBe(false);
 });
+
+it('says when unfinished recordings could not be checked', async () => {
+  const setActionError = vi.fn();
+  const api = {
+    loadRecordingPreferences: async () => ({ directory: '', filenameFormat: 'test' }),
+    listRecoveryFiles: async () => { throw new Error('The recordings drive is not connected.'); },
+  } as unknown as StreamAPI;
+  const project = createDefaultProject('darwin');
+  renderHook(() => useRecording({ api, project, programCanvasRef: { current: null },
+    ensureMixer: vi.fn(), setActionError, working: false, setWorking: vi.fn() }));
+  await vi.waitFor(() => expect(setActionError).toHaveBeenCalledWith('Unfinished recordings could not be checked: The recordings drive is not connected.'));
+});

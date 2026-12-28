@@ -169,3 +169,25 @@ it.each(['denied', 'bad state', 'missing channel', 'storage', 'abort'] as const)
   if (mode === 'denied' || mode === 'bad state') expect(fetcher).not.toHaveBeenCalled();
   expect(await service.getAccount()).toBeNull();
 });
+
+it('gives up on a connection that went silent while reading the streams or a stream’s details', async () => {
+  const { connection, url, fetcher, service } = await setup();
+  fetcher.mockResolvedValueOnce(granted()).mockResolvedValueOnce(channel());
+  await Promise.all([connection, fetch(url)]);
+  const signals: AbortController[] = [];
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+    const controller = new AbortController();
+    signals.push(controller);
+    return controller.signal;
+  });
+  // Like fetch: it answers nothing, and ends only with its signal.
+  fetcher.mockImplementation((_input, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => { reject(init.signal!.reason as Error); });
+  }));
+  for (const read of [() => service.listBroadcasts(), () => service.getLiveDetails('broadcast')]) {
+    const failed = expect(read()).rejects.toThrow('aborted due to timeout');
+    await vi.waitFor(() => expect(fetcher.mock.lastCall?.[1]?.signal).toBe(signals.at(-1)?.signal));
+    signals.at(-1)!.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    await failed;
+  }
+});

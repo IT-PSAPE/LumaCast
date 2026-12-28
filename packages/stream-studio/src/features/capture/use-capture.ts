@@ -133,6 +133,8 @@ export interface UseCaptureResult {
   openInputDevicePicker: (kind: InputCaptureKind) => Promise<void>;
   chooseInputDevice: (device: InputDeviceOption) => Promise<void>;
   switchInputDevice: (source: StreamSource, deviceId: string | undefined) => Promise<void>;
+  /** Asks for the device again after it was unavailable. */
+  retryInput: (source: Pick<StreamSource, 'id'>) => void;
   updateCameraAudioSettings: (source: StreamSource, settings: Pick<StreamSource, 'captureAudioEnabled' | 'audioDeviceId'>) => Promise<void>;
   toggleDesktopCaptureAudio: (source: StreamSource, enabled: boolean) => Promise<void>;
   updateCameraCaptureSettings: (source: StreamSource, settings: Pick<StreamSource, 'cameraResolution' | 'cameraFrameRate'>) => Promise<void>;
@@ -234,7 +236,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   resetBrowserCaptureRef.current = resetBrowserCapture;
 
   useRuntimeOwnershipSync(core, params, { stopRuntimeRaw });
-  useInputRestore(core, params, { attachRuntime, stopRuntimeRaw });
+  const { retryInput } = useInputRestore(core, params, { attachRuntime, stopRuntimeRaw });
   useDesktopRestore(core, params, { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind: picker.captureKind, restoreRevision: picker.restoreRevision });
 
   // `runtimes` is a mutable ref; `runtimeRevision` is the explicit invalidation signal for the snapshot.
@@ -329,6 +331,6 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     ...audioFlows,
     inputDevicePicker, inputDeviceOptions, cameraAudioEnabled, setCameraAudioEnabled, cameraAudioDeviceId, setCameraAudioDeviceId,
     setInputDevicePicker, openInputDevicePicker, chooseInputDevice, switchInputDevice, updateCameraAudioSettings, toggleDesktopCaptureAudio: audioFlows.toggleDesktopCaptureAudio,
-    updateCameraCaptureSettings,
+    updateCameraCaptureSettings, retryInput,
   };
 }
