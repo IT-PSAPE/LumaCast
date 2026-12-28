@@ -25,6 +25,24 @@ export function createSession({ store, api, notify, dismiss }: Pick<Work, 'store
   /** What was open and selected in Library when Edit opened, to find it again. */
   let left: Pick<State, 'active' | 'selected'> = { active: null, selected: [] };
   const fail = (title: string) => (error: unknown) => notify({ title, description: problemWords(error), tone: 'error' });
+  /** Which change was the last to each setting of each photo, counted as they are made and not as they are saved. */
+  const newest = new Map<string, number>();
+  let made = 0;
+  /** Notes a change as it is made. When it cannot be saved, `failed` offers it again for the photos where nothing newer was done to the same settings. */
+  function noted<T extends object>(parts: ReadonlyMap<string, T>, read: (photo: Photo) => T, again: (ids: string[]) => unknown) {
+    const at = ++made, keysOf = (id: string) => Object.keys(parts.get(id)!) as (keyof T)[];
+    for (const id of parts.keys()) for (const key of keysOf(id)) newest.set(`${id}/${String(key)}`, at);
+    const saved = (id: string) => { const photo = get().photos.get(id); return photo && JSON.stringify(keysOf(id).map((key) => read(photo)[key])); };
+    return { failed(error: unknown) {
+      const was = new Map([...parts.keys()].map((id) => [id, saved(id)]));
+      const asItWas = (id: string) => was.get(id) !== undefined && saved(id) === was.get(id) && keysOf(id).every((key) => newest.get(`${id}/${String(key)}`) === at && !(key in (get().drafts[id] ?? {})));
+      notify({ title: 'Could not save this change', description: problemWords(error), tone: 'error', action: { label: 'Try again', onClick: () => {
+        const ids = [...parts.keys()].filter(asItWas);
+        if (ids.length) void again(ids);
+        else notify({ title: 'There is a newer change', description: 'Nothing was done.' });
+      } } });
+    } };
+  }
 
   // Reading the library
 
@@ -159,6 +177,7 @@ export function createSession({ store, api, notify, dismiss }: Pick<Work, 'store
     const { drafts, patches } = withPatches(get(), change, ids);
     if (!patches.size) return Promise.resolve();
     set({ drafts });
+    const attempt = noted<Partial<Recipe>>(patches, (photo) => photo.recipe, (same) => edit((photo) => patches.get(photo.id) ?? null, same));
     const editSessionId = heldKey;
     const send = async () => {
       const edits = [...patches].flatMap(([id, patch]) => {
@@ -171,14 +190,16 @@ export function createSession({ store, api, notify, dismiss }: Pick<Work, 'store
       if (edits.length) await api.command('apply_batch_edits', { edits, ...(editSessionId ? { editSessionId } : {}) });
     };
     return inTurn(async () => {
+      let problem: unknown;
       try {
         // Someone else (the assistant, Auto) may have changed the photo first. Its other settings are kept.
         await send().catch(async () => { await refresh(); await send(); });
       } catch (error) {
-        fail('Could not save this change')(error);
+        problem = error;
       }
       await refresh().catch(fail('Could not read the library'));
       drop(drafts, patches.keys());
+      if (problem !== undefined) attempt.failed(problem);
     });
   }
 
@@ -196,7 +217,11 @@ export function createSession({ store, api, notify, dismiss }: Pick<Work, 'store
     if (!selected.length) return;
     const next = advance && prefs.advance && selected.length === 1 ? neighbour(1) : null;
     if (next && next !== active) select(next);
-    await inTurn(() => api.command('update_photos_metadata', { ids: [...selected], ...marks }).then(refresh)).catch(fail('Could not save this change'));
+    const save = (ids: readonly string[]): Promise<void> => {
+      const attempt = noted<{ flag?: Flag | null; rating?: number }>(new Map(ids.map((id) => [id, marks])), (photo) => photo, save);
+      return inTurn(() => api.command('update_photos_metadata', { ids: [...ids], ...marks }).then(refresh)).catch(attempt.failed);
+    };
+    await save(selected);
   }
 
   function copy() {
