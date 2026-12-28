@@ -82,6 +82,11 @@ describe('Cast project mutation workflow', () => {
     expect(name()).toBe('Last');
     expect(state()).toMatchObject({ canUndo: true, canRedo: false, statusText: 'Operation failed' });
     expect(reported).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Save changes', message: 'write failed' }));
+    const { wasErrorShown } = await import('../../../apps/cast/renderer/runtime/readable-error');
+    const copy = new Error('no room');
+    await expect(state().mutatePatch(async () => { throw copy; }, { action: 'Import media' })).rejects.toBe(copy);
+    expect(reported).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'Import media', message: 'no room' }));
+    expect(wasErrorShown(copy)).toBe(true);
     unregister();
     await state().undo();
     expect(name()).toBe('First');

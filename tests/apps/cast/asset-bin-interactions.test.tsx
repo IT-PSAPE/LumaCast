@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { PropsWithChildren } from 'react';
+import { markErrorShown } from '../../../apps/cast/renderer/runtime/readable-error';
 import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
@@ -419,6 +420,13 @@ describe('theme collection', { timeout: 30000 }, () => {
     state.theme.applyThemeToTarget.mockRejectedValueOnce(new Error('Item removed'));
     fireEvent.click(screen.getByRole('button', { name: /Lyric style/ }));
     await waitFor(() => expect(state.cast.setStatusText).toHaveBeenCalledWith('Failed to apply theme: Item removed'));
+    state.cast.setStatusText.mockClear();
+    const shown = new Error('Disk full');
+    markErrorShown(shown);
+    state.theme.applyThemeToTarget.mockRejectedValueOnce(shown);
+    fireEvent.click(screen.getByRole('button', { name: /Lyric style/ }));
+    await waitFor(() => expect(state.theme.applyThemeToTarget).toHaveBeenCalledTimes(3));
+    expect(state.cast.setStatusText).not.toHaveBeenCalled();
   });
 
   it('renames and removes themes across list and grid views', async () => {

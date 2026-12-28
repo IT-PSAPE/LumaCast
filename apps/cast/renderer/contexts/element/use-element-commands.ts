@@ -4,6 +4,7 @@ import type { ItemRef, MediaAsset, SlideElement } from '@lumacast/composition';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import type { MediaImportOptions } from '../../types/element-context.types';
 import { castMediaSrc, detectMediaFileType, getOverlayDefaults, isMediaFileCandidate } from '../../utils/slides';
+import type { HistoryOptions } from '../app-store';
 import { commitPatch } from '../committed-patch';
 import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
@@ -19,11 +20,12 @@ import {
   nextOverlayZIndex,
 } from './element-factory';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 interface CommandsParams {
   activeEditorSource: ActiveEditorSource;
   currentItemRef: ItemRef | null;
-  mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<unknown>;
+  mutatePatch: (action: () => Promise<SnapshotPatch>, history?: HistoryOptions) => Promise<unknown>;
   setStatusText: (text: string) => void;
   pushHistorySnapshot: () => void;
   /** Selects the given elements so a freshly added element shows handles and inspector values. */
@@ -212,7 +214,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
           name: file.name,
           type,
           src,
-        }));
+        }), { action: 'Import media', callerShowsFailure: options?.rejectOnNoImports });
         importedCount += 1;
         importedIds.push(...(upserts.mediaAssets ?? []).map((asset) => asset.id));
       } catch (error) {
@@ -221,7 +223,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         // abandon the rest of the selection.
         console.error('[importMedia] Failed to import media file:', error);
         failedCount += 1;
-        firstFailure ??= error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : null;
+        if (!wasErrorShown(error)) firstFailure ??= readableError(error);
       }
     }
     if (importedCount > 0 && skippedCount === 0 && unsupportedCount === 0 && failedCount === 0) {
@@ -260,10 +262,10 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
     try {
-      await mutatePatch(() => castApi.updateMediaAssetSrc(id, src));
+      await mutatePatch(() => castApi.updateMediaAssetSrc(id, src), { action: 'Replace media' });
     } catch (error) {
       console.error('[changeMediaSrc] Failed to replace media source:', error);
-      setStatusText(`Media source not updated. ${error instanceof Error ? error.message : 'The selected file could not be copied.'}`);
+      setStatusText(wasErrorShown(error) ? 'Media source not updated' : `Media source not updated. ${readableError(error)}`);
       return;
     }
     setStatusText('Media source updated');

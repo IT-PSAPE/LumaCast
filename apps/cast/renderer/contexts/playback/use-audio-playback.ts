@@ -321,7 +321,8 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     currentAudioAssetId: currentAudioAsset?.id ?? null,
     currentTime,
     duration,
-    failed,
+    // The host plays it. What this machine cannot read is not missing from the show.
+    failed: failed && !follows,
     isPlaying,
     loopEnabled,
     muted: audioMuted,
@@ -340,7 +341,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     toggleLoop,
     toggleMuted: toggleAudioMuted,
     togglePlayback,
-  }), [armAudio, audioAssets, audioMuted, audioVolume, changeAudioVolume, clearAudio, currentAudioAsset, currentTime, duration, failed, getCurrentTime, isPlaybackRunning, isPlaying, loopEnabled, pauseAudio, playAudio, playNext, playPrevious, seekTo, selectAudio, toggleAudioMuted, toggleLoop, togglePlayback]);
+  }), [armAudio, audioAssets, audioMuted, audioVolume, changeAudioVolume, clearAudio, currentAudioAsset, currentTime, duration, failed, follows, getCurrentTime, isPlaybackRunning, isPlaying, loopEnabled, pauseAudio, playAudio, playNext, playPrevious, seekTo, selectAudio, toggleAudioMuted, toggleLoop, togglePlayback]);
 
   const host = useMemo<HostTransportControls>(() => ({
     setLoop: setLoopEnabled,

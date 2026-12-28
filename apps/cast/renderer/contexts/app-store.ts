@@ -41,6 +41,8 @@ export interface HistoryOptions {
   label?: string;
   /** The caller puts the reason next to what failed, so the store does not say it too. */
   callerShowsFailure?: boolean;
+  /** Names what failed in the notification, in place of saving changes. */
+  action?: string;
   /** The project the edit was begun on, when that was before it was queued. */
   project?: number;
 }
@@ -852,7 +854,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
       } catch (error) {
         console.error('[AppStore] Patch mutation failed:', error);
         if (history?.callerShowsFailure) set({ statusText: 'Operation failed' });
-        else reportFailure(error, numbered, 'Operation failed', 'Save changes', set);
+        else reportFailure(error, numbered, 'Operation failed', history?.action ?? 'Save changes', set);
         throw error;
       }
     };
