@@ -5,6 +5,7 @@ import type { BundleExportSelection } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError } from '@renderer/runtime/readable-error';
 
 /** The kinds a .cst file carries, in the order the export list shows them. Playlists stay on this computer. */
 export type ExportKind = 'presentation' | 'lyric' | 'theme' | 'overlay' | 'stage' | 'automation';
@@ -123,6 +124,7 @@ export function useBundleExport(groups: readonly ExportGroup[], defaultPicks: Ex
   const [includeMedia, setIncludeMedia] = useState(initialIncludeMedia);
   const [byteSize, setByteSize] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const count = countPicks(picks);
   const selection = useMemo(() => toBundleExportSelection(picks, includeMedia), [includeMedia, picks]);
   const selectionKey = JSON.stringify(selection);
@@ -155,6 +157,7 @@ export function useBundleExport(groups: readonly ExportGroup[], defaultPicks: Ex
   async function exportToFile(suggestedName: string): Promise<boolean> {
     if (count === 0 || exporting) return false;
     setExporting(true);
+    setError(null);
     try {
       const filePath = await castApi.chooseBundleExportPath(suggestedName);
       if (!filePath) return false;
@@ -162,7 +165,7 @@ export function useBundleExport(groups: readonly ExportGroup[], defaultPicks: Ex
       setStatusText(`Exported ${result.contentCount} ${result.contentCount === 1 ? 'item' : 'items'}.`);
       return true;
     } catch (error) {
-      setStatusText(error instanceof Error ? error.message : 'Export failed.');
+      setError(readableError(error));
       return false;
     } finally {
       setExporting(false);
@@ -170,8 +173,8 @@ export function useBundleExport(groups: readonly ExportGroup[], defaultPicks: Ex
   }
 
   return {
-    picks, count, includeMedia, byteSize, exporting,
+    picks, count, includeMedia, byteSize, exporting, error,
     summary: describeExport(count, byteSize),
-    toggleItem, setKind, setIncludeMedia, exportToFile,
+    toggleItem, setKind, setIncludeMedia, exportToFile, clearError: () => setError(null),
   };
 }

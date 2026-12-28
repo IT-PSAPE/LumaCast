@@ -38,6 +38,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
   }, []);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [failed, setFailed] = useState(false);
   /** A finished track shows 0:00 although its element rests at the end. Other machines must be told what is shown. */
   const rewoundRef = useRef(false);
 
@@ -74,7 +75,10 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     function handleDurationChange() {
       setDuration(Number.isFinite(audioEl.duration) ? audioEl.duration : 0);
     }
-    function handleLoadedMetadata() { catchUp(audioEl); }
+    function handleLoadedMetadata() {
+      setFailed(false);
+      catchUp(audioEl);
+    }
     function handleEnded() {
       if (followsHost()) return;
       // Browser handles native looping when `audioEl.loop` is true, so we
@@ -85,6 +89,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     }
     function handleError() {
       console.error('[Audio] Element error:', audioEl.error);
+      setFailed(true);
       if (followsHost()) return;
       forgetHostPosition();
       setRequestedPlay(false);
@@ -129,6 +134,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
         audioEl.load();
         setCurrentTime(0);
         setDuration(0);
+        setFailed(false);
       }
       return;
     }
@@ -143,6 +149,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     audioEl.currentTime = 0;
     setCurrentTime(0);
     setDuration(0);
+    setFailed(false);
   }, [audioAssets, currentAudioAssetId]);
 
   // Sync play/pause to the user's intent. Only ever calls play() or pause()
@@ -216,13 +223,28 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
   // Each action only updates state. The effects above translate intent into
   // <audio> element calls, exactly once per state transition.
 
+  /** An element that failed stays failed until it is told to load again. */
+  const retryFailed = useCallback(() => {
+    const audioEl = audioElementRef.current;
+    if (!audioEl?.error) return;
+    setFailed(false);
+    audioEl.load();
+  }, []);
+
+  // A copy that follows the host is silent, so nothing is missing there.
+  const failedName = failed && !follows ? currentAudioAsset?.name ?? null : null;
+  useEffect(() => {
+    if (failedName !== null) setStatusText(`${failedName} can't be played`);
+  }, [failedName, setStatusText]);
+
   const armAudio = useCallback((assetId: Id) => {
     const asset = audioAssets.find((a) => a.id === assetId);
     if (!asset) return;
+    if (asset.id === currentAudioAssetId) retryFailed();
     setCurrentAudioAssetId(asset.id);
     setRequestedPlay(true);
     setStatusText(`Audio: ${asset.name}`);
-  }, [audioAssets, setStatusText]);
+  }, [audioAssets, currentAudioAssetId, retryFailed, setStatusText]);
 
   const selectAudio = useCallback((assetId: Id) => {
     const asset = audioAssets.find((a) => a.id === assetId);
@@ -234,8 +256,9 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
 
   const playAudio = useCallback(() => {
     if (!currentAudioAssetId) return;
+    retryFailed();
     setRequestedPlay(true);
-  }, [currentAudioAssetId]);
+  }, [currentAudioAssetId, retryFailed]);
 
   const pauseAudio = useCallback(() => {
     setRequestedPlay(false);
@@ -243,8 +266,9 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
 
   const togglePlayback = useCallback(() => {
     if (!currentAudioAssetId) return;
+    retryFailed();
     setRequestedPlay((prev) => !prev);
-  }, [currentAudioAssetId]);
+  }, [currentAudioAssetId, retryFailed]);
 
   const playAdjacent = useCallback((direction: 1 | -1) => {
     const nextAsset = resolveAdjacentAssetRequiringCurrent(audioAssets, currentAudioAssetId, direction);
@@ -297,6 +321,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     currentAudioAssetId: currentAudioAsset?.id ?? null,
     currentTime,
     duration,
+    failed,
     isPlaying,
     loopEnabled,
     muted: audioMuted,
@@ -315,7 +340,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     toggleLoop,
     toggleMuted: toggleAudioMuted,
     togglePlayback,
-  }), [armAudio, audioAssets, audioMuted, audioVolume, changeAudioVolume, clearAudio, currentAudioAsset, currentTime, duration, getCurrentTime, isPlaybackRunning, isPlaying, loopEnabled, pauseAudio, playAudio, playNext, playPrevious, seekTo, selectAudio, toggleAudioMuted, toggleLoop, togglePlayback]);
+  }), [armAudio, audioAssets, audioMuted, audioVolume, changeAudioVolume, clearAudio, currentAudioAsset, currentTime, duration, failed, getCurrentTime, isPlaybackRunning, isPlaying, loopEnabled, pauseAudio, playAudio, playNext, playPrevious, seekTo, selectAudio, toggleAudioMuted, toggleLoop, togglePlayback]);
 
   const host = useMemo<HostTransportControls>(() => ({
     setLoop: setLoopEnabled,

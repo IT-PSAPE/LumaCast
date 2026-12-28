@@ -1,7 +1,7 @@
 import type { ItemRef } from '@lumacast/composition';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, reportCastError } from '@renderer/runtime/cast-gateway';
 
 export function useDuplicateItem(itemRef: ItemRef, title: string) {
   const { mutatePatch, setStatusText } = useCast();
@@ -16,8 +16,7 @@ export function useDuplicateItem(itemRef: ItemRef, title: string) {
       browseItem({ type: duplicableType, id: result.itemId });
       setStatusText(`Duplicated "${title}"`);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to duplicate: ${message}`);
+      reportCastError(`Duplicate "${title}"`, error);
     }
   };
 }

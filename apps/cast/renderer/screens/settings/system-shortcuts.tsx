@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { classifyHotkeyCapture, formatGlobalShortcut, hotkeyCaptureLabel, normalizeGlobalShortcut, type StreamGlobalHotkeys, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { Button, Field, TextField } from '@lumacast/ui';
 import { useOutputChannelsStore } from '../../contexts/output-channels';
-import { castApi, errorMessage } from '../../runtime/cast-gateway';
+import { castApi } from '../../runtime/cast-gateway';
+import { readableError } from '../../runtime/readable-error';
 import { applyShortcutChanges, setShortcutCapture, useNativeShortcuts, type OutputBindings } from '../../runtime/native-shortcuts';
 
 type Group = 'output' | 'hotkeys' | 'sceneSwitchHotkeys' | 'sourceVisibilityHotkeys';
@@ -166,7 +167,7 @@ function ShortcutAssignments({ profile }: { profile: StreamShortcutProfile | nul
       setChanges({});
       setSaved(true);
     } catch (error) {
-      setApplyError(errorMessage(error));
+      setApplyError(readableError(error));
     } finally { setWorking(false); }
   }
 

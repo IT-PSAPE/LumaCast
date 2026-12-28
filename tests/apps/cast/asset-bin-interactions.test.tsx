@@ -64,7 +64,8 @@ vi.mock('@renderer/contexts/playback/playback-context', () => ({
   usePresentationOverlayLayer: () => state.overlayPlayback,
   useStagePlayback: () => state.stagePlayback,
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: state.api }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: state.api, reportCastError: reported }));
+const reported = vi.hoisted(() => vi.fn());
 // jsdom has no viewport geometry. Keep collection grouping and render each virtual row.
 vi.mock('@renderer/components/layout/virtualized-list', () => ({
   VirtualizedList: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -221,7 +222,7 @@ describe('media collection', { timeout: 30000 }, () => {
     expect(state.cast.setStatusText).toHaveBeenCalledTimes(1);
     state.api.chooseImportReplacementMediaPath.mockRejectedValueOnce(new Error('Dialog unavailable'));
     await chooseMenu(photo.parentElement!, 'Replace source…');
-    await waitFor(() => expect(state.cast.setStatusText).toHaveBeenCalledWith('Could not choose a replacement source: Dialog unavailable'));
+    await waitFor(() => expect(reported).toHaveBeenCalledWith('Choose a replacement', new Error('Dialog unavailable')));
   });
 
   it('supports direct item deletion and ignores modified shortcuts in a row', async () => {

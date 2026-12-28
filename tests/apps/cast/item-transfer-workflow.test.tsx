@@ -26,6 +26,7 @@ const fixture = vi.hoisted(() => {
     mutateWithResult: vi.fn(async (action: (current: unknown) => Promise<{ result: unknown }>) => (await action({})).result),
     mutatePatch: vi.fn(async (action: () => Promise<unknown>) => action()),
     ask: vi.fn(),
+    report: vi.fn(),
     api: {
       chooseBundleExportPath: vi.fn(),
       exportBundle: vi.fn(),
@@ -52,7 +53,7 @@ vi.mock('@renderer/contexts/app-context', () => ({
   useCast: () => ({ setStatusText: fixture.status, mutateWithResult: fixture.mutateWithResult, mutatePatch: fixture.mutatePatch }),
 }));
 vi.mock('@renderer/contexts/ask-assistant-context', () => ({ useAskAssistant: () => fixture.ask }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: fixture.api }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: fixture.api, reportCastError: fixture.report }));
 
 const noSnags: BundleInspection = { exportedAt: '', contentCount: 2, conflicts: [], connections: [] };
 
@@ -169,7 +170,45 @@ describe('export from the library', () => {
   });
 });
 
+describe('an export that fails', () => {
+  const full = new Error("Error invoking remote method 'cast:exportBundle': Error: ENOSPC: no space left on device, write");
+  const reason = 'The disk is full. Free some space, then try again.';
+
+  it('says why in the dialog, and takes it back with the next attempt', async () => {
+    render(<BundleTransferHost />);
+    act(() => openExportDialog([{ type: 'lyric', id: 'l' }]));
+    const dialog = await screen.findByRole('dialog');
+    fixture.api.chooseBundleExportPath.mockResolvedValue('/usb/song.cst');
+    fixture.api.exportBundle.mockRejectedValueOnce(full);
+    const button = () => within(dialog).getByRole('button', { name: 'Export…' });
+    await act(async () => { fireEvent.click(button()); });
+    expect(within(dialog).getByRole('alert').textContent).toBe(reason);
+    fixture.api.chooseBundleExportPath.mockResolvedValue(null);
+    await act(async () => { fireEvent.click(button()); });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('says why in Settings', async () => {
+    render(<ImportExportPanel />);
+    fixture.api.chooseBundleExportPath.mockResolvedValue('/usb/all.cst');
+    fixture.api.exportBundle.mockRejectedValueOnce(full);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Export…' })); });
+    expect(screen.getByText(reason)).toBeTruthy();
+  });
+});
+
 describe('import', () => {
+  it('says why a dropped file was not imported', async () => {
+    render(<BundleTransferHost />);
+    fixture.api.inspectImportBundle.mockRejectedValueOnce(new Error("Error invoking remote method 'cast:inspectImportBundle': Error: This file is damaged."));
+    const drop = () => act(async () => { fireEvent.drop(window, { dataTransfer: { files: [new File(['x'], 'Sunday.cst')] } }); });
+    await drop();
+    expect(fixture.report).toHaveBeenCalledExactlyOnceWith('Import Sunday.cst', 'This file is damaged.');
+    fixture.api.inspectImportBundle.mockResolvedValue(noSnags);
+    await drop();
+    expect(fixture.report).toHaveBeenCalledOnce();
+  });
+
   it('just imports when nothing needs a choice', async () => {
     render(<><ImportExportPanel /><BundleTransferHost /></>);
     fixture.api.chooseBundleImportPath.mockResolvedValue('/files/Riverside Church.cst');

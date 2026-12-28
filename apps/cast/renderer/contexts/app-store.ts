@@ -15,7 +15,7 @@ import {
 } from '@lumacast/protocol';
 import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState, PersistenceProgress } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
-import { castApi, readProject } from '@renderer/runtime/cast-gateway';
+import { castApi, readProject, reportCastError } from '@renderer/runtime/cast-gateway';
 import { markErrorShown, readableError } from '@renderer/runtime/readable-error';
 import { rebaseMediaRows } from './media-library-adoption';
 import {
@@ -515,7 +515,7 @@ async function rereadProject(set: SetState): Promise<void> {
     if (read.reset) return;
     console.error('[AppStore] Failed to reload the project:', error);
     snapshotMirror = null;
-    set({ snapshot: null, snapshotLoadError: error instanceof Error ? error.message : String(error), statusText: 'Failed to load data' });
+    set({ snapshot: null, snapshotLoadError: readableError(error), statusText: 'Failed to load data' });
   } finally {
     projectReads.delete(read);
   }
@@ -686,10 +686,19 @@ function refusedByDatabase(error: unknown): boolean {
  */
 const refusedForNow = (error: unknown) => isPassingRefusal(readableError(error));
 
-/** Says a failure once: main's own sentence as a notice in a session, `fallback` in the status bar otherwise. */
-function reportFailure(error: unknown, inSession: boolean, fallback: string, set: SetState) {
-  if (refusedByDatabase(error) || !(inSession || refusedForNow(error))) {
+/**
+ * Says a failure once: main's own sentence as a notice in a session, and outside one as a notification next to
+ * `fallback` in the status bar. What the database refuses has no reason an operator could use.
+ */
+function reportFailure(error: unknown, inSession: boolean, fallback: string, action: string, set: SetState) {
+  if (refusedByDatabase(error)) {
     set({ statusText: fallback });
+    return;
+  }
+  if (!(inSession || refusedForNow(error))) {
+    set({ statusText: fallback });
+    reportCastError(action, error);
+    markErrorShown(error);
     return;
   }
   notifySession(readableError(error));
@@ -766,7 +775,7 @@ async function stepHistory(direction: 'undo' | 'redo', set: SetState): Promise<v
         skipped();
         return;
       }
-      reportFailure(error, numbered, `${label} failed`, set);
+      reportFailure(error, numbered, `${label} failed`, label, set);
       // In a session anything else may have gone through all the same, or be refused every time.
       if ((numbered && !refusedForNow(error)) || clearsBefore !== historyClears) return;
       historyStack(direction).push(target);
@@ -825,7 +834,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
         return await settleWrite({ kind: 'snapshot', snapshot: await action() }, startedIn, null, set);
       } catch (error) {
         console.error('[AppStore] Mutation failed:', error);
-        reportFailure(error, numbered, 'Operation failed', set);
+        reportFailure(error, numbered, 'Operation failed', 'Save changes', set);
         throw error;
       }
     };
@@ -843,7 +852,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
       } catch (error) {
         console.error('[AppStore] Patch mutation failed:', error);
         if (history?.callerShowsFailure) set({ statusText: 'Operation failed' });
-        else reportFailure(error, numbered, 'Operation failed', set);
+        else reportFailure(error, numbered, 'Operation failed', 'Save changes', set);
         throw error;
       }
     };
@@ -1042,7 +1051,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
       });
     } catch (error) {
       if (snapshotInactivityWatchdog !== watchdog || read.reset) return;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = readableError(error);
       console.error('[AppStore] Failed to load snapshot:', error);
       snapshotMirror = null;
       deferredLocalPatches = [];

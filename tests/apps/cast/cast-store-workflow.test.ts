@@ -60,6 +60,9 @@ afterAll(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
 describe('Cast project mutation workflow', () => {
   it('serializes writes, keeps the queue usable after rejection, and records reversible edits', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reported = vi.fn();
+    const { setCastErrorReporter } = await import('../../../apps/cast/renderer/runtime/cast-gateway');
+    const unregister = setCastErrorReporter(reported);
     const first = deferred<SnapshotPatch>();
     const events: string[] = [];
     const one = state().mutatePatch(async () => { events.push('first'); return first.promise; });
@@ -78,6 +81,8 @@ describe('Cast project mutation workflow', () => {
     expect(events).toEqual(['first', 'failure', 'First']);
     expect(name()).toBe('Last');
     expect(state()).toMatchObject({ canUndo: true, canRedo: false, statusText: 'Operation failed' });
+    expect(reported).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Save changes', message: 'write failed' }));
+    unregister();
     await state().undo();
     expect(name()).toBe('First');
     await state().undo();

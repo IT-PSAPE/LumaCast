@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { castApi, errorMessage } from '@renderer/runtime/cast-gateway';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError } from '@renderer/runtime/readable-error';
 
 export type StreamRuntimeStart =
   | { status: 'starting' }
@@ -23,7 +24,7 @@ export function useStreamRuntimeStart(): { start: StreamRuntimeStart; retry: () 
     }
     startRuntime().then(
       () => { if (!cancelled) setStart({ status: 'started' }); },
-      (error: unknown) => { if (!cancelled) setStart({ status: 'failed', message: errorMessage(error) }); },
+      (error: unknown) => { if (!cancelled) setStart({ status: 'failed', message: readableError(error) }); },
     );
     return () => { cancelled = true; };
   }, [attempt]);

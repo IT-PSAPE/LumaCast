@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   duplicate: vi.fn(async () => ({ itemId: 'copy', patch: { changes: [] } })),
   blank: vi.fn(async () => ({ changes: [] })), status: vi.fn(),
   mutate: vi.fn(async (operation: () => Promise<unknown>) => operation()),
+  report: vi.fn(),
   run: vi.fn(async (_label: string, operation: () => Promise<unknown>) => operation()),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
@@ -21,7 +22,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
     runOperation: state.run, setStatusText: state.status }),
 }));
 vi.mock('../../../apps/cast/renderer/runtime/cast-gateway', () => ({
-  castApi: { duplicateItem: state.duplicate, setLyricBlankSlides: state.blank },
+  castApi: { duplicateItem: state.duplicate, setLyricBlankSlides: state.blank }, reportCastError: state.report,
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   itemRefKey: (ref: { type: string; id: string }) => `${ref.type}:${ref.id}`,
@@ -105,7 +106,7 @@ describe.each([['list', ItemBinRow], ['tile', ItemBinTile]] as const)('%s item a
     state.duplicate.mockRejectedValueOnce(new Error('offline'));
     fireEvent.contextMenu(surface, { clientX: 20, clientY: 20 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
-    await waitFor(() => expect(state.status).toHaveBeenCalledWith('Failed to duplicate: offline'));
+    await waitFor(() => expect(state.report).toHaveBeenCalledWith('Duplicate "Morning song"', new Error('offline')));
   }, 30000);
 });
 
