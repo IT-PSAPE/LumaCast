@@ -12,6 +12,11 @@ import path from 'node:path';
 // them would emit require("@lumacast/<name>") in the bundled output, and
 // Node's CJS loader cannot parse that raw source — so they stay bundled via the
 // alias below instead.
+//
+// Everything else a bundle uses is inlined as well: externalizeDepsPlugin only
+// leaves out what package.json lists under `dependencies`, and electron-builder
+// ships exactly that list. A package belongs there only when it has to exist as
+// files at runtime.
 const BUNDLED_WORKSPACE_PACKAGES = ['@lumacast/ui', '@lumacast/suite', '@lumacast/kernel', '@lumacast/desktop', '@lumacast/selection'] as const;
 
 function workspaceAlias(): Record<string, string> {
@@ -52,6 +57,8 @@ export default defineConfig({
     root: path.resolve(__dirname, 'renderer'),
     build: {
       outDir: path.resolve(__dirname, 'out/renderer'),
+      // electron-vite leaves the renderer unminified by default.
+      minify: 'esbuild',
       rollupOptions: {
         input: path.resolve(__dirname, 'renderer/index.html')
       }

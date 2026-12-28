@@ -6,7 +6,7 @@
 // to show it.
 import { EventEmitter } from 'node:events';
 import { app } from 'electron';
-import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater';
+import type { AppUpdater, ProgressInfo, UpdateInfo } from 'electron-updater';
 import { UNSIGNED_REFUSAL, type SelfUpdateState, type SelfUpdateStatus } from '../shared/desktop-api';
 import type { SelfUpdateTrust } from './suite/release-trust';
 
@@ -30,7 +30,7 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   private percent: number | null = null;
   private error: string | null = null;
   private checkedAt: string | null = null;
-  private initialized = false;
+  private updater: Promise<AppUpdater> | null = null;
   private installPromise: Promise<void> | null = null;
   private startupCheckScheduled = false;
   private verifiedVersion: string | null = null;
@@ -46,10 +46,16 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     this.status = app.isPackaged ? 'idle' : 'unavailable';
   }
 
-  private initialize(): void {
-    if (this.initialized || !app.isPackaged) return;
-    this.initialized = true;
+  /**
+   * Loaded on first use: it is slow to load, and the window should not wait for
+   * it. `autoUpdater` is a CommonJS getter, which `import()` offers on `default` only.
+   */
+  private loadUpdater(): Promise<AppUpdater> {
+    this.updater ??= import('electron-updater').then((module) => this.configure(module.default.autoUpdater));
+    return this.updater;
+  }
 
+  private configure(autoUpdater: AppUpdater): AppUpdater {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
 
@@ -96,6 +102,7 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     autoUpdater.on('error', (error: Error) => {
       this.apply({ status: 'error', error: error.message });
     });
+    return autoUpdater;
   }
 
   state(): SelfUpdateState {
@@ -112,13 +119,12 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     if (!app.isPackaged) return this.state();
     // A check must not replace a download that is running or waits for a restart.
     if (this.status === 'downloading' || this.status === 'ready') return this.state();
-    this.initialize();
 
     this.checkedAt = this.now().toISOString();
     this.apply({ status: 'checking', availableVersion: null, error: null });
 
     try {
-      await autoUpdater.checkForUpdates();
+      await (await this.loadUpdater()).checkForUpdates();
     } catch (error) {
       this.apply({ status: 'error', error: messageOf(error) });
     }
@@ -128,14 +134,13 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
 
   async download(): Promise<void> {
     if (!app.isPackaged) return;
-    this.initialize();
     if (this.trust?.required && this.verifiedVersion === null) {
       await this.verification;
       if (this.verifiedVersion === null) throw new Error(this.error ?? 'Release signature missing or invalid: the update was not verified');
     }
     this.apply({ status: 'downloading', percent: null, error: null });
     try {
-      await autoUpdater.downloadUpdate();
+      await (await this.loadUpdater()).downloadUpdate();
       await this.verification;
     } catch (error) {
       this.apply({ status: 'error', error: messageOf(error) });
@@ -153,7 +158,6 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   /** Restarts into the downloaded update. A second call while the first still verifies joins it. */
   async installAndRestart(): Promise<void> {
     if (!app.isPackaged) return;
-    this.initialize();
     if (this.installPromise) {
       await this.installPromise;
       return;
@@ -180,7 +184,7 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
         throw error;
       }
     }
-    autoUpdater.quitAndInstall();
+    (await this.loadUpdater()).quitAndInstall();
   }
 
   /** Schedules one availability check after background checking is enabled. */
