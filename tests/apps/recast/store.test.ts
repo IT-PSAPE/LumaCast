@@ -2,6 +2,7 @@ import type { Crop } from '@lumacast/media-model';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExportEvent, ExportSummary, FileInfo, Intake, RecastApi, Tools } from '../../../apps/recast/shared/api';
 import { createSession } from '../../../apps/recast/renderer/session';
+import { fitToTools } from '../../../apps/recast/renderer/choices';
 import {
   backToEditing, blocked, blockedBy, blockWords, choose, chooseShape, choicesOf, createStore, cropAll, editFile, endRun, exportEvent, exportCount, exportRequest, exportTargets, firstState,
   fromArchive, hasChanges, openFiles, outcomeOf, removeItem, selectedItem, setTools, startRun, step, toArchive, turn, updateFiles, workKind, type State,
@@ -144,6 +145,9 @@ describe('changes', () => {
 describe('whether Export is possible', () => {
   it('needs a file that can be used', () => {
     expect(blocked(firstState)).toBe('nothing');
+    // Nothing counts as missing before main has looked.
+    expect(firstState.tools).toMatchObject({ ffmpeg: true, ghostscript: true });
+    expect(fitToTools(firstState.choices, firstState.tools)).toEqual(firstState.choices);
     expect(blocked(opened(picture('a', { problem: { code: 'moved' } })))).toBe('nothing');
     expect(blocked(opened(picture('a', { problem: { code: 'moved' } }), picture('b')))).toBeNull();
   });

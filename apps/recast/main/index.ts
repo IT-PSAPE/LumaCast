@@ -73,7 +73,8 @@ else {
     const files = new OpenFiles(createInspector(tools, pdfs), (id) => { previews.forget(id); measures.forget(id); });
     const folder = new FolderMemory(path.join(app.getPath('userData'), 'recast.json'), app.getPath('downloads'));
     protocol.handle(MEDIA_SCHEME, (request) => mediaResponse(request, files, windowOrigin));
-    await tools.find();
+    // Trying the graphics card's encoders can take seconds, so nobody waits for it but the files that need FFmpeg.
+    void tools.find();
 
     registerHandlers({ files, tools, pdfs, previews, measures, folder }, exporting, (event) => {
       const frame = event.senderFrame;

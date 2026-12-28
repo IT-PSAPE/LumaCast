@@ -32,9 +32,17 @@ async function findGhostscript(): Promise<string | undefined> {
 export class Toolbox {
   media?: MediaEngine;
   ghostscript?: string;
+  /** Ends once the last search has. Wait for it before saying that something is missing. */
+  ready: Promise<void> = Promise.resolve();
 
-  async find(): Promise<void> {
-    [this.media, this.ghostscript] = await Promise.all([findMediaEngine(), findGhostscript()]);
+  /** A search that starts while another runs has the last word. */
+  find(): Promise<void> {
+    const before = this.ready;
+    this.ready = Promise.all([findMediaEngine(), findGhostscript(), before]).then(([media, ghostscript]) => {
+      this.media = media;
+      this.ghostscript = ghostscript;
+    });
+    return this.ready;
   }
 
   get available(): Tools {
