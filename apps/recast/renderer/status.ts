@@ -50,8 +50,10 @@ function ready(run: Run): string {
 }
 
 /** What the bar says and offers from the start of an export until the person goes back to editing. */
-export function statusOf(run: Run, { nameOf, sizeText, platform, short = false }: {
+export function statusOf(run: Run, { nameOf, sizeText, platform, short = false, selected }: {
   nameOf: (id: string) => string; sizeText: (bytes: number) => string; platform: 'darwin' | 'win32' | 'linux'; short?: boolean;
+  /** The file on screen. When files failed for different reasons, its own is given, and any other comes with a name. */
+  selected?: string | null;
 }): Status {
   if (run.phase !== 'ended') return working(run, nameOf);
   const archive = run.kind === 'archive';
@@ -78,7 +80,8 @@ export function statusOf(run: Run, { nameOf, sizeText, platform, short = false }
     };
   }
 
-  const [first] = run.failed;
+  const differ = new Set(run.failed.map(({ problem }) => problem)).size > 1;
+  const first = (differ && !archive && run.failed.find(({ id }) => id === selected)) || run.failed[0];
   const count = run.failed.length;
   const reason = first!.problem;
   if (archive && run.format === 'zip' && !saved) {
@@ -93,7 +96,7 @@ export function statusOf(run: Run, { nameOf, sizeText, platform, short = false }
     : count === 1 ? `${nameOf(first!.id)} could not be exported` : `None of the ${countOf(run.kind, count)} could be exported`;
   const seen = saved ? [reveal] : [];
   return {
-    icon: 'problem', title, text: exportProblemWords(reason, run.folder, run.format),
+    icon: 'problem', title, text: `${differ && first!.id !== selected ? `${nameOf(first!.id)}: ` : ''}${exportProblemWords(reason, run.folder, run.format)}`,
     actions: reason === 'folder' ? [leave, ...seen, folder]
       : reason === 'disk-full' ? [leave, ...seen, folder, again]
         // Trying the same thing again would only fail again.

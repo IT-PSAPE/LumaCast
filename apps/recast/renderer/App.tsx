@@ -69,7 +69,7 @@ export function App() {
   const locked = isLocked(state);
   const block = blockedBy(state, { tooSmall: sizes.smallest !== null, columnNames });
   const nameOf = (id: string) => items.find((entry) => entry.file.id === id)?.file.name ?? 'The file';
-  const status = run && statusOf(run, { nameOf, sizeText: formatBytes, platform: api.platform, short: !wide });
+  const status = run && statusOf(run, { nameOf, sizeText: formatBytes, platform: api.platform, short: !wide, selected: state.selected });
 
   const change = (update: Partial<FileEdit>) => { if (item) store.set((now) => editFile(now, item.file.id, update)); };
   const pick = (update: Partial<Choices>) => store.set((now) => choose(now, update));
