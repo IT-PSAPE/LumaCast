@@ -106,11 +106,15 @@ describe('renderer preferences and state hooks', () => {
     expect(ref.current).toBe('b');
   });
 
-  it('updates the proxy map when a thumbnail changes in the existing asset list', () => {
+  it('keeps the proxy map through unrelated asset changes and replaces it with a changed thumbnail', () => {
     fixture.mediaAssets = [media('a'), media('b', 'thumb:b')];
     const hook = renderHook(useMediaProxyMap);
     expect([...hook.result.current]).toEqual([['media:b', 'thumb:b']]);
-    fixture.mediaAssets[0] = media('a', 'thumb:a');
+    const before = hook.result.current;
+    fixture.mediaAssets = [{ ...media('a'), name: 'Renamed' }, media('b', 'thumb:b')];
+    hook.rerender();
+    expect(hook.result.current).toBe(before);
+    fixture.mediaAssets = [media('a', 'thumb:a'), media('b', 'thumb:b')];
     hook.rerender();
     expect([...hook.result.current]).toEqual([['media:a', 'thumb:a'], ['media:b', 'thumb:b']]);
   });

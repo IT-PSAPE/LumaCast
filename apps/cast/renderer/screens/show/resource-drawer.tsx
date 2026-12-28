@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type C
 import type { ThemeOwnerType } from '@lumacast/composition';
 import { FileTrigger } from '../../components/form/file-trigger';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
-import { useElements } from '../../contexts/canvas/canvas-context';
+import { useElementActions } from '../../contexts/canvas/canvas-context';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { useCreateItem } from '../../features/items';
 import { useResourceDrawer } from './resource-drawer-context';
@@ -75,7 +75,7 @@ function hasImportableFiles(transfer: DataTransfer, tab: DrawerTab): boolean {
 
 function Root({ children }: { children: ReactNode }) {
   const { drawerTab, setDrawerTab, drawerViewMode, setDrawerViewMode } = useResourceDrawer();
-  const { importMedia } = useElements();
+  const { importMedia } = useElementActions();
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [searchValue, setSearchValue] = useState('');
@@ -137,13 +137,13 @@ function Root({ children }: { children: ReactNode }) {
     setDrawerTab(value as DrawerTab);
   }
 
-  const value: ResourceDrawerContextValue = {
+  const value = useMemo<ResourceDrawerContextValue>(() => ({
     state: { drawerTab },
     meta: {
       showImportAction: isImportTab(drawerTab),
     },
     actions: { setDrawerTab, openImport: () => importInputRef.current?.click() },
-  };
+  }), [drawerTab, setDrawerTab]);
 
   return (
     <ResourceDrawerContext.Provider value={value}>

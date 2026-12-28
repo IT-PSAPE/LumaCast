@@ -1,5 +1,5 @@
 import { withContextMenu } from '@renderer/components/layout/with-context-menu';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { itemRefKey } from '../../contexts/use-project-content';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { Thumbnail } from '../../components/display/thumbnail';
@@ -19,8 +19,11 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
   const { slideElementsBySlideId } = useProjectContent();
   const mediaProxyBySource = useMediaProxyMap();
   const firstSlide = slides[0] ?? null;
-  const firstSlideElements = firstSlide ? slideElementsBySlideId.get(firstSlide.id) ?? [] : [];
-  const scene = firstSlide ? buildThumbnailScene(firstSlide, firstSlideElements, { proxyMediaBySource: mediaProxyBySource }) : null;
+  const firstSlideElements = firstSlide ? slideElementsBySlideId.get(firstSlide.id) : undefined;
+  const scene = useMemo(
+    () => (firstSlide ? buildThumbnailScene(firstSlide, firstSlideElements ?? [], { proxyMediaBySource: mediaProxyBySource }) : null),
+    [firstSlide, firstSlideElements, mediaProxyBySource],
+  );
   const renameRef = useRef<RenameFieldHandle>(null);
   const handleDelete = useDeleteItem(itemRef, item.title);
   const handleDuplicate = useDuplicateItem(itemRef, item.title);
@@ -92,4 +95,4 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
   );
 }
 
-export const ItemBinTile = withContextMenu(ItemBinTileBody, 'ItemBinTile') as typeof ItemBinTileBody;
+export const ItemBinTile = withContextMenu(ItemBinTileBody, 'ItemBinTile', { memo: true }) as typeof ItemBinTileBody;

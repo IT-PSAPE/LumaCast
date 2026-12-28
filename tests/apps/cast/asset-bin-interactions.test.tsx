@@ -49,9 +49,9 @@ afterAll(() => configure({ asyncUtilTimeout: initialAsyncTimeout }));
 
 vi.mock('@renderer/contexts/use-project-content', () => ({ useProjectContent: () => state.project }));
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => state.cast }));
-vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => state.elements }));
+vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => state.elements, useElementActions: () => state.elements }));
 vi.mock('@renderer/contexts/workbench-context', () => ({ useWorkbench: () => state.workbench }));
-vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => state.navigation }));
+vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => state.navigation, useNavigationActions: () => state.navigation }));
 vi.mock('@renderer/contexts/asset-editor/asset-editor-context', () => ({
   useOverlayEditor: () => state.overlay,
   useStageEditor: () => state.stage,

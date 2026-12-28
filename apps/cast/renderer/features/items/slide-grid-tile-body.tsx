@@ -55,8 +55,8 @@ export function SlideGridTileBody({
   dragHandleProps,
   overlay = false,
 }: SlideGridTileProps) {
-  const { slides, slideTagsById } = useProjectContent();
-  const slide = slides.find((entry) => entry.id === slideId);
+  const { liveSlidesById, slideTagsById } = useProjectContent();
+  const slide = liveSlidesById.get(slideId);
   const tagColors = getLabelColors(slide?.tagId ? slideTagsById.get(slide.tagId)?.colorKey ?? null : null);
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(focused && !overlay);
   const { ref: triggerRef, onContextMenu: triggerContextMenu, ...triggerHandlers } = useContextMenuTrigger({ disabled: overlay });

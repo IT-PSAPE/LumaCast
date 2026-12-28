@@ -1,11 +1,11 @@
 import type { ItemRef } from '@lumacast/composition';
 import { useCast } from '../../contexts/app-context';
-import { useNavigation } from '../../contexts/navigation-context';
+import { useNavigationActions } from '../../contexts/navigation-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useDuplicateItem(itemRef: ItemRef, title: string) {
   const { mutatePatch, setStatusText } = useCast();
-  const { browseItem } = useNavigation();
+  const { browseItem } = useNavigationActions();
 
   const duplicableType = itemRef.type;
 

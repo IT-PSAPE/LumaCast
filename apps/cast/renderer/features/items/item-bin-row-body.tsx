@@ -70,4 +70,4 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
   );
 }
 
-export const ItemBinRow = withContextMenu(ItemBinRowBody, 'ItemBinRow') as typeof ItemBinRowBody;
+export const ItemBinRow = withContextMenu(ItemBinRowBody, 'ItemBinRow', { memo: true }) as typeof ItemBinRowBody;

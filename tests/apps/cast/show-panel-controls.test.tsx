@@ -23,6 +23,7 @@ vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => ({ importMedia: fixture.importMedia }),
+  useElementActions: () => ({ importMedia: fixture.importMedia }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/asset-editor/asset-editor-context', () => ({
   useThemeEditor: () => ({ createTheme: fixture.createTheme }),

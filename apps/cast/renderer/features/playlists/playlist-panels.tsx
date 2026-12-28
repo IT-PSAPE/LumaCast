@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
@@ -30,7 +30,7 @@ export function PlaylistPanels() {
   const getPlaylistLabel = useCallback((id: Id) => orderedPlaylists.find((playlist) => playlist.id === id)?.name ?? null, [orderedPlaylists]);
   const { deletePlaylist, movePlaylist } = usePlaylistPanelManagement();
   const confirm = useConfirm();
-  const orderedPlaylistIds = orderedPlaylists.map(playlistId);
+  const orderedPlaylistIds = useMemo(() => orderedPlaylists.map(playlistId), [orderedPlaylists]);
   const selection = useMultiSelection(orderedPlaylistIds, 'playlists');
   const { panelRef, onFocus, onBlur, handlePanelShortcut } = useCollectionPanelShortcuts({
     visibleIds: orderedPlaylistIds, selectedIds: selection.selectedIds, currentId: currentPlaylistId, canRename: true,
@@ -43,13 +43,8 @@ export function PlaylistPanels() {
     clearSelection: selection.clearSelection,
   });
 
-  function getActionPlaylists(clickedId: Id): Playlist[] {
-    const byId = new Map(orderedPlaylists.map((playlist) => [playlist.id, playlist]));
-    return selection.actionIds(clickedId).flatMap((id) => {
-      const playlist = byId.get(id);
-      return playlist ? [playlist] : [];
-    });
-  }
+  // What an action on any selected playlist applies to. One outside the selection acts on itself.
+  const selectedPlaylists = orderedPlaylists.filter((playlist) => selection.selectedIds.has(playlist.id));
 
   function retainSelection(ids: readonly Id[]) {
     const visible = [...ids].sort((left, right) => orderedPlaylistIds.indexOf(left) - orderedPlaylistIds.indexOf(right));
@@ -167,7 +162,7 @@ export function PlaylistPanels() {
                         key={playlist.id}
                         playlist={playlist}
                         isMultiSelected={selection.selectedIds.has(playlist.id)}
-                        actionPlaylists={getActionPlaylists(playlist.id)}
+                        actionPlaylists={selection.selectedIds.has(playlist.id) ? selectedPlaylists : undefined}
                         onSelectionClick={(id, event) => {
                           selection.select(id, event);
                           return Boolean(event.shiftKey || event.metaKey || event.ctrlKey);

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { PlaylistRow } from '@lumacast/composition';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
@@ -15,7 +15,7 @@ import { VirtualizedList } from '../../components/layout/virtualized-list';
 import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/selection';
 import type { SortableOrderCommit } from '../../components/layout/sortable-list';
 import type { PlaylistRowSelectionProps } from './row-selection-props';
-import { useSlides } from '../../contexts/slide-context';
+import { useSlideActions } from '../../contexts/slide-context';
 import { adjacentCollectionIndex, allowCollectionSelectionShortcut, consumeCollectionShortcut, getCollectionShortcut } from '@renderer/utils/collection-shortcuts';
 import { useCollectionPanelShortcuts } from '@renderer/utils/use-collection-panel-shortcuts';
 
@@ -50,7 +50,7 @@ export function PlaylistRowList({
   getScrollElement: () => HTMLElement | null;
 }) {
   const { addItemToPlaylist, movePlaylistRow, removePlaylistRow, currentPlaylistEntryId } = useNavigation();
-  const { selectPlaylistEntry } = useSlides();
+  const { selectPlaylistEntry } = useSlideActions();
   const { resolveItemRef } = useProjectContent();
   const getRowLabel = useCallback((id: Id) => {
     const row = persistedRows.find((candidate) => candidate.id === id);
@@ -63,7 +63,7 @@ export function PlaylistRowList({
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
-  const orderedRowIds = persistedRows.map(playlistRowId);
+  const orderedRowIds = useMemo(() => persistedRows.map(playlistRowId), [persistedRows]);
   const selection = useMultiSelection(orderedRowIds, `playlist-rows:${playlistId}`);
   const { panelRef, onFocus, onBlur, handlePanelShortcut } = useCollectionPanelShortcuts({
     visibleIds: orderedRowIds, selectedIds: selection.selectedIds, currentId: currentPlaylistEntryId, canRename: true,
@@ -76,13 +76,8 @@ export function PlaylistRowList({
     clearSelection: selection.clearSelection,
   });
 
-  function getActionRows(clickedId: Id): PlaylistRow[] {
-    const byId = new Map(persistedRows.map((row) => [row.id, row]));
-    return selection.actionIds(clickedId).flatMap((id) => {
-      const row = byId.get(id);
-      return row ? [row] : [];
-    });
-  }
+  // What an action on any selected row applies to. A row outside the selection acts on itself.
+  const selectedRows = persistedRows.filter((row) => selection.selectedIds.has(row.id));
 
   function retainSelection(ids: readonly Id[]) {
     const pending = new Set(ids);
@@ -286,7 +281,7 @@ export function PlaylistRowList({
               row={row}
               selectionProps={{
                 isMultiSelected: selection.selectedIds.has(row.id),
-                actionRows: getActionRows(row.id),
+                actionRows: selection.selectedIds.has(row.id) ? selectedRows : undefined,
                 onSelectionClick: (id, event) => {
                   selection.select(id, event);
                   return Boolean(event.shiftKey || event.metaKey || event.ctrlKey);

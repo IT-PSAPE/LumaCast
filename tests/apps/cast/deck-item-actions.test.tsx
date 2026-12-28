@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
   useNavigation: () => ({ browseItem: state.open, deleteItem: state.remove }),
+  useNavigationActions: () => ({ browseItem: state.open, deleteItem: state.remove }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ snapshot: { lyrics: [{ id: 'song', blankSlideMode: 'end' }] }, mutatePatch: state.mutate,

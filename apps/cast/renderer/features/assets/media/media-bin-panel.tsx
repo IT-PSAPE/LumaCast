@@ -2,7 +2,7 @@ import { BinPanelLayout } from '@renderer/components/layout/collection-layout';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { useConfirm } from '@lumacast/ui';
-import { useElements } from '../../../contexts/canvas/canvas-context';
+import { useElementActions } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
 import { useSessionLock } from '../../../contexts/session/session-store';
 import { usePresentationMediaLayer, useVideo } from '../../../contexts/playback/playback-context';
@@ -20,7 +20,7 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
   const { mediaAssets } = useMediaTypeBin(binKind);
   const { mediaLayerAssetId, videoLayerAssetId, setMediaLayerAsset } = usePresentationMediaLayer();
   const { armVideo } = useVideo();
-  const { deleteMedia } = useElements();
+  const { deleteMedia } = useElementActions();
   const { setStatusText } = useCast();
   const showLocked = useSessionLock('show') !== null;
   const confirm = useConfirm();

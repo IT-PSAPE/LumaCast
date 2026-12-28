@@ -7,7 +7,7 @@ import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useUnsavedWork } from '../../contexts/use-project-switch';
 import { useProjectContent } from '../../contexts/use-project-content';
-import { useNavigation } from '../../contexts/navigation-context';
+import { useNavigationActions } from '../../contexts/navigation-context';
 
 interface CreateItemDialogProps {
   isOpen: boolean;
@@ -38,7 +38,7 @@ export function buildPositionOptions(rows: PlaylistRow[], resolveItemRef: Return
 export function CreateItemDialog({ isOpen, onClose }: CreateItemDialogProps) {
   const { snapshot } = useCast();
   const { presentationThemes, resolveItemRef } = useProjectContent();
-  const { createItem } = useNavigation();
+  const { createItem } = useNavigationActions();
 
   const [name, setName] = useState('');
   const [themeId, setThemeId] = useState<string>('');

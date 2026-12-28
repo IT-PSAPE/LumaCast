@@ -1,10 +1,10 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
-import { Group, Layer, Stage } from 'react-konva';
+import { Group, Layer } from 'react-konva';
 import type Konva from 'konva';
 import type { NdiOutputName } from '@lumacast/protocol';
 import type { RenderScene, SceneSurface } from '@lumacast/composition';
 import { traverseSceneNodes } from '@lumacast/composition';
-import { SceneSlideBackground, useSceneStageViewport, type SceneViewportTransform } from '@lumacast/canvas';
+import { SceneSlideBackground, SceneStageRoot, useSceneStageViewport, type SceneViewportTransform } from '@lumacast/canvas';
 import { setCaptureSurface } from './capture-surface-registry';
 import { SceneNode } from './scene-node';
 
@@ -170,8 +170,9 @@ function SceneRenderStageImpl({
       onDragOver={onDragOver}
     >
       <div style={stageWrapperStyle}>
-        <Stage
+        <SceneStageRoot
           ref={stageRef}
+          surface={surface}
           width={viewport.viewportWidth}
           height={viewport.viewportHeight}
           className={viewport.displayScale === 1 ? 'h-full w-full' : ''}
@@ -194,7 +195,7 @@ function SceneRenderStageImpl({
               ))}
             </Group>
           </Layer>
-        </Stage>
+        </SceneStageRoot>
       </div>
     </div>
   );

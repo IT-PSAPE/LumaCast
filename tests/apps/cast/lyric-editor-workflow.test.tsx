@@ -31,6 +31,11 @@ vi.mock('@renderer/contexts/navigation-context', () => ({
     currentItemRef: fixture.currentItem ? { type: 'lyric', id: fixture.currentItem.id } : null,
     saveLyric: fixture.saveLyric, createItem: fixture.createItem,
   }),
+  useNavigationActions: () => ({
+    currentItem: fixture.currentItem,
+    currentItemRef: fixture.currentItem ? { type: 'lyric', id: fixture.currentItem.id } : null,
+    saveLyric: fixture.saveLyric, createItem: fixture.createItem,
+  }),
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { setLyricBlankSlides: fixture.setLyricBlankSlides } }));
 vi.mock('@lumacast/canvas', async (importOriginal) => ({
