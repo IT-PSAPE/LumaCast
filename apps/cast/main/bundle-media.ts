@@ -1,4 +1,5 @@
 /** Media files that travel inside a .cst bundle: which ones go in on export, and how they come back out on import. */
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import type { MediaAssetType } from '@lumacast/composition';
 import { visitBundleMedia } from '@lumacast/protocol';
 import type { BundleManifest, BundleMediaFile } from '@lumacast/protocol';
 import { extractDeckBundleMediaEntry, type DeckBundleMediaFile } from './deck-bundle-archive';
-import { resolveLocalMediaSourcePath } from './media-source-path';
+import { isMediaLibraryReference, resolveLocalMediaSourcePath } from './media-source-path';
 
 /** Every media source the manifest uses, with the kind it is used as. */
 export function bundleMediaSources(manifest: Pick<BundleManifest, 'items' | 'themes' | 'overlays' | 'stages' | 'mediaAssets'>): Map<string, MediaAssetType> {
@@ -116,5 +117,49 @@ export async function adoptBundleMediaFiles(
   // A file that didn't come out is no longer in the bundle as far as import
   // is concerned: it needs connecting like any other missing file.
   next.mediaFiles = [];
+  return next;
+}
+
+/** Goes by the text alone. Resolving a path can look for it, and on Windows looking is enough to contact a server. */
+const namesLocalFile = (source: string) => /^(?:cast-media|file):/i.test(source) || path.posix.isAbsolute(source) || path.win32.isAbsolute(source);
+
+function fileNameIn(source: string): string {
+  let text = source;
+  try {
+    text = decodeURIComponent(source);
+  } catch {
+    // An odd name is still a name.
+  }
+  return text.split(/[\\/]/).pop() || 'media';
+}
+
+/**
+ * A bundle comes from anybody, and names its files by path. One that is not in
+ * the bundle, in the library or in this project already would let its author
+ * pick any file of this computer to be copied into the library, shown and
+ * passed on, or make Windows sign in to a server. Such a path becomes a library
+ * reference to a file that is not there, so it is listed to connect like any
+ * other missing file. Nothing here touches the disk.
+ */
+export function withoutForeignPaths(manifest: BundleManifest, isKnown: (source: string) => boolean): BundleManifest {
+  const included = new Set((manifest.mediaFiles ?? []).map((file) => file.source));
+  const replaced = new Map<string, { src: string; type: MediaAssetType; name: string }>();
+  for (const [source, type] of bundleMediaSources(manifest)) {
+    if (included.has(source) || isMediaLibraryReference(source)) continue;
+    if (!namesLocalFile(source) || isKnown(source)) continue;
+    const name = fileNameIn(source);
+    const extension = /\.[a-z0-9]{1,12}$/.exec(name.toLowerCase())?.[0] ?? '';
+    replaced.set(source, { src: `cast-media://library/${createHash('sha256').update(source).digest('hex')}${extension}`, type, name });
+  }
+  if (replaced.size === 0) return manifest;
+
+  const next = structuredClone(manifest);
+  visitBundleMedia(next, ({ source }) => replaced.get(source)?.src);
+  const named = new Set(next.mediaAssets?.map((asset) => asset.src));
+  next.mediaAssets = [
+    ...(next.mediaAssets ?? []).map((asset) => ({ ...asset, src: replaced.get(asset.src)?.src ?? asset.src })),
+    // Keeps the name of the file, which the reference no longer shows.
+    ...[...replaced].filter(([source]) => !named.has(source)).map(([, { src, type, name }]) => ({ id: src, type, name, src, width: null, height: null, duration: null })),
+  ];
   return next;
 }

@@ -11,7 +11,7 @@ const token = '00000000-0000-4000-8000-000000000001';
 
 function fixture() {
   const webContents = Object.assign(new EventEmitter(), {
-    session: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() },
+    session: Object.assign(new EventEmitter(), { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn() }),
     setAudioMuted: vi.fn(), setBackgroundThrottling: vi.fn(), setFrameRate: vi.fn(),
     setWindowOpenHandler: vi.fn(), invalidate: vi.fn(), isDestroyed: () => false,
   });
@@ -96,4 +96,15 @@ it('rejects malformed session tokens before creating a window', async () => {
     await expect(manager.create(id, 'https://example.com/', 1280, 720, invalid)).rejects.toThrow('Invalid browser source session');
   }
   expect(window.loadURL).not.toHaveBeenCalled();
+});
+
+it('refuses downloads, once for all pages that share the session', async () => {
+  const { manager, webContents } = fixture();
+  await manager.create(id, 'https://example.com/', 1280, 720, token);
+  await manager.create('bbcdef01-2345-6789-abcd-ef0123456789', 'https://example.org/', 1280, 720, token);
+  expect(webContents.session.listenerCount('will-download')).toBe(1);
+  const event = { preventDefault: vi.fn() };
+  webContents.session.emit('will-download', event);
+  expect(event.preventDefault).toHaveBeenCalledOnce();
+  manager.closeAll();
 });

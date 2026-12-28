@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createTestRepository } from '@lumacast/persistence-sqlite';
 import type { BundleManifest } from '@lumacast/protocol';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adoptBundleMediaFiles, bundleMediaSources, collectBundleMediaFiles, estimateBundleMediaBytes } from '../../../apps/cast/main/bundle-media';
+import { adoptBundleMediaFiles, bundleMediaSources, collectBundleMediaFiles, estimateBundleMediaBytes, withoutForeignPaths } from '../../../apps/cast/main/bundle-media';
 import { listDeckBundleMediaEntries, writeDeckBundleArchive } from '../../../apps/cast/main/deck-bundle-archive';
 
 let project: ReturnType<typeof createTestRepository>;
@@ -237,5 +237,56 @@ describe('export through the archive', () => {
     expect(await listDeckBundleMediaEntries(archive)).toEqual([
       { entry: 'media/pic.png', size: 5 }, { entry: 'media/pic-2.png', size: 6 },
     ]);
+  });
+});
+
+describe('withoutForeignPaths', () => {
+  const library = `cast-media://library/${'a'.repeat(64)}.png`;
+
+  it('leaves files of the bundle, the library and this project, and what is not a file', () => {
+    const manifest = manifestWith(['/in/bundle.png', library, '/known.png', 'https://example.com/a.png']);
+    manifest.mediaFiles = [{ source: '/in/bundle.png', entry: 'media/bundle.png', size: 1 }];
+    expect(withoutForeignPaths(manifest, (source) => source === '/known.png')).toBe(manifest);
+  });
+
+  it.each([
+    ['an absolute path', '/Users/ana/.ssh/id_ed25519', 'id_ed25519'],
+    ['an encoded path', 'cast-media://%2FUsers%2Fana%2Fkey.pem', 'key.pem'],
+    ['a twice encoded path', 'cast-media://%252FUsers%252Fana%252Fkey.pem', undefined],
+    ['a Windows share', String.raw`\\evil.test\s\x.png`, 'x.png'],
+    ['an encoded Windows share', 'cast-media://%5C%5Cevil.test%5Cs%5Cx.png', 'x.png'],
+    ['a file URL on another machine', 'file://evil.test/s/x.png', 'x.png'],
+    ['an unusual spelling', 'FILE:///etc/passwd', 'passwd'],
+  ])('replaces %s by a file that is missing', (_what, source, name) => {
+    const manifest = manifestWith([source], [{ id: 'row', type: 'image', src: source }]);
+    const bare = manifestWith([source]);
+    for (const input of [manifest, bare]) {
+      const result = withoutForeignPaths(input, () => false);
+      const [replacement] = [...bundleMediaSources(result).keys()];
+      expect(replacement).toMatch(/^cast-media:\/\/library\/[0-9a-f]{64}(\.[a-z0-9]+)?$/);
+      expect([...bundleMediaSources(result).keys()]).toHaveLength(1);
+      expect(JSON.stringify([result.items, result.mediaAssets?.map(({ src }) => src)])).not.toContain(source);
+      expect(result.mediaAssets).toHaveLength(1);
+      // The same path always gives the same one, so a choice made in the dialog still finds it.
+      expect([...bundleMediaSources(withoutForeignPaths(input, () => false)).keys()]).toEqual([replacement]);
+    }
+    if (name) expect(withoutForeignPaths(bare, () => false).mediaAssets?.[0]?.name).toBe(name);
+  });
+
+  it('is asked about when importing, although the file is there', async () => {
+    const secret = await file('secret.png');
+    const target = createTestRepository({ seed: false });
+    try {
+      const safe = withoutForeignPaths(manifestWith([secret]), () => false);
+      expect(target.repository.inspectImportBundle(safe).connections).toEqual([
+        expect.objectContaining({ kind: 'media', name: 'secret.png', mediaType: 'image' }),
+      ]);
+      const { snapshot, pending } = target.repository.finalizeImportBundle(safe, { decisions: [], connections: [] });
+      expect(pending).toHaveLength(1);
+      expect(JSON.stringify(snapshot)).not.toContain(secret);
+    } finally {
+      target.close();
+      target.cleanup();
+    }
   });
 });

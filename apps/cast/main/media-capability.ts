@@ -520,6 +520,11 @@ export function maskManagedMediaResult(result: unknown): unknown {
 
 type InboundMediaPolicy = 'managed' | 'backup' | PathGrantRegistry;
 
+/** A stored source this project, or an earlier read of it, already had. */
+export function isGrantedMediaSource(source: string): boolean {
+  return managedMediaRegistry.hasGrantedSource(source);
+}
+
 /** Only the import handlers may receive a picked file, and they adopt it immediately. */
 export function resolveManagedMediaSource(value: string, policy: InboundMediaPolicy = 'managed'): string {
   if (looksLikeManagedMediaReference(value)) {
