@@ -74,3 +74,10 @@ it('has its layers ready for the parent, follows its size, and lets go of the st
   expect(destroy).toHaveBeenCalledOnce();
   expect(shown.getLayers()).toHaveLength(0);
 });
+
+it('forwards every context the canvas package has', () => {
+  const files = import.meta.glob('../../../packages/canvas/src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true });
+  const contexts = Object.values(files as Record<string, string>).flatMap((source) => source.match(/const \w+(?= = createContext)/g) ?? []);
+  // A scene node that reads one missing from SceneStageRoot would get its default value without any error.
+  expect(contexts.sort()).toEqual(['const BindingContext', 'const SceneVideoResourcesContext', 'const SceneVideoSilenceContext']);
+});
