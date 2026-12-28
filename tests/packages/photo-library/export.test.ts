@@ -21,7 +21,7 @@ it("exports without overwriting, sharpens smaller pictures, and reports each fai
   expect(done.outputs.map((file) => path.basename(file)).sort()).toEqual(["1-1.jpg", "1-2.jpg", "3.jpg"]);
   expect((await readdir(library.file("out"))).sort()).toEqual(["1-1.jpg", "1-2.jpg", "1.jpg", "3.jpg"]);
   expect(await readFile(library.file("out/1.jpg"), "utf8")).toBe("mine");
-  expect(encode).toHaveBeenCalledWith(expect.objectContaining({ maxEdge: 2048, sharpen: true, format: "jpeg", quality: 90 }));
+  expect(encode).toHaveBeenCalledWith(expect.objectContaining({ maxEdge: 2048, sharpen: true, format: "jpeg", quality: 90, withinOriginal: true }));
 });
 
 it("names an export after the photo, whoever asks for it", async () => {

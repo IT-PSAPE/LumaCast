@@ -60,10 +60,13 @@ export type EditRequest = {
   expectedRevision: number;
   patch: Partial<Recipe>;
 };
+/** An export that would be larger than its original gets a lower quality, down to this one: further down it shows. */
+export const LEAST_EXPORT_QUALITY = 80;
 export type ExportOptions = {
   ids: string[];
   directory: string;
   format: "jpeg" | "png" | "webp";
+  /** The most wanted: JPEG and WebP use less where the file would otherwise be larger than the original. */
   quality: number;
   maxDimension?: number;
   /** A little sharpness for the finished size, for pictures made smaller. */
