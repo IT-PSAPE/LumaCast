@@ -249,7 +249,7 @@ describe('Cast media content validation', () => {
       { key: 'media:image', replacementPath: image },
       { key: 'media:video', replacementPath: video },
     ]);
-    expect(repo.finalizeImportBundle).toHaveBeenCalledWith({ items: [] }, {
+    expect(repo.finalizeImportBundle).toHaveBeenCalledWith({ items: [], themes: [] }, {
       decisions: [],
       connections: [
         { key: 'media:image', replacementPath: `stored:${image}` },
