@@ -257,6 +257,9 @@ describe('withoutForeignPaths', () => {
     ['an encoded Windows share', 'cast-media://%5C%5Cevil.test%5Cs%5Cx.png', 'x.png'],
     ['a file URL on another machine', 'file://evil.test/s/x.png', 'x.png'],
     ['an unusual spelling', 'FILE:///etc/passwd', 'passwd'],
+    ['a space in front', ' //evil.test/s/x.png', 'x.png'],
+    ['a tab inside', 'fi\tle://evil.test/s/x.png', 'x.png'],
+    ['a line break in front', '\n\\\\evil.test\\s\\x.png', 'x.png'],
   ])('replaces %s by a file that is missing', (_what, source, name) => {
     const manifest = manifestWith([source], [{ id: 'row', type: 'image', src: source }]);
     const bare = manifestWith([source]);
@@ -265,7 +268,7 @@ describe('withoutForeignPaths', () => {
       const [replacement] = [...bundleMediaSources(result).keys()];
       expect(replacement).toMatch(/^cast-media:\/\/library\/[0-9a-f]{64}(\.[a-z0-9]+)?$/);
       expect([...bundleMediaSources(result).keys()]).toHaveLength(1);
-      expect(JSON.stringify([result.items, result.mediaAssets?.map(({ src }) => src)])).not.toContain(source);
+      expect(JSON.stringify([result.items, result.mediaAssets?.map(({ src }) => src)])).not.toContain(JSON.stringify(source).slice(1, -1));
       expect(result.mediaAssets).toHaveLength(1);
       // The same path always gives the same one, so a choice made in the dialog still finds it.
       expect([...bundleMediaSources(withoutForeignPaths(input, () => false)).keys()]).toEqual([replacement]);

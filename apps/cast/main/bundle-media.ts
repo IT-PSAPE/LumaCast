@@ -121,7 +121,11 @@ export async function adoptBundleMediaFiles(
 }
 
 /** Goes by the text alone. Resolving a path can look for it, and on Windows looking is enough to contact a server. */
-const namesLocalFile = (source: string) => /^(?:cast-media|file):/i.test(source) || path.posix.isAbsolute(source) || path.win32.isAbsolute(source);
+function namesLocalFile(source: string): boolean {
+  // The browser ignores these too: control characters and spaces in front, tabs and line breaks anywhere.
+  const read = source.replace(/[\t\n\r]/g, '').replace(/^[\0-\x20]+/, '');
+  return /^(?:cast-media|file):/i.test(read) || path.posix.isAbsolute(read) || path.win32.isAbsolute(read);
+}
 
 function fileNameIn(source: string): string {
   let text = source;
