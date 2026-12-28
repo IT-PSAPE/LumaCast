@@ -154,23 +154,30 @@ function counted<T>(work: Promise<T>): Promise<T> {
   return work.finally(() => { working -= 1; });
 }
 
-const drawingLimit = 120_000;
+/** A large drawing with thousands of shapes can take minutes to become an AVIF. */
+const drawingLimit = 10 * 60_000;
 let lastDrawing: Promise<unknown> = Promise.resolve();
+/** Aborted once a drawing has gone past the limit, for it and all behind it. A new one takes its place if it ends after all. */
+let patience = new AbortController();
 
 /**
  * A drawing of a few lines can ask for work without end, and nothing can stop it once it has begun. One at a time, such
- * a drawing keeps one thread and leaves the others to everything else. Those behind it give up as well.
+ * a drawing keeps one thread and leaves the others to everything else. The limit is on a drawing itself, not on its wait.
  */
 export async function draw<T>(work: () => Promise<T>, signal?: AbortSignal, limit = drawingLimit): Promise<T> {
-  const waiting = new AbortController();
-  const timer = setTimeout(() => waiting.abort(new MediaToolError('took-too-long', 'The drawing takes too long.')), limit);
-  const either = signal ? AbortSignal.any([signal, waiting.signal]) : waiting.signal;
-  const mine = lastDrawing.then(() => {
+  const either = signal ? AbortSignal.any([signal, patience.signal]) : patience.signal;
+  const mine = lastDrawing.then(async () => {
     either.throwIfAborted();
-    return counted(work());
+    const current = patience;
+    const timer = setTimeout(() => current.abort(new MediaToolError('took-too-long', 'The drawing takes too long.')), limit);
+    try { return await counted(work()); }
+    finally {
+      clearTimeout(timer);
+      if (current.signal.aborted) patience = new AbortController();
+    }
   });
   lastDrawing = mine.catch(() => undefined);
-  try { return await unlessStopped(mine, either); } finally { clearTimeout(timer); }
+  return unlessStopped(mine, either);
 }
 
 /** Encodes nobody waits for any more. A slider can leave many, and they would fill the threads every file operation shares. */

@@ -421,7 +421,7 @@ describe('drawings', () => {
     let end!: () => void;
     const endless = draw(() => new Promise<void>((resolve) => { end = resolve; }), undefined, 40);
     const behind = vi.fn(async () => 'drawn');
-    const waiting = draw(behind, undefined, 60);
+    const waiting = draw(behind);
     const stopped = new AbortController();
     const left = draw(behind, stopped.signal);
     stopped.abort(new Error('stopped'));
@@ -435,9 +435,14 @@ describe('drawings', () => {
     await rm(path.dirname(photo), { recursive: true });
     // Once it has ended after all, drawings work again and nothing given up on is made.
     end();
-    expect(await draw(async () => 'next')).toBe('next');
+    await vi.waitFor(async () => expect(await draw(async () => 'next')).toBe('next'));
     expect(behind).not.toHaveBeenCalled();
     expect(picturesUnderway()).toBe(0);
+  });
+
+  it('counts the time of each drawing, not its wait behind others', async () => {
+    const slow = (name: number) => draw(() => new Promise<number>((resolve) => setTimeout(() => resolve(name), 40)), undefined, 100);
+    expect(await Promise.all([1, 2, 3, 4, 5].map(slow))).toEqual([1, 2, 3, 4, 5]);
   });
 });
 
