@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,7 +22,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await chmod(folder, 0o755).catch(() => undefined); await rm(root, { recursive: true, force: true }); });
 
-async function open(name: string, content = name): Promise<OpenFile> {
+async function open(name: string, content: string | Buffer = name): Promise<OpenFile> {
   const file = path.join(root, name);
   await writeFile(file, content);
   const { size, mtimeMs } = await stat(file);
@@ -163,6 +164,21 @@ describe('ZIP', () => {
     expect(zip).toContain('A (2).txt');
     const saved = events.filter((event) => event.type === 'saved');
     expect(saved.map((event) => event.files)).toEqual([1, 0]);
+  });
+
+  it('stores what is packed already as it is, and packs the rest', async () => {
+    const noise = randomBytes(2 * 1024 * 1024);
+    const indexed = Buffer.concat([Buffer.alloc(100_000, 'index '), noise]);
+    const files = [await open('text.txt', 'word '.repeat(600_000)), await open('video.mp4', noise), await open('indexed.mov', indexed), await open('half.bin', Buffer.concat([noise, Buffer.alloc(noise.length)]))];
+    const { summary, paths } = await run([{ files, weight: 1, work: writeZip }]);
+    expect(summary.failed).toEqual([]);
+    const zip = await readFile(paths[0]!);
+    const methods: Record<string, number> = {};
+    for (let at = zip.indexOf('PK\u0001\u0002'); at >= 0; at = zip.indexOf('PK\u0001\u0002', at + 46)) {
+      methods[zip.toString('utf8', at + 46, at + 46 + zip.readUInt16LE(at + 28))] = zip.readUInt16LE(at + 10);
+    }
+    expect(methods).toEqual({ 'text.txt': 8, 'video.mp4': 0, 'indexed.mov': 0, 'half.bin': 8 });
+    expect(zip.includes(indexed)).toBe(true);
   });
 
   it('is named after a single file and leaves out one that moved', async () => {
