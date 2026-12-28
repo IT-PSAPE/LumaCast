@@ -166,6 +166,7 @@ export function createSourcesDockProps({
     },
     properties: {
       onReconnectNdi: (source) => ndi.retrySource(getSourceRuntimeId(toRuntimeSource(source))),
+      sourceStatus: selectedSource ? sourceStatuses[selectedSource.id] : undefined,
       onReconnectInput: (source) => capture.retryInput(toRuntimeSource(source)),
       project,
       activeSceneId: activeScene.id,

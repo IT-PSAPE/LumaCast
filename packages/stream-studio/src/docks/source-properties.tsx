@@ -9,6 +9,7 @@ import { getSlidePlaybackRevision, isSlidePlaybackManuallyPaused, setSourceSlide
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
 import { SlideshowImageList } from './slideshow-image-list';
 import { SourceTransformSection } from './source-transform-section';
+import type { SourceStatus } from '../source/source-availability';
 
 /** Shared props of every colour row: inline label, opaque hex. */
 const COLOR_FIELD = { allowAlpha: false } as const;
@@ -63,6 +64,7 @@ function hasSourceConfiguration(source: StreamSource): boolean {
 
 export interface SourcePropertiesProps {
   onReconnectNdi?: (source: StreamSource) => void;
+  sourceStatus?: SourceStatus;
   onReconnectInput?: (source: StreamSource) => void;
   source: StreamSource;
   project: StreamProject;
@@ -156,6 +158,7 @@ function SlideshowAutoAdvance({ source, onUpdate }: { source: StreamSource; onUp
 
 export function SourceProperties({
   onReconnectNdi,
+  sourceStatus,
   onReconnectInput,
   source: selectedSource,
   project,
@@ -301,8 +304,8 @@ export function SourceProperties({
               ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
             </Select>
           </InspectorField>}
-          {(selectedSource.kind === 'camera' || selectedSource.kind === 'microphone') && !runtimesSnapshot.has(selectedSource.id)
-            && <Button fullWidth disabled={working} onClick={() => onReconnectInput?.(selectedSource)}>Reconnect</Button>}
+          {(selectedSource.kind === 'camera' || selectedSource.kind === 'microphone') && sourceStatus?.state === 'unavailable'
+            && !runtimesSnapshot.has(selectedSource.id) && <Button fullWidth disabled={working} onClick={() => onReconnectInput?.(selectedSource)}>Reconnect</Button>}
           {selectedSource.kind === 'camera' && <>
             <Checkbox label="Capture audio" checked={selectedSource.captureAudioEnabled === true} disabled={working} onCheckedChange={(captureAudioEnabled) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled, audioDeviceId: selectedSource.audioDeviceId })} />
             {selectedSource.captureAudioEnabled === true && <InspectorField label="Audio input" disabled={working}>
