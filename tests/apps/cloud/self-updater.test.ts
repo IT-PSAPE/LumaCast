@@ -41,6 +41,54 @@ it('does not restart into an update that was not downloaded', async () => {
   expect(updater.current.quitAndInstall).not.toHaveBeenCalled();
 });
 
+it('stays open with the update still ready when the restart has to wait', async () => {
+  const beforeRestart = vi.fn(async () => false);
+  const self = new SelfUpdater({ beforeRestart });
+  await self.check();
+  await self.download();
+  await self.installAndRestart();
+  expect(updater.current.quitAndInstall).not.toHaveBeenCalled();
+  expect(self.state().status).toBe('ready');
+  beforeRestart.mockResolvedValue(true);
+  await self.installAndRestart();
+  expect(updater.current.quitAndInstall).toHaveBeenCalledOnce();
+});
+
+it('says when a restart it was cleared for fails, once', async () => {
+  const onRestartFailed = vi.fn();
+  const self = new SelfUpdater({ onRestartFailed });
+  await self.check();
+  await self.download();
+  updater.current.quitAndInstall.mockImplementation(async () => { updater.current.emit('error', new Error('dismissed')); });
+  await self.installAndRestart();
+  updater.current.emit('error', new Error('again'));
+  expect(onRestartFailed).toHaveBeenCalledOnce();
+});
+
+it('counts the time for a silent failure from the restart, not from the check before it', async () => {
+  vi.useFakeTimers();
+  try {
+    const onRestartFailed = vi.fn();
+    let verifying = false;
+    const slowly = async () => { if (verifying) await new Promise((resolve) => { setTimeout(resolve, 60_000); }); };
+    const self = new SelfUpdater({ onRestartFailed, beforeRestart: async () => { verifying = true; return true; }, trust: { required: true, verifyAvailable: async () => {}, verifyDownloaded: slowly } });
+    updater.current.downloadUpdate.mockImplementation(async () => { updater.current.emit('update-downloaded', { version: '0.4.0', downloadedFile: '/update' }); });
+    await self.check();
+    await self.download();
+    const restart = self.installAndRestart();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(onRestartFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await restart;
+    expect(updater.current.quitAndInstall).toHaveBeenCalledOnce();
+    expect(onRestartFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(onRestartFailed).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('leaves a running or finished download alone when another check is asked for', async () => {
   const self = new SelfUpdater();
   await self.check();

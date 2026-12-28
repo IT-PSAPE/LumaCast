@@ -18,7 +18,14 @@ export interface SelfUpdaterOptions {
    * release's signed manifest; otherwise it fails closed.
    */
   trust?: SelfUpdateTrust;
+  /** Asked before the restart; false keeps LumaCloud running with the update still ready. */
+  beforeRestart?: () => Promise<boolean>;
+  /** The restart it agreed to did not happen. */
+  onRestartFailed?: () => void;
 }
+
+/** A restart that has not ended the app by then did not happen. */
+const RESTART_TIMEOUT_MS = 30_000;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -38,11 +45,16 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   private verification: Promise<void> = Promise.resolve();
   private readonly now: () => Date;
   private readonly trust: SelfUpdateTrust | undefined;
+  private readonly beforeRestart: () => Promise<boolean>;
+  private readonly onRestartFailed: () => void;
+  private restarting = false;
 
   constructor(options: SelfUpdaterOptions = {}) {
     super();
     this.now = options.now ?? (() => new Date());
     this.trust = options.trust;
+    this.beforeRestart = options.beforeRestart ?? (async () => true);
+    this.onRestartFailed = options.onRestartFailed ?? (() => {});
     this.status = app.isPackaged ? 'idle' : 'unavailable';
   }
 
@@ -163,6 +175,8 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
       await this.installPromise;
     } finally {
       this.installPromise = null;
+      // Some failures are silent, such as a password prompt that was closed.
+      if (this.restarting) setTimeout(() => this.restartEnded(), RESTART_TIMEOUT_MS).unref?.();
     }
   }
 
@@ -171,6 +185,8 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     if (this.status !== 'ready') {
       throw new Error(this.error ?? 'No Cloud update is ready to install');
     }
+    if (!(await this.beforeRestart())) return;
+    this.restarting = true;
     if (this.trust?.required && this.availableVersion) {
       // The installer sits in a user-writable cache; check it again at the last moment.
       try {
@@ -192,8 +208,16 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     }, 1500).unref();
   }
 
+  /** The app is still here, so whatever waits for the restart has to go on. */
+  private restartEnded(): void {
+    if (!this.restarting) return;
+    this.restarting = false;
+    this.onRestartFailed();
+  }
+
   private apply(patch: Partial<SelfUpdateState>): void {
     if (patch.status !== undefined) this.status = patch.status;
+    if (this.status === 'error') this.restartEnded();
     if (patch.availableVersion !== undefined) this.availableVersion = patch.availableVersion;
     if (patch.percent !== undefined) this.percent = patch.percent;
     if (patch.error !== undefined) this.error = patch.error;

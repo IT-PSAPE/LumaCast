@@ -8,14 +8,57 @@ import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
 import { access, chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
+import path from 'node:path';
+import type { HostPlatform } from '@lumacast/suite';
 import type { ExecFn, ExecResult, PlatformAdapterDeps, PlatformEnv, PlatformFs } from './adapter';
 
+const SYSTEM_PROGRAMS: Record<HostPlatform, Readonly<Record<string, string>>> = {
+  darwin: {
+    codesign: '/usr/bin/codesign',
+    ditto: '/usr/bin/ditto',
+    hdiutil: '/usr/bin/hdiutil',
+    mdfind: '/usr/bin/mdfind',
+    open: '/usr/bin/open',
+    osascript: '/usr/bin/osascript',
+    pgrep: '/usr/bin/pgrep',
+    spctl: '/usr/sbin/spctl',
+  },
+  linux: {
+    'dpkg-deb': '/usr/bin/dpkg-deb',
+    'dpkg-query': '/usr/bin/dpkg-query',
+    pgrep: '/usr/bin/pgrep',
+    pkexec: '/usr/bin/pkexec',
+  },
+  // Below %SystemRoot%\System32.
+  win32: {
+    icacls: 'icacls.exe',
+    powershell: 'WindowsPowerShell\\v1.0\\powershell.exe',
+    reg: 'reg.exe',
+    taskkill: 'taskkill.exe',
+    tasklist: 'tasklist.exe',
+  },
+};
+
+/**
+ * Where the system itself keeps a program the adapters name. Searching for the
+ * name instead would run whatever comes first in the current folder (Windows)
+ * or in PATH, and these programs decide whether a download can be trusted. A
+ * name that is not listed is refused; a full path passes through.
+ */
+export function systemProgram(platform: HostPlatform, file: string, systemRoot = process.env.SystemRoot ?? 'C:\\Windows'): string {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (p.isAbsolute(file)) return file;
+  const known = SYSTEM_PROGRAMS[platform][file];
+  if (!known) throw new Error(`Refusing to search for the program "${file}"`);
+  return platform === 'win32' ? path.win32.join(systemRoot, 'System32', known) : known;
+}
+
 /** A real `ExecFn` over `child_process.execFile`. Never spawns a shell. */
-function createExecFn(): ExecFn {
+function createExecFn(platform: HostPlatform): ExecFn {
   return (file, args, options) =>
     new Promise<ExecResult>((resolve, reject) => {
       const child = execFile(
-        file,
+        systemProgram(platform, file),
         args as string[],
         {
           cwd: options?.cwd,
@@ -119,7 +162,7 @@ export function createNodePlatformDeps(
 ): PlatformAdapterDeps {
   return {
     env,
-    exec: createExecFn(),
+    exec: createExecFn(env.platform),
     fs: createPlatformFs(trash),
     spawnDetached: createSpawnDetached(),
   };

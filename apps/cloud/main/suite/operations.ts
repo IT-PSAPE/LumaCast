@@ -160,6 +160,8 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
   private readonly pending: string[] = [];
   private readonly tasks = new Map<string, () => Promise<void>>();
   private activeId: string | null = null;
+  /** Set while nothing may start to change the disk; resolves when that is over. */
+  private hold: { released: Promise<void>; release: () => void } | null = null;
 
   constructor(private readonly deps: OperationQueueDeps) {
     super();
@@ -238,6 +240,39 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     return this.order.map((id) => this.toSnapshot(this.records.get(id)!));
   }
 
+  /**
+   * Keeps every operation from starting to change the disk until `resume`.
+   * Downloads carry on and wait at their end, where they can still be cancelled;
+   * an operation that already changes the disk finishes.
+   */
+  pause(): void {
+    if (this.hold) return;
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    this.hold = { released, release };
+  }
+
+  resume(): void {
+    this.hold?.release();
+    this.hold = null;
+    this.pump();
+  }
+
+  private async untilResumed(signal: AbortSignal): Promise<void> {
+    while (this.hold) {
+      const { released } = this.hold;
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = (): void => reject(signal.reason as Error);
+        if (signal.aborted) onAbort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        void released.then(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+    }
+  }
+
   private get log(): AppLog {
     return this.deps.log ?? noopLog;
   }
@@ -268,7 +303,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
   }
 
   private pump(): void {
-    if (this.activeId !== null) return;
+    if (this.activeId !== null || this.hold) return;
     const nextId = this.pending.shift();
     if (nextId === undefined) return;
 
@@ -337,6 +372,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
         onProgress: (progress) => this.updateProgress(record, progress),
       });
 
+      if (this.hold) await this.untilResumed(controller.signal);
       this.setStatus(record, 'verifying');
       // Closed only now, so the app stays usable while its update downloads.
       closedApp = await this.closeRunningApp(record, descriptor);
