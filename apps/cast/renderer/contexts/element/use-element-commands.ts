@@ -223,7 +223,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         // abandon the rest of the selection.
         console.error('[importMedia] Failed to import media file:', error);
         failedCount += 1;
-        if (!wasErrorShown(error)) firstFailure ??= readableError(error);
+        firstFailure ??= readableError(error);
       }
     }
     if (importedCount > 0 && skippedCount === 0 && unsupportedCount === 0 && failedCount === 0) {
