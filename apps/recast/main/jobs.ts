@@ -72,8 +72,9 @@ async function convertPlayable(
   { tools, knownCurve }: JobTools, { folder, bytes, signal, onProgress }: WorkContext,
 ): Promise<Produced[]> {
   const { media: engine } = tools;
-  const { media } = file;
-  if (!engine || !media) throw new ExportError('needs-ffmpeg');
+  const { tracks } = file;
+  if (!engine || !tracks) throw new ExportError('needs-ffmpeg');
+  const { info: media } = tracks;
   const settings = mediaExport(edit, choices, bytes);
   if (settings.kind === 'audio' && !media.audio) throw new ExportError('empty-result');
   let curve = settings.kind === 'video' ? await knownCurve(file, settings, signal) : undefined;
@@ -81,7 +82,7 @@ async function convertPlayable(
   const parts = separateParts(edit, media.duration ?? 0);
   if (!parts.length) {
     const destination = path.join(folder, `output.${extension}`);
-    await convertMedia(engine, file.path, destination, media, settings, { curve, signal, onProgress });
+    await convertMedia(engine, file.path, destination, media, settings, { curve, tracks, signal, onProgress });
     return [{ file: destination, stem, extension }];
   }
   // Measured once over all of them, so the parts look alike and nobody waits for it again at each.
@@ -96,7 +97,7 @@ async function convertPlayable(
     const own = mediaExport({ ...edit, ...part, cuts: undefined }, choices, bytes === undefined ? undefined : Math.floor(bytes * share));
     const reached = before;
     await convertMedia(engine, file.path, destination, media, own, {
-      curve, signal, onProgress: (fraction) => onProgress?.(measuring + (1 - measuring) * (reached + share * fraction)),
+      curve, tracks, signal, onProgress: (fraction) => onProgress?.(measuring + (1 - measuring) * (reached + share * fraction)),
     });
     before += share;
     made.push({ file: destination, stem: `${stem}-part-${index + 1}`, extension });

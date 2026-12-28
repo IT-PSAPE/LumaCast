@@ -31,6 +31,7 @@ export function movingBytes(packets: readonly Packet[]): number {
 const readable = 2e9;
 /** Up to this size, reading all of it is hardly noticed. */
 const quicklyRead = 300e6;
+const shortStretch = 5;
 /** How far before a cut to start reading. A file with an index lands on the right picture at once; others are searched. */
 const stepsBack = [0, 2, 8, 32, 128, Infinity];
 
@@ -62,11 +63,14 @@ export interface Kept extends Cut {
   pace?: { args: string[]; seconds: number };
 }
 
+/** When a file's own times start. Found once, for every stretch taken from the file. */
+export interface Beginning { at?: number }
+
 /**
  * Finds a stretch by the times of its packets. FFmpeg's own `-ss` and `-t` drop everything up to the first frame
  * they can decode, so the picture on screen at the cut would be lost, and in MPEG-TS a good part after it as well.
  */
-export async function cutSource(engine: MediaEngine, file: string, info: MediaInfo, start: number, seconds: number, signal?: AbortSignal): Promise<Cut> {
+export async function cutSource(engine: MediaEngine, file: string, info: MediaInfo, start: number, seconds: number, signal?: AbortSignal, begins: Beginning = {}): Promise<Cut> {
   const { video } = info;
   const inputAt = (seek: number) => [...(seek ? ['-ss', seek.toFixed(4), '-noaccurate_seek'] : []), ...inputArguments(file, engine.limits)];
   const soundBetween = (from: number, to: number) => [`atrim=start=${from.toFixed(4)}:end=${to.toFixed(4)}`, `asetpts=PTS-${from.toFixed(4)}/TB`];
@@ -74,24 +78,30 @@ export async function cutSource(engine: MediaEngine, file: string, info: MediaIn
 
   // With the file's own times, because FFmpeg otherwise counts MPEG-TS from the first of whichever tracks are in use.
   const own = (seek: number) => ['-copyts', ...inputAt(seek)];
-  let zero = 0;
+  let zero = begins.at ?? 0;
   // Copying starts at the first whole picture, so the listing shows where decoding can begin.
   const list = async (seek: number, until: number) => {
     const { stdout, log } = await runFfmpeg(engine, ['-v', 'info', ...own(seek), '-map', '0:V:0', '-c', 'copy', '-t', (zero + until).toFixed(3), '-f', 'framecrc', 'pipe:1'], { signal, onProgress: () => undefined });
-    zero = Number(/Duration: .*, start: (-?[\d.]+)/.exec(log)?.[1] ?? 0);
+    zero = begins.at = Number(/Duration: .*, start: (-?[\d.]+)/.exec(log)?.[1] ?? 0);
     return readPackets(stdout.toString()).get(0) ?? [];
   };
 
-  await list(0, 0);
+  if (begins.at === undefined) await list(0, 0);
+  const small = (from: number) => info.bytes * (start - from + seconds) / (info.duration ?? 1) < readable;
+  // A short stretch is listed whole while looking for its first picture.
+  const short = seconds <= shortStretch && small(start);
+  let listed: Packet[] | undefined;
   let seek = start;
   for (const back of stepsBack) {
     seek = Math.max(0, start - back);
+    listed = undefined;
     if (!seek) break;
-    const near = await list(seek, start + 0.5);
+    const near = await list(seek, start + (short ? seconds : 0) + 0.5);
+    if (short) listed = near;
     const openings = near.filter(({ at, whole }) => whole && at <= zero + start + 0.001);
     // Some encoders renew the picture a strip at a time and mark where that begins, with a packet hardly larger than
     // the rest. The picture is then only complete at the next such place.
-    const others = near.filter(({ whole }) => !whole);
+    const others = near.filter(({ at, whole }) => !whole && at < zero + start + 0.5);
     const inStrips = openings.length > 0 && openings.at(-1)!.bytes < 3 * bytesIn(others) / others.length;
     if (openings.length > (inStrips ? 1 : 0)) break;
   }
@@ -101,8 +111,8 @@ export async function cutSource(engine: MediaEngine, file: string, info: MediaIn
   const framesPerSecond = Math.max(1, video.framesPerSecond ?? 30);
   const cut: Cut = { input: own(seek), picture: [], sound: soundBetween(from, to), between: [from, to] };
 
-  const all = info.bytes * (start - seek + seconds) / (info.duration ?? 1) < readable;
-  let packets = await list(seek, start + (all ? seconds : 0) + 0.5);
+  const all = small(seek);
+  let packets = (all ? listed : undefined) ?? await list(seek, start + (all ? seconds : 0) + 0.5);
   if (!packets.some(({ at }) => at < to)) {
     // The picture starts after this stretch, so its first one is shown throughout.
     if (!packets.length) packets = await list(seek, info.duration!);
