@@ -121,7 +121,7 @@ export function App() {
             <Banner.Icon />
             <Banner.Content>
               <Banner.Title>You're offline</Banner.Title>
-              <Banner.Description>Showing the catalog from {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. Installs and updates need a connection.</Banner.Description>
+              <Banner.Description>{overview.catalog.fetchedAt ? `Showing the catalog from ${formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. ` : ""}Installs and updates need a connection.</Banner.Description>
             </Banner.Content>
           </Banner>
         ) : null}

@@ -33,6 +33,8 @@ interface AppCardProps {
   platform: HostPlatform;
   /** No connection: Install and Update are disabled (the window's offline banner says why). */
   offline?: boolean;
+  /** False until the first catalog arrives. */
+  catalogLoaded?: boolean;
   /** Select mode is on: the card shows a checkbox instead of More actions, and a click ticks it. */
   selectMode: boolean;
   /** Whether this app can be ticked at all (released or installed). */
@@ -69,6 +71,7 @@ export function AppCard({
   activeOperation,
   platform,
   offline = false,
+  catalogLoaded = true,
   selectMode,
   selectable,
   selected,
@@ -84,7 +87,7 @@ export function AppCard({
   cancelPending = false,
   notice,
 }: AppCardProps) {
-  const primary = primaryAction(state, activeOperation ? [activeOperation] : []);
+  const primary = primaryAction(state, activeOperation ? [activeOperation] : [], catalogLoaded);
   const menu = usePointContextMenu();
   const installs = primary.action === "install" || primary.action === "update";
   const canToggle = selectMode && selectable && !selectionDisabled;

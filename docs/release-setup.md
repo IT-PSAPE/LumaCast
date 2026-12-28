@@ -386,6 +386,7 @@ LumaCloud owns runtime update checks. Cast has no updater, startup check, or
 manual update-check menu. Cloud discovers managed-app versions through the
 release catalog and uses `electron-updater` against `cloud-feed` for itself.
 Its background checks only notify; downloads and installations require explicit
-user action. Cloud self-updates on macOS require a properly signed build.
+user action. An interrupted app download continues where it stopped, also
+after a restart, and is deleted when it is cancelled or a week old. Cloud self-updates on macOS require a properly signed build.
 Keep each app's `<app>-feed` metadata publishing: release discovery and older
 shipped clients still use it.

@@ -29,7 +29,7 @@ import type {
 } from '../../shared/desktop-api';
 import type { PlatformAdapter } from '../platform/adapter';
 import { assertGranted } from './permissions';
-import { OperationQueue } from './operations';
+import { OperationQueue, type CancelOptions } from './operations';
 import type { ReleaseTrust } from './release-trust';
 import { describeError, type AppLog } from '../app-log';
 
@@ -52,7 +52,7 @@ export interface SuiteCatalog {
   readonly error: string | null;
   refresh(): Promise<void>;
   releasesFor(app: SuiteAppId): AppRelease[] | null;
-  metadataFor(release: AppRelease, platform: HostPlatform): Promise<UpdateMetadata>;
+  metadataFor(release: AppRelease, platform: HostPlatform, signal?: AbortSignal): Promise<UpdateMetadata>;
 }
 
 export interface SuiteManagerDeps {
@@ -91,7 +91,7 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     this.operationQueue = new OperationQueue({
       catalog: {
         releasesFor: (app) => this.deps.catalog.releasesFor(app),
-        metadataFor: (release, platform) => this.deps.catalog.metadataFor(release, platform),
+        metadataFor: (release, platform, signal) => this.deps.catalog.metadataFor(release, platform, signal),
       },
       adapter: this.deps.adapter,
       settings: { get: () => this.deps.settings.get() },
@@ -225,8 +225,8 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     return this.operationQueue.enqueueUninstall({ app, removeUserData: options?.removeUserData ?? false });
   }
 
-  async cancel(operationId: string): Promise<void> {
-    await this.operationQueue.cancel(operationId);
+  async cancel(operationId: string, options?: CancelOptions): Promise<void> {
+    await this.operationQueue.cancel(operationId, options);
   }
 
   operations(): OperationSnapshot[] {

@@ -1,11 +1,12 @@
 // Startup sweep of the downloads directory. Nothing is in flight when Cloud
-// starts, so every `*.part` file (an interrupted download) and every
-// `staging-*` directory (an interrupted extract) left behind by a previous
-// run is garbage. Verified installers are kept for reuse on a retry, but only
-// for a week: a stale installer is disk space, and a re-download is cheap.
+// starts, so every `staging-*` directory (an interrupted extract) left behind
+// by a previous run is garbage. Verified installers are kept for reuse on a
+// retry, and an interrupted download so that it can continue, but only for a
+// week: by then they are more likely to be wasted disk space.
 import { lstat, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { assertInside } from '../platform/safety';
+import { isResumablePart } from './download';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const INSTALLER_MAX_AGE_MS = 7 * DAY_MS;
@@ -48,7 +49,7 @@ export async function sweepDownloads(
         } else {
           await sweepAppDir(entryPath, now, maxAge, drop);
         }
-      } else if (name.endsWith('.part') || now - info.mtimeMs > maxAge) {
+      } else if (isGarbagePart(name) || now - info.mtimeMs > maxAge) {
         await drop(entryPath);
       }
     } catch (error) {
@@ -56,6 +57,10 @@ export async function sweepDownloads(
     }
   }
   return { removed };
+}
+
+function isGarbagePart(name: string): boolean {
+  return name.endsWith('.part') && !isResumablePart(name);
 }
 
 async function sweepAppDir(
@@ -68,7 +73,7 @@ async function sweepAppDir(
     const entryPath = path.join(dir, name);
     try {
       const info = await lstat(entryPath);
-      if (info.isSymbolicLink() || info.isDirectory() || name.endsWith('.part') || now - info.mtimeMs > maxAge) {
+      if (info.isSymbolicLink() || info.isDirectory() || isGarbagePart(name) || now - info.mtimeMs > maxAge) {
         await drop(entryPath);
       }
     } catch (error) {
