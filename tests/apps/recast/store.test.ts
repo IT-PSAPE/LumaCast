@@ -226,6 +226,12 @@ describe('an export', () => {
     expect(shown({ type: 'started', id: 'c' })).toEqual(['a', 'a']);
     expect(shown({ type: 'failed', id: 'a', problem: 'other' })).toEqual(['c', 'c']);
     expect(shown(saved('c'))).toEqual(['c', 'c']);
+
+    // A slow one is not gone back to.
+    state = three();
+    for (const id of ['a', 'b', 'c']) shown({ type: 'started', id });
+    expect(shown(saved('a'))).toEqual(['c', 'c']);
+    expect(shown(saved('c'))).toEqual(['c', 'c']);
   });
   it('covers what is not saved yet once it was stopped, until something changes', () => {
     let state = endRun(exportEvent(three(), saved('a')), summary({ saved: ['a'], left: ['b', 'c'], stopped: true }));

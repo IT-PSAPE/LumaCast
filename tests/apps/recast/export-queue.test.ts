@@ -161,7 +161,7 @@ describe('export queue', () => {
     it('gives the first of two files with one name the plain name', async () => {
       const jobs: Job[] = [
         { files: [await open('Beach.png')], weight: 1, room: 0.3, work: held('first', 'Beach') },
-        { files: [await open('beach.gif')], weight: 1, room: 0.3, work: held('second', 'Beach') },
+        { files: [await open('beach (2).gif')], weight: 1, room: 0.3, work: held('second', 'Beach') },
       ];
       const done = run(jobs);
       await until(() => letGo.has('first'));

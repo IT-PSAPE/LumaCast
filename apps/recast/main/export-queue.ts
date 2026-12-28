@@ -155,7 +155,10 @@ async function runTogether(tasks: readonly Task[]): Promise<void> {
   if (errors.length) throw errors[0];
 }
 
-function resultNames({ files }: Job): string[] { return files.map(({ info }) => safeName(path.parse(info.name).name).toLowerCase()); }
+/** Without " (2)" at the end, which another result may be given. */
+function resultNames({ files }: Job): string[] {
+  return files.map(({ info }) => safeName(path.parse(info.name).name).toLowerCase().replace(/(?: \(\d+\))+$/, ''));
+}
 
 /** The first job's part of what is left. */
 function shareOf(bytes: number, [job, ...later]: readonly Job[]): number {

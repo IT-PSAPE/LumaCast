@@ -350,9 +350,14 @@ export function startRun(state: State, targets: string[], again = false): State 
 /** A ZIP fails as a whole. Only a file that moved is to blame itself. */
 function isToBlame(run: Run, problem: ExportProblem): boolean { return run.kind !== 'archive' || run.format !== 'zip' || problem === 'moved'; }
 
-/** Shows a file until it is made, then the one started last. With several at once, showing each as it starts would leave no time to see any. */
+/**
+ * Shows a file until it is made, then the one started last. With several at once, showing each as it starts would
+ * leave no time to see any. It never goes back to an earlier file, so neither does "picture 5 of 20".
+ */
 function follow(state: State, run: Run, working: string[]): State & { run: Run } {
-  const current = working.length && !working.includes(run.current ?? '') ? working.at(-1)! : run.current;
+  const newest = working.at(-1);
+  const further = newest !== undefined && run.targets.indexOf(newest) > run.targets.indexOf(run.current ?? '');
+  const current = further && !working.includes(run.current ?? '') ? newest : run.current;
   const selected = state.archive || current === undefined || current === run.current ? state.selected : current;
   return { ...state, selected, run: { ...run, working, current } };
 }
