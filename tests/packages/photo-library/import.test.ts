@@ -1,4 +1,4 @@
-import { mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
 import { at, fakeEngine, Library, measures, move } from "./support";
 
@@ -30,6 +30,16 @@ it("names a shoot of loose files after their day and reports what it cannot read
   expect(result.imported).toHaveLength(1);
   expect(result.errors.map((error) => error.path).sort()).toEqual([library.file("broken.jpg"), notes]);
   expect(library.state.shoots[0]!.name).toBe("12 May 2026");
+});
+
+it("finds each photo of a folder once, however it is chosen", async () => {
+  const library = await Library.create();
+  for (const name of ["Gala/1.jpg", "Gala/part/2.jpg", "Gala/.hidden/3.jpg", "Gala/._1.jpg", "Gala/notes.txt", "Gala/part.jpg/4.jpg"]) await library.shot(name, { taken: at(name.length) });
+  await symlink(library.file("Gala"), library.file("link"), "junction");
+  await symlink(library.file("Gala/part"), library.file("Gala/again"), "junction");
+  const { imported, errors } = await library.run("import_photos", { paths: ["Gala/part", "link", "Gala", "Gala/part/2.jpg"].map((name) => library.file(name)) });
+  expect([imported.length, errors]).toEqual([3, []]);
+  expect(library.state.photos.map((photo) => photo.path).sort()).toEqual(["Gala/1.jpg", "Gala/part.jpg/4.jpg", "Gala/part/2.jpg"].map((name) => library.file(name)).sort());
 });
 
 it("knows a photo it has, wherever the copy is", async () => {
@@ -137,7 +147,7 @@ it("shows photos while the rest are read, and keeps them when cancelled", async 
   });
   for (let i = 0; i < 80; i++) await library.shot(`Fair/${i}.jpg`, { taken: at(i) });
   const work = library.run("import_photos", { paths: [library.file("Fair")] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   expect((await library.run("import_progress"))!.total).toBe(80);
   await library.edit(library.state.photos[0]!.name, { exposure: 1 });
   await library.run("cancel_import");

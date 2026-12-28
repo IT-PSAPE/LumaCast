@@ -65,7 +65,7 @@ it("goes on after a crash, from what the journal holds", async () => {
   await library.commands.service.checkpoint();
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   await library.commands.service.idle();
   // The files as they are at this moment, opened by another run of the app.
   const crashed = await Library.create({}, async (directory) => {
@@ -112,7 +112,7 @@ it("stops when the source goes away on the way, and can be given up", async () =
   const folder = await photos(library, "Gala", 1, 30);
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   await move(folder, library.file("away"));
   go();
   const result = await work;
@@ -131,7 +131,7 @@ it("does not come back to an import the person stopped, or took back while it ra
   for (const command of ["cancel_import", "undo"] as const) {
     stopAfter(12);
     const work = library.run("import_photos", { paths: [folder] });
-    await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+    await library.photosOver(0);
     const stop = library.run(command);
     await new Promise((resolve) => setTimeout(resolve, 20));
     go();
@@ -239,7 +239,7 @@ async function pulledCard(into?: string) {
   const before = library.state.photos.length;
   stopAfter(20);
   const work = library.run("import_photos", { paths: [card], ...(shootId ? { shootId } : { name: "Gala" }) });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(before));
+  await library.photosOver(before);
   await move(card, library.file("NIKON/old"));
   go();
   expect(await work).toMatchObject({ unfinished: true });
@@ -298,7 +298,7 @@ async function twoImports() {
   const first = await photos(library, "A", 1, 30), second = await photos(library, "B", 101, 110);
   stopAfter(12);
   const one = library.run("import_photos", { paths: [first] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   return { library, go, first, second, one };
 }
 
@@ -420,7 +420,7 @@ it.each(["restore", "undo", "redo"] as const)("does not double photos that come 
   stopAfter(how === "restore" ? 20 : 0);
   const work = library.run("import_photos", { paths: [folder] });
   if (how === "restore") {
-    await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+    await library.photosOver(0);
     await library.run("restore_photos_to_library", { ids });
   } else {
     await new Promise((resolve) => setTimeout(resolve, 30));
