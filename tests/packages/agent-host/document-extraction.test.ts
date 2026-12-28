@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZipFile } from 'yazl';
 import { detectDocumentKind, extractDocumentText } from '../../../packages/agent-host/src/document-extraction';
 
 const parsers = vi.hoisted(() => ({
@@ -83,8 +84,11 @@ describe('agent document extraction', () => {
   });
   it('refuses a small DOCX that unpacks to far more, before it is parsed', async () => {
     const part = Buffer.alloc(60 * 1024 * 1024, 32);
-    const archive = new JSZip().file('word/document.xml', part).file('word/styles.xml', part);
-    const file = await document('bomb.docx', await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+    const archive = new ZipFile();
+    for (const name of ['word/document.xml', 'word/styles.xml']) archive.addBuffer(part, name);
+    archive.end();
+    const file = path.join(directory, 'bomb.docx');
+    await fs.writeFile(file, archive.outputStream);
     expect((await fs.stat(file)).size).toBeLessThan(1024 * 1024);
     await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'too-large' });
     expect(parsers.docx).not.toHaveBeenCalled();
