@@ -45,6 +45,6 @@
     "electron-vite": "^3.1.0",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.8.2",
-    "vite": "6.4.5"
+    "vite": "6.4.6"
   }
 }
