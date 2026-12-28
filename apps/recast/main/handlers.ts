@@ -148,7 +148,6 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
     return path.basename(filePaths[0]) || filePaths[0];
   });
   handle(channels.export, async (owner, value) => {
-    await tools.ready;
     if (exporting.running) throw new Error('An export is already running.');
     const request = checkExport(value, (id) => files.get(id)?.info, (choices) => tools.canMake(choices));
     const { choices } = request;

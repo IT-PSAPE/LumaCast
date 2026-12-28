@@ -136,6 +136,8 @@ async function convertPdf(
   const kept = keptPages(pages, edit.pagesOut);
   const work = { signal, onProgress };
   if (format === 'pdf') {
+    await tools.ready;
+    signal.throwIfAborted();
     return [{ file: await writePdf(tools.ghostscript, file.path, folder, pages, kept, size, work), stem, extension: 'pdf' }];
   }
   if (format === 'txt') {
