@@ -9,9 +9,16 @@ import { PassedOver, Thumbnails } from '../../../apps/flux/main/thumbnails';
 import { measures } from '../../packages/photo-library/support';
 import { photo } from './renderer/library';
 
+const disk = vi.hoisted(() => ({ empty: false }));
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  const readFile = (...args: Parameters<typeof real.readFile>) => (disk.empty ? Promise.reject(new Error('ENOENT')) : real.readFile(...args));
+  return { ...real, readFile };
+});
+
 let folder = '';
 beforeEach(async () => { folder = await mkdtemp(path.join(tmpdir(), 'flux-thumbnails-')); });
-afterEach(async () => { await rm(folder, { recursive: true, force: true, maxRetries: 5 }); });
+afterEach(async () => { disk.empty = false; await rm(folder, { recursive: true, force: true, maxRetries: 5 }); });
 
 const text = (bytes: Uint8Array | null) => bytes && Buffer.from(bytes).toString();
 const files = async () => (await readdir(folder, { recursive: true })).filter((name) => name.endsWith('.jpg')).length;
@@ -35,6 +42,8 @@ it('reads the picture in a file once, also for the next launch', async () => {
 });
 
 it('gives the photos on screen their pictures before those that were scrolled past', async () => {
+  // A real disk may answer in another order than it was asked, and the order is what counts here.
+  disk.empty = true;
   const asked: string[] = [], open: (() => void)[] = [];
   const slow = { ...engine(), embeddedPreview: async (file: string) => {
     asked.push(path.basename(file, '.jpg'));
