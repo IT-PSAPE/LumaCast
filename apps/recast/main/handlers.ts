@@ -8,6 +8,7 @@ import type { ExportReply } from './export-reply';
 import { runExport } from './export-queue';
 import type { FolderMemory } from './folder-memory';
 import { planJobs } from './jobs';
+import type { Leftovers } from './leftovers';
 import type { Measures } from './measures';
 import type { OpenFile, OpenFiles } from './open-files';
 import type { PdfReader } from './pages';
@@ -37,6 +38,7 @@ export interface Workspace {
   previews: Previews;
   measures: Measures;
   folder: FolderMemory;
+  leftovers: Leftovers;
 }
 
 let announced = 0;
@@ -59,7 +61,7 @@ export interface ExportState {
 }
 
 export function registerHandlers(workspace: Workspace, exporting: ExportState, assertWindow: (event: IpcMainInvokeEvent) => BrowserWindow) {
-  const { files, tools, pdfs, previews, measures, folder } = workspace;
+  const { files, tools, pdfs, previews, measures, folder, leftovers } = workspace;
   let saved: string[] = [];
 
   const handle = (channel: string, work: (owner: BrowserWindow, ...values: unknown[]) => unknown) =>
@@ -163,7 +165,7 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
     };
     try {
       const { summary, paths } = await runExport(jobs, {
-        folder: await folder.current(), totalBytes: 'totalBytes' in choices ? choices.totalBytes : undefined, signal: stop.signal, send,
+        folder: await folder.current(), totalBytes: 'totalBytes' in choices ? choices.totalBytes : undefined, signal: stop.signal, leftovers, send,
       });
       saved = paths;
       return { summary, events } satisfies ExportReply;

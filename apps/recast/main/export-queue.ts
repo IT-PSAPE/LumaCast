@@ -2,6 +2,7 @@ import { access, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isDiskFull, MediaToolError, publishWithoutReplacing, safeName } from '@lumacast/media-tools';
 import type { ExportEvent, ExportProblem, ExportSummary } from '../shared/api';
+import type { Leftovers } from './leftovers';
 import { isUnchanged, type OpenFile } from './open-files';
 import { errorCode, ExportError } from './problems';
 import { ExportProgress } from './progress';
@@ -37,6 +38,8 @@ export interface ExportOptions {
   folder: string;
   totalBytes?: number;
   signal: AbortSignal;
+  /** Keeps track of the folder for unfinished files, in case the app does not live to remove it. */
+  leftovers?: Pick<Leftovers, 'add' | 'remove'>;
   send: (event: ExportEvent) => void;
   now?: () => number;
 }
@@ -46,7 +49,7 @@ export interface ExportResult { summary: ExportSummary; /** Full paths of what w
 /** What became of one job. Put together in the order of the jobs, whichever ended first. */
 interface Result { saved: string[]; failed: ExportSummary['failed']; left: string[]; paths: string[] }
 
-export async function runExport(jobs: readonly Job[], { folder, totalBytes, signal, send, now }: ExportOptions): Promise<ExportResult> {
+export async function runExport(jobs: readonly Job[], { folder, totalBytes, signal, leftovers, send, now }: ExportOptions): Promise<ExportResult> {
   const progress = new ExportProgress(
     jobs.reduce((sum, job) => sum + job.weight, 0) || 1,
     (fraction, secondsLeft) => { if (!signal.aborted) send({ type: 'progress', fraction, secondsLeft }); }, now,
@@ -59,7 +62,11 @@ export async function runExport(jobs: readonly Job[], { folder, totalBytes, sign
   /** One for the whole export. When it cannot be made, the next file tries again. */
   function stagingFolder(): Promise<string> {
     makingStaging ??= inFolder(() => mkdtemp(path.join(folder, '.recast-')))
-      .then((made) => staging = made, (error: unknown) => { makingStaging = undefined; throw error; });
+      .then(async (made) => {
+        staging = made;
+        await leftovers?.add(made);
+        return made;
+      }, (error: unknown) => { makingStaging = undefined; throw error; });
     return makingStaging;
   }
 
@@ -126,7 +133,7 @@ export async function runExport(jobs: readonly Job[], { folder, totalBytes, sign
     // What a file leaves of a typed size goes to the ones after it, so those wait for it.
     await runTogether(jobs.map((job, index) => ({ room: totalBytes === undefined ? job.room ?? 1 : 1, names: resultNames(job), run: () => run(job, index) })));
   } finally {
-    if (staging) await rm(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    if (staging) await (leftovers ? leftovers.remove(staging) : rm(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined));
   }
   const all = <K extends keyof Result>(key: K) => results.flatMap((result) => result[key] as Result[K][number][]);
   const left = all('left');
