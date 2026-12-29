@@ -47,6 +47,17 @@ it('restarts the engine after a crash, and only the photo that caused it fails',
   expect(connect).toHaveBeenCalledTimes(3);
 });
 
+it('has pictures made ahead wait for those on screen', async () => {
+  const drawn: Record<number, string | undefined> = {};
+  const renders = new WindowRenders(async ({ maxEdge, priority }: RenderRequest): Promise<RenderedPixels> => {
+    drawn[maxEdge!] = priority;
+    return { width: 1, height: 1, data: new Uint8Array(4) };
+  });
+  renders.know([['1', '/photos/1.jpg']]);
+  await Promise.all(['stage', 'ahead', 'grid-ahead', undefined].map((lane, maxEdge) => renders.render({ id: '1', recipe: neutralRecipe(), maxEdge, lane })));
+  expect(drawn).toEqual({ 0: 'interactive', 1: 'visible', 2: 'background', 3: 'visible' });
+});
+
 it('draws only the newest of the requests that wait on one lane', async () => {
   const drawn: number[] = [];
   const renders = new WindowRenders(async ({ path, maxEdge }: RenderRequest): Promise<RenderedPixels> => {

@@ -1,4 +1,4 @@
-import type { RenderedPixels, RenderRequest } from '@lumacast/photo-imaging';
+import type { RenderedPixels, RenderPriority, RenderRequest } from '@lumacast/photo-imaging';
 import { recipeSchema } from '@lumacast/photo-model';
 import type { ViewRequest } from '../../shared/desktop-api';
 import type { PathChanges } from './protocol';
@@ -35,7 +35,8 @@ export class WindowRenders {
   }
   private next(lane: string, { request, answer }: Waiting) {
     this.lanes.set(lane, null);
-    const work = this.run(request, 'interactive');
+    // What is only made ahead waits for the pictures on screen; for the grid, for all of them.
+    const work = this.run(request, lane === 'grid-ahead' ? 'background' : lane === 'ahead' ? 'visible' : 'interactive');
     answer(work);
     void work.catch(() => {}).then(() => {
       const waiting = this.lanes.get(lane);
@@ -43,7 +44,7 @@ export class WindowRenders {
       else this.lanes.delete(lane);
     });
   }
-  private async run({ id, recipe, maxEdge, region, uncropped, histogram, maskId }: ViewRequest, priority: 'interactive' | 'visible') {
+  private async run({ id, recipe, maxEdge, region, uncropped, histogram, maskId }: ViewRequest, priority: RenderPriority) {
     const path = this.paths.get(id) ?? (await this.arrival(id));
     return this.draw({ path, recipe: recipeSchema.parse(recipe), maxEdge, region, uncropped, histogram, maskId, priority });
   }

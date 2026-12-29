@@ -125,7 +125,7 @@ std::string guideKey(const RecipeDef& r, const std::string& spotsKey) {
   return key.str();
 }
 
-SceneGuide makeGuide(const Photo& photo, const Level& level, const RecipeDef& recipe) {
+SceneGuide makeGuide(const Photo& photo, const Level& level, const RecipeDef& recipe, const GuideParts& parts) {
   const int w = level.width, h = level.height;
   Image light = level.toImage();
   const LensMap lens({static_cast<double>(photo.width), static_cast<double>(photo.height)}, recipe);
@@ -148,9 +148,13 @@ SceneGuide makeGuide(const Photo& photo, const Level& level, const RecipeDef& re
   const double unit = std::max(w, h) / 1000.0;
   const auto radius = [&](double r) { return std::max(1, static_cast<int>(r * unit + 0.5)); };
   SceneGuide guide;
+  guide.parts = parts;
   guide.base = guided(stops, stops, radius(26), 0.45f);
-  guide.local = guided(stops, stops, radius(14), 0.9f);
-  guide.fine = guided(stops, stops, radius(2), 0.12f);
+  if (parts.clarity) {
+    guide.local = guided(stops, stops, radius(14), 0.9f);
+    guide.fine = guided(stops, stops, radius(2), 0.12f);
+  }
+  if (!parts.haze) return guide;
 
   // Haze: even the darkest channel of the darkest thing nearby is lit.
   Plane dark(w, h);

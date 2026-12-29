@@ -33,6 +33,8 @@ export interface DesktopAPI {
    * a new RAW file first shows the camera's own preview, and its render is ready when they arrive.
    */
   thumbnailUrl: (id: string, revision: number, measured?: boolean) => string;
+  /** For <img>, while the one above is being made: an earlier picture, or none. */
+  lastThumbnailUrl: (id: string, revision: number) => string;
   /** For <img>: the camera's own picture inside a RAW file, large enough for the stage, while the photo itself is read. */
   previewUrl: (id: string) => string;
   chooseImport: (folder?: boolean) => Promise<string[]>;

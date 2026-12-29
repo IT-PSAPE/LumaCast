@@ -33,6 +33,7 @@ const assistant: AssistantBridge = {
 const api: Omit<DesktopAPI, 'render'> = {
   platform: process.platform,
   command: (...request) => ipcRenderer.invoke(IPC_CHANNELS.command, request[0], request[1]),
+  lastThumbnailUrl: (id, revision) => `lumaflux://last/${encodeURIComponent(id)}?revision=${revision}`,
   thumbnailUrl: (id, revision, measured) => `lumaflux://thumbnail/${encodeURIComponent(id)}?revision=${revision}${measured ? '&measured' : ''}`,
   previewUrl: (id) => `lumaflux://preview/${encodeURIComponent(id)}`,
   chooseImport: (folder) => ipcRenderer.invoke(IPC_CHANNELS.chooseImport, folder),

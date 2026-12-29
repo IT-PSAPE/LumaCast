@@ -48,7 +48,8 @@ struct StartLook {
   std::vector<Hue> hues;
 };
 
-struct SceneGuide;  // guide.h
+struct GuideParts;  // guide.h
+struct SceneGuide;
 
 class Photo {
  public:
@@ -68,7 +69,7 @@ class Photo {
   LevelPtr healed(int level, const RecipeDef& recipe, const std::string& spotsKey);
   Point healSource(const RecipeDef& recipe, const SpotDef& spot);
   // Kept only as long as someone uses it: it is large, and most photos in a folder need none.
-  std::shared_ptr<const SceneGuide> guide(const RecipeDef& recipe, const std::string& spotsKey);
+  std::shared_ptr<const SceneGuide> guide(const RecipeDef& recipe, const std::string& spotsKey, GuideParts parts);
   void forgetRepairs();
 
  private:

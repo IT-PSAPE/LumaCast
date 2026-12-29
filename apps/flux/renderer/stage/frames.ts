@@ -4,8 +4,8 @@ import type { ViewFrame, ViewRequest } from '../../shared/desktop-api';
 
 export interface Shown { frame: ViewFrame; id: string; recipe: Recipe; request: ViewRequest }
 
-// Enough for the photo on the stage, the ones made ahead and their originals.
-const KEPT = 8;
+// Enough for the photo on the stage, the ones made ahead and their originals; more while they are small.
+const KEPT = 8, KEPT_BYTES = 256 * 1024 ** 2;
 const TRIES = 4;
 const kept = new Map<string, Shown>();
 const keyOf = ({ lane: _lane, ...request }: ViewRequest) => JSON.stringify(request);
@@ -13,7 +13,16 @@ const keyOf = ({ lane: _lane, ...request }: ViewRequest) => JSON.stringify(reque
 function keep(key: string, shown: Shown) {
   kept.delete(key);
   kept.set(key, shown);
-  for (const old of kept.keys()) { if (kept.size <= KEPT) break; kept.delete(old); }
+  let bytes = 0;
+  for (const { frame } of kept.values()) bytes += frame.data.byteLength;
+  for (const [old, { frame }] of kept) { if (kept.size <= KEPT || bytes <= KEPT_BYTES) break; kept.delete(old); bytes -= frame.data.byteLength; }
+}
+/** The same picture made for another room, as Library and Edit have. */
+function otherSize(request: ViewRequest): Shown | undefined {
+  if (request.region) return undefined;
+  const same = ({ maxEdge: _maxEdge, lane: _lane, ...rest }: ViewRequest) => JSON.stringify(rest);
+  const wanted = same(request);
+  return [...kept.values()].reverse().find((shown) => shown.id === request.id && same(shown.request) === wanted);
 }
 
 async function render(request: ViewRequest, key: string): Promise<Shown | null> {
@@ -28,7 +37,7 @@ async function render(request: ViewRequest, key: string): Promise<Shown | null> 
  * The newest picture for a request. A new request goes out at once and an answer is shown as soon as it
  * comes, unless a later one is already there; until then the last picture of the same photo stays.
  */
-export function useFrame(request: ViewRequest | null): { shown: Shown | null; /** Every try went wrong. */ failed: boolean; retry: () => void } {
+export function useFrame(request: ViewRequest | null): { shown: Shown | null; /** It is the one asked for, and no stand-in. */ settled: boolean; /** Every try went wrong. */ failed: boolean; retry: () => void } {
   const [shown, setShown] = useState<Shown | null>(null);
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
@@ -54,9 +63,9 @@ export function useFrame(request: ViewRequest | null): { shown: Shown | null; /*
   }, [key, tries]);
   useEffect(() => { setTries(0); setFailed(null); }, [key]);
   const retry = () => { setFailed(null); setTries((count) => (count > TRIES ? count + 1 : TRIES + 1)); };
-  if (!request) return { shown: null, failed: false, retry };
+  if (!request) return { shown: null, settled: false, failed: false, retry };
   const ready = key ? kept.get(key) : undefined;
-  return { shown: ready ?? (shown && samePicture(shown.request, request) ? shown : null), failed: key !== null && failed === key, retry };
+  return { shown: ready ?? (shown && samePicture(shown.request, request) ? shown : null) ?? otherSize(request) ?? null, settled: ready !== undefined, failed: key !== null && failed === key, retry };
 }
 
 /** Whether one may stand in for the other until it is there: another edit of the same photo, seen the same way. */
@@ -64,11 +73,13 @@ const samePicture = (a: ViewRequest, b: ViewRequest) => a.id === b.id && a.maskI
 
 let ahead = 0;
 /** Makes the pictures that will probably be wanted next, one after another. A newer list takes the place of this one. */
-export async function prepare(requests: readonly ViewRequest[]): Promise<void> {
+export async function prepare(requests: readonly ViewRequest[], lane = 'ahead'): Promise<void> {
   const mine = ++ahead;
   for (const request of requests) {
     const key = keyOf(request);
-    if (!kept.has(key)) await render({ ...request, lane: 'ahead' }, key).catch(() => null);
+    if (!kept.has(key)) await render({ ...request, lane }, key).catch(() => null);
     if (mine !== ahead) return;
   }
 }
+/** What is under way is finished; the rest of the list is not wanted any more. */
+export function stopPreparing(): void { ahead++; }
