@@ -22,19 +22,17 @@
     "dist:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
-    "@base-ui/react": "^1.8.0",
     "@hyzyla/pdfium": "3.0.0",
+    "sharp": "0.35.5",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.8.0",
     "@lumacast/desktop": "file:../../packages/desktop",
     "@lumacast/media-model": "file:../../packages/media-model",
     "@lumacast/media-tools": "file:../../packages/media-tools",
     "@lumacast/ui": "file:../../packages/ui",
     "@phosphor-icons/react": "2.1.10",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "sharp": "0.35.5",
-    "yazl": "^3.3.1"
-  },
-  "devDependencies": {
     "@tailwindcss/vite": "^4.2.1",
     "@types/node": "^22.13.5",
     "@types/react": "^19.2.14",
@@ -44,6 +42,8 @@
     "electron": "44.10.2",
     "electron-builder": "^26.15.0",
     "electron-vite": "^3.1.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.8.2",
     "vite": "6.4.5"
