@@ -34,13 +34,28 @@ artifactBuildStarted: ../../tool/release/archive-mac.mjs
 
 afterPack: ../../packages/stream-host/script/verify-cast-package.mjs
 
+# Sharp is native code whose libraries must sit as real files on disk.
 asarUnpack:
   - out/main/windows_figures.node
+  - node_modules/sharp/**/*
+  - node_modules/@img/**/*
 
+# What the build has already put into out/ (the window and the workspace
+# packages) keeps its licences here but not its code. The packages that the main
+# process does load leave out their TypeScript, source maps, and the copies of
+# pdf.js and mammoth that nothing asks for. Electron does not run on musl.
+# tool/ci/packaged-cast-modules.mjs loads what is left before each release.
 files:
   - out/**/*
   - resources/**/*
-  - "!node_modules/@lumacast/ndi-native/{src,binding.gyp}"
+  - "!node_modules/@lumacast/*/src"
+  - "!node_modules/@lumacast/ndi-native/binding.gyp"
+  - "!node_modules/{react,react-dom,react-reconciler,react-konva,scheduler,konva,reselect,tailwind-merge,@base-ui/react,@base-ui/utils,@dnd-kit/core,@dnd-kit/sortable,@lobehub/icons-static-svg,@phosphor-icons/react,@sapphi-red/web-noise-suppressor}/!(LICENSE*|LICENCE*|license*|NOTICE*|package.json){,/**/*}"
+  - "!node_modules/**/*.{ts,mts,cts,map}"
+  - "!node_modules/pdf-parse/lib/pdf.js/!(v1.10.100)"
+  - "!node_modules/mammoth/mammoth.browser*.js"
+  - "!node_modules/@img/*-linuxmusl-*{,/**/*}"
+  - "!node_modules/@resvg/*-musl{,/**/*}"
 
 extraResources:
   - from: resources/
