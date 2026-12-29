@@ -75,7 +75,7 @@ it('continues where a lost connection stopped, and says that it is reconnecting'
   replies = [send(HALF), status(503)];
   const progress: OperationProgress[] = [];
   await download({ onProgress: (next) => progress.push(next) });
-  expect(await readFile(destination)).toEqual(data);
+  expect(data.equals(await readFile(destination))).toBe(true);
   expect(ranges).toEqual([undefined, `bytes=${HALF}-`, `bytes=${HALF}-`]);
   expect(progress).toContainEqual(expect.objectContaining({ transferred: HALF, percent: 50, reconnecting: true }));
   expect(progress.at(-1)).toEqual({ transferred: SIZE, total: SIZE, percent: 100, bytesPerSecond: null });
@@ -89,7 +89,7 @@ it('gives up after a few tries, and a later run continues from what it kept', as
   expect(await parts()).toHaveLength(1);
   await download();
   expect(ranges.at(-1)).toBe(`bytes=${HALF}-`);
-  expect(await readFile(destination)).toEqual(data);
+  expect(data.equals(await readFile(destination))).toBe(true);
 });
 
 it('does not go on forever with a server that sends a lot but can never continue', async () => {
@@ -111,7 +111,7 @@ it('tries again when the connection stands still', async () => {
   replies = [(_request, response) => { response.writeHead(200, { 'content-length': SIZE }); response.write(data.subarray(0, HALF)); }];
   await download({ idleMs: 150 });
   expect(ranges).toEqual([undefined, `bytes=${HALF}-`]);
-  expect(await readFile(destination)).toEqual(data);
+  expect(data.equals(await readFile(destination))).toBe(true);
 });
 
 it('starts over when the server cannot continue, or continues somewhere else', async () => {
@@ -121,7 +121,7 @@ it('starts over when the server cannot continue, or continues somewhere else', a
     await rm(destination, { force: true });
     replies = [send(HALF), reply];
     await download();
-    expect(await readFile(destination)).toEqual(data);
+    expect(data.equals(await readFile(destination))).toBe(true);
   }
 });
 
@@ -131,7 +131,7 @@ it('never accepts damaged bytes: a damaged head start is replaced, a damaged dow
   const [part] = await parts();
   await writeFile(path.join(folder, part!), randomBytes(HALF));
   await download();
-  expect(await readFile(destination)).toEqual(data);
+  expect(data.equals(await readFile(destination))).toBe(true);
 
   await rm(destination);
   replies = [(_request, response) => { response.end(randomBytes(SIZE)); }];
@@ -167,7 +167,7 @@ it.skipIf(process.platform === 'win32')('replaces a link at the name of the part
     await connect(victim, part);
     await download();
     expect(await readFile(victim, 'utf8')).toBe('keep me');
-    expect(await readFile(destination)).toEqual(data);
+    expect(data.equals(await readFile(destination))).toBe(true);
   }
 });
 
