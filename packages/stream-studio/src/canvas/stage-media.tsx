@@ -1,9 +1,42 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { createMediaRecovery, isMediaResuming } from '@lumacast/playback';
 import { mediaAssetUrl } from '@lumacast/stream-model';
+import { useToast } from '@lumacast/ui';
 import type { SourceStatus } from '../source/source-availability';
 import { getOriginSourceId, type RuntimeSource } from '../source/source-runtime';
 import { rememberMediaPlaybackPosition, restoreMediaPlaybackPosition, setMediaPlaybackActive, type MediaPlaybackPositionCache, type MediaPlaybackPositionRestore, type PreviewMediaPlaybackState } from '../source/media-playback';
 import { hasLiveVideoTrack } from './live-video-track';
+
+const MEDIA_ERR_DECODE = 3;
+/** Files the operator has been told about. A source is mounted again each time its scene is shown. */
+const knownDamaged = new Set<string>();
+
+/** Gets an imported file past what the browser cannot play in it. Runs before the effects that say it is unavailable. */
+function useMediaRecovery(elementRef: { readonly current: HTMLMediaElement | null }, source: RuntimeSource): void {
+  const { id, kind, assetId } = source;
+  const { toast } = useToast();
+  const notify = useRef(() => undefined as unknown);
+  notify.current = () => toast({ id: `media-damaged-${assetId}`, tone: 'warning', title: `${source.name} is damaged`, description: 'The parts that can’t be played are skipped.' });
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element || kind !== 'media' || !assetId) return undefined;
+    const recovery = createMediaRecovery(element, () => {
+      if (!knownDamaged.has(assetId)) notify.current();
+      knownDamaged.add(assetId);
+    });
+    let loaded = element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    const handleLoaded = () => { loaded = true; };
+    // One that is missing or of an unknown kind fails before it has loaded.
+    const handleError = () => { if (loaded || element.error?.code === MEDIA_ERR_DECODE) recovery.resume(); };
+    element.addEventListener('loadeddata', handleLoaded);
+    element.addEventListener('error', handleError);
+    return () => {
+      element.removeEventListener('loadeddata', handleLoaded);
+      element.removeEventListener('error', handleError);
+      recovery.dispose();
+    };
+  }, [assetId, elementRef, id, kind]);
+}
 
 export function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPositions, isActive, isPlaybackActive, programActive, onMediaElement, onMediaPlaybackState, onSourceStatus }: {
   source: RuntimeSource;
@@ -38,6 +71,7 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
   restartPlaybackWhenActiveRef.current = restartPlaybackWhenActive;
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  useMediaRecovery(elementRef, source);
   const ref = useCallback((element: HTMLVideoElement | null) => {
     const previous = elementRef.current;
     elementRef.current = element;
@@ -143,7 +177,7 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
         if (!source.assetId) {
           element.dataset.sourceUnavailable = 'true';
           onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'No media asset is configured.' });
-        } else if (element.error) {
+        } else if (element.error && !isMediaResuming(element)) {
           element.dataset.sourceUnavailable = 'true';
           onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'The media asset could not be loaded.' });
         } else if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
@@ -188,7 +222,9 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
       } else if (event?.type === 'seeked') {
         delete element.dataset.runtimeMediaRestoringEnded;
       } else if (event?.type === 'ended') {
-        delete element.dataset.runtimeMediaRestoringEnded;
+        // A file with an unreadable end is still going to the last picture it has.
+        if (isMediaResuming(element)) element.dataset.runtimeMediaRestoringEnded = 'true';
+        else delete element.dataset.runtimeMediaRestoringEnded;
         element.dataset.runtimeMediaEnded = 'true';
       }
       onMediaPlaybackStateRef.current(source.id, element);
@@ -325,6 +361,7 @@ export function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPl
   restartPlaybackWhenActiveRef.current = restartPlaybackWhenActive;
   const sourceRef = useRef(source);
   sourceRef.current = source;
+  useMediaRecovery(elementRef, source);
   const ref = useCallback((element: HTMLAudioElement | null) => {
     const previous = elementRef.current;
     elementRef.current = element;
@@ -409,7 +446,7 @@ export function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPl
     if (!element) return;
     const publish = () => {
       if (!source.assetId) onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'No media asset is configured.' });
-      else if (element.error) onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'The media asset could not be loaded.' });
+      else if (element.error && !isMediaResuming(element)) onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'The media asset could not be loaded.' });
       else if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) onSourceStatusRef.current?.(source.id, { state: 'ready' });
       else onSourceStatusRef.current?.(source.id, { state: 'starting' });
     };
@@ -433,7 +470,9 @@ export function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPl
       } else if (event?.type === 'seeked') {
         delete element.dataset.runtimeMediaRestoringEnded;
       } else if (event?.type === 'ended') {
-        delete element.dataset.runtimeMediaRestoringEnded;
+        // A file with an unreadable end is still going to the last picture it has.
+        if (isMediaResuming(element)) element.dataset.runtimeMediaRestoringEnded = 'true';
+        else delete element.dataset.runtimeMediaRestoringEnded;
         element.dataset.runtimeMediaEnded = 'true';
       }
       onMediaPlaybackStateRef.current(source.id, element);

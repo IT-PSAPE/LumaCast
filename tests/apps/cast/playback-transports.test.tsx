@@ -21,10 +21,10 @@ vi.mock('../../../apps/cast/renderer/runtime/ndi-audio-capture', () => ({
   removeNdiAudioElement: vi.fn(),
 }));
 
+vi.mock('@lumacast/playback', async (original) => ({ ...await original<typeof import('@lumacast/playback')>(), isMediaResuming: () => pool.resuming }));
 vi.mock('@lumacast/canvas', () => ({
   getLayerVideoElement: (src: string) => pool.elements.get(src) ?? null,
   isLayerVideoBroken: (src: string) => pool.broken.has(src),
-  isVideoResuming: () => pool.resuming,
   retryLayerVideo: (src: string) => {
     if (!pool.broken.delete(src)) return;
     pool.elements.set(src, document.createElement('video'));

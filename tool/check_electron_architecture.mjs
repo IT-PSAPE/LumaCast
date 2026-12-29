@@ -119,7 +119,7 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // Everything may depend on kernel; it depends on nothing.
   kernel: [],
   composition: ['kernel'],
-  canvas: ['kernel', 'composition', 'protocol', 'selection'],
+  canvas: ['kernel', 'composition', 'protocol', 'playback', 'selection'],
   // Shared collection-selection primitives and React hooks are domain-agnostic.
   selection: [],
   // Commands stays platform-independent at its core.

@@ -1,5 +1,5 @@
 import type { Id } from '@lumacast/kernel';
-import { isVideoResuming } from '@lumacast/canvas';
+import { isMediaResuming } from '@lumacast/playback';
 import { dispatchAutomationTriggerEvent } from '../../utils/automation-events';
 
 /** Starting further in than this is carrying on, not starting. */
@@ -25,7 +25,7 @@ export function watchMediaTriggers(element: HTMLMediaElement, assetId: () => Id 
     atTop = true;
     fire('media.ended');
   }
-  function handleEmptied() { if (!isVideoResuming(element)) atTop = true; }
+  function handleEmptied() { if (!isMediaResuming(element)) atTop = true; }
 
   element.addEventListener('playing', handlePlaying);
   element.addEventListener('ended', handleEnded);
