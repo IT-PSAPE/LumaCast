@@ -210,6 +210,8 @@ if (!app.requestSingleInstanceLock()) {
         fetchAsset: (release, name, maxBytes, signal) => catalog.fetchReleaseAsset(release, name, maxBytes, signal),
       });
       selfUpdater = new SelfUpdater({
+        beforeRestart: () => quitGuard.readyToRestart(),
+        onRestartFailed: () => quitGuard.restartFailed(),
         trust: createSelfUpdateTrust({
           trust: releaseTrust,
           releaseFor: async (version) => {
@@ -294,11 +296,11 @@ if (!app.requestSingleInstanceLock()) {
         activeManager?.off('operation-change', listener);
       };
     },
-    confirm: async (busy) => {
-      const { message, detail } = describeBusyOperations(busy);
+    confirm: async (busy, purpose) => {
+      const { message, detail, wait } = describeBusyOperations(busy, purpose);
       const options = {
         type: 'question' as const,
-        buttons: ['Quit after it finishes', 'Cancel'],
+        buttons: [wait, 'Cancel'],
         defaultId: 1,
         cancelId: 1,
         message,
@@ -311,6 +313,8 @@ if (!app.requestSingleInstanceLock()) {
       return response === 0 ? 'wait' : 'cancel';
     },
     quit: () => app.quit(),
+    pause: () => manager?.pauseOperations(),
+    resume: () => manager?.resumeOperations(),
   });
 
   app.on('before-quit', (event) => {

@@ -229,6 +229,15 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     await this.operationQueue.cancel(operationId, options);
   }
 
+  /** See OperationQueue.pause: LumaCloud is about to restart into its own update. */
+  pauseOperations(): void {
+    this.operationQueue.pause();
+  }
+
+  resumeOperations(): void {
+    this.operationQueue.resume();
+  }
+
   operations(): OperationSnapshot[] {
     return this.operationQueue.operations();
   }

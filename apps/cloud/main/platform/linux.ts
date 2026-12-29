@@ -474,7 +474,7 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   if (installed?.location.endsWith('.AppImage')) {
     await uninstallAppImage(deps, app, installed);
   } else if (installed) {
-    const result = await deps.exec('pkexec', ['dpkg', '-r', app.linux.debPackageName], { signal });
+    const result = await deps.exec('pkexec', ['/usr/bin/dpkg', '-r', app.linux.debPackageName], { signal });
     if (result.code === PKEXEC_DISMISSED) throw new PermissionDeclinedError();
     if (result.code !== 0) {
       throw new Error(`dpkg remove failed (${result.code}): ${result.stderr}`);
