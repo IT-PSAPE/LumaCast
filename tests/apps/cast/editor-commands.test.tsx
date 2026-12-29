@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { markErrorShown } from '../../../apps/cast/renderer/runtime/readable-error';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaAsset, SlideElement } from '@lumacast/composition';
@@ -252,6 +253,12 @@ describe('media import and replacement', () => {
     fixture.api.updateMediaAssetSrc.mockRejectedValueOnce(new Error('Copy failed'));
     await act(async () => { await result.current.changeMediaSrc('asset', image); });
     expect(setStatusText).toHaveBeenLastCalledWith('Media source not updated. Copy failed');
+    // Told once already, so the status bar does not repeat it.
+    const shown = new Error('Disk full');
+    markErrorShown(shown);
+    fixture.api.updateMediaAssetSrc.mockRejectedValueOnce(shown);
+    await act(async () => { await result.current.changeMediaSrc('asset', image); });
+    expect(setStatusText).toHaveBeenLastCalledWith('Media source not updated');
     await act(async () => { await result.current.changeMediaSrc('asset', image); });
     expect(setStatusText).toHaveBeenLastCalledWith('Media source updated');
     errors.mockRestore();

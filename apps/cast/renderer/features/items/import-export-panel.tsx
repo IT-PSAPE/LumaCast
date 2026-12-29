@@ -39,6 +39,12 @@ function ExportSection() {
           <EmptyState.Description>Nothing to export yet.</EmptyState.Description>
         </EmptyState.Root>
       )}
+      {exporter.error ? (
+        <Banner tone="error">
+          {exporter.error}
+          <Banner.Dismiss onClick={exporter.clearError} />
+        </Banner>
+      ) : null}
       <div className="flex items-center gap-3">
         <Field labelPlacement="inline" className="gap-3">
           <Switch checked={exporter.includeMedia} onCheckedChange={exporter.setIncludeMedia} />

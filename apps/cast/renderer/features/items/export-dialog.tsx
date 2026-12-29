@@ -71,6 +71,7 @@ function ExportDialog({ target, onClose }: { target: ExportTarget; onClose: () =
           <Switch checked={exporter.includeMedia} onCheckedChange={exporter.setIncludeMedia} />
           <Field.Label>Include media files</Field.Label>
         </Field>
+        {exporter.error ? <p role="alert" className="px-4 pb-4 text-body-sm text-error">{exporter.error}</p> : null}
       </Modal.Body>
       <Modal.Footer>
         <span className="mr-auto text-body-sm text-secondary" aria-live="polite">{exporter.summary}</span>

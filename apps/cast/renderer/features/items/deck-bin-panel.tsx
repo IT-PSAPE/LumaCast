@@ -20,6 +20,7 @@ import { ItemBinTile } from './item-bin-tile-body';
 import type { ItemLike } from './item-bin-types';
 import { useDeckBin } from './use-deck-bin';
 import { useStableActions } from '../../contexts/use-stable-actions';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 export { useDuplicateItem } from './use-duplicate-item';
 
@@ -98,12 +99,13 @@ export function DeckBinPanel() {
           const result = await castApi.duplicateItem(itemRef);
           lastCopy = { type: itemRef.type, id: result.itemId };
           return result.patch;
-        }, { batchId });
+        }, { batchId, action: 'Duplicate' });
         completed += 1;
       }
       setStatusText(`Duplicated ${completed} ${completed === 1 ? 'item' : 'items'}`);
     } catch (error) {
-      setStatusText(`Duplicated ${completed} of ${itemRefs.length} items: ${error instanceof Error ? error.message : String(error)}`);
+      const reason = wasErrorShown(error) ? '' : `: ${readableError(error)}`;
+      setStatusText(`Duplicated ${completed} of ${itemRefs.length} items${reason}`);
     }
     if (lastCopy) browseItem(lastCopy);
   }

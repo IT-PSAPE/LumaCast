@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  castApi, errorMessage, getCastApi, guarded, hasCastApi, optimistic, readProject, reportCastError, setCastErrorReporter,
+  castApi, getCastApi, guarded, hasCastApi, optimistic, readProject, reportCastError, setCastErrorReporter,
 } from '../../../apps/cast/renderer/runtime/cast-gateway';
+import { readableError } from '../../../apps/cast/renderer/runtime/readable-error';
 
 afterEach(() => {
   setCastErrorReporter(null);
@@ -55,9 +56,21 @@ describe('Cast gateway', () => {
     unregisterSecond();
     reportCastError('Save', 'failed');
     expect(second).toHaveBeenCalledTimes(1);
-    expect(errorMessage('failed')).toBe('failed');
-    expect(errorMessage(new Error(''))).toBe('Unknown error');
-    expect(errorMessage(null)).toBe('Unknown error');
+    expect(readableError('failed')).toBe('failed');
+    expect(readableError(new Error(''))).toBe('Unknown error');
+    expect(readableError(null)).toBe('Unknown error');
+  });
+
+  it.each([
+    ["Error invoking remote method 'cast:exportBundle': Error: ENOSPC: no space left on device, write", 'The disk is full. Free some space, then try again.'],
+    ["Error invoking remote method 'cast:updateElement': Error: database or disk is full", 'The disk is full. Free some space, then try again.'],
+    ["EACCES: permission denied, open '/x'", 'This computer does not allow access to that file or folder.'],
+    ["ENOENT: no such file or directory, open '/x'", 'The file or folder is no longer there.'],
+    ['Error: database is locked', 'Another program is using the file. Close it, then try again.'],
+    ["Error invoking remote method 'cast:x': Error: The session is full.", 'The session is full.'],
+    ['Could not read ENOENT.txt', 'Could not read ENOENT.txt'],
+  ])('says %j without the words of the system', (thrown, shown) => {
+    expect(readableError(new Error(thrown.replace(/^Error: /, "Error invoking remote method 'cast:y': Error: ")))).toBe(shown);
   });
 
   it('applies immediately, keeps successful changes, and rolls back a rejected commit', async () => {

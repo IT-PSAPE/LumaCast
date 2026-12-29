@@ -19,7 +19,8 @@ function canRecordMarker(event: KeyboardEvent, scope: string): boolean {
 
 export function AudioTransportControls() {
   const audio = useAudio();
-  return <Transport kind="Audio" player={audio} asset={audio.currentAudioAsset} onStop={audio.clearAudio} />;
+  return <Transport kind="Audio" player={audio} asset={audio.currentAudioAsset} onStop={audio.clearAudio}
+    error={audio.failed ? 'This audio can\'t be played. The file may be damaged or missing.' : null} />;
 }
 
 export function VideoTransportControls() {

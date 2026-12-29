@@ -96,6 +96,34 @@ function mediaProperties(element: HTMLMediaElement, duration: number, readyState
 }
 
 describe('audio transport', () => {
+  it('says that a track cannot be played, and reads the file again when it is played again', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useAudioPlayback({ mediaAssets: assets, setStatusText: status }));
+    const audio = vi.mocked(addNdiAudioElement).mock.calls[0][0] as HTMLAudioElement;
+    const load = vi.mocked(HTMLMediaElement.prototype.load);
+    const breaks = (broken: boolean) => Object.defineProperty(audio, 'error', { configurable: true, value: broken ? { code: 4 } : null });
+    act(() => result.current.armAudio('a'));
+    act(() => { breaks(true); audio.dispatchEvent(new Event('error')); });
+    expect(result.current).toMatchObject({ failed: true, isPlaying: false });
+    expect(status).toHaveBeenLastCalledWith("A can't be played");
+    for (const again of [() => result.current.togglePlayback(), () => result.current.play(), () => result.current.armAudio('a')]) {
+      load.mockClear();
+      act(again);
+      expect(load).toHaveBeenCalledOnce();
+      expect(result.current).toMatchObject({ failed: false, isPlaying: true });
+      act(() => { audio.dispatchEvent(new Event('error')); });
+      expect(result.current.failed).toBe(true);
+    }
+    act(() => result.current.armAudio('b'));
+    expect(result.current.failed).toBe(false);
+    // A track that works is never read twice.
+    breaks(false);
+    load.mockClear();
+    act(() => { result.current.pause(); });
+    act(() => { result.current.play(); });
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('synchronizes intent, source, controls and clock, and releases the element', async () => {
     const hook = renderHook(({ media }) => useAudioPlayback({ mediaAssets: media, setStatusText: status }), {
       initialProps: { media: assets },
