@@ -927,7 +927,7 @@ export class HostRole {
     const theirs = followersOf(node, id, reply, this.followedAt);
     if (theirs.size === 0 && node.passedOver.has(id)) return false;
     // One machine's word that it took over is enough only when there is nobody else to ask or wait for.
-    const others = this.members.size > 0 || [...witnesses, ...this.expected.keys()].some((other) => other !== id && !node.passedOver.has(other));
+    const others = this.members.size > 0 || [...witnesses, ...this.expected.keys()].some((other) => other !== id);
     // Two whose operators both chose to go on may have done so at once, with members left that can tell neither from the other.
     const bothChose = node.passedOver.size > 0 && reply.doubted;
     if (own.doubted && theirs.size === 0 && others && !bothChose) return false;
@@ -936,6 +936,8 @@ export class HostRole {
   }
 
   private giveWay(id: string, { reply, peer }: Answer): void {
+    // Whoever went on by choice stays with whoever it then meets.
+    if (this.node.passedOver.size > 0) this.node.gaveWayTo = id;
     for (const { link, admitted } of this.members.values()) {
       if (admitted) sendControl(link, { t: 'moved', hostId: id, address: peer.address, port: peer.port });
     }

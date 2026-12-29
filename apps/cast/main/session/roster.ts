@@ -85,7 +85,9 @@ export interface FailoverView {
   replies: ReadonlyMap<string, ProbeReply>;
   /** Members looking for a host that asked this machine lately. Some of them cannot be asked back. */
   searching: ReadonlySet<string>;
-  /** The operator chose to go on without a host, and the others have had their turn. */
+  /** The operator chose to go on without a host. */
+  hasChosen?: boolean;
+  /** The others have had their turn since. */
   insists?: boolean;
   /** The host this machine gave way to because its operator went on without this one. */
   gaveWayTo?: string | null;
@@ -103,11 +105,12 @@ export function placeInLine({ selfId, roster, stale, changedAt, replies }: Failo
 }
 
 /** What to do once the host named in the roster cannot be reached, or cannot say whether it was replaced. */
-export function decideFailover({ selfId, roster, epoch, stale, changedAt, replies, searching, insists = false, gaveWayTo = null }: FailoverView): FailoverDecision {
+export function decideFailover({ selfId, roster, epoch, stale, changedAt, replies, searching, hasChosen = false, insists = false, gaveWayTo = null }: FailoverView): FailoverDecision {
   const lostHost = roster.hostId;
   const { canHost: mayHost } = memberOf(roster, selfId)!;
-  // The newest copy that somebody could host. One that slept also takes the word of the others.
-  const newest = Math.max(mayHost ? changedAt : 0, ...(stale ? roster.members : []).flatMap(({ id, canHost }) => {
+  // The newest copy that somebody could host. One that slept also takes the word of the others, unless its
+  // operator chose to go on: whoever has the newest copy may not have anybody to choose for them.
+  const newest = Math.max(mayHost ? changedAt : 0, ...(stale && !hasChosen ? roster.members : []).flatMap(({ id, canHost }) => {
     const reply = id === selfId || !canHost ? undefined : replies.get(id);
     return reply && !reply.hosting ? [reply.changedAt] : [];
   }));

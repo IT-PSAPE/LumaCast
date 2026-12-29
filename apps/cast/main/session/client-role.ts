@@ -583,7 +583,7 @@ export class ClientRole {
     )));
     const recently = node.clock.now() - node.timing.dialTimeoutMs - node.timing.retryMs * 2;
     const searching = new Set([...node.searching].filter(([, at]) => at >= recently).map(([id]) => id));
-    const view = { selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching, gaveWayTo: node.gaveWayTo };
+    const view = { selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching, hasChosen: this.hasChosen, gaveWayTo: node.gaveWayTo };
     // Another operator may have chosen the same, so whoever is first in line goes first and the rest find them hosting.
     const insists = this.choseAt !== null && node.clock.now() - this.choseAt >= node.timing.lostMs * placeInLine(view);
     const decision = decideFailover({ ...view, insists });

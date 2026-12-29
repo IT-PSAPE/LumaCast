@@ -325,6 +325,73 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
     await party.close();
   });
 
+  it('keeps the newer copy of somebody who did not choose, and only follows', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan', 'Eve'], randomFrom(seed));
+    const [ana, ben, cat, dan, eve] = party.players as [Player, Player, Player, Player, Player];
+    party.sleep('Cat', 'Eve');
+    await party.network.pass(10_000);
+    ana.project.add('e', 'E');
+    await party.network.until('Ben and Dan have it', () => contents(ben) === 'E' && contents(dan) === 'E');
+    await party.network.pass(3_000);
+    makeLiar(ben, { epoch: 2, isAnswering: false });
+    party.sleep('Ana', 'Dan');
+    await party.network.pass(30_000);
+    party.wake('Cat', 'Dan', 'Eve');
+    await party.network.until('they are asked', () => [cat, eve].every((one) => keptOutBy(one) === idOf(ben)));
+    choose(cat, ben);
+    choose(eve, ben);
+    await party.network.until('all follow Cat', () => agreeOn([cat, dan, eve], cat), 60_000);
+    expect([contents(dan), dan.project.kept.length, eve.project.kept.length]).toEqual(['', 1, 0]);
+    expect(dan.active!.keptCopy).toBeTruthy();
+    await party.close();
+  });
+
+  it('does not strand a machine that cannot host when the one it chose to go on with is gone', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
+    const [, ben, cat, dan] = party.players as [Player, Player, Player, Player];
+    for (const { service } of party.players) {
+      const { node } = (service as unknown as { session: { node: { roster: { members: { id: string }[] } } } }).session;
+      node.roster = { ...node.roster, members: node.roster.members.map((member) => (member.id === idOf(cat) ? { ...member, canHost: false } : member)) };
+    }
+    const open = slowToOpen(ben);
+    party.sleep('Ana', 'Cat', 'Dan');
+    await party.network.pass(10_000);
+    party.wake('Cat', 'Dan');
+    await party.network.until('Dan is asked', () => keptOutBy(dan) === idOf(ben));
+    const { onChannel } = optionsOf(dan);
+    optionsOf(dan).onChannel = (channel) => { if (channel.memberId === idOf(cat)) channel.socket.destroy(); else onChannel(channel); };
+    choose(dan, ben);
+    await party.network.until('Cat is asked', () => isHost(dan) && keptOutBy(cat) === idOf(ben));
+    choose(cat, ben);
+    party.sleep('Dan');
+    await party.network.pass(10_000);
+    open();
+    await party.network.until('Cat follows Ben', () => agreeOn([ben, cat], ben));
+    await party.close();
+  });
+
+  it('is forgotten once the member that was passed over follows', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat'], randomFrom(seed));
+    const [, ben, cat] = party.players as [Player, Player, Player];
+    const open = slowToOpen(ben);
+    party.sleep('Ana', 'Cat');
+    await party.network.pass(10_000);
+    party.wake('Cat');
+    await party.network.until('Cat is asked', () => keptOutBy(cat) === idOf(ben));
+    choose(cat, ben);
+    await party.network.until('Cat hosts', () => isHost(cat));
+    open();
+    await party.network.until('Ben follows', () => agreeOn([ben, cat], cat));
+    // A split like any other: both host, and one of them gives way when they meet.
+    party.network.cut(ben.machine, cat.machine);
+    await party.network.until('both host', () => isHost(ben) && isHost(cat), 90_000);
+    ben.project.add('b', 'B');
+    await party.network.pass(10_000);
+    party.network.restoreAll();
+    await party.network.until('they agree', () => agreeOn([ben, cat], ben) || agreeOn([ben, cat], cat));
+    await party.close();
+  });
+
   it('is not offered to a machine that cannot host, unless somebody else does', async () => {
     const { party, player, mal } = await partyWithLiar(seed, ['Ana', 'Mal', 'Ben', 'Cat']);
     const [ana, ben, cat] = [player('Ana'), player('Ben'), player('Cat')];
@@ -400,12 +467,14 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
 describe.each(SEEDS)('a member that says it went on without a host (seed %i)', (seed) => {
   /** Mal says that it hosts a later epoch, and tells the host so every second. */
   async function pester(party: Party, mal: Player, target: Player, ms: number): Promise<void> {
-    const client = new VirtualClient({ identity: optionsOf(mal).identity } as ConstructorParameters<typeof VirtualClient>[0]);
+    const client = new VirtualClient({ identity: optionsOf(mal).identity, dialTimeoutMs: 2_000 } as ConstructorParameters<typeof VirtualClient>[0]);
     const { address } = target.machine;
+    const told = vi.spyOn(optionsOf(target), 'continued');
     for (let waited = 0; waited < ms; waited += 1_000) {
       void client.tellContinued({ id: idOf(target), publicKey: '', address, port: 1 }, 1);
       await party.network.pass(1_000);
     }
+    expect(told.mock.calls.length).toBeGreaterThan(5);
   }
 
   it.each(['started the session', 'was followed', 'took over just now', 'went on without it'] as const)('does not move one that %s', async (what) => {
