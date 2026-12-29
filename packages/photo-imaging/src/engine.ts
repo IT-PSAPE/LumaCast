@@ -1,7 +1,8 @@
 import { stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { flattenRecipe, isRawFile, outputSize, type ImageInfo } from "@lumacast/photo-model";
+import { flattenRecipe, isRawFile, LEAST_EXPORT_QUALITY, outputSize, type ImageInfo } from "@lumacast/photo-model";
 import type * as Native from "@lumacast/photo-native";
+import { encodeWithin } from "./encode-within.js";
 import type { PhotoEngine, RenderPriority, RenderRequest } from "./engine-types.js";
 
 /** The format has no room for larger numbers. */
@@ -65,14 +66,19 @@ export function createPhotoEngine(): PhotoEngine {
       if (request.format === "webp" && Math.min(Math.max(full.width, full.height), request.maxEdge ?? Infinity) > WEBP_EDGE)
         throw new Error(`WebP pictures can be ${WEBP_EDGE} pixels wide or high at most. Choose a smaller size or another format.`);
       const [picture, profile] = await Promise.all([draw(request, 3), outputProfile()]);
-      let image = sharp(asTiff(picture.data, picture.width, picture.height, profile), { limitInputPixels: false }).keepIccProfile();
-      if (request.metadata !== false) image = image.withExif(exifForExport(info.metadata ?? {}));
-      // Making a picture smaller softens it; at full size it needs less.
-      if (request.sharpen) image = image.sharpen(request.maxEdge ? { sigma: 0.6, m1: 0.4, m2: 1.4 } : { sigma: 0.8, m1: 0.3, m2: 0.9 });
-      if (request.format === "png") image = image.png({ compressionLevel: 6 });
-      else if (request.format === "webp") image = image.webp({ quality, smartSubsample: true });
-      else image = image.jpeg({ quality, chromaSubsampling: quality >= 90 ? "4:4:4" : "4:2:0" });
-      return store.gate.run(request.priority ?? "visible", 1, () => image.toBuffer(), true);
+      const open = (pixels: Uint8Array) => sharp(asTiff(pixels, picture.width, picture.height, profile), { limitInputPixels: false }).keepIccProfile();
+      return store.gate.run(request.priority ?? "visible", 1, async () => {
+        // Making a picture smaller softens it; at full size it needs less. Done once, however often the picture is then encoded.
+        const sharpness = request.maxEdge ? { sigma: 0.6, m1: 0.4, m2: 1.4 } : { sigma: 0.8, m1: 0.3, m2: 0.9 };
+        let image = open(request.sharpen ? await open(picture.data).sharpen(sharpness).raw().toBuffer() : picture.data);
+        if (request.metadata !== false) image = image.withExif(exifForExport(info.metadata ?? {}));
+        // Filtering each row takes twice as long and makes photos up to 40% smaller, without loss.
+        if (request.format === "png") return image.png({ compressionLevel: 6, adaptiveFiltering: true }).toBuffer();
+        const at = (q: number) => (request.format === "webp"
+          ? image.clone().webp({ quality: q, smartSubsample: true })
+          : image.clone().jpeg({ quality: q, chromaSubsampling: q >= 90 ? "4:4:4" : "4:2:0" })).toBuffer();
+        return request.withinOriginal ? encodeWithin(info.size, quality, LEAST_EXPORT_QUALITY, at) : at(quality);
+      }, true);
     },
     measure: (path) => judge(path, "background", 1600, (native, photo) => native.measure(photo, "background")),
     stats: (path, recipe) => judge(path, "visible", 1280, (native, photo) => native.stats(photo, flattenRecipe(recipe), "visible")),

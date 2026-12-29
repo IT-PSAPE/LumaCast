@@ -306,7 +306,7 @@ export function createTools({ commands, thumbnails, waitMs = WAIT_MS }: ToolCont
   tool('export', 'Save finished pictures into a folder; nothing is overwritten, and files gives the names they really got. Look at them with check_export afterwards. A shoot exports everything that is not rejected unless flag says otherwise. Only when the person asked for it.',
     {
       shoot: z.string().optional(), photos: photosArg.optional(), flag: flagFilter.optional(),
-      directory: z.string(), format: z.enum(['jpeg', 'png', 'webp']).default('jpeg'), quality: z.number().int().min(1).max(100).default(90),
+      directory: z.string(), format: z.enum(['jpeg', 'png', 'webp']).default('jpeg'), quality: z.number().int().min(1).max(100).default(90).describe('The most wanted: lowered, down to 80, where a file would be larger than its original'),
       longEdge: z.number().int().min(16).max(20000).optional().describe('In pixels; full size by default'),
       naming: exportNamingSchema.optional().describe('How the files are called: prefix, base (the photo\'s own name, or custom for all) and suffix (number from start, date, or text). Own names by default. Several photos under one custom name need suffix number; otherwise they become Gala, Gala-1, Gala-2. Numbers follow shoot and time taken'),
     },

@@ -114,6 +114,7 @@ export class ExportManager {
           recipe: photo.recipe,
           format: opts.format,
           quality: opts.quality,
+          withinOriginal: true,
           ...(opts.maxDimension && { maxEdge: opts.maxDimension }),
           sharpen: opts.sharpen ?? opts.maxDimension !== undefined,
           priority: "background",

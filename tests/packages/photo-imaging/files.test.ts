@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { writeFile } from "node:fs/promises";
 import sharp from "sharp";
-import { neutralRecipe, startingRecipe } from "@lumacast/photo-model";
+import { LEAST_EXPORT_QUALITY, neutralRecipe, startingRecipe } from "@lumacast/photo-model";
 import { difference, engine, inFolder, mean, scene } from "./picture.js";
 import { dng } from "./synthetic-dng.js";
 
@@ -45,6 +45,24 @@ it("says so before any work when a picture is too large for WebP", async () => {
   await expect(engine.encode(request)).rejects.toThrow("16383 pixels");
   expect(await sharp(await engine.encode({ ...request, maxEdge: 1700 })).metadata()).toMatchObject({ width: 1700 });
   expect(await sharp(await engine.encode({ ...request, format: "png" })).metadata()).toMatchObject({ width: 17000 });
+});
+
+it.each(["jpeg", "webp"] as const)("keeps a %s no larger than its original, but not at any price", async (format) => {
+  const file = inFolder(`within-${format}.jpg`), request = { path: file, recipe: neutralRecipe(), format, sharpen: true };
+  const large = scene(900, 600), save = (quality: number) => sharp(large.data, { raw: { width: 900, height: 600, channels: 3 } }).jpeg({ quality }).toFile(file);
+  const { size } = await save(92);
+  const free = await engine.encode({ ...request, quality: 100 }), least = await engine.encode({ ...request, quality: LEAST_EXPORT_QUALITY });
+  const kept = await engine.encode({ ...request, quality: 100, withinOriginal: true });
+  expect(free.length).toBeGreaterThan(size);
+  expect(kept.length).toBeLessThanOrEqual(size);
+  expect(kept.length).toBeGreaterThan(least.length);
+  // The profile stays.
+  expect((await sharp(kept).metadata()).icc).toBeDefined();
+  // The original is compressed so much that no good picture is as small.
+  await save(20);
+  expect(await engine.encode({ ...request, quality: 100, withinOriginal: true })).toEqual(await engine.encode({ ...request, quality: LEAST_EXPORT_QUALITY }));
+  // A quality chosen below that stays.
+  expect(await engine.encode({ ...request, quality: 50, withinOriginal: true })).toEqual(await engine.encode({ ...request, quality: 50 }));
 });
 
 it("opens a RAW file, upright, and lets it be edited", async () => {
