@@ -18,7 +18,8 @@ afterEach(() => {
   for (const app of apps.splice(0)) app.dispose();
   vi.unstubAllEnvs();
   vi.useRealTimers();
-  fs.rmSync(directory, { recursive: true, force: true });
+  // On Windows, taskkill is still ending the launcher and holds its file for a moment.
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 });
 
 function setup(plan: Record<string, unknown> = {}, { signedIn = true, signInTimeoutMs = 5_000 } = {}) {
