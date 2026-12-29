@@ -30,7 +30,7 @@ function ReadySummaryPublisher() {
   const summary = summarizeStreamActivity({
     streamStatus: trouble ?? streaming.streamStatus,
     named: Object.values(streaming.outputStatuses).filter(({ state }) => state === 'live' || state === 'connecting').length > 1,
-    alsoLive: trouble && Object.keys(streaming.outputStatuses).find((id) => streaming.outputStatuses[id] !== trouble && streaming.outputStatuses[id]!.state === 'live'),
+    alsoLive: trouble && Object.values(streaming.outputStatuses).find((status) => status !== trouble && status.state === 'live'),
     streamUnhealthy: Object.values(streaming.streamHealth).some((snapshot) => snapshot.stalled || snapshot.backpressure),
     recording: { startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing },
     replayBufferStartedAt: replayBuffer.replayBufferStartedAt,

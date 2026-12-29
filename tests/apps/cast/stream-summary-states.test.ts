@@ -33,10 +33,11 @@ describe('Stream status summary', () => {
 });
 
 it('says on every page that a stream is not live yet, or no longer gets through, and whose it is when there are more', () => {
-  const summary = (streamStatus: StreamActivity['streamStatus'], alsoLive?: string) => summarizeStreamActivity({ ...idle, streamStatus, alsoLive, named: alsoLive !== undefined });
+  const summary = (streamStatus: StreamActivity['streamStatus'], alsoLive?: StreamActivity['alsoLive']) => summarizeStreamActivity({ ...idle, streamStatus, alsoLive, named: alsoLive !== undefined });
   const waiting = { state: 'connecting', outputId: 'youtube', startsAt: 1, message: 'Goes live at 10 AM' } as const;
   expect(summary(waiting)).toEqual({ text: 'Not live yet · goes live at 10 AM', tone: 'warning' });
-  expect(summary(waiting, 'zoom')).toEqual({ text: 'YouTube: not live yet · goes live at 10 AM · Zoom live', tone: 'warning' });
+  expect(summary(waiting, { state: 'live', outputId: 'zoom' })).toEqual({ text: 'YouTube: not live yet · goes live at 10 AM · Zoom live', tone: 'warning' });
+  expect(summary({ state: 'connecting', outputId: 'zoom' }, { state: 'live', outputId: 'youtube', unconfirmed: true })?.text).toBe('Zoom: not live yet · connecting · YouTube sending');
   expect(summary({ state: 'live', unconfirmed: true })?.text).toBe('Sending · stream healthy');
   expect(summary({ state: 'live', notSending: true })).toEqual({ text: 'Live · not sending', tone: 'error' });
 });

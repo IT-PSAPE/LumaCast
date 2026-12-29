@@ -6,7 +6,7 @@ export interface StreamActivity {
   /** Another output runs as well, so trouble needs the name of the one that has it. */
   named?: boolean;
   /** The other one, when it is live. */
-  alsoLive?: string;
+  alsoLive?: StreamRuntimeStatus;
   /** An output is stalled or backing up. */
   streamUnhealthy: boolean;
   recording: { startedAt: number | null; pausedAt: number | null; finalizing: boolean };
@@ -45,7 +45,7 @@ export function summarizeStreamActivity({ streamStatus, named, alsoLive, streamU
       : { text: hasFrameHistory ? word : `${word} · stream healthy`, tone: 'success' });
   }
 
-  if (alsoLive) parts.push({ text: `${OUTPUT_NAMES[alsoLive] ?? 'Stream'} live`, tone: 'success' });
+  if (alsoLive) parts.push({ text: `${OUTPUT_NAMES[alsoLive.outputId ?? ''] ?? 'Stream'} ${alsoLive.unconfirmed ? 'sending' : 'live'}`, tone: 'success' });
 
   if (recording.finalizing) parts.push({ text: 'Saving recording', tone: 'warning' });
   else if (recording.startedAt !== null) parts.push(recording.pausedAt === null ? { text: 'Recording', tone: 'success' } : { text: 'Recording paused', tone: 'warning' });
