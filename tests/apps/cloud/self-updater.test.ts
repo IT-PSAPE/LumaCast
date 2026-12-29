@@ -7,7 +7,8 @@ import { SelfUpdater } from '../../../apps/cloud/main/self-updater';
 type FakeUpdater = EventEmitter & Record<'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall', Mock<() => Promise<void>>>;
 const updater = vi.hoisted(() => ({ current: null as unknown as FakeUpdater }));
 vi.mock('electron', () => ({ app: { isPackaged: true }, BrowserWindow: {}, dialog: {}, ipcMain: {}, Menu: {}, nativeTheme: {}, shell: {} }));
-vi.mock('electron-updater', () => ({ get autoUpdater() { return updater.current; } }));
+// As Node imports it: the CommonJS getter is not a named export.
+vi.mock('electron-updater', () => ({ default: { get autoUpdater() { return updater.current; } } }));
 
 beforeEach(() => {
   const next: FakeUpdater = Object.assign(new EventEmitter(), {
