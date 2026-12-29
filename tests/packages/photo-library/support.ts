@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -89,6 +90,10 @@ export class Library {
   readonly run: PhotoCommand = (...request) => this.commands.run(request[0], request[1]) as never;
   get state() {
     return this.commands.service.state();
+  }
+  /** Resolves when there are more photos than this. That takes as long as the disk takes, so only the time limit of the test counts. */
+  async photosOver(count: number) {
+    while (this.state.photos.length <= count) await once(this.commands.service, "change");
   }
   named(name: string) {
     const found = this.state.photos.filter((photo) => photo.name === name);
