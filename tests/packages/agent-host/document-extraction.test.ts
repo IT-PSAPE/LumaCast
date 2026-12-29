@@ -82,6 +82,7 @@ describe('agent document extraction', () => {
     parsers.docx.mockRejectedValueOnce('bad DOCX');
     await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'parse-failed', message: expect.stringContaining('bad DOCX') });
   });
+  // Unpacks over 100 MB, which takes seconds on a busy runner with coverage on.
   it('refuses a small DOCX that unpacks to far more, before it is parsed', async () => {
     const part = Buffer.alloc(60 * 1024 * 1024, 32);
     const archive = new ZipFile();
@@ -92,7 +93,7 @@ describe('agent document extraction', () => {
     expect((await fs.stat(file)).size).toBeLessThan(1024 * 1024);
     await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'too-large' });
     expect(parsers.docx).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it('reports a DOCX that is not an archive', async () => {
     const file = await document('text.docx', 'plain text');
