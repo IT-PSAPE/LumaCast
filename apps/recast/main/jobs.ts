@@ -1,8 +1,10 @@
 import { writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
-import { isVideoFormat, type QualityCurve, type VideoExport } from '@lumacast/media-model';
+import { isVideoFormat, outputSize, type QualityCurve, type VideoExport } from '@lumacast/media-model';
 import { convertImage, convertMedia, measureVideo, PictureError, safeName, type PictureProblem } from '@lumacast/media-tools';
-import type { Choices, DataChoices, ExportProblem, ExportRequest, FileEdit, PdfChoices, PictureChoices, SoundChoices, VideoChoices } from '../shared/api';
+import sharp from 'sharp';
+import type { Choices, DataChoices, ExportProblem, ExportRequest, FileEdit, FileInfo, PdfChoices, PictureChoices, SoundChoices, VideoChoices } from '../shared/api';
 import type { DataFormat } from '../shared/kinds';
 import { secondsOfEdit, separateParts } from '../shared/parts';
 import { writeGzip, writeZip } from './archive';
@@ -26,15 +28,36 @@ export function planJobs({ files, choices }: ExportRequest, find: (id: string) =
   if (choices.kind === 'archive') {
     const open = files.map(({ id }) => find(id));
     return choices.format === 'zip' ? [{ files: open, weight: 1, work: writeZip }]
-      : open.map((file) => ({ files: [file], weight: file.info.bytes || 1, work: writeGzip }));
+      : open.map((file) => ({ files: [file], weight: file.info.bytes || 1, room: 1 / together, work: writeGzip }));
   }
   return files.map(({ id, edit }) => {
     const file = find(id);
     return {
       files: [file], weight: expectedWork(file, edit, choices), sizeWeight: sizeWeight(file.info, edit), soundBytes: soundBytes(file, edit, choices),
+      room: roomFor(file.info, edit, choices),
       work: (context) => convert(file, edit, choices, tools, context),
     };
   });
+}
+
+const cores = availableParallelism();
+/** sharp and zlib work on the four threads Node has for files too, so one of those stays free. */
+const together = Math.min(3, cores);
+/** FFmpeg makes a sound on about one core. */
+const soundsTogether = Math.min(4, cores);
+/** Of all pictures being made at once: as many as the largest one Recast opens. */
+const mostPixels = 100_000_000;
+
+/** How much of the computer one file keeps busy. Pictures and sound are made on one core each; video takes them all. */
+export function roomFor({ width = 1, height = 1 }: FileInfo, { crop, rotation }: FileEdit, choices: Choices): number {
+  if (choices.kind === 'picture') {
+    // The one picture format that spreads over the cores by itself, except on Linux, where sharp keeps to one thread.
+    if (choices.format === 'avif' && sharp.concurrency() > 1) return 1;
+    const result = outputSize({ width, height }, { crop, rotation });
+    const enlarged = choices.longestSide === undefined ? 1 : Math.max(1, choices.longestSide / Math.max(result.width, result.height));
+    return Math.min(1, Math.max(1 / together, width * height / mostPixels, result.width * result.height * enlarged ** 2 / mostPixels));
+  }
+  return choices.kind === 'sound' || (choices.kind === 'video' && !isVideoFormat(choices.format)) ? 1 / soundsTogether : 1;
 }
 
 function expectedWork(file: OpenFile, edit: FileEdit, choices: Choices): number {

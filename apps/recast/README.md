@@ -33,7 +33,8 @@ Ghostscript. Recast finds both when they are installed, without a restart.
 
 ## Exporting
 
-Files export one after another into the folder chosen last. Existing files are
+Files export into the folder chosen last: pictures and sounds a few at once,
+videos and files with a typed size one after another. Existing files are
 never replaced: the new one gets " (2)". When that folder is gone, the export
 fails. A file that fails does not stop the
 others, and stopping keeps the finished ones. A video in several
