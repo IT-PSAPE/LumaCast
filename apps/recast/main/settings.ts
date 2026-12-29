@@ -50,5 +50,5 @@ export function sizeWeight(info: FileInfo, edit: FileEdit): number {
 export function soundBytes(file: OpenFile, edit: FileEdit, choices: Choices): number {
   if (choices.kind !== 'video' || !isVideoFormat(choices.format)) return 0;
   const rate = choices.audioRate ?? rateForQuality(LOOKS_THE_SAME, choices.format);
-  return (file.media?.audioTracks ?? 0) * audioBytes(rate, sizeWeight(file.info, edit));
+  return (file.tracks?.info.audioTracks ?? 0) * audioBytes(rate, sizeWeight(file.info, edit));
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { MediaInfo } from '@lumacast/media-model';
+import type { SourceTracks } from '@lumacast/media-tools';
 import { FILE_LIMIT, type FileInfo, type Intake } from '../shared/api';
 import { kindFor } from '../shared/kinds';
 import { errorCode, FileError } from './problems';
@@ -13,12 +13,13 @@ export interface OpenFile {
   /** Milliseconds since 1970. With the size, it shows whether the file changed. */
   modified: number;
   info: FileInfo;
-  media?: MediaInfo;
+  /** What FFmpeg reads from a video or sound, found once when it is opened. */
+  tracks?: SourceTracks;
   /** Ends when the file is removed or replaced, and takes its unfinished work along. */
   closed: AbortController;
 }
 
-export type Inspect = (file: OpenFile) => Promise<{ info: Partial<FileInfo>; media?: MediaInfo }>;
+export type Inspect = (file: OpenFile) => Promise<{ info: Partial<FileInfo>; tracks?: SourceTracks }>;
 
 export async function isUnchanged(file: OpenFile): Promise<boolean> {
   try {
@@ -160,9 +161,9 @@ export class OpenFiles {
     const lane = new Lane(6);
     await Promise.all(files.map((file) => lane.run(async () => {
       try {
-        const { info, media } = await this.inspect(file);
+        const { info, tracks } = await this.inspect(file);
         file.info = { ...file.info, problem: undefined, ...info };
-        file.media = media;
+        file.tracks = tracks;
       } catch (error) {
         const problem = error instanceof FileError ? error.problem
           : { code: errorCode(error) === 'ENOENT' ? 'moved' as const : 'unsupported' as const };

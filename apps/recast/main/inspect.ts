@@ -1,4 +1,4 @@
-import { coverBytes, inspectImage, PictureError, probeMedia } from '@lumacast/media-tools';
+import { coverBytes, inspectImage, PictureError, readTracks } from '@lumacast/media-tools';
 import type { DataFormat } from '../shared/kinds';
 import { readTable } from './data';
 import type { Inspect, OpenFile } from './open-files';
@@ -38,18 +38,19 @@ async function inspectPicture(file: OpenFile) {
 async function inspectMedia(file: OpenFile, tools: Toolbox) {
   await tools.ready;
   if (!tools.media) throw new FileError({ code: 'needs-ffmpeg' });
-  const media = await probeMedia(tools.media, file.path, file.closed.signal).catch((error: unknown) => {
+  const tracks = await readTracks(tools.media, file.path, file.closed.signal).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') throw error;
     throw new FileError({ code: 'nothing-to-play' });
   });
+  const { info: media } = tracks;
   const { video, audio, audioTracks, soundLeftOut, pictureLeftOut, duration, subtitles, hasCover, title, artist } = media;
   if (!audio && (!video || file.info.kind === 'sound')) throw new FileError({ code: 'nothing-to-play' });
   const kind = video && file.info.kind === 'video' ? 'video' as const : 'sound' as const;
   return {
-    media,
+    tracks,
     info: {
       kind, duration, hasAudio: !!audio, audio, audioTracks, soundLeftOut, pictureLeftOut: file.info.kind === 'video' && !!pictureLeftOut || undefined, hasSubtitles: subtitles > 0, hasCover,
-      coverBytes: hasCover ? await coverBytes(tools.media, file.path, file.closed.signal) : undefined, title, artist,
+      coverBytes: hasCover ? await coverBytes(tools.media, file.path, tracks, file.closed.signal) : undefined, title, artist,
       ...(kind === 'video' ? { width: video!.width, height: video!.height, hdr: video!.hdr, framesPerSecond: video!.framesPerSecond } : {}),
       playable: isPlayable(file.info.extension, kind === 'video' ? media : { ...media, video: undefined }),
     },

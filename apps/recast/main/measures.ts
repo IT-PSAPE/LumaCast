@@ -62,7 +62,7 @@ export class Measures {
 
   async curve(file: OpenFile, edit: FileEdit, choices: VideoChoices): Promise<QualityCurve | null> {
     const engine = this.tools.media;
-    const { media } = file;
+    const media = file.tracks?.info;
     if (!engine || !media?.video || file.info.problem || !isVideoFormat(choices.format)) return null;
     const settings = mediaExport(edit, choices);
     if (settings.kind !== 'video') return null;
