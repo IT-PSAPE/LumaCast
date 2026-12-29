@@ -1,6 +1,6 @@
 import {
   SESSION_OFF, decodeSessionCancelInviteInput, decodeSessionDeclineInviteInput, decodeSessionInviteInput, decodeSessionSetNameInput,
-  decodeSessionAnswerJoinInput, decodeSessionAnswerRoleInput, decodeSessionAssignRoleInput, decodeSessionJoinInput,
+  decodeSessionAnswerJoinInput, decodeSessionAnswerRoleInput, decodeSessionAssignRoleInput, decodeSessionContinueWithoutInput, decodeSessionJoinInput,
   decodeSessionLiveIntent, decodeSessionLiveState, decodeSessionPerformedInput, decodeSessionRequestRoleInput, decodeSessionStartInput,
   decodeSessionStreamFrame, decoders,
 } from '@lumacast/protocol';
@@ -25,6 +25,7 @@ export function createSessionHandlers(target: SessionRpcTarget | null) {
     sessionStart: (_event, input) => session().start(decodeSessionStartInput(input, rpcContext('sessionStart'))),
     sessionJoin: (_event, input) => session().join(decodeSessionJoinInput(input, rpcContext('sessionJoin'))),
     sessionLeave: () => session().leave(),
+    sessionContinueWithout: (_event, input) => session().continueWithout(decodeSessionContinueWithoutInput(input, rpcContext('sessionContinueWithout'))),
     sessionInvite: (_event, input) => session().invite(decodeSessionInviteInput(input, rpcContext('sessionInvite'))),
     sessionCancelInvite: (_event, input) => session().cancelInvite(decodeSessionCancelInviteInput(input, rpcContext('sessionCancelInvite'))),
     sessionDeclineInvite: (_event, input) => session().declineInvite(decodeSessionDeclineInviteInput(input, rpcContext('sessionDeclineInvite'))),

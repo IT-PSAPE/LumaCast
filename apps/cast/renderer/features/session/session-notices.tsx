@@ -6,11 +6,12 @@ import { readableError } from '@renderer/runtime/readable-error';
 import { sessionRoleLabel, setSessionNotifier, useSessionStore } from '../../contexts/session/session-store';
 import { openSessionPopover, useSessionPopover } from '../../contexts/session-popover-context';
 import { confirmJoin } from './live-output';
-import { END_TITLES, joinRequestTitle, pendingAnswers, roleRequestTitle, type ActiveSession } from './session-text';
+import { END_TITLES, describeKeptOut, joinRequestTitle, pendingAnswers, roleRequestTitle, type ActiveSession } from './session-text';
 
 const declinedId = (role: SessionRole) => `session-declined-${role}`;
-/** The pop-over only shows that a declined request is gone. */
-const DECLINED_IDS = new Set(SESSION_ROLES.map(declinedId));
+/** The pop-over only shows that a declined request is gone, and says nothing about a copy until the session is over. */
+const KEPT_COPY_ID = 'session-kept-copy';
+const ALWAYS_SHOWN = new Set([...SESSION_ROLES.map(declinedId), KEPT_COPY_ID]);
 const OPEN_SESSION = { label: 'Open Session', onClick: openSessionPopover };
 
 /** What an operator who is not looking at the pop-over has to hear about when the session changes. */
@@ -38,6 +39,15 @@ export function sessionChangeNotices(previous: SessionState, next: SessionState)
   const names = sessionMemberNames(next.roster);
   const asked = (session: ActiveSession, role: SessionRole) => session.roleRequests.some((request) => request.role === role && request.memberId === session.selfId);
   const notices: ToastOptions[] = [];
+  const keptCopy = next.keptCopy && previous.keptCopy?.id !== next.keptCopy.id ? next.keptCopy : null;
+  if (keptCopy || (isSessionHost(previous) && !isSessionHost(next))) {
+    // Only whoever started the session hosts its first epoch, from their own library.
+    const kept = keptCopy ? `Your copy of ${keptCopy.name} was kept. You can save it after you leave.`
+      : previous.epoch === 1 ? 'Your own library keeps the project as you had it.' : undefined;
+    notices.push({
+      id: KEPT_COPY_ID, tone: 'warning', duration: null, title: `${names.get(next.roster.hostId) ?? 'Somebody else'} is hosting the session now`, description: kept,
+    });
+  }
   for (const role of SESSION_ROLES) {
     const id = `session-role-${role}`;
     const wasMine = previous.roster.owners[role] === previous.selfId;
@@ -70,10 +80,11 @@ export function SessionNotices() {
     const previous = previousRef.current;
     previousRef.current = session;
     if (previous === session) return;
+    if (!isSessionHost(session)) dismiss('session-hosting');
     for (const notice of sessionChangeNotices(previous, session)) {
-      if (!isOpen || DECLINED_IDS.has(notice.id ?? '')) toast(notice);
+      if (!isOpen || ALWAYS_SHOWN.has(notice.id ?? '')) toast(notice);
     }
-  }, [isOpen, session, toast]);
+  }, [dismiss, isOpen, session, toast]);
 
   useEffect(() => {
     // Asked and answered in one place. What the answer led to is in the pop-over, so a yes to somebody new opens it.
@@ -119,6 +130,10 @@ export function SessionNotices() {
           roleRequestTitle(session, request), (accept) => castApi.sessionAnswerRole({ requestId: request.id, accept }), false,
         ));
       }
+    }
+    const keptOut = describeKeptOut(session);
+    if (keptOut) {
+      waiting.set('session-kept-out', () => ({ tone: 'warning', title: `${keptOut.name} has not let this computer back in`, duration: null, action: OPEN_SESSION }));
     }
     const announced = announcedRef.current;
     for (const id of announced) {

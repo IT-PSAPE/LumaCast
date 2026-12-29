@@ -32,6 +32,8 @@ export class VirtualNetwork {
   static current: VirtualNetwork;
   now = 1_800_000_000_000;
   readonly machines: VirtualMachine[] = [];
+  /** Ids of members on 0.6.2, which cannot be told that somebody went on without them. */
+  readonly olderVersion = new Set<string>();
   private readonly tasks: Task[] = [];
   private readonly parcels = new Set<Parcel>();
   private readonly pipes = new Set<Pipe>();
@@ -411,6 +413,14 @@ export class VirtualClient {
     return this.ask(peer, ({ options }, from) => (options.identity.id !== peer.id ? null : copyOf({
       nonce: '', ...options.probe({ id, known: options.rosterKey(id) === publicKey, fresh: true, hosting: self.hosting, address: from.address, port: self.port }),
     }))).catch(() => null);
+  }
+
+  /** Lost on a machine whose version does not know this. */
+  async tellContinued(peer: Peer, port: number): Promise<void> {
+    const { id } = this.options.identity;
+    await this.ask(peer, ({ options }, from) => {
+      if (options.identity.id === peer.id && from.server && !VirtualNetwork.current.olderVersion.has(options.identity.id)) options.continued({ id, address: from.address, port });
+    }).catch(() => undefined);
   }
 
   async openChannel(peer: Peer): Promise<OpenedChannel> {

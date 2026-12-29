@@ -130,6 +130,12 @@ export class NodeClient {
     }
   }
 
+  /** Tells a member that says it hosts that this machine hosts without it, for its operator's sake. An earlier version refuses. */
+  async tellContinued(peer: Peer, port: number): Promise<void> {
+    const { identity, sessionId } = this.options;
+    await this.postSigned(peer, PATHS.continued, 'continued', { sessionId, from: identity.id, to: peer.id, port }).catch(() => undefined);
+  }
+
   openChannel(peer: Peer): Promise<OpenedChannel> {
     const { identity, sessionId, dialTimeoutMs } = this.options;
     const ephemeral = createEphemeralKey();

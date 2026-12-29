@@ -49,6 +49,12 @@ export interface SessionNode {
   readonly rumours: Map<string, Endpoint>;
   /** When a member without a host last asked this machine who it follows. */
   readonly searching: Map<string, number>;
+  /** Members whose word that they host counts for nothing here unless somebody follows them, because the operator said so. */
+  readonly passedOver: Set<string>;
+  /** The host whose operator went on without this machine. It is followed although this machine's copy may be newer. */
+  gaveWayTo: string | null;
+  /** Members whose project was older than the one here while this machine looked for a host. */
+  readonly olderCopies: Set<string>;
   emit<K extends keyof SessionEventPayloads>(event: K, payload: SessionEventPayloads[K]): void;
   stateChanged(): void;
   finish(ending: SessionEnding): void;
@@ -66,10 +72,16 @@ export function peersOf(node: SessionNode, member: WireMember): Peer[] {
     .map((endpoint) => ({ id: member.id, publicKey: member.publicKey, ...endpoint }));
 }
 
+/** In times `lostMs`: how long a member that says it hosts may keep others out before their operators are asked. */
+export const KEPT_OUT = 5;
+
 /** The host's clock, which everybody has measured their own against. */
 export function sessionNow(node: SessionNode): number {
   return node.clock.now() + node.clockOffsetMs;
 }
+
+/** Each takeover adds one. A rival that claims to be further ahead than this is not believed. */
+export const MAX_EPOCH_LEAD = 32;
 
 export interface Answer { reply: ProbeReply; peer: Peer }
 
@@ -93,6 +105,16 @@ export function followersOf(
     const member = id === node.identity.id || id === hostId ? undefined : memberOf(node.roster, id);
     return member && at > (followedSince.get(id) ?? -1) && verifyAllegiance(member.publicKey, { at, signature }, node.sessionId, hostId, epoch);
   }).map(({ id }) => id));
+}
+
+/**
+ * Whether anybody else shows that a member hosts. What a member says itself counts before what it signed once. One that
+ * does not answer counts by its signature for a later epoch than this machine has been in; an earlier one is history.
+ */
+export function isFollowed(replies: ReadonlyMap<string, ProbeReply>, hostId: string, signers: ReadonlySet<string>, ownEpoch: number): boolean {
+  const follows = ({ hosting, connected, hostId: followed }: ProbeReply) => !hosting && connected && followed === hostId;
+  return [...replies].some(([id, reply]) => id !== hostId && follows(reply))
+    || (replies.get(hostId)!.epoch > ownEpoch && [...signers].some((id) => !replies.has(id)));
 }
 
 export function errorMessage(error: unknown): string {

@@ -11,7 +11,7 @@ import { SessionNotices, SessionPopover } from '@renderer/features/session';
 
 const api = vi.hoisted(() => ({
   sessionDiscover: vi.fn(async () => ({ name: 'Ana', id: 'AN7K 42QF' })), sessionSetName: vi.fn(async (_input: object) => {}), sessionStart: vi.fn(async (_input: object) => {}), sessionJoin: vi.fn(async (_input: object) => {}),
-  sessionLeave: vi.fn(async () => {}), sessionAnswerJoin: vi.fn(async (_input: object) => {}), sessionAssignRole: vi.fn(async (_input: object) => {}),
+  sessionLeave: vi.fn(async () => {}), sessionContinueWithout: vi.fn(async (_input: object) => {}), sessionAnswerJoin: vi.fn(async (_input: object) => {}), sessionAssignRole: vi.fn(async (_input: object) => {}),
   sessionInvite: vi.fn(async (_input: object) => {}), sessionCancelInvite: vi.fn(async (_input: object) => {}), sessionDeclineInvite: vi.fn(async (_input: object) => {}),
   sessionRequestRole: vi.fn(async (_input: object) => {}), sessionAnswerRole: vi.fn(async (_input: object) => {}),
   sessionSaveCopy: vi.fn(async () => true), sessionDiscardCopy: vi.fn(async () => {}), sessionSendLive: vi.fn(async () => ({ ok: true })),
@@ -628,5 +628,49 @@ describe('session notices', () => {
     show(active({}, { show: 'ben' }));
     act(() => { expect(admitLive({ type: 'layer.clearAll' })).toBe(false); });
     expect(screen.getByText('Ben controls Show')).toBeTruthy();
+  });
+});
+
+describe('a member that lets nobody back in', () => {
+  const keptOut = (newerCopies: string[] = []) => active({ selfId: 'cy', connection: 'reconnecting', keptOutBy: { memberId: 'ben', newerCopies } });
+
+  it('can be passed over once it is offered, after saying what is lost', async () => {
+    await openWith(active({ selfId: 'cy', connection: 'reconnecting' }));
+    expect(screen.queryByRole('button', { name: /^Continue Without/ })).toBeNull();
+    show(keptOut(['ana']));
+    await click(button('Continue Without Ben'));
+    expect(await screen.findByText('Ben has not let this computer back in. Changes that only Ben and Ana made will not be in the session.')).toBeTruthy();
+    expect(api.sessionContinueWithout).not.toHaveBeenCalled();
+    await click(button('Continue'));
+    expect(api.sessionContinueWithout).toHaveBeenCalledExactlyOnceWith({ memberId: 'ben' });
+  });
+
+  it('is announced to somebody who is not looking, until it is over', async () => {
+    render(<App />);
+    show(keptOut());
+    expect(await screen.findByText('Ben has not let this computer back in')).toBeTruthy();
+    show(active({ selfId: 'cy' }));
+    await waitFor(() => expect(screen.queryByText('Ben has not let this computer back in')).toBeNull());
+  });
+
+  it('is told that its own copy was kept, even with the pop-over open', async () => {
+    render(<App />);
+    show(active({ selfId: 'ben' }));
+    show(active({ selfId: 'ben', roster: { ...active().roster, hostId: 'ben' } }));
+    expect(await screen.findByText('You are now hosting the session')).toBeTruthy();
+    show(active({ selfId: 'ben', connection: 'reconnecting' }));
+    await waitFor(() => expect(screen.queryByText('You are now hosting the session')).toBeNull());
+    act(() => openSessionPopover());
+    show(active({ selfId: 'ben', connection: 'reconnecting', keptCopy: { id: 'copy', name: 'Sunday' } }));
+    expect(await screen.findByText('Your copy of Sunday was kept. You can save it after you leave.')).toBeTruthy();
+    expect(screen.getByText('Ana is hosting the session now')).toBeTruthy();
+  });
+
+  it('tells whoever started the session that somebody else hosts now', async () => {
+    render(<App />);
+    show(active());
+    show(active({ connection: 'reconnecting', roster: { ...active().roster, hostId: 'ben' } }));
+    expect(await screen.findByText('Ben is hosting the session now')).toBeTruthy();
+    expect(screen.getByText('Your own library keeps the project as you had it.')).toBeTruthy();
   });
 });

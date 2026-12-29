@@ -124,6 +124,13 @@ export type SessionState =
     selfId: Id;
     roster: SessionRoster;
     connection: 'connected' | 'reconnecting' | 'taking-over';
+    /**
+     * A member that says it hosts has kept this machine out for a while, and nobody is known to follow it. It may be
+     * slow or it may not be a host at all, which only the operator can find out; see `sessionContinueWithout`.
+     */
+    keptOutBy?: { memberId: Id; /** Others whose copy of the project is newer than this machine's. */ newerCopies: Id[] } | null;
+    /** A project copy this machine kept because it gave way to another host. Saved after leaving. */
+    keptCopy?: { id: Id; name: string } | null;
     /** Host only: people waiting to be let in. */
     joinRequests: SessionJoinRequest[];
     /** Host only: people on the network who are not in this session. */
@@ -298,6 +305,7 @@ export interface SessionDeclineInviteInput { inviteId: Id }
 export interface SessionAnswerJoinInput { requestId: Id; accept: boolean; roles: SessionRole[] }
 export interface SessionAssignRoleInput { role: SessionRole; memberId: Id }
 export interface SessionRequestRoleInput { role: SessionRole }
+export interface SessionContinueWithoutInput { memberId: Id }
 export interface SessionAnswerRoleInput { requestId: Id; accept: boolean }
 export interface SessionPerformedInput { requestId: Id; result: SessionActionResult }
 
@@ -494,6 +502,7 @@ export const decodeSessionAnswerJoinInput: Decoder<SessionAnswerJoinInput> = d.o
 });
 export const decodeSessionAssignRoleInput: Decoder<SessionAssignRoleInput> = d.object({ required: { role, memberId: id } });
 export const decodeSessionRequestRoleInput: Decoder<SessionRequestRoleInput> = d.object({ required: { role } });
+export const decodeSessionContinueWithoutInput: Decoder<SessionContinueWithoutInput> = d.object({ required: { memberId: id } });
 export const decodeSessionAnswerRoleInput: Decoder<SessionAnswerRoleInput> = d.object({ required: { requestId: id, accept: d.boolean } });
 export const decodeSessionPerformedInput: Decoder<SessionPerformedInput> = d.object({
   required: { requestId: id, result: decodeSessionActionResult },

@@ -123,6 +123,14 @@ If the host drops out, another operator takes over with the show still on. A
 stream or recording on the lost computer does not carry on. Leaving as the host
 ends the session for everyone.
 
+Sometimes a computer says it is hosting but lets nobody back in. After about 20
+seconds, **Session** offers **Continue Without** that person. The session then
+carries on without changes that only they made. If they come back, their version
+is not lost: they join the new host and can save a copy after they leave, or it
+is in their own library if they started the session. While nobody has joined the new
+host, whoever started the session goes on hosting separately, and so does a
+computer with LumaCast 0.6.2 or earlier.
+
 Media is not encrypted between computers, so use a network you trust. The
 system may ask to allow local network access the first time.
 

@@ -65,6 +65,7 @@ import type {
   SessionLiveIntent,
   SessionLiveState,
   SessionPerformedInput,
+  SessionContinueWithoutInput,
   SessionRequestRoleInput,
   SessionAccount,
   SessionCancelInviteInput,
@@ -323,6 +324,8 @@ interface RpcMethodSignatures extends AgentApi {
   sessionJoin: (input: SessionJoinInput) => Promise<void>;
   /** Cancels joining, leaves as a client, or ends the session for everyone as the host. */
   sessionLeave: () => Promise<void>;
+  /** Passes over the member in `keptOutBy`, unless somebody turns out to follow it. */
+  sessionContinueWithout: (input: SessionContinueWithoutInput) => Promise<void>;
   /** Host: ask people to join. They are let in without asking again. */
   sessionInvite: (input: SessionInviteInput) => Promise<void>;
   sessionCancelInvite: (input: SessionCancelInviteInput) => Promise<void>;
@@ -759,6 +762,7 @@ export const IPC = {
   sessionStart: 'session:start',
   sessionJoin: 'session:join',
   sessionLeave: 'session:leave',
+  sessionContinueWithout: 'session:continueWithout',
   sessionInvite: 'session:invite',
   sessionCancelInvite: 'session:cancelInvite',
   sessionDeclineInvite: 'session:declineInvite',
