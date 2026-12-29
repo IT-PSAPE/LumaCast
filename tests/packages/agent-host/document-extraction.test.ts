@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZipFile } from 'yazl';
 import { detectDocumentKind, extractDocumentText } from '../../../packages/agent-host/src/document-extraction';
 
 const parsers = vi.hoisted(() => ({
@@ -19,7 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await fs.rm(directory, { recursive: true, force: true }); vi.restoreAllMocks(); });
 
-async function document(name: string, content: string) {
+async function document(name: string, content: string | Buffer) {
   const file = path.join(directory, name);
   await fs.writeFile(file, content);
   return file;
@@ -70,7 +72,8 @@ describe('agent document extraction', () => {
   });
 
   it('extracts DOCX text, logs parser warnings, and surfaces failures', async () => {
-    const file = await document('notes.docx', 'fake document bytes');
+    const archive = new JSZip().file('word/document.xml', '<w:document/>').file('word/media/image.png', Buffer.alloc(1_000, 7));
+    const file = await document('notes.docx', await archive.generateAsync({ type: 'nodebuffer' }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     parsers.docx.mockResolvedValueOnce({ value: 'a\r\nb', messages: [{ type: 'warning', message: 'unsupported style' }] });
     expect(await extractDocumentText(file)).toMatchObject({ kind: 'docx', text: 'a\nb', pageCount: null });
@@ -78,5 +81,21 @@ describe('agent document extraction', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('unsupported style'));
     parsers.docx.mockRejectedValueOnce('bad DOCX');
     await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'parse-failed', message: expect.stringContaining('bad DOCX') });
+  });
+  it('refuses a small DOCX that unpacks to far more, before it is parsed', async () => {
+    const part = Buffer.alloc(60 * 1024 * 1024, 32);
+    const archive = new ZipFile();
+    for (const name of ['word/document.xml', 'word/styles.xml']) archive.addBuffer(part, name);
+    archive.end();
+    const file = path.join(directory, 'bomb.docx');
+    await fs.writeFile(file, archive.outputStream);
+    expect((await fs.stat(file)).size).toBeLessThan(1024 * 1024);
+    await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'too-large' });
+    expect(parsers.docx).not.toHaveBeenCalled();
+  });
+
+  it('reports a DOCX that is not an archive', async () => {
+    const file = await document('text.docx', 'plain text');
+    await expect(extractDocumentText(file)).rejects.toMatchObject({ code: 'parse-failed' });
   });
 });
