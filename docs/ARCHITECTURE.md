@@ -136,7 +136,7 @@ themselves that they follow it, and lasts until the machine is connected again
 or, on a new host, until the member has followed it for as long as operators
 wait. Machines whose operators choose the same take their turns in the order of
 `placeInLine`. The new host tells the member (`/session/continued`). One that
-took over and stayed alone since for as long as operators wait gives way. The
+took over itself and has been alone for as long as operators wait gives way. The
 first host does not, nor does a member on 0.6.2 or earlier, which cannot be
 told: they give way once somebody follows the new host, and otherwise both go
 on, as in a network split. Whoever was asked and then moves to a host with an

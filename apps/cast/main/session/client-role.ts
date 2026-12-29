@@ -282,6 +282,9 @@ export class ClientRole {
       case 'admitted':
         this.adoptRoster(host, message.roster);
         host.admitted = true;
+        // It is a host, however long it takes to send the project.
+        this.waitingFor.clear();
+        this.tried = null;
         host.awaitingSnapshot = message.resync;
         node.sessionName = message.sessionName;
         node.epoch = message.epoch;

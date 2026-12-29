@@ -114,9 +114,8 @@ export class HostRole {
    */
   private doubt: { admitsFrom: number; followed: boolean } | null = null;
   private lookingForSuccessor = false;
-  /** Somebody has followed this host since it opened. */
-  private wasFollowed = false;
-  private readonly startedAt: number;
+  /** When this host took over, or last had anybody with it. */
+  private aloneSince: number;
   private requests: SessionRoleRequest[] = [];
   private exporting: { callbacks: ExportCallback[]; since: SessionProjectChange[] } | null = null;
   private seq = 0;
@@ -134,7 +133,7 @@ export class HostRole {
     private readonly stale: boolean,
     private readonly stepDown: (winner: Endpoint & { id: string }, known: boolean) => void,
   ) {
-    this.startedAt = node.clock.now();
+    this.aloneSince = node.clock.now();
   }
 
   get roster(): WireRoster {
@@ -233,6 +232,7 @@ export class HostRole {
       this.expected.set(id, now + timing.lostMs * 2);
     }
     this.members.clear();
+    this.aloneSince = now;
     for (const link of [...this.unverified.keys(), ...[...this.joiners.values()].map((joiner) => joiner.link)]) link?.channel.destroy();
     this.updateWatched();
     for (const check of [...this.ackWaiters]) check();
@@ -250,6 +250,7 @@ export class HostRole {
   private tick(now: number): void {
     const { timing } = this.node;
     this.wokeUp();
+    if (this.members.size > 0) this.aloneSince = now;
     for (const link of this.links()) if (now - link.lastHeardAt > timing.lostMs) link.channel.destroy();
     // It has come back for good, and may host again like anybody else.
     for (const { id, followsSince } of this.members.values()) {
@@ -632,7 +633,6 @@ export class HostRole {
         if (message.epoch !== epoch || !verifyAllegiance(publicKey, message, sessionId, this.selfId, epoch)) throw new Error('Follows somebody else');
         member.allegiance = { at: message.at, signature: message.signature };
         if (this.doubt) this.doubt.followed = true;
-        this.wasFollowed = true;
         member.followsSince ??= this.node.clock.now();
         this.followedAt.set(member.id, message.at);
         break;
@@ -890,14 +890,14 @@ export class HostRole {
   }
 
   /**
-   * An operator went on without this host because it took too long to open. It gives way if it took over and nobody has
-   * followed it since, for at least as long as an operator has to wait: its copy is kept, and otherwise the two would
-   * never meet. The first host, and one that was ever followed, stay.
+   * An operator went on without this host because it took too long to open. It gives way if it took over itself and has been
+   * alone for at least as long as an operator has to wait: its copy is kept, and otherwise the two would never meet.
+   * Whoever started the session stays.
    */
   async continuedWithout(id: string, endpoint: Endpoint): Promise<void> {
     const { clock, timing, passedOver } = this.node;
-    const isUnproven = () => !this.stopped && this.opened && this.promoted && !this.wasFollowed && this.members.size === 0
-      && clock.now() - this.startedAt >= timing.lostMs * KEPT_OUT;
+    const isUnproven = () => !this.stopped && this.opened && this.promoted && this.members.size === 0
+      && clock.now() - this.aloneSince >= timing.lostMs * KEPT_OUT;
     const member = memberOf(this.roster, id);
     if (!member || passedOver.has(id) || !isUnproven()) return;
     this.node.rumours.set(id, endpoint);
