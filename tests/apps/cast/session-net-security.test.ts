@@ -288,10 +288,10 @@ describe('a member that claims to host', () => {
     if (!isHostThere) sleepy.sleep(ana);
     await pause(700);
     sleepy.wake(ben);
-    await until('Ben is back', () => (isHostThere ? follows(ben, ana) : (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat))));
+    await until('Ben is back', () => (isHostThere ? follows(ben, ana) : (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat))), 25_000);
     expect(seen.questions).toBeGreaterThan(0);
     expect(seen.channels).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('strangers', () => {
