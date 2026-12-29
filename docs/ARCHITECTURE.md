@@ -126,6 +126,18 @@ Hosts that meet compare themselves in one fixed order (`outranks` in
 4. Otherwise the larger group stays, then the earlier takeover, then the lower
    id.
 
+A member that says it hosts but lets nobody in may be a host that opens slowly
+or no host at all. The others cannot tell, so none of them takes over by itself.
+After `KEPT_OUT` its operator is offered to continue without it
+(`continueWithout` in `client-role.ts`), unless somebody is known to follow it.
+The choice only makes that machine disregard the member until somebody follows
+it, and lasts until the machine is connected again. Machines whose operators
+choose the same take their turns in the order of `placeInLine`. The new host
+tells the member (`/session/continued`), and one that took over and was never
+followed gives way. A member on 0.6.2 or earlier cannot be told: it gives way
+once somebody follows the new host, and otherwise both go on, as in a network
+split.
+
 The copy that gives way is kept so its operator can save it. Members are
 approved by the host and trusted after that: when the host and a member have
 both slept and nobody else is awake, a member running modified software could

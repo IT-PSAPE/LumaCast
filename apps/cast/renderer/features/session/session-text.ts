@@ -72,6 +72,15 @@ export function roleRequestTitle(session: ActiveSession, request: SessionRoleReq
   return `${sessionMemberNames(session.roster).get(request.memberId) ?? 'Someone'} wants to control ${sessionRoleLabel(request.role)}`;
 }
 
+/** The member this machine waits for in vain, and everybody whose changes would be missing without it. */
+export function describeKeptOut(session: SessionState): { memberId: Id; name: string; missing: string } | null {
+  if (session.phase !== 'active' || !session.keptOutBy) return null;
+  const { memberId, newerCopies } = session.keptOutBy;
+  const names = sessionMemberNames(session.roster);
+  const nameOf = (id: Id) => names.get(id) ?? 'The host';
+  return { memberId, name: nameOf(memberId), missing: list.format([memberId, ...newerCopies].map(nameOf)) };
+}
+
 /** Leaving on purpose needs no explanation. */
 export const END_TITLES: Record<Exclude<SessionEndReason, 'left'>, string> = {
   'ended-by-host': 'The host ended the session',

@@ -85,10 +85,25 @@ export interface FailoverView {
   replies: ReadonlyMap<string, ProbeReply>;
   /** Members looking for a host that asked this machine lately. Some of them cannot be asked back. */
   searching: ReadonlySet<string>;
+  /** The operator chose to go on without a host, and the others have had their turn. */
+  insists?: boolean;
+  /** The host this machine gave way to because its operator went on without this one. */
+  gaveWayTo?: string | null;
+}
+
+/** How many of the members that could host come before this one: those that stayed awake first, then the newest copies. */
+export function placeInLine({ selfId, roster, stale, changedAt, replies }: FailoverView): number {
+  const self = memberOf(roster, selfId)!;
+  return roster.members.filter(({ id, canHost, joinOrder }) => {
+    const reply = replies.get(id);
+    if (!canHost || !reply || reply.hosting) return false;
+    if (reply.doubted !== stale) return stale;
+    return stale && reply.changedAt !== changedAt ? reply.changedAt > changedAt : joinOrder < self.joinOrder;
+  }).length;
 }
 
 /** What to do once the host named in the roster cannot be reached, or cannot say whether it was replaced. */
-export function decideFailover({ selfId, roster, epoch, stale, changedAt, replies, searching }: FailoverView): FailoverDecision {
+export function decideFailover({ selfId, roster, epoch, stale, changedAt, replies, searching, insists = false, gaveWayTo = null }: FailoverView): FailoverDecision {
   const lostHost = roster.hostId;
   const { canHost: mayHost } = memberOf(roster, selfId)!;
   // The newest copy that somebody could host. One that slept also takes the word of the others.
@@ -99,7 +114,7 @@ export function decideFailover({ selfId, roster, epoch, stale, changedAt, replie
   // A host in doubt that nobody follows gives way as soon as somebody with a newer copy hosts.
   const hosts = roster.members.filter(({ id }) => {
     const reply = id === selfId ? undefined : replies.get(id);
-    return reply?.hosting && !(reply.doubted && reply.online === 1 && reply.changedAt < newest);
+    return reply?.hosting && (id === gaveWayTo || !(reply.doubted && reply.online === 1 && reply.changedAt < newest));
   });
   const isHost = (id: string) => hosts.some((member) => member.id === id);
   const others = roster.members.filter((member) => member.id !== selfId && member.id !== lostHost);
@@ -144,6 +159,7 @@ export function decideFailover({ selfId, roster, epoch, stale, changedAt, replie
   }
 
   if (answered.some((member) => replies.get(member.id)!.hostId === lostHost && replies.get(member.id)!.connected)) return { kind: 'wait' };
+  if (insists && mayHost) return { kind: 'promote' };
   // Nobody else can be heard either, so the fault is most likely this machine's own link.
   const isolated = answered.length === 0 && !others.some((member) => searching.has(member.id));
   if (onlineCount(roster) > 2 && isolated) return { kind: 'wait' };

@@ -1,7 +1,8 @@
 import { Gear, UsersThree } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isSessionHost, type SessionPerson, type SessionState } from '@lumacast/protocol';
-import { Banner, Button, Label, Popover, Spinner, StatusDot } from '@lumacast/ui';
+import { Banner, Button, Label, Popover, Spinner, StatusDot, useConfirm } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 import { useSessionPopover } from '../../contexts/session-popover-context';
 import { useSessionStore } from '../../contexts/session/session-store';
 import { useWorkbench } from '../../contexts/workbench-context';
@@ -10,8 +11,8 @@ import { SessionInviteForm } from './session-invite-form';
 import { SessionNearby } from './session-nearby';
 import { SessionOperators } from './session-operators';
 import { loadSessionAccount } from './session-account';
-import { END_TITLES, needsAnswer, onlineCount, operatorCount } from './session-text';
-import { useSessionAction } from './use-session-action';
+import { END_TITLES, describeKeptOut, needsAnswer, onlineCount, operatorCount } from './session-text';
+import { useSessionAction, type SessionAction } from './use-session-action';
 
 interface TriggerView {
   state: string | null;
@@ -89,7 +90,7 @@ function SessionPanel({ onClose }: { onClose: () => void }) {
       </header>
       <div className="divide-y divide-secondary border-t border-secondary">
         <div>
-          <SessionStatus session={session} />
+          <SessionStatus session={session} action={action} />
           {session.phase !== 'active' || isSessionHost(session) ? <SessionInviteForm session={session} invited={invited} onInvitedChange={setInvited} action={action} /> : null}
         </div>
         {session.phase === 'active'
@@ -103,7 +104,7 @@ function SessionPanel({ onClose }: { onClose: () => void }) {
 const CONNECTION_TEXT = { reconnecting: 'Reconnecting to the host…', 'taking-over': 'Taking over from the host…' } as const;
 
 /** What has to be known before anything else: why the last session ended, or that this one is not settled yet. */
-function SessionStatus({ session }: { session: SessionState }) {
+function SessionStatus({ session, action }: { session: SessionState; action: SessionAction }) {
   if (session.phase === 'off' && session.lastEnd && session.lastEnd.reason !== 'left') {
     const { reason, message } = session.lastEnd;
     return (
@@ -121,7 +122,12 @@ function SessionStatus({ session }: { session: SessionState }) {
   if (session.phase !== 'active') return null;
   const { connection, pendingMedia } = session;
   if (connection !== 'connected') {
-    return <p role="status" className="flex items-center gap-2 p-3 text-body-md text-warning"><Spinner size="sm" />{CONNECTION_TEXT[connection]}</p>;
+    return (
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 p-3">
+        <p role="status" className="flex items-center gap-2 text-body-md text-warning"><Spinner size="sm" />{CONNECTION_TEXT[connection]}</p>
+        <ContinueWithout session={session} action={action} />
+      </div>
+    );
   }
   if (pendingMedia === 0) return null;
   return (
@@ -129,4 +135,24 @@ function SessionStatus({ session }: { session: SessionState }) {
       <Spinner size="sm" />{pendingMedia === 1 ? '1 media file left to copy' : `${pendingMedia} media files left to copy`}
     </p>
   );
+}
+
+/** Only a person can tell a host that is slow from a machine that is no host at all. */
+function ContinueWithout({ session, action: { pending } }: { session: SessionState; action: SessionAction }) {
+  const confirm = useConfirm();
+  const keptOut = describeKeptOut(session);
+  if (!keptOut) return null;
+  const { memberId, name, missing } = keptOut;
+
+  function handleContinue() {
+    void confirm({
+      title: `Continue without ${name}?`,
+      description: `${name} has not let this computer back in. Changes that only ${missing} made will not be in the session.`,
+      confirmLabel: 'Continue',
+      tone: 'danger',
+      onConfirm: () => castApi.sessionContinueWithout({ memberId }),
+    });
+  }
+
+  return <Button size="md" disabled={pending !== null} onClick={handleContinue}>{`Continue Without ${name}`}</Button>;
 }

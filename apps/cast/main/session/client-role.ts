@@ -11,10 +11,10 @@ import {
 import { parseRemoteStudioState } from '@lumacast/stream-model';
 import { sign, signAllegiance } from './identity';
 import { HOST_LIMITS, Link, startTicking } from './link';
-import { askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
+import { MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, isFollowed, type Answer, type SessionNode } from './node';
 import type { OpenedChannel, Peer } from './node-client';
 import type { SessionWriteResult } from './ports';
-import { decideFailover, memberOf } from './roster';
+import { decideFailover, memberOf, placeInLine } from './roster';
 import { LANE, type Lane } from './secure-channel';
 import {
   context, decodeHostControl, decodeHostProject, readMessage,
@@ -25,6 +25,8 @@ const CLOCK_SAMPLES = 8;
 /** Smaller corrections than this would only make the renderer redraw. */
 const CLOCK_STEP_MS = 10;
 const MAX_RESYNCS = 3;
+/** In times `lostMs`: how long a member that says it hosts may keep this machine out before the operator is asked. */
+const KEPT_OUT = 5;
 const LOST_WRITE = SESSION_REFUSALS.lostBeforeSaved;
 const NOT_CONNECTED = SESSION_REFUSALS.notConnected;
 
@@ -62,6 +64,12 @@ export class ClientRole {
   private searching = false;
   /** The best host found last time could not say whether it had been replaced. */
   private hostWasDoubted = false;
+  /** Members that say they host and have not let this machine in, and since when. */
+  private readonly waitingFor = new Map<string, number>();
+  /** The one tried last, as far as the others could tell then. */
+  private tried: { id: string; epoch: number; followed: boolean; newerCopies: string[] } | null = null;
+  /** When the operator chose to go on without a host. */
+  private choseAt: number | null = null;
   private awakeAt: number;
   /** This machine slept, or gave way as the host, and has not been in step with a host since. */
   private isStale: boolean;
@@ -84,6 +92,8 @@ export class ClientRole {
     this.awakeAt = this.staleSince = node.clock.now();
     this.stopTicking = startTicking(node.clock, node.timing.heartbeatMs, (now, stalled) => {
       this.checkAwake();
+      // Time alone can make the choice appear.
+      if (this.waitingFor.size > 0) node.stateChanged();
       const host = this.current;
       if (!host) return;
       if (stalled) host.link.lastHeardAt = now;
@@ -108,8 +118,49 @@ export class ClientRole {
     if (now - this.awakeAt > this.node.timing.heartbeatMs * 2) {
       this.isStale = true;
       this.staleSince = now;
+      // What happened meanwhile is not known, so everybody gets their time again.
+      this.waitingFor.clear();
+      if (this.choseAt !== null) this.choseAt = now;
     }
     this.awakeAt = now;
+  }
+
+  /** The member that has kept this machine out for so long that its operator may choose to go on without it. */
+  get keptOutBy(): { memberId: string; newerCopies: string[] } | null {
+    const { tried } = this;
+    if (!tried || tried.followed || this.stage !== 'active' || this.connection !== 'reconnecting') return null;
+    const since = this.waitingFor.get(tried.id);
+    if (since === undefined || this.node.clock.now() - since < this.node.timing.lostMs * KEPT_OUT) return null;
+    return { memberId: tried.id, newerCopies: tried.newerCopies };
+  }
+
+  /** The operator goes on without a member that says it hosts. Whoever turns out to follow it is still believed. */
+  continueWithout(id: string): void {
+    const { node, tried } = this;
+    if (!tried || this.keptOutBy?.memberId !== id) throw new Error('The session has changed. Check it and try again.');
+    node.passedOver.add(id);
+    // So that it can tell which of the two came later, should it be a host after all.
+    node.highestEpoch = Math.max(node.highestEpoch, Math.min(tried.epoch, node.epoch + MAX_EPOCH_LEAD));
+    this.choseAt = node.clock.now();
+    this.waitingFor.delete(id);
+    this.tried = null;
+    this.node.stateChanged();
+    if (this.current) this.current.link.channel.destroy();
+    else this.wake?.();
+  }
+
+  /** This machine's operator chose to go on without a host, which may still have changes that are not here. */
+  get hasChosen(): boolean {
+    return this.choseAt !== null;
+  }
+
+  private isIn(): void {
+    this.connection = 'connected';
+    // The choice was for this outage only.
+    this.node.passedOver.clear();
+    this.node.gaveWayTo = null;
+    this.waitingFor.clear();
+    this.choseAt = null;
   }
 
   /** The copy here is the host's, and the host has answered something this machine did at that time. */
@@ -232,7 +283,7 @@ export class ClientRole {
         this.resyncs = 0;
         if (this.stage === 'waiting') this.stage = 'copying';
         if (!message.resync) {
-          this.connection = 'connected';
+          this.isIn();
           this.inStep(host.openedAt);
         }
         if (this.watching) this.send({ t: 'watch', watching: true });
@@ -338,7 +389,7 @@ export class ClientRole {
     const first = this.stage !== 'active';
     this.stage = 'active';
     if (this.current === host) {
-      this.connection = 'connected';
+      this.isIn();
       this.inStep(host.openedAt);
       this.send({ t: 'ready' });
     }
@@ -495,21 +546,41 @@ export class ClientRole {
     this.checkAwake();
     if (this.staleSince !== staleSince) return false;
 
+    const proven = new Map([...answers].map(([id, { reply }]) => [id, followersOf({ ...node, roster }, id, reply).size]));
+    const said = new Map([...answers].map(([id, { reply }]) => [id, reply]));
+    for (const id of node.passedOver) {
+      if (!said.get(id)?.hosting) continue;
+      if (isFollowed(said, id, proven.get(id)!)) node.passedOver.delete(id);
+      else answers.delete(id);
+    }
+    const tryHost = (id: string): Promise<boolean> => {
+      if (!this.waitingFor.has(id)) this.waitingFor.set(id, node.clock.now());
+      this.tried = {
+        id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!),
+        newerCopies: [...answers].filter(([other, { reply }]) => other !== id && !reply.hosting && reply.changedAt > node.changedAt).map(([other]) => other),
+      };
+      return this.dial(answers.get(id)!.peer);
+    };
+    for (const id of this.waitingFor.keys()) if (!answers.get(id)?.reply.hosting) this.waitingFor.delete(id);
+
     const returned = answers.get(roster.hostId);
-    if (returned?.reply.hosting && returned.reply.known && !returned.reply.doubted) return this.dial(returned.peer);
+    if (returned?.reply.hosting && returned.reply.known && !returned.reply.doubted) return tryHost(roster.hostId);
 
     const replies = new Map<string, ProbeReply>([...answers].map(([id, { reply }]) => (
-      [id, { ...reply, online: 1 + followersOf({ ...node, roster }, id, reply).size }]
+      [id, { ...reply, online: 1 + proven.get(id)! }]
     )));
     const recently = node.clock.now() - node.timing.dialTimeoutMs - node.timing.retryMs * 2;
     const searching = new Set([...node.searching].filter(([, at]) => at >= recently).map(([id]) => id));
-    const decision = decideFailover({ selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching });
+    const view = { selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching, gaveWayTo: node.gaveWayTo };
+    // Another operator may have chosen the same, so whoever is first in line goes first and the rest find them hosting.
+    const insists = this.choseAt !== null && node.clock.now() - this.choseAt >= node.timing.lostMs * placeInLine(view);
+    const decision = decideFailover({ ...view, insists });
     switch (decision.kind) {
       case 'follow': {
-        const { reply, peer } = answers.get(decision.hostId)!;
+        const { reply } = answers.get(decision.hostId)!;
         // Somebody may be taking over this very moment, after giving an answer that says nothing about it. Ask everyone again.
         this.hostWasDoubted = reply.doubted && !this.hostWasDoubted;
-        return this.hostWasDoubted ? false : this.dial(peer);
+        return this.hostWasDoubted ? false : tryHost(decision.hostId);
       }
       case 'forgotten':
         node.finish({ reason: 'host-lost', message: 'Another machine is hosting now. Ask to join again.', keepCopy: true });
@@ -517,6 +588,8 @@ export class ClientRole {
       case 'promote':
         // Without a copy there is nothing to host, unless this machine still has the project it hosted before.
         if (!this.applied && !this.options.wasHost) return false;
+        if (this.hasChosen && await this.isSomebodyHosting([...answers.keys()])) return false;
+        if (this.stopped) return true;
         this.connection = 'taking-over';
         node.stateChanged();
         this.stop();
@@ -525,6 +598,12 @@ export class ClientRole {
       case 'wait':
         return false;
     }
+  }
+
+  /** A round takes seconds when a machine is off, in which another operator who chose the same can have taken over. */
+  private async isSomebodyHosting(ids: string[]): Promise<boolean> {
+    const replies = await Promise.all(ids.map((id) => askMember(this.node, memberOf(this.node.roster!, id)!, false)));
+    return replies.some((answer) => answer?.reply.hosting);
   }
 
   private async dial(peer: Peer): Promise<boolean> {

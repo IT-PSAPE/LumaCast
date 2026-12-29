@@ -23,7 +23,7 @@ import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MAX_QUEUED_BYTES, MEMBER_LIMITS, STRANGER_LIMITS, STRANGER_QUEUED_BYTES, startTicking } from './link';
-import { askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
+import { MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, sessionNow, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
 import { Refusal, type IncomingChannel } from './node-server';
 import { addMember, assignRole, canHaveEpoch, hasRoom, memberOf, onlineCount, outranks, rankOf, removeMember, updateMember } from './roster';
@@ -40,8 +40,6 @@ const MAX_UNVERIFIED_PER_ADDRESS = 8;
 const MAX_INVITED = 32;
 const MAX_PERFORMS_PER_MEMBER = 32;
 const MAX_WRITES_PER_MEMBER = 256;
-/** Each takeover adds one. A rival that claims to be further ahead than this is not believed. */
-const MAX_EPOCH_LEAD = 32;
 const ROLE_NAMES: Record<SessionRole, string> = { show: 'Show', stream: 'Stream', automation: 'Automation' };
 
 /** Somebody asking to join. Shown to the operator only once its key has been proved over a channel. */
@@ -114,6 +112,8 @@ export class HostRole {
    */
   private doubt: { admitsFrom: number; followed: boolean } | null = null;
   private lookingForSuccessor = false;
+  /** Somebody has followed this host since it opened. */
+  private wasFollowed = false;
   private requests: SessionRoleRequest[] = [];
   private exporting: { callbacks: ExportCallback[]; since: SessionProjectChange[] } | null = null;
   private seq = 0;
@@ -541,6 +541,7 @@ export class HostRole {
       previous.link.channel.destroy();
     }
     this.expected.delete(id);
+    this.node.passedOver.delete(id);
     const member = this.connect(id, link, []);
     this.setRoster(updateMember(this.roster, id, { online: true, addresses: [endpoint.address], port: endpoint.port }));
     this.admit(member, held);
@@ -623,6 +624,7 @@ export class HostRole {
         if (message.epoch !== epoch || !verifyAllegiance(publicKey, message, sessionId, this.selfId, epoch)) throw new Error('Follows somebody else');
         member.allegiance = { at: message.at, signature: message.signature };
         if (this.doubt) this.doubt.followed = true;
+        this.wasFollowed = true;
         this.followedAt.set(member.id, message.at);
         break;
       }
@@ -853,7 +855,32 @@ export class HostRole {
     }
     const answer = await askMember(this.node, member, true);
     this.wokeUp();
-    if (answer && !this.doubt && this.losesTo(id, answer.reply)) this.giveWay(id, answer);
+    if (!answer) return;
+    this.tellPassedOver(id, answer);
+    if (!this.doubt && this.losesTo(id, answer.reply)) this.giveWay(id, answer);
+  }
+
+  private tellPassedOver(id: string, { reply, peer }: Answer): void {
+    const { node } = this;
+    if (this.stopped || !reply.hosting || !node.passedOver.has(id)) return;
+    void node.client.tellContinued(peer, { port: node.server.port, sentAt: sessionNow(node) });
+  }
+
+  /**
+   * An operator went on without this host because it took too long to open. It gives way as long as nobody has followed
+   * it: its copy is kept, and otherwise the two would never meet. The first host and one that was followed stay.
+   */
+  async continuedWithout(id: string, endpoint: Endpoint): Promise<void> {
+    const isUnproven = () => !this.stopped && this.opened && this.promoted && !this.wasFollowed && this.members.size === 0;
+    const member = memberOf(this.roster, id);
+    if (!member || !isUnproven()) return;
+    this.node.rumours.set(id, endpoint);
+    const answer = await askMember(this.node, member, true);
+    this.wokeUp();
+    if (answer?.reply.hosting && answer.reply.epoch > this.node.epoch && isUnproven()) {
+      this.node.gaveWayTo = id;
+      this.giveWay(id, answer);
+    }
   }
 
   private async lookForSuccessor(): Promise<void> {
@@ -871,6 +898,7 @@ export class HostRole {
       if (this.doubt !== doubt) return;
       // Another host in doubt cannot say who took over either.
       const witnesses = [...answers].filter(([, { reply }]) => !(reply.hosting && reply.doubted)).map(([id]) => id);
+      for (const [id, answer] of answers) this.tellPassedOver(id, answer);
       for (const [id, answer] of answers) {
         if (!this.losesTo(id, answer.reply, witnesses)) continue;
         this.giveWay(id, answer);
@@ -891,9 +919,12 @@ export class HostRole {
     if ([...this.members.values()].some(({ link }) => !link.isHeard)) return false;
     // Without those that have followed this host since.
     const theirs = followersOf(node, id, reply, this.followedAt);
+    if (theirs.size === 0 && node.passedOver.has(id)) return false;
     // One machine's word that it took over is enough only when there is nobody else to ask or wait for.
-    const others = this.members.size > 0 || [...witnesses, ...this.expected.keys()].some((other) => other !== id);
-    if (own.doubted && theirs.size === 0 && others) return false;
+    const others = this.members.size > 0 || [...witnesses, ...this.expected.keys()].some((other) => other !== id && !node.passedOver.has(other));
+    // Two whose operators both chose to go on may have done so at once, with members left that can tell neither from the other.
+    const bothChose = node.passedOver.size > 0 && reply.doubted;
+    if (own.doubted && theirs.size === 0 && others && !bothChose) return false;
     const online = 1 + own.followers.filter((follower) => !theirs.has(follower.id)).length;
     return outranks(rankOf(id, { ...reply, online: 1 + theirs.size }), rankOf(this.selfId, { ...own, online, epoch: node.epoch, changedAt: node.changedAt }));
   }

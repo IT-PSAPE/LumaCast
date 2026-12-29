@@ -11,7 +11,7 @@ import {
   type ChannelKeys, type SessionIdentity,
 } from './identity';
 import {
-  MEDIA_FILE_NAME, context, decodeDialerHello, decodeJoinCommit, decodeProbeRequest, decodeSignedText,
+  MEDIA_FILE_NAME, context, decodeContinued, decodeDialerHello, decodeJoinCommit, decodeProbeRequest, decodeSignedText,
   type JoinCommit, type ProbeReply, type SignedText,
 } from './wire';
 
@@ -20,6 +20,8 @@ export const PATHS = {
   reveal: '/session/reveal',
   probe: '/session/probe',
   channel: '/session/channel',
+  /** Not in 0.6.2 and before, which answer that there is nothing here. */
+  continued: '/session/continued',
   media: '/media/',
 } as const;
 export const HELLO_HEADER = 'x-lumacast-hello';
@@ -77,6 +79,8 @@ export interface NodeServerOptions {
   joinReveal(request: SignedText, address: string): void;
   probe(from: { id: string; known: boolean; fresh: boolean; hosting: boolean; address: string; port: number }): Omit<ProbeReply, 'nonce'>;
   onChannel(channel: IncomingChannel): void;
+  /** A member's operator chose to go on without this host. */
+  continued(from: { id: string; address: string; port: number }): void;
   libraryFile(fileName: string): Promise<string | null>;
   receiveMedia(fileName: string, body: AsyncIterable<Uint8Array>, limitBytes: number): Promise<void>;
 }
@@ -214,6 +218,10 @@ export class NodeServer {
       } else if (path === PATHS.probe) {
         if (!this.probeLimit.take(address, this.options.now())) throw new Refusal(429, 'Too many requests');
         this.reply(response, 'probe-reply', this.probe(await this.readBody(request, decodeSignedText), address));
+      } else if (path === PATHS.continued) {
+        if (!this.probeLimit.take(address, this.options.now())) throw new Refusal(429, 'Too many requests');
+        this.continued(await this.readBody(request, decodeSignedText), address);
+        response.writeHead(204).end();
       } else {
         throw new Refusal(404, 'Not found');
       }
@@ -257,6 +265,16 @@ export class NodeServer {
     const known = this.options.rosterKey(request.from) === request.publicKey;
     const fresh = known && this.replay.accept(request.from, request.nonce, request.sentAt, this.options.sessionNow());
     return { nonce: request.nonce, ...this.options.probe({ id: request.from, known, fresh, hosting: request.hosting, address, port: request.port }) };
+  }
+
+  private continued(signed: SignedText, address: string): void {
+    const { sessionId, from, to, nonce, sentAt, port } = decodeContinued(JSON.parse(signed.body), context('continued'));
+    const { options } = this;
+    const { identity } = options;
+    if (sessionId !== options.sessionId || to !== identity.id) throw new Refusal(404, 'Not found');
+    const key = options.rosterKey(from);
+    if (!key || !verify(key, signed.signature, 'continued', sessionId, signed.body)) throw new Refusal(403, 'Forbidden');
+    if (this.replay.accept(from, nonce, sentAt, options.sessionNow())) options.continued({ id: from, address, port });
   }
 
   private upgrade(request: http.IncomingMessage, socket: Duplex, head: Buffer): void {

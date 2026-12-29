@@ -196,3 +196,77 @@ test('two operators share a project, hand over Show, and carry on when the host 
     }));
   }
 });
+
+test('an operator continues without a next host that lets nobody in, which then keeps its copy and follows', async () => {
+  test.setTimeout(180_000);
+  const machines = await Promise.all([launch('host'), launch('next'), launch('last')]);
+  const [ana, ben, cat] = machines as [Machine, Machine, Machine];
+  try {
+    await test.step('Ben and Cat join Ana', async () => {
+      for (const [{ page }, name] of [[ana, 'Ana'], [ben, 'Ben'], [cat, 'Cat']] as const) {
+        await button(page, 'Session').click();
+        await button(page, 'Open Account settings').click();
+        await page.getByRole('textbox', { name: 'Name' }).fill(name);
+        await page.keyboard.press('Enter');
+        await page.getByRole('radio', { name: 'Show', exact: true }).or(button(page, 'Show')).first().click();
+      }
+      await button(ana.page, 'Session').click();
+      await button(ana.page, 'Start Session').click();
+      await expect(button(ana.page, 'End Session')).toBeVisible();
+      for (const { page } of [ben, cat]) {
+        await button(page, 'Session').click();
+        await button(page, 'Join Ana’s Session').click();
+        await button(ana.page, 'Accept').click();
+        await expect(button(page, 'Leave')).toBeVisible({ timeout: 20_000 });
+        await page.keyboard.press('Escape');
+      }
+    });
+
+    await test.step('Ben takes over from Ana, and his machine turns every connection away', async () => {
+      await ben.app.evaluate(() => {
+        const { Server } = process.getBuiltinModule('node:http');
+        const { emit } = Server.prototype;
+        Server.prototype.emit = function refuse(this: InstanceType<typeof Server>, event: string | symbol, ...values: unknown[]) {
+          if (event !== 'upgrade') return Reflect.apply(emit, this, [event, ...values]) as boolean;
+          (values[1] as { destroy(): void }).destroy();
+          return true;
+        } as typeof emit;
+      });
+      ana.app.process().kill('SIGKILL');
+      await expect(ben.page.getByText('You are now hosting the session')).toBeVisible({ timeout: 20_000 });
+      await button(ben.page, 'New playlist').click();
+      await expect(playlists(ben.page)).toHaveCount(2);
+    });
+
+    await test.step('Cat is asked, told what is lost, and hosts', async () => {
+      await expect(cat.page.getByText('Ben has not let this computer back in')).toBeVisible({ timeout: 45_000 });
+      await button(cat.page, 'Open Session').click();
+      await button(cat.page, 'Continue Without Ben').click();
+      const confirm = cat.page.getByRole('alertdialog').or(cat.page.getByRole('dialog', { name: 'Continue without Ben?' })).last();
+      await expect(confirm.getByText('Changes that only Ben made will not be in the session.', { exact: false })).toBeVisible();
+      await confirm.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(button(cat.page, 'End Session')).toBeVisible({ timeout: 20_000 });
+      await cat.page.keyboard.press('Escape');
+    });
+
+    await test.step('Ben follows, is told that his copy was kept, and finds it after leaving', async () => {
+      await expect(ben.page.getByText(/^Your copy of .* was kept\. You can save it after you leave\.$/)).toBeVisible({ timeout: 30_000 });
+      await expect(playlists(ben.page)).toHaveCount(1, { timeout: 20_000 });
+      await expect(button(cat.page, 'Session, 2 operators')).toBeVisible();
+      await button(cat.page, 'New playlist').click();
+      await expect(playlists(ben.page)).toHaveCount(2, { timeout: 20_000 });
+      await button(ben.page, 'Session, 2 operators').click();
+      await button(ben.page, 'Leave').click();
+      await expect(ben.page.getByRole('region', { name: 'Copy' }).or(ben.page.getByText('Copy', { exact: true })).first()).toBeVisible({ timeout: 20_000 });
+    });
+    expect([...ben.problems, ...cat.problems]).toEqual([]);
+  } catch (error) {
+    for (const { page, directory } of machines) await page.screenshot({ path: test.info().outputPath(`${path.basename(directory)}.png`) }).catch(() => undefined);
+    throw error;
+  } finally {
+    await Promise.all(machines.map(async ({ app, directory }) => {
+      await app.close().catch(() => undefined);
+      await rm(directory, { force: true, recursive: true });
+    }));
+  }
+});

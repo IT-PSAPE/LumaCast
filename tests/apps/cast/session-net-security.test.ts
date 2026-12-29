@@ -149,7 +149,7 @@ describe('a member pretending to be another', () => {
 
 describe('a member that claims to host', () => {
   /** Mal, let in and gone again, answers every question about who hosts with `claim`, and has beacons point the host, and the `others`, to it. */
-  async function pretender(claim: (mal: SessionIdentity) => Partial<ProbeReply>, others: TestNode[] = []) {
+  async function pretender(claim: (mal: SessionIdentity) => Partial<ProbeReply>, others: TestNode[] = [], isAnswering = false) {
     const { identity, link, roster } = await insider();
     link.channel.destroy();
     await until('Mal is offline', () => ana.active.roster.members.some((member) => member.id === identity.id && !member.online));
@@ -158,7 +158,15 @@ describe('a member that claims to host', () => {
     const server = new NodeServer({
       identity, sessionId, bindAddress: '127.0.0.1', port: 0, maxUploadBytes: 1, retryMs: 1_000, now: () => Date.now(), sessionNow: () => Date.now(),
       rosterKey: () => null, channelKey: (id) => roster.members.find((member) => member.id === id)?.publicKey ?? null, isHosting: () => true,
-      joinCommit: () => ({}), joinReveal: () => undefined, onChannel: () => { seen.channels += 1; },
+      joinCommit: () => ({}), joinReveal: () => undefined, continued: () => undefined, onChannel: (channel) => {
+        seen.channels += 1;
+        if (!isAnswering) return;
+        // Keeps the connection alive, and never lets anybody in.
+        const answering = new Link({ ...channel, side: 'listener', limits: HOST_LIMITS }, () => Date.now(), { message: () => undefined, closed: () => undefined });
+        answering.channel.start(channel.head);
+        const pongs = setInterval(() => { if (!answering.channel.isClosed) answering.control({ t: 'pong', at: Date.now(), now: Date.now() }); }, 40);
+        cleanups.push(() => { clearInterval(pongs); answering.channel.destroy(); });
+      },
       probe: () => {
         seen.questions += 1;
         return { known: true, hosting: true, hostId: identity.id, connected: true, epoch: 2, online: 999, doubted: false, changedAt: Number.MAX_SAFE_INTEGER, followers: [], ...claim(identity) };
@@ -292,6 +300,55 @@ describe('a member that claims to host', () => {
     expect(seen.questions).toBeGreaterThan(0);
     expect(seen.channels).toBe(0);
   }, 30_000);
+
+  it.each([false, true])('is passed over by the operators who choose to, whatever it claims later (it answers: %s)', async (isAnswering) => {
+    const sleepy = new SleepyNetwork();
+    await network.close();
+    network = sleepy;
+    [ana, ben] = [await network.node('Ana'), await network.node('Ben')];
+    const cat = await network.node('Cat');
+    await host(ana);
+    await join(ben, ana);
+    await join(cat, ana);
+    let epoch = 9;
+    const seen = await pretender(() => ({ epoch }), [ben, cat], isAnswering);
+    for (const node of [ana, ben, cat]) sleepy.sleep(node);
+    await pause(700);
+    sleepy.wake(ben);
+    sleepy.wake(cat);
+    const asked = (node: TestNode) => node.active.keptOutBy?.memberId;
+    await until('both are asked', () => asked(ben) && asked(ben) === asked(cat));
+    expect([ben, cat].some(isHosting)).toBe(false);
+    const memberId = asked(ben)!;
+    ben.service.continueWithout({ memberId });
+    cat.service.continueWithout({ memberId });
+    const isSettled = () => (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat));
+    await until('one of them hosts', isSettled);
+    epoch = 40;
+    const { channels } = seen;
+    await pause(1_500);
+    expect(isSettled()).toBe(true);
+    expect(seen.channels).toBe(channels);
+  });
+
+  it('cannot talk a host out of hosting by saying that it went on without it', async () => {
+    const mal = await insider();
+    const tell = (identity: SessionIdentity, body: object = {}) => {
+      const text = JSON.stringify({ sessionId: ana.active.sessionId, from: identity.id, to: ana.id, nonce: randomToken(), sentAt: Date.now(), port: 1, ...body });
+      return send({ path: '/session/continued', method: 'POST' }, JSON.stringify({ body: text, signature: sign(identity, 'continued', ana.active.sessionId, text) }));
+    };
+    const stranger = createIdentity();
+    expect((await tell(stranger)).status).toBe(403);
+    expect((await tell(stranger, { from: mal.identity.id })).status).toBe(403);
+    expect((await tell(mal.identity, { to: ben.id })).status).toBe(404);
+    expect((await tell(mal.identity)).status).toBe(204);
+    // Not even once nobody follows it any more: it started the session.
+    network.kill(ben);
+    await until('Ana is alone', () => !onlineNames(ana).includes('Ben'));
+    expect((await tell(mal.identity)).status).toBe(204);
+    await pause(500);
+    expect(isHosting(ana)).toBe(true);
+  });
 });
 
 describe('strangers', () => {
@@ -407,7 +464,7 @@ describe('strangers', () => {
       now: () => Date.now(), sessionNow: () => Date.now(),
       rosterKey: () => real.publicKey, channelKey: () => real.publicKey, isHosting: () => true, joinCommit: () => ({}), joinReveal: () => undefined,
       probe: ({ known }) => ({ known, hosting: true, hostId: ana.id, connected: true, epoch: 9, online: 9, doubted: false, changedAt: 0, followers: [] }),
-      onChannel: () => undefined, libraryFile: async () => null, receiveMedia: async () => undefined,
+      continued: () => undefined, onChannel: () => undefined, libraryFile: async () => null, receiveMedia: async () => undefined,
     });
     await server.listen();
     cleanups.push(() => server.close());

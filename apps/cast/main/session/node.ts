@@ -49,6 +49,10 @@ export interface SessionNode {
   readonly rumours: Map<string, Endpoint>;
   /** When a member without a host last asked this machine who it follows. */
   readonly searching: Map<string, number>;
+  /** Members whose word that they host counts for nothing here unless somebody follows them, because the operator said so. */
+  readonly passedOver: Set<string>;
+  /** The host whose operator went on without this machine. It is followed although this machine's copy may be newer. */
+  gaveWayTo: string | null;
   emit<K extends keyof SessionEventPayloads>(event: K, payload: SessionEventPayloads[K]): void;
   stateChanged(): void;
   finish(ending: SessionEnding): void;
@@ -70,6 +74,9 @@ export function peersOf(node: SessionNode, member: WireMember): Peer[] {
 export function sessionNow(node: SessionNode): number {
   return node.clock.now() + node.clockOffsetMs;
 }
+
+/** Each takeover adds one. A rival that claims to be further ahead than this is not believed. */
+export const MAX_EPOCH_LEAD = 32;
 
 export interface Answer { reply: ProbeReply; peer: Peer }
 
@@ -93,6 +100,11 @@ export function followersOf(
     const member = id === node.identity.id || id === hostId ? undefined : memberOf(node.roster, id);
     return member && at > (followedSince.get(id) ?? -1) && verifyAllegiance(member.publicKey, { at, signature }, node.sessionId, hostId, epoch);
   }).map(({ id }) => id));
+}
+
+/** Whether anybody else shows that a member hosts: by its signature, or by saying that it is connected to it. */
+export function isFollowed(replies: ReadonlyMap<string, ProbeReply>, hostId: string, followers: number): boolean {
+  return followers > 0 || [...replies].some(([id, reply]) => id !== hostId && !reply.hosting && reply.connected && reply.hostId === hostId);
 }
 
 export function errorMessage(error: unknown): string {

@@ -337,6 +337,7 @@ const castApi = {
   sessionCancelInvite: async () => undefined,
   sessionDeclineInvite: async () => undefined,
   sessionLeave: async () => undefined,
+  sessionContinueWithout: async () => undefined,
   sessionAnswerJoin: async () => undefined,
   sessionAssignRole: async () => undefined,
   sessionRequestRole: async () => undefined,

@@ -123,6 +123,11 @@ If the host drops out, another operator takes over with the show still on. A
 stream or recording on the lost computer does not carry on. Leaving as the host
 ends the session for everyone.
 
+Sometimes a computer says it is hosting but lets nobody back in. After about 20
+seconds, **Session** offers **Continue Without** that person. The session then
+carries on without changes that only they made. If they come back, they join the
+new host, and a copy of their version is kept for them to save.
+
 Media is not encrypted between computers, so use a network you trust. The
 system may ask to allow local network access the first time.
 

@@ -6,6 +6,7 @@ import type {
   SessionAnswerRoleInput,
   SessionAssignRoleInput,
   SessionCancelInviteInput,
+  SessionContinueWithoutInput,
   SessionDeclineInviteInput,
   SessionEventPayloads,
   SessionInviteInput,
@@ -32,6 +33,7 @@ export interface SessionRpcTarget {
   /** Resolves once the host has the request. */
   join(input: SessionJoinInput): Promise<void>;
   leave(): Promise<void>;
+  continueWithout(input: SessionContinueWithoutInput): void;
   invite(input: SessionInviteInput): void;
   cancelInvite(input: SessionCancelInviteInput): void;
   declineInvite(input: SessionDeclineInviteInput): void;

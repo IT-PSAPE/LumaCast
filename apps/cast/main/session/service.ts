@@ -106,6 +106,8 @@ interface ActiveSession {
   stopBeacon: () => void;
   /** Names of the live media the mirror last put first. */
   urgent: string;
+  /** Put away when this machine gave way to another host. */
+  keptCopy: { id: string; name: string } | null;
 }
 
 type Phase =
@@ -180,6 +182,8 @@ class LocalSessionService implements SessionService {
       selfId: node.identity.id,
       roster: { hostId, owners, members: members.map(({ id, name, joinOrder, canHost, online }) => ({ id, name, joinOrder, canHost, online })) },
       connection: role.kind === 'client' ? role.connection : 'connected',
+      keptOutBy: role.kind === 'client' ? role.keptOutBy : null,
+      keptCopy: session.keptCopy,
       joinRequests: role.kind === 'host' ? role.joinRequests : [],
       people: role.kind === 'host' ? this.shownPeople(node.sessionId) : [],
       invitations: role.kind === 'host' ? role.invitations : [],
@@ -582,6 +586,10 @@ class LocalSessionService implements SessionService {
           ...(host ? host.standing() : { online: 0, doubted: role?.kind === 'client' && role.isBehind, followers: [] }),
         };
       },
+      continued: ({ id, address, port }) => {
+        const role = this.session?.node === node && this.phase.kind === 'in-session' ? this.session.role : null;
+        if (role?.kind === 'host') void role.continuedWithout(id, { address, port });
+      },
       onChannel: (channel) => {
         if (this.host) this.host.accept(channel);
         else channel.socket.destroy();
@@ -592,7 +600,7 @@ class LocalSessionService implements SessionService {
     const node: SessionNode = {
       sessionId, identity, selfName, sessionName: plainText(sessionName, 80) || 'Session', project: options.project, timing, clock, server,
       client: new NodeClient({ identity, sessionId, dialTimeoutMs: timing.dialTimeoutMs, connect: options.connect }),
-      roster: null, epoch: 0, highestEpoch: 0, followedAt: 0, changedAt: 0, live: null, stream: null, clockOffsetMs: 0, hints: new Map(), rumours: new Map(), searching: new Map(),
+      roster: null, epoch: 0, highestEpoch: 0, followedAt: 0, changedAt: 0, live: null, stream: null, clockOffsetMs: 0, hints: new Map(), rumours: new Map(), searching: new Map(), passedOver: new Set(), gaveWayTo: null,
       emit: (event, payload) => {
         if (this.disposed || (this.session !== null && this.session.node !== node)) return;
         this.beforeEvent(event);
@@ -608,7 +616,7 @@ class LocalSessionService implements SessionService {
   }
 
   private createSession(node: SessionNode, role: HostRole | ClientRole): ActiveSession {
-    return { node, role, project: 'library', mirror: null, pendingMedia: 0, stopBeacon: () => undefined, urgent: '' };
+    return { node, role, project: 'library', mirror: null, pendingMedia: 0, stopBeacon: () => undefined, urgent: '', keptCopy: null };
   }
 
   private createHost(node: SessionNode, promoted: boolean, stale = false): HostRole {
@@ -622,7 +630,12 @@ class LocalSessionService implements SessionService {
         const { session } = this;
         if (session?.node !== node) return;
         if (wasHost) {
-          await this.options.project.close({ keep: session.project === 'copy-of-record' });
+          const keep = session.project === 'copy-of-record';
+          await this.options.project.close({ keep });
+          if (keep) {
+            await this.refreshKeptCopy();
+            session.keptCopy = this.keptCopy;
+          }
         } else if (await this.options.isBroadcasting()) {
           throw new Error(BROADCASTING);
         }
@@ -686,7 +699,7 @@ class LocalSessionService implements SessionService {
       const roster = promoteMember(node.roster, node.identity.id, reachable);
       // The studio of the lost host is gone with it.
       Object.assign(node, { epoch, highestEpoch: epoch, roster, clockOffsetMs: 0, stream: null });
-      const host = this.createHost(node, isCopy, previous.isBehind);
+      const host = this.createHost(node, isCopy, previous.isBehind || previous.hasChosen);
       if (isCopy) session.project = 'copy-of-record';
       this.opening = host;
       await host.open(reachable);
@@ -741,6 +754,11 @@ class LocalSessionService implements SessionService {
     // Cut off from the host, this copy may be the only one that is still up to date.
     const keepCopy = role.kind === 'client' && role.stage === 'active' && role.connection !== 'connected';
     await this.finish({ reason: 'left', message: null, keepCopy });
+  }
+
+  continueWithout({ memberId }: Parameters<SessionService['continueWithout']>[0]): void {
+    if (!this.client) throw new Error('The session has changed. Check it and try again.');
+    this.client.continueWithout(memberId);
   }
 
   private finish(ending: SessionEnding): Promise<void> {
