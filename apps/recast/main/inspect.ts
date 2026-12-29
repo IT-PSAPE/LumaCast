@@ -36,6 +36,7 @@ async function inspectPicture(file: OpenFile) {
 }
 
 async function inspectMedia(file: OpenFile, tools: Toolbox) {
+  await tools.ready;
   if (!tools.media) throw new FileError({ code: 'needs-ffmpeg' });
   const media = await probeMedia(tools.media, file.path, file.closed.signal).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') throw error;

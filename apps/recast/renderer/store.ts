@@ -1,7 +1,7 @@
 import { isAudioFormat, isLossless, maxLongestSide } from '@lumacast/media-model';
 import type { Choices, ExportEvent, ExportProblem, ExportRequest, ExportSummary, FileEdit, FileInfo, Intake, Tools } from '../shared/api';
 import { resultCount } from '../shared/parts';
-import { changeChoices, choicesForNewFiles, firstChoices, fitToTools, noTools, type AllChoices } from './choices';
+import { changeChoices, choicesForNewFiles, firstChoices, fitToTools, toolsUnknown, type AllChoices } from './choices';
 import { cropped, framedSize, likeOther, turned, withShape, type Framed, type ShapeId } from './framing';
 import { blockedElsewhere, blockedWords, longestSideWords, type BlockedReason, type WorkKind } from './messages';
 import { timesWrong } from './sizes';
@@ -56,7 +56,7 @@ export interface State {
 }
 
 export const firstState: State = {
-  items: [], selected: null, archive: false, choices: firstChoices, tools: noTools, optionsOpen: false, reading: false, run: null,
+  items: [], selected: null, archive: false, choices: firstChoices, tools: toolsUnknown, optionsOpen: false, reading: false, run: null,
 };
 
 export function newItem(file: FileInfo): Item { return { file, edit: {}, shape: 'original', saved: false, failed: false, version: 0 }; }

@@ -41,6 +41,20 @@ describe('opening files', () => {
     expect(await files.recheck()).toEqual([]);
   });
 
+  it('waits for the search for FFmpeg only with a file that needs it', async () => {
+    const tools = new Toolbox();
+    let found!: () => void;
+    tools.ready = new Promise((resolve) => { found = resolve; });
+    const files = new OpenFiles(createInspector(tools, pdfs), () => undefined);
+    expect((await files.add([await make('table.csv', 'a,b\n1,2')])).files[0]).toMatchObject({ rows: 1 });
+    let opened = false;
+    const video = files.add([await make('clip.mp4')]).then((intake) => { opened = true; return intake; });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(opened).toBe(false);
+    found();
+    expect((await video).files[0]!.problem).toEqual({ code: 'needs-ffmpeg' });
+  });
+
   it('keeps nothing open from a page that is gone', async () => {
     const files = plain();
     const reading = files.add(await Promise.all(['a.txt', 'b.txt'].map((name) => make(name))));

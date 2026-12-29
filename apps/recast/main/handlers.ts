@@ -87,7 +87,10 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   };
 
   handle(channels.menu, (owner, x, y) => popupApplicationMenu(owner, numberIn(x, 0, 100_000, 'place'), numberIn(y, 0, 100_000, 'place')));
-  handle(channels.tools, () => tools.available);
+  handle(channels.tools, async () => {
+    await tools.ready;
+    return tools.available;
+  });
   handle(channels.checkTools, async () => {
     await tools.find();
     return { tools: tools.available, files: tools.media ? await files.reread('needs-ffmpeg') : [] };
@@ -133,6 +136,7 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   });
   show(channels.measure, async (file, edit, value) => {
     const choices = checkChoices(value);
+    if (choices.kind === 'pdf') await tools.ready;
     if (choices.kind === 'picture') return measures.picture(file, checkEdit(edit, file.info), choices);
     return choices.kind === 'pdf' ? measures.pdf(file, checkEdit(edit, file.info), choices) : null;
   });

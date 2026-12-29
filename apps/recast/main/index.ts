@@ -76,7 +76,8 @@ else {
     const leftovers = new Leftovers(path.join(app.getPath('userData'), 'unfinished.json'));
     void leftovers.clear();
     protocol.handle(MEDIA_SCHEME, (request) => mediaResponse(request, files, windowOrigin));
-    await tools.find();
+    // Trying the graphics card's encoders can take seconds, so nobody waits for it but the files that need FFmpeg.
+    void tools.find();
 
     registerHandlers({ files, tools, pdfs, previews, measures, folder, leftovers }, exporting, (event) => {
       const frame = event.senderFrame;
