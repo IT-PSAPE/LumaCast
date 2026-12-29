@@ -19,6 +19,14 @@ describe('tables', () => {
     expect(convert(convert(json, 'json', 'tsv'), 'tsv', 'csv')).toBe(csv);
   });
 
+  it('reads every way a cell and a line can end', () => {
+    const rows = (text: string) => { const { columns, rows: rest } = parseTable(text, 'csv'); return [columns, ...rest]; };
+    expect(rows('a,b\r1,\r\n"","x"')).toEqual([['a', 'b'], ['1', ''], ['', 'x']]);
+    expect(rows('a,b\n,')).toEqual([['a', 'b'], ['', '']]);
+    expect(rows('\n\na\n\n""\n')).toEqual([['a'], [''], ['']]);
+    for (const text of ['a"b', '"a"b', '"a', '"a""', 'a,b\n1,2"']) expect(problemOf(text, 'csv'), text).toMatchObject({ code: 'quote-mark' });
+  });
+
   it('leaves columns out in every direction', () => {
     expect(convert('a,b,c\n1,2,3', 'csv', 'tsv', { columnsOut: [1] })).toBe('a\tc\r\n1\t3\r\n');
     expect(JSON.parse(convert('a,b,c\n1,2,3', 'csv', 'json', { columnsOut: [0, 2] }))).toEqual([{ b: '2' }]);
