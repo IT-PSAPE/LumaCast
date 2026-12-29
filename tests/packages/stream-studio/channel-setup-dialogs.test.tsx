@@ -61,7 +61,7 @@ async function show(channel: 'YouTube' | 'Zoom', api: Api, initial: (settings: S
     settings = value;
     return <ConfirmProvider><Card
       api={api as unknown as StreamAPI} settings={value} onChange={setValue} status={{ state: live ? 'live' : 'stopped' } as never} outputActive={live}
-      startedAt={live ? NOW : null} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()} onRemove={vi.fn()}
+      startedAt={live ? NOW : null} now={NOW} onGoLive={vi.fn()} onGoLiveNow={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()} onRemove={vi.fn()}
     /><Toaster /></ConfirmProvider>;
   }
   await act(async () => { render(<Harness />); });

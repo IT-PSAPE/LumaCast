@@ -6,6 +6,8 @@ export interface FfmpegProgressUpdate {
   repeatedFrames?: number;
   /** Bytes sent so far. */
   sentBytes?: number;
+  /** How much of the programme has been sent so far. */
+  sentMs?: number;
 }
 
 /**
@@ -24,6 +26,10 @@ export function parseFfmpegProgressLine(line: string): FfmpegProgressUpdate | nu
   if (key === 'total_size') {
     const sentBytes = /^\d+$/.test(value) ? Number(value) : NaN;
     return Number.isSafeInteger(sentBytes) ? { sentBytes } : null;
+  }
+  if (key === 'out_time_us') {
+    const sentUs = /^\d+$/.test(value) ? Number(value) : NaN;
+    return Number.isSafeInteger(sentUs) ? { sentMs: Math.round(sentUs / 1000) } : null;
   }
   if (key === 'drop_frames' || key === 'drop' || key === 'dup_frames' || key === 'dup') {
     if (!/^\d+$/.test(value)) return null;

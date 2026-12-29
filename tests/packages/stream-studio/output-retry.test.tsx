@@ -37,6 +37,7 @@ function setUp(broadcastId = '') {
     onStreamStatus: (listener: (status: StreamRuntimeStatus) => void) => { listeners.add(listener); queueMicrotask(() => listener({ state: 'connecting', outputId: 'youtube', frameRate: 30 })); return () => { listeners.delete(listener); }; },
     startStreaming, stopStreaming, restartStreaming, openExternal: vi.fn(),
     startYouTubeStreaming: vi.fn(async () => 'youtube'), saveStreamServiceSettings: vi.fn(async () => undefined), getYouTubeAccount: vi.fn(async () => null),
+    goLiveOnYouTubeNow: vi.fn(async () => undefined),
     connectYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })), listYouTubeBroadcasts: vi.fn(async (): Promise<unknown[]> => []),
   } as unknown as StreamAPI;
   const project = createDefaultProject('darwin');
@@ -192,5 +193,49 @@ describe('a YouTube stream that is over', () => {
     await act(async () => { setup.result.current.stopStreaming('youtube'); });
     await waitFor(() => expect(setup.result.current.isOutputActive('youtube')).toBe(false));
     expect(setup.result.current.streamServiceSettings.youtube.broadcastId).toBe('sunday');
+  });
+});
+
+describe('telling whether a stream is live', () => {
+  const texts = () => screen.queryAllByRole('region', { name: 'Notifications' }).map((element) => element.textContent).join(' ');
+
+  it('keeps saying that a stream is not live yet until it is, whatever another output does, and can go live at once', async () => {
+    const { api, goLive, report } = setUp('sunday');
+    await goLive();
+    const startsAt = Date.now() + 3_600_000;
+    await report({ state: 'connecting', startsAt });
+    expect(texts()).toMatch(/Not live yet.*Goes live/);
+    await report({ state: 'connecting', outputId: 'zoom' });
+    expect(texts()).toMatch(/Not live yet/);
+    fireEvent.click(screen.getByRole('button', { name: 'Go Live Now' }));
+    expect(api.goLiveOnYouTubeNow).toHaveBeenCalledWith('youtube');
+    await report({ state: 'live', liveMs: 0 });
+    await waitFor(() => expect(texts()).not.toMatch(/Not live yet/));
+    expect(texts()).toMatch(/Live on YouTube/);
+  });
+
+  it('does not claim that YouTube shows a stream sent with a key', async () => {
+    const { goLive, report } = setUp();
+    await goLive();
+    await report({ state: 'live', liveMs: 0 });
+    expect(texts()).toMatch(/Sending to YouTube/);
+    expect(texts()).not.toMatch(/Live on YouTube/);
+  });
+
+  it('starts the timer when the stream is live and leaves out the time without a connection', async () => {
+    const { goLive, report, result } = setUp('sunday');
+    await goLive();
+    const shown = () => (Date.now() - result.current.outputStartedAt.youtube!) / 1000;
+    expect(result.current.outputStartedAt.youtube).toBeUndefined();
+    await report({ state: 'live', liveMs: 0 });
+    expect(shown()).toBeCloseTo(0, 0);
+    await report({ state: 'live', liveMs: 60_000 });
+    expect(shown()).toBeCloseTo(60, 0);
+    const before = result.current.outputStartedAt.youtube;
+    await report({ state: 'live', liveMs: 60_900 });
+    expect(result.current.outputStartedAt.youtube).toBe(before);
+    await report({ state: 'connecting', reconnectAttempt: 1 });
+    await report({ state: 'live', liveMs: 45_000 });
+    expect(shown()).toBeCloseTo(45, 0);
   });
 });

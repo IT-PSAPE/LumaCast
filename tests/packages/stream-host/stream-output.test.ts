@@ -207,3 +207,48 @@ it('says when the connection comes and goes, and ends after five minutes without
     expect(lines).not.toContain('secret');
   } finally { run.done(); }
 });
+
+it('counts only what was sent while the output was live, and not the time without a connection', async () => {
+  const { output, id, encoders, last, breaks, done } = external();
+  const sent = (seconds: number) => encoders.at(-1)!.stderr.write(`total_size=${seconds * 1_000_000}\nout_time_us=${seconds * 1_000_000}\nprogress=continue\n`);
+  try {
+    // Hours can pass before the start time, and connections with them. None of it is time on air.
+    sent(2400);
+    breaks();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sent(12);
+    output.reportStatus(id, { state: 'live' });
+    expect(last()).toMatchObject({ state: 'live', liveMs: 0 });
+    sent(30);
+    expect(last()).toMatchObject({ state: 'live', liveMs: 18_000 });
+    breaks();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(last()).toMatchObject({ state: 'connecting' });
+    sent(5);
+    expect(last()).toMatchObject({ state: 'live', liveMs: 23_000 });
+  } finally { done(); }
+});
+
+it('says within seconds that nothing gets through any more, and when it does again', async () => {
+  const { output, id, encoders, last, done } = external();
+  const sent = (seconds: number) => encoders.at(-1)!.stderr.write(`total_size=${seconds * 1_000_000}\nout_time_us=${seconds * 1_000_000}\nprogress=continue\n`);
+  try {
+    sent(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Before it is live there is nothing to take back.
+    expect(last().notSending).toBeUndefined();
+    output.reportStatus(id, { state: 'live' });
+    sent(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(last().notSending).toBeUndefined();
+    // Progress without a byte more is no progress.
+    sent(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(last()).toMatchObject({ state: 'live', notSending: true, bitrateKbps: 0 });
+    sent(2);
+    expect(last().notSending).toBe(true);
+    sent(3);
+    expect(last()).toMatchObject({ state: 'live' });
+    expect(last().notSending).toBeUndefined();
+  } finally { done(); }
+});

@@ -62,6 +62,14 @@ interface StreamingSession {
   captureUnreadable: boolean;
   /** The encoder's last complaints, for the log. */
   complaints: string[];
+  /** What this encoder has sent, and what of it came before the output was live. */
+  sentMs: number;
+  notLiveMs: number;
+  /** What earlier encoders sent while the output was live. */
+  liveMsBase: number;
+  lastSentAt: number;
+  watch: NodeJS.Timeout | null;
+  notSending: boolean;
 }
 
 export interface StreamOutputRetryOptions {
@@ -89,6 +97,8 @@ const DEFAULT_RETRY_OPTIONS: StreamOutputRetryOptions = {
 
 /** A connection that lasts this long is over its outage. */
 const STEADY_MS = 10_000;
+/** Longer than a short hiccup, and well before the encoder gives up on a connection that went silent. */
+const NOT_SENDING_MS = 3_000;
 /** How far back the sending rate is measured. */
 const SENT_WINDOW_MS = 8_000;
 const MIN_REDUCED_BITRATE_KBPS = 500;
@@ -205,8 +215,11 @@ export class StreamOutput {
       externallyLive: false,
       captureGeneration: 0, receivedMedia: false, hasProgress: false, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
       onConnection, connected: false, sendingSince: null, outageSince: null, sent: [], fullSettings: settings, reducedBitrateKbps: null, captureUnreadable: false, complaints: [],
+      sentMs: 0, notLiveMs: 0, liveMsBase: 0, lastSentAt: 0, watch: null, notSending: false,
     };
     this.active.set(session.id, session);
+    session.watch = setInterval(() => this.watchSending(session), 1_000);
+    session.watch.unref?.();
     session.startupTimer = setTimeout(() => this.failStartup(session), this.retryOptions.startupTimeoutMs);
     session.startupTimer.unref?.();
     this.sendStatus({ state: 'connecting' }, session.outputId, session);
@@ -267,6 +280,12 @@ export class StreamOutput {
     this.scheduleReconnect(session, session.child, throughput >= INTERRUPTED_KBPS ? throughput : null);
   }
 
+  private forget(session: StreamingSession): void {
+    if (session.watch) clearInterval(session.watch);
+    session.watch = null;
+    this.active.delete(session.id);
+  }
+
   /** Number of stream outputs that have not finished stopping. */
   get activeCount(): number {
     return this.active.size;
@@ -281,8 +300,8 @@ export class StreamOutput {
       session.stopping = true;
       this.terminateProcess(session.child);
       session.close();
+      this.forget(session);
     }
-    this.active.clear();
   }
 
   stop(id: string): Promise<void> {
@@ -329,7 +348,7 @@ export class StreamOutput {
       await Promise.race([session.closed, new Promise<void>((resolve) => { killTimeout = setTimeout(resolve, STOP_KILL_GRACE_MS); })]);
       if (killTimeout) clearTimeout(killTimeout);
     }
-    this.active.delete(session.id);
+    this.forget(session);
     if (session.failure) this.sendStatus({ state: 'error', message: session.failure.message }, session.outputId, session);
     else this.sendStatus({ state: 'stopped' }, session.outputId, session);
   }
@@ -340,7 +359,10 @@ export class StreamOutput {
       session.failure = new Error(status.message ?? 'The streaming service reported an error.');
       this.clearStartupTimer(session);
     }
-    if (status.state === 'live') session.externallyLive = true;
+    if (status.state === 'live' && !session.externallyLive) {
+      session.externallyLive = true;
+      session.notLiveMs = session.sentMs;
+    }
     this.sendStatus(status.state === 'live' ? { ...status, ...this.figures(session) } : status, session.outputId, session);
   }
 
@@ -349,7 +371,7 @@ export class StreamOutput {
       this.clearStartupTimer(session);
       if (session.retryTimer) clearTimeout(session.retryTimer);
       session.child.kill();
-      this.active.delete(session.id);
+      this.forget(session);
     })));
   }
 
@@ -360,9 +382,24 @@ export class StreamOutput {
 
   private figures(session: StreamingSession): Partial<StreamRuntimeStatus> {
     return {
-      bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session), repeatedFrames: session.repeatedFramesBase + session.repeatedFrames,
+      // The encoder reports an average since it started, which hides that a connection has slowed down.
+      bitrateKbps: Math.round(this.throughputKbps(session)) || session.bitrateKbps, liveMs: this.liveMs(session), droppedFrames: totalDroppedFrames(session), repeatedFrames: session.repeatedFramesBase + session.repeatedFrames,
       ...(session.reducedBitrateKbps !== null ? { reducedBitrateKbps: session.reducedBitrateKbps } : {}),
     };
+  }
+
+  private liveMs(session: StreamingSession): number {
+    if (session.statusMode === 'external' && !session.externallyLive) return 0;
+    return session.liveMsBase + Math.max(0, session.sentMs - session.notLiveMs);
+  }
+
+  /** An encoder whose connection went silent says nothing, so nobody would hear of it before it is given up. */
+  private watchSending(session: StreamingSession): void {
+    if (!this.isActive(session) || session.stopping || session.failure || session.reconnecting || session.notSending) return;
+    if (!session.connected || (session.statusMode === 'external' && !session.externallyLive)) return;
+    if (Date.now() - session.lastSentAt < NOT_SENDING_MS) return;
+    session.notSending = true;
+    this.sendStatus({ state: 'live', ...this.figures(session), bitrateKbps: 0, notSending: true }, session.outputId, session);
   }
 
   private arguments(destination: string, settings: StreamOutputSettings): string[] {
@@ -403,6 +440,7 @@ export class StreamOutput {
         if (update?.droppedFrames !== undefined) session.droppedFrames = update.droppedFrames;
         if (update?.repeatedFrames !== undefined) session.repeatedFrames = update.repeatedFrames;
         if (update?.sentBytes !== undefined) this.recordSent(session, update.sentBytes);
+        if (update?.sentMs !== undefined) session.sentMs = Math.max(session.sentMs, update.sentMs);
         if (line.startsWith('progress=') && line !== 'progress=end') sawProgress = true;
         else if (line && !/^\w+=/.test(line)) session.complaints = [...session.complaints, line].slice(-MAX_COMPLAINTS);
       }
@@ -410,7 +448,7 @@ export class StreamOutput {
         session.hasProgress = true;
         this.clearStartupTimer(session);
         this.noteSending(session);
-        if (session.statusMode === 'transport' || session.externallyLive) {
+        if (!session.notSending && (session.statusMode === 'transport' || session.externallyLive)) {
           this.sendStatus({ state: 'live', ...this.figures(session) }, session.outputId, session);
         }
       }
@@ -442,12 +480,17 @@ export class StreamOutput {
     }
     if (session.connected) return;
     session.connected = true;
+    session.lastSentAt = now;
     if (session.outageSince !== null) this.log(session, 'reconnected');
     session.onConnection?.(true);
   }
 
   private recordSent(session: StreamingSession, bytes: number): void {
     const at = Date.now();
+    if (bytes > (session.sent.at(-1)?.bytes ?? 0)) {
+      session.lastSentAt = at;
+      session.notSending = false;
+    }
     session.sent = [...session.sent.filter((sample) => at - sample.at <= SENT_WINDOW_MS), { at, bytes }];
   }
 
@@ -548,6 +591,10 @@ export class StreamOutput {
       session.droppedFrames = 0;
       session.repeatedFramesBase += session.repeatedFrames;
       session.repeatedFrames = 0;
+      session.liveMsBase = this.liveMs(session);
+      session.sentMs = 0;
+      session.notLiveMs = 0;
+      session.notSending = false;
       session.captureGeneration += 1;
       session.receivedMedia = false;
       session.reconnecting = false;

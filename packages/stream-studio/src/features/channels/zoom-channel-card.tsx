@@ -4,7 +4,8 @@ import { formatElapsed } from '../../shared/format-elapsed';
 import { ChannelCard, type ChannelState } from './channel-card';
 import { CHANNEL_ICONS } from './channel-icons';
 import { ChannelRunActions } from './channel-run-actions';
-import { formatKbps, formatScheduleShort, formatScheduledFor, joinDetail } from './channel-format';
+import { formatScheduleShort } from '../../shared/format-schedule';
+import { formatKbps, formatScheduledFor, joinDetail } from './channel-format';
 import { useZoomChannel, type ZoomMeetingMetadata } from './use-zoom-channel';
 import { ZoomMeetingDialog } from './zoom-meeting-dialog';
 
