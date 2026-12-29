@@ -168,6 +168,25 @@ describe.each(SEEDS)('the choice to continue without a member (seed %i)', (seed)
     await party.close();
   });
 
+  it.each(['Ben', 'Cat'])('is offered as well when one of them stayed awake, and %s chooses first', async (first) => {
+    const { party, player, mal } = await partyWithLiar(seed, ['Ana', 'Mal', 'Ben', 'Cat']);
+    const [ben, cat] = [player('Ben'), player('Cat')];
+    party.sleep('Ben', 'Ana');
+    await party.network.pass(60_000);
+    party.wake('Ben');
+    await party.network.until('both are asked', () => keptOutBy(ben) === idOf(mal) && keptOutBy(cat) === idOf(mal));
+    choose(player(first), mal);
+    await party.network.pass(30_000);
+    const other = first === 'Ben' ? cat : ben;
+    expect([isHost(player(first)), isHost(other)]).toEqual([true, false]);
+    if (!isIn(other)) {
+      await party.network.until('the other is asked', () => keptOutBy(other) === idOf(mal));
+      choose(other, mal);
+    }
+    await party.network.until('they agree', () => agreeOn([ben, cat], player(first)));
+    await party.close();
+  });
+
   it('is never offered against a host that somebody follows', async () => {
     const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
     const [, ben, cat, dan] = party.players as [Player, Player, Player, Player];

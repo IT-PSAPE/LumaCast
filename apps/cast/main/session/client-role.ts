@@ -66,7 +66,7 @@ export class ClientRole {
   private hostWasDoubted = false;
   /** Members that say they host and have not let this machine in, and since when. */
   private readonly waitingFor = new Map<string, number>();
-  /** The one tried last, as far as the others could tell then. */
+  /** The one this machine tried last, or waits because of, as far as the others could tell then. */
   private tried: { id: string; epoch: number; followed: boolean; newerCopies: string[] } | null = null;
   /** When the operator chose to go on without a host. */
   private choseAt: number | null = null;
@@ -553,12 +553,15 @@ export class ClientRole {
       if (isFollowed(said, id, proven.get(id)!)) node.passedOver.delete(id);
       else answers.delete(id);
     }
-    const tryHost = (id: string): Promise<boolean> => {
+    const waitFor = (id: string): void => {
       if (!this.waitingFor.has(id)) this.waitingFor.set(id, node.clock.now());
       this.tried = {
         id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!),
         newerCopies: [...answers].filter(([other, { reply }]) => other !== id && !reply.hosting && reply.changedAt > node.changedAt).map(([other]) => other),
       };
+    };
+    const tryHost = (id: string): Promise<boolean> => {
+      waitFor(id);
       return this.dial(answers.get(id)!.peer);
     };
     for (const id of this.waitingFor.keys()) if (!answers.get(id)?.reply.hosting) this.waitingFor.delete(id);
@@ -595,8 +598,12 @@ export class ClientRole {
         this.stop();
         this.options.takeOver(new Set(answers.keys()));
         return true;
-      case 'wait':
+      case 'wait': {
+        // Somebody else disputes a member that says it hosts, which leaves this machine without a host just the same.
+        const claimed = [...answers].filter(([, { reply }]) => reply.hosting).sort(([, a], [, b]) => b.reply.epoch - a.reply.epoch)[0];
+        if (claimed) waitFor(claimed[0]);
         return false;
+      }
     }
   }
 
