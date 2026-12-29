@@ -344,6 +344,61 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
     await party.close();
   });
 
+  it('brings two together again when each went on without the other', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat'], randomFrom(seed));
+    const [, ben, cat] = party.players as [Player, Player, Player];
+    const refuse = { on: true };
+    for (const player of [ben, cat]) {
+      const { onChannel } = optionsOf(player);
+      optionsOf(player).onChannel = (channel) => { if (refuse.on) channel.socket.destroy(); else onChannel(channel); };
+    }
+    party.sleep('Ana');
+    await party.network.until('Ben hosts', () => isHost(ben));
+    await party.network.until('Cat is asked', () => keptOutBy(cat) === idOf(ben));
+    party.sleep('Ben');
+    choose(cat, ben);
+    await party.network.until('Cat hosts', () => isHost(cat), 60_000);
+    cat.project.add('c', 'C');
+    // Ben wakes as a host in doubt that sees another one, gives way to her, and cannot get in.
+    party.wake('Ben');
+    await party.network.until('Ben is asked', () => keptOutBy(ben) === idOf(cat), 120_000);
+    choose(ben, cat);
+    await party.network.until('Ben hosts too', () => isHost(ben) && isHost(cat), 60_000);
+    ben.project.add('b', 'B');
+    await party.network.pass(40_000);
+    expect([isHost(ben), isHost(cat)]).toEqual([true, true]);
+    refuse.on = false;
+    await party.network.until('they agree', () => agreeOn([ben, cat], ben) || agreeOn([ben, cat], cat));
+    const [next, other] = isHost(ben) ? [ben, cat] : [cat, ben];
+    expect(contents(next)).toContain(next === ben ? 'B' : 'C');
+    expect(other.project.kept.length).toBeGreaterThan(0);
+    await party.network.pass(60_000);
+    expect(agreeOn([ben, cat], next)).toBe(true);
+    await party.close();
+  });
+
+  it('brings two together again when the one that was passed over takes over later', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat'], randomFrom(seed));
+    const [, ben, cat] = party.players as [Player, Player, Player];
+    const open = slowToOpen(ben);
+    party.sleep('Ana', 'Cat');
+    await party.network.pass(10_000);
+    party.wake('Cat');
+    await party.network.until('Cat is asked', () => keptOutBy(cat) === idOf(ben));
+    choose(cat, ben);
+    await party.network.until('Cat hosts', () => isHost(cat));
+    open();
+    await party.network.until('Ben follows', () => agreeOn([ben, cat], cat));
+    party.sleep('Cat');
+    await party.network.until('Ben hosts', () => isHost(ben), 90_000);
+    ben.project.add('b', 'B');
+    await party.network.pass(10_000);
+    party.wake('Cat');
+    await party.network.until('they agree', () => agreeOn([ben, cat], ben) || agreeOn([ben, cat], cat), 90_000);
+    expect(contents(cat)).toBe('B');
+    await party.close();
+  });
+
   it('lets a second operator with a newer copy go on with that one, and keeps the first one’s', async () => {
     const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
     const [ana, ben, cat, dan] = party.players as [Player, Player, Player, Player];

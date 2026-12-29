@@ -23,6 +23,7 @@ import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MAX_QUEUED_BYTES, MEMBER_LIMITS, STRANGER_LIMITS, STRANGER_QUEUED_BYTES, startTicking } from './link';
+import { letsIn } from './admission';
 import { KEPT_OUT, MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
 import { Refusal, type IncomingChannel } from './node-server';
@@ -116,6 +117,7 @@ export class HostRole {
   private lookingForSuccessor = false;
   /** When this host took over, or last had anybody with it. */
   private aloneSince: number;
+  private meeting = false;
   private requests: SessionRoleRequest[] = [];
   private exporting: { callbacks: ExportCallback[]; since: SessionProjectChange[] } | null = null;
   private seq = 0;
@@ -887,6 +889,31 @@ export class HostRole {
     const { node } = this;
     if (this.stopped || !reply.hosting || !node.passedOver.has(id)) return;
     void node.client.tellContinued(peer, node.server.port);
+    void this.meetAgain(id, { reply, peer });
+  }
+
+  private get isAlone(): boolean {
+    const { clock, timing } = this.node;
+    return !this.stopped && this.opened && this.members.size === 0 && clock.now() - this.aloneSince >= timing.lostMs * KEPT_OUT;
+  }
+
+  /**
+   * A member this machine went on without may host in earnest by now: it took over later, or its operator went on without
+   * this one as well. Neither would give way to the other, so the earlier of the two does if the later lets it in.
+   */
+  private async meetAgain(id: string, answer: Answer): Promise<void> {
+    const { node } = this;
+    const { epoch } = answer.reply;
+    const isLater = () => epoch > node.epoch || (epoch === node.epoch && id < this.selfId);
+    if (this.meeting || !answer.reply.known || !isLater() || !this.isAlone) return;
+    this.meeting = true;
+    try {
+      const isIn = await letsIn(node, answer.peer);
+      this.wokeUp();
+      if (isIn && isLater() && this.isAlone) this.giveWay(id, answer);
+    } finally {
+      this.meeting = false;
+    }
   }
 
   /**
@@ -895,15 +922,12 @@ export class HostRole {
    * Whoever started the session stays.
    */
   async continuedWithout(id: string, endpoint: Endpoint): Promise<void> {
-    const { clock, timing, passedOver } = this.node;
-    const isUnproven = () => !this.stopped && this.opened && this.promoted && this.members.size === 0
-      && clock.now() - this.aloneSince >= timing.lostMs * KEPT_OUT;
     const member = memberOf(this.roster, id);
-    if (!member || passedOver.has(id) || !isUnproven()) return;
+    if (!member || !this.promoted || this.node.passedOver.has(id) || !this.isAlone) return;
     this.node.rumours.set(id, endpoint);
     const answer = await askMember(this.node, member, true);
     this.wokeUp();
-    if (answer?.reply.hosting && answer.reply.known && answer.reply.epoch > this.node.epoch && isUnproven()) {
+    if (answer?.reply.hosting && answer.reply.known && answer.reply.epoch > this.node.epoch && this.isAlone) {
       this.node.gaveWayTo = id;
       this.giveWay(id, answer);
     }
@@ -961,6 +985,7 @@ export class HostRole {
   private giveWay(id: string, { reply, peer }: Answer): void {
     // Whoever went on by choice stays with whoever it then meets.
     if (this.node.passedOver.size > 0) this.node.gaveWayTo = id;
+    this.node.passedOver.delete(id);
     for (const { link, admitted } of this.members.values()) {
       if (admitted) sendControl(link, { t: 'moved', hostId: id, address: peer.address, port: peer.port });
     }

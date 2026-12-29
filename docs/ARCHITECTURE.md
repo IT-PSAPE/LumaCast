@@ -139,8 +139,10 @@ wait. Machines whose operators choose the same take their turns in the order of
 took over itself and has been alone for as long as operators wait gives way. The
 first host does not, nor does a member on 0.6.2 or earlier, which cannot be
 told: they give way once somebody follows the new host, and otherwise both go
-on, as in a network split. Whoever was asked and then moves to a host with an
-older project keeps their own copy.
+on, as in a network split. If the member took over later than the new host, or
+also went on without it, a new host that is alone checks whether the member
+really lets it in (`letsIn`) and then gives way itself. Whoever was asked and
+then moves to a host with an older project keeps their own copy.
 
 The copy that gives way is kept so its operator can save it. Members are
 approved by the host and trusted after that: when the host and a member have
