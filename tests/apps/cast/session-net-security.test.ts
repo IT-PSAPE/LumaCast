@@ -149,7 +149,7 @@ describe('a member pretending to be another', () => {
 
 describe('a member that claims to host', () => {
   /** Mal, let in and gone again, answers every question about who hosts with `claim`, and has beacons point the host, and the `others`, to it. */
-  async function pretender(claim: (mal: SessionIdentity) => Partial<ProbeReply>, others: TestNode[] = []) {
+  async function pretender(claim: (mal: SessionIdentity) => Partial<ProbeReply>, others: TestNode[] = [], isAnswering = false) {
     const { identity, link, roster } = await insider();
     link.channel.destroy();
     await until('Mal is offline', () => ana.active.roster.members.some((member) => member.id === identity.id && !member.online));
@@ -158,7 +158,15 @@ describe('a member that claims to host', () => {
     const server = new NodeServer({
       identity, sessionId, bindAddress: '127.0.0.1', port: 0, maxUploadBytes: 1, retryMs: 1_000, now: () => Date.now(), sessionNow: () => Date.now(),
       rosterKey: () => null, channelKey: (id) => roster.members.find((member) => member.id === id)?.publicKey ?? null, isHosting: () => true,
-      joinCommit: () => ({}), joinReveal: () => undefined, onChannel: () => { seen.channels += 1; },
+      joinCommit: () => ({}), joinReveal: () => undefined, onChannel: (channel) => {
+        seen.channels += 1;
+        if (!isAnswering) return;
+        // Keeps the connection alive, and never lets anybody in.
+        const link = new Link({ ...channel, side: 'listener', limits: HOST_LIMITS }, () => Date.now(), { message: () => undefined, closed: () => undefined });
+        link.channel.start(channel.head);
+        const pings = setInterval(() => { if (!link.channel.isClosed) link.control({ t: 'pong', at: Date.now(), now: Date.now() }); }, 40);
+        cleanups.push(() => { clearInterval(pings); link.channel.destroy(); });
+      },
       probe: () => {
         seen.questions += 1;
         return { known: true, hosting: true, hostId: identity.id, connected: true, epoch: 2, online: 999, doubted: false, changedAt: Number.MAX_SAFE_INTEGER, followers: [], ...claim(identity) };
@@ -293,7 +301,7 @@ describe('a member that claims to host', () => {
     expect(seen.channels).toBe(0);
   }, 30_000);
 
-  it('does not keep members that all slept from finding a host among themselves', async () => {
+  it.each([false, true])('does not keep members that all slept from finding a host among themselves (it answers them: %s)', async (isAnswering) => {
     const sleepy = new SleepyNetwork();
     await network.close();
     network = sleepy;
@@ -302,7 +310,7 @@ describe('a member that claims to host', () => {
     await host(ana);
     await join(ben, ana);
     await join(cat, ana);
-    const seen = await pretender(() => ({ epoch: 9 }), [ben, cat]);
+    const seen = await pretender(() => ({ epoch: 9 }), [ben, cat], isAnswering);
     for (const node of [ana, ben, cat]) sleepy.sleep(node);
     await pause(700);
     sleepy.wake(ben);

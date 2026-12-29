@@ -95,7 +95,9 @@ export class ClientRole {
       const host = this.current;
       if (!host) return;
       if (stalled) host.link.lastHeardAt = now;
-      if (now - host.link.lastHeardAt > node.timing.lostMs) host.link.channel.destroy();
+      // A joiner waits for an answer from the operator, a member that comes back only for the host itself.
+      const isKeptOut = this.stage === 'active' && !host.admitted && now - host.openedAt > node.timing.lostMs * HOST_PATIENCE;
+      if (isKeptOut || now - host.link.lastHeardAt > node.timing.lostMs) host.link.channel.destroy();
       else this.send({ t: 'ping', at: now });
     });
   }
@@ -187,7 +189,7 @@ export class ClientRole {
   private lost(host: HostLink): void {
     if (this.current !== host || this.stopped) return;
     this.current = null;
-    if (!host.admitted) this.hostFailed(host.peer.id);
+    if (!host.admitted) this.hostFailed(host.peer.id, host.openedAt);
     this.dropPending();
     this.roleRequests = [];
     if (this.stage !== 'active') {
@@ -512,11 +514,13 @@ export class ClientRole {
     const replies = new Map<string, ProbeReply>([...answers].map(([id, { reply }]) => (
       [id, { ...reply, online: 1 + followersOf({ ...node, roster }, id, reply).size }]
     )));
+    for (const id of this.failedHosts.keys()) if (!replies.get(id)?.hosting) this.failedHosts.delete(id);
     // Otherwise machines that all slept, so that none of them can dispute it, would try the same one for ever.
-    for (const [id, { ignoredUntil }] of this.failedHosts) {
-      const reply = replies.get(id);
-      if (id !== roster.hostId && reply?.hosting && reply.online === 1 && node.clock.now() < ignoredUntil) replies.delete(id);
-    }
+    const ignored = [...this.failedHosts].filter(([id, { ignoredUntil }]) => (
+      id !== roster.hostId && replies.get(id)!.online === 1 && node.clock.now() < ignoredUntil
+    ));
+    // With nobody else there, this machine would host alone and then give way to it again.
+    if (replies.size > ignored.length) for (const [id] of ignored) replies.delete(id);
     const recently = node.clock.now() - node.timing.dialTimeoutMs - node.timing.retryMs * 2;
     const searching = new Set([...node.searching].filter(([, at]) => at >= recently).map(([id]) => id));
     const decision = decideFailover({ selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching });
@@ -545,6 +549,7 @@ export class ClientRole {
 
   private async dial(peer: Peer): Promise<boolean> {
     const { staleSince } = this;
+    const askedAt = this.node.clock.now();
     try {
       const opened = await this.node.client.openChannel(peer);
       this.checkAwake();
@@ -555,16 +560,16 @@ export class ClientRole {
       this.attach(peer, opened);
       return true;
     } catch {
-      this.hostFailed(peer.id);
+      this.hostFailed(peer.id, askedAt);
       return false;
     }
   }
 
   /** It is tried again later, because it may only have been busy. */
-  private hostFailed(id: string): void {
+  private hostFailed(id: string, triedAt: number): void {
     const { clock, timing } = this.node;
     const now = clock.now();
-    const since = this.failedHosts.get(id)?.since ?? now;
+    const since = this.failedHosts.get(id)?.since ?? triedAt;
     this.failedHosts.set(id, { since, ignoredUntil: now - since < timing.lostMs * HOST_PATIENCE ? 0 : now + timing.lostMs * HOST_IGNORED });
   }
 }
