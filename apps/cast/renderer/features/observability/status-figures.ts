@@ -18,8 +18,8 @@ export interface PublishedStreamFigures {
   /** Outgoing kbps. Present only while streaming. */
   bitrateKbps?: number | null;
   droppedFrames?: number | null;
-  /** Pictures that reached recordings and streams too late to be used. */
-  captureMissedFrames?: number;
+  recordingDroppedFrames?: number;
+  replayDroppedFrames?: number;
   /** New live-video pictures a second in Stream Program. */
   fps?: number;
   /** Free space of the recording volume. Left out of the bar when absent. */
@@ -110,7 +110,7 @@ function useOnline(): boolean {
 }
 
 /** Everything the status bar's `StatusFigures` shows. Figures not measured yet are `undefined`. */
-export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'captureMissedFrames' | 'droppedFrames'> {
+export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFigures, 'droppedFrames' | 'recordingDroppedFrames' | 'replayDroppedFrames'> {
   const [system, setSystem] = useState<SystemFigures | null>(null);
   const online = useOnline();
   const published = usePublishedFigures((state) => state.published);
@@ -121,7 +121,8 @@ export function useStatusFigures(): StatusFiguresProps & Pick<PublishedStreamFig
     network: online ? 'online' : 'offline',
     bitrateKbps: published?.bitrateKbps,
     droppedFrames: published?.droppedFrames,
-    captureMissedFrames: published?.captureMissedFrames,
+    recordingDroppedFrames: published?.recordingDroppedFrames,
+    replayDroppedFrames: published?.replayDroppedFrames,
     cpuPercent: system?.cpuPercent,
     memoryBytes: system?.memoryBytes,
     memoryEstimated: system?.memoryEstimated,

@@ -509,7 +509,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         });
       };
       const openCapture = (): MediaStream => {
-        const video = createProgramVideoCapture(programCanvasRef.current ?? canvas, frameRate, recover);
+        const video = createProgramVideoCapture(programCanvasRef.current ?? canvas, frameRate, 'stream', recover);
         return new MediaStream([...video.getVideoTracks(), ...audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone())]);
       };
       const createRecorder = (stream: MediaStream) => new MediaRecorder(stream, {

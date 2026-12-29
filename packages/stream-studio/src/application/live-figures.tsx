@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode, type Re
 import type { StreamAPI, StreamRuntimeStats } from '@lumacast/stream-model';
 import type { useRecording } from '../features/recording';
 import { readPictureRate } from '../canvas/picture-rate';
-import { computeStreamFigures, getProgramCaptureMisses, useRuntimeStats, type StreamFigures } from '../features/status';
+import { computeStreamFigures, countMissedFrames, useRuntimeStats, type StreamFigures } from '../features/status';
 import type { useStreaming } from '../features/streaming';
 import { recordingElapsedTime } from '../output/recording-controls';
 import { formatElapsed } from '../shared/format-elapsed';
@@ -47,7 +47,7 @@ export function LiveFiguresProvider({ api, statsEnabled, recording, streaming, p
     streamDuration: formatElapsed(streamingStartedAt === null ? 0 : clockNow - streamingStartedAt, 'full'),
     runtimeStats,
     figures: computeStreamFigures({
-      captureMissedFrames: getProgramCaptureMisses(programCanvasRef.current).total,
+      missedFrames: (purpose) => countMissedFrames(programCanvasRef.current, purpose),
       fps: readPictureRate(programCanvasRef.current),
       streamStatus, recordingActive: recordingStartedAt !== null, runtimeStats,
     }),

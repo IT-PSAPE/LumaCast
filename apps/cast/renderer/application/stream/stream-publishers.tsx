@@ -9,10 +9,10 @@ export function StreamFiguresPublisher() {
 }
 
 function ReadyFiguresPublisher() {
-  const { bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes } = useStreamFigures();
+  const { bitrateKbps, droppedFrames, recordingDroppedFrames, replayDroppedFrames, fps, diskFreeBytes } = useStreamFigures();
   useEffect(() => {
-    publishStreamFigures({ bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes });
-  }, [bitrateKbps, droppedFrames, captureMissedFrames, fps, diskFreeBytes]);
+    publishStreamFigures({ bitrateKbps, droppedFrames, recordingDroppedFrames, replayDroppedFrames, fps, diskFreeBytes });
+  }, [bitrateKbps, droppedFrames, recordingDroppedFrames, replayDroppedFrames, fps, diskFreeBytes]);
   useEffect(() => () => publishStreamFigures(null), []);
   return null;
 }

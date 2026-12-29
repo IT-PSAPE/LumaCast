@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   snapshot: null as object | null, loading: true, error: null as string | null, retry: vi.fn(),
   menu: vi.fn(), mounted: vi.fn(), unmounted: vi.fn(),
   status: { isRunningOperation: false, operationText: null as string | null, statusText: 'Ready', statusSeq: 1 },
-  figures: {} as { captureMissedFrames?: number; bitrateKbps?: number; droppedFrames?: number; diskFreeBytes?: number; fps?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
+  figures: {} as { recordingDroppedFrames?: number; bitrateKbps?: number; droppedFrames?: number; diskFreeBytes?: number; fps?: number; memoryBytes?: number; memoryEstimated?: boolean; cpuPercent?: number },
   summary: null as { text: string; tone: string } | null,
   outputs: [{ channel: { name: 'Audience' }, status: { kind: 'off' } }] as object[],
 }));
@@ -104,10 +104,11 @@ describe('cast application shell', () => {
       fixture.figures = { bitrateKbps: 6000, droppedFrames: 0, cpuPercent: 64.2, memoryBytes: 1.6 * 1024 ** 3, diskFreeBytes: 301e9, fps: 18 };
       const ndi = (missedFrames: number) => ({ channel: { id: 'ndi', name: 'Lobby NDI' }, status: { kind: 'live', missedFrames } });
       const audience = { channel: { id: 'audience', name: 'Audience' }, status: { kind: 'live', missedFrames: 5 } };
-      fixture.outputs = [audience, ndi(0)];
+      fixture.outputs = [{ ...audience, status: { kind: 'live', missedFrames: 0 } }, ndi(0)];
       const view = render(<StatusBar />);
+      fixture.outputs = [audience, ndi(0)];
       const pass = (seconds: number) => { view.rerender(<StatusBar />); act(() => { vi.advanceTimersByTime(seconds * 1000); }); };
-      const icon = () => screen.queryByRole('button', { name: 'Missed frames' });
+      const icon = () => screen.queryByRole('button', { name: 'Dropped frames' });
       pass(1);
       // A few late pictures are not worth a warning.
       expect(icon()).toBeNull();
@@ -117,22 +118,38 @@ describe('cast application shell', () => {
       fixture.outputs = [audience, ndi(29112)];
       pass(1);
       fireEvent.click(icon()!);
-      const details = screen.getByRole('dialog', { name: 'Missed frames' });
+      const details = screen.getByRole('dialog', { name: 'Dropped frames' });
       const row = (name: string) => [...within(details).getByRole('row', { name: new RegExp(name) }).children].map((cell) => cell.textContent);
-      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '29,112', '29,112']);
-      expect(row('Audience')).toEqual(['Audience', '5', '5']);
-      expect(within(details).queryByText('Stream upload')).toBeNull();
+      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '29,112']);
+      expect(row('Audience')).toEqual(['Audience', '5']);
+      expect(within(details).queryByRole('row', { name: /Stream/ })).toBeNull();
+      fixture.figures = { ...fixture.figures, droppedFrames: 27 };
+      pass(1);
+      expect(row('Stream')).toEqual(['Stream', '27']);
+      // While it reconnects there is no stream to count. Coming back is not another 27.
+      const { droppedFrames: _, ...reconnecting } = fixture.figures;
+      fixture.figures = reconnecting;
+      pass(1);
+      fixture.figures = { ...reconnecting, droppedFrames: 27 };
+      pass(1);
+      expect(row('Stream')).toEqual(['Stream', '0']);
+      fixture.figures = reconnecting;
 
       // Recovered: the open details stay readable, then the icon goes with them.
       pass(62);
-      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '0', '29,112']);
+      expect(row('Lobby NDI')).toEqual(['Lobby NDI', '0']);
       fireEvent.keyDown(details, { key: 'Escape' });
       expect(icon()).toBeNull();
-      // Started again: counted from nothing.
+      // Started again: counted from nothing. What another part of a total leaves behind is not new either.
+      fixture.outputs = [audience, ndi(300)];
+      pass(1);
+      expect(icon()).toBeNull();
+      fixture.outputs = [audience, ndi(0)];
+      pass(1);
       fixture.outputs = [audience, ndi(12)];
       pass(1);
       fireEvent.click(icon()!);
-      expect(within(screen.getByRole('dialog', { name: 'Missed frames' })).getByRole('row', { name: /Lobby NDI/ }).textContent).toBe('Lobby NDI1212');
+      expect(within(screen.getByRole('dialog', { name: 'Dropped frames' })).getByRole('row', { name: /Lobby NDI/ }).textContent).toBe('Lobby NDI12');
     } finally { vi.useRealTimers(); }
   });
 
