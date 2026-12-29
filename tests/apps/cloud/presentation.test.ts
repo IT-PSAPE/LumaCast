@@ -7,6 +7,8 @@ import {
   isSelectable,
   joinNames,
   latestOutcomeFor,
+  operationStatusLabel,
+  outcomeNotice,
   primaryAction,
   selectionSentence,
   selfUpdateView,
@@ -35,10 +37,22 @@ function operation(overrides: Partial<OperationSnapshot> = {}): OperationSnapsho
 const selfUpdate = (status: SelfUpdateState['status'], overrides: Partial<SelfUpdateState> = {}): SelfUpdateState =>
   ({ status, availableVersion: null, percent: null, error: null, checkedAt: null, ...overrides });
 
+describe('a lost connection', () => {
+  it('is shown while the download waits, and says that Retry continues', () => {
+    const progress = { transferred: 40, total: 100, percent: 40, bytesPerSecond: null };
+    expect(operationStatusLabel(operation({ status: 'downloading', progress: { ...progress, reconnecting: true } }))).toBe('Reconnecting · 40%');
+    const failed = operation({ status: 'failed', errorCode: 'network', error: 'LumaCloud could not reach GitHub.', progress });
+    expect(outcomeNotice(failed, 'LumaCast').detail).toBe('LumaCloud could not reach GitHub. Retry continues where the download stopped.');
+    expect(outcomeNotice({ ...failed, progress: { ...progress, transferred: 0 } }, 'LumaCast').detail).toBe('LumaCloud could not reach GitHub.');
+  });
+});
+
 describe('card button', () => {
   it('carries the app state in its label', () => {
     expect(primaryAction(app({ status: 'not-installed' }), []).label).toBe('Install');
     expect(primaryAction(app({ status: 'not-installed', latest: null, releases: [] }), [])).toEqual({ label: 'Coming Soon', action: 'none' });
+    // Before the first catalog arrives nothing says that an app is unreleased.
+    expect(primaryAction(app({ status: 'not-installed', latest: null, releases: [] }), [], false)).toEqual({ label: 'Install', action: 'none' });
     expect(primaryAction(app({ status: 'update-available' }), [])).toEqual({ label: 'Update to 0.1.27', action: 'update' });
   });
 

@@ -10,6 +10,7 @@ export type QuitChoice = 'wait' | 'cancel';
 
 export interface QuitGuardDeps {
   operations: () => OperationSnapshot[];
+  /** Stops an operation that can still be stopped; its download may be continued later. */
   cancel: (operationId: string) => Promise<void>;
   /** Subscribes to operation changes; returns the unsubscribe. */
   onOperationChange: (listener: () => void) => () => void;

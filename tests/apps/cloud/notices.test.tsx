@@ -149,7 +149,7 @@ describe("LumaCloud's own update", () => {
     const icon = bar().getByRole('button', { name });
     expect(icon.parentElement).toBe(bar().getByRole('button', { name: 'Check for Updates' }).parentElement);
     act(() => icon.focus());
-    await waitFor(() => expect(tooltip()?.textContent).toBe('Could not check for LumaCloud updatesnet::ERR_TIMED_OUT'));
+    await waitFor(() => expect(tooltip()?.textContent).toBe('Could not check for LumaCloud updatesLumaCloud could not reach GitHub. Check the internet connection.'));
 
     await choose(name, 'Retry');
     expect(checkForSelfUpdate).toHaveBeenCalledOnce();

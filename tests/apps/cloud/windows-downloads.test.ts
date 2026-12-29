@@ -17,7 +17,7 @@ vi.mock('node:fs/promises', () => ({
   readdir: async () => ['interrupted.part'],
   lstat: async () => ({ isSymbolicLink: () => false, isDirectory: () => false }),
 }));
-vi.mock('../../../apps/cloud/main/suite/download', () => ({ downloadArtifact: vi.fn(async () => {}) }));
+vi.mock('../../../apps/cloud/main/suite/download', () => ({ downloadArtifact: vi.fn(async () => {}), isResumablePart: () => false }));
 
 const downloadsDir = String.raw`C:\Users\Demo User\AppData\Roaming\LumaCloud\downloads`;
 const folder = downloadsDir + '\\cast';

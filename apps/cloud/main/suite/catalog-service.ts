@@ -22,13 +22,18 @@ import {
   type UpdateMetadata,
 } from '@lumacast/suite';
 import type { CatalogStatus } from '../../shared/desktop-api';
+import { describeError, noopLog, type AppLog } from '../app-log';
 import { assertApiUrl, assertSuiteRepositoryUrl, fetchAllowlisted } from './github-allowlist';
+import { requestBytes } from './network';
 
 const GITHUB_RELEASES_URL = `https://api.github.com/repos/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}/releases?per_page=100`;
 // A generous but finite bound: at 100 releases/page this covers 1000
 // releases, and it keeps a misbehaving or malicious Link header from causing
 // an unbounded fetch loop.
 const MAX_PAGES = 10;
+// Far above what 100 releases or one updater file take, and small enough to hold in memory.
+const MAX_PAGE_BYTES = 32 * 1024 * 1024;
+const MAX_METADATA_BYTES = 1024 * 1024;
 
 // Structural validation of the parts of the GitHub REST release shape Cloud
 // reads; everything else GitHub returns is stripped. This is deliberately
@@ -66,6 +71,9 @@ export interface CatalogServiceOptions {
   fetch?: typeof globalThis.fetch;
   /** Sent as the `User-Agent` header, e.g. `LumaCloud/0.1.0`. */
   userAgent: string;
+  log?: AppLog;
+  /** The waits between tries at one request; injectable for tests. */
+  retryDelaysMs?: readonly number[];
 }
 
 /**
@@ -117,11 +125,16 @@ export class CatalogService {
   private readonly cachePath: string;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly userAgent: string;
+  private readonly log: AppLog;
+  private readonly retryDelaysMs: readonly number[] | undefined;
+  private refreshing: Promise<void> | null = null;
 
   constructor(opts: CatalogServiceOptions) {
     this.cachePath = opts.cachePath;
     this.fetchFn = opts.fetch ?? globalThis.fetch;
     this.userAgent = opts.userAgent;
+    this.log = opts.log ?? noopLog;
+    this.retryDelaysMs = opts.retryDelaysMs;
   }
 
   /** Loads the on-disk cache, if any. Never throws; a bad cache is ignored. */
@@ -149,9 +162,17 @@ export class CatalogService {
    * Fetches the full release list from GitHub, following `Link: rel="next"`
    * pagination. On success, replaces the in-memory catalog and cache. On
    * failure, leaves both untouched and reports `error` — the UI keeps
-   * whatever it had (including a cache loaded from a previous run).
+   * whatever it had (including a cache loaded from a previous run). A call
+   * during a refresh joins it.
    */
-  async refresh(): Promise<void> {
+  refresh(): Promise<void> {
+    this.refreshing ??= this.runRefresh().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
+  }
+
+  private async runRefresh(): Promise<void> {
     this.status = 'loading';
     try {
       const releases = await this.fetchAllReleases();
@@ -160,11 +181,16 @@ export class CatalogService {
       this.hasData = true;
       this.error = null;
       this.status = 'ready';
-      await this.persistCache();
     } catch (error) {
       this.status = 'error';
       this.error = error instanceof Error ? error.message : String(error);
+      this.log.error('catalog.refresh-failed', describeError(error));
+      return;
     }
+    // The catalog itself is fine without its cache.
+    await this.persistCache().catch((error: unknown) => {
+      this.log.error('catalog.cache-failed', describeError(error));
+    });
   }
 
   private async fetchAllReleases(): Promise<GitHubRelease[]> {
@@ -174,18 +200,17 @@ export class CatalogService {
 
     while (url && page < MAX_PAGES) {
       page += 1;
-      const response = await fetchAllowlisted(this.fetchFn, url, {
-        headers: requestHeaders(this.userAgent, 'application/vnd.github+json'),
+      const { bytes, headers } = await this.request(url, {
+        accept: 'application/vnd.github+json',
+        what: 'The GitHub releases request',
+        maxBytes: MAX_PAGE_BYTES,
       });
-      if (!response.ok) {
-        throw new Error(`GitHub releases request failed: ${response.status} ${response.statusText}`);
-      }
-      const body: unknown = await response.json();
+      const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
       if (!Array.isArray(body)) {
         throw new Error('GitHub releases response was not an array');
       }
       collected.push(...body);
-      const next = nextPageUrl(response.headers.get('link'));
+      const next = nextPageUrl(headers.get('link'));
       if (next) assertApiUrl(next);
       url = next;
     }
@@ -193,6 +218,16 @@ export class CatalogService {
     const releases = githubReleaseListSchema.parse(collected);
     assertReleaseUrlsTrusted(releases);
     return releases;
+  }
+
+  private request(url: string, options: { accept: string; what: string; maxBytes: number; signal?: AbortSignal }) {
+    return requestBytes({
+      request: (signal) => fetchAllowlisted(this.fetchFn, url, { headers: requestHeaders(this.userAgent, options.accept), signal }),
+      what: options.what,
+      maxBytes: options.maxBytes,
+      signal: options.signal,
+      delaysMs: this.retryDelaysMs,
+    });
   }
 
   private async persistCache(): Promise<void> {
@@ -209,22 +244,21 @@ export class CatalogService {
   }
 
   /** Downloads and parses a release's updater metadata file for `platform`. */
-  async metadataFor(release: AppRelease, platform: HostPlatform): Promise<UpdateMetadata> {
+  async metadataFor(release: AppRelease, platform: HostPlatform, signal?: AbortSignal): Promise<UpdateMetadata> {
     const fileName = updateMetadataFileNameFor(platform);
     const asset = release.assets.find((candidate) => candidate.name === fileName);
     if (!asset) {
       throw new Error(`Release ${release.tag} has no ${fileName} asset for ${platform}`);
     }
 
-    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
-      headers: requestHeaders(this.userAgent, 'application/octet-stream'),
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to download ${fileName}: ${response.status} ${response.statusText}`);
-    }
     // Read as bytes so a signed manifest can vouch for the file's exact
     // digest, then decode for parsing.
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    const { bytes } = await this.request(asset.browser_download_url, {
+      accept: 'application/octet-stream',
+      what: `Downloading ${fileName}`,
+      maxBytes: MAX_METADATA_BYTES,
+      signal,
+    });
     const metadata = parseUpdateMetadata(new TextDecoder().decode(bytes));
     return { ...metadata, sourceSha512: createHash('sha512').update(bytes).digest('base64') };
   }
@@ -233,18 +267,16 @@ export class CatalogService {
    * Downloads one asset of `release` (a manifest or signature), bounded by
    * `maxBytes`; null when the release does not carry it.
    */
-  async fetchReleaseAsset(release: AppRelease, name: string, maxBytes: number): Promise<Uint8Array | null> {
+  async fetchReleaseAsset(release: AppRelease, name: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array | null> {
     const asset = release.assets.find((candidate) => candidate.name === name);
     if (!asset) return null;
     if (asset.size > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
-    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
-      headers: requestHeaders(this.userAgent, 'application/octet-stream'),
+    const { bytes } = await this.request(asset.browser_download_url, {
+      accept: 'application/octet-stream',
+      what: `Downloading ${name}`,
+      maxBytes,
+      signal,
     });
-    if (!response.ok) {
-      throw new Error(`Failed to download ${name}: ${response.status} ${response.statusText}`);
-    }
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
     return bytes;
   }
 }

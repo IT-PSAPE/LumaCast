@@ -468,6 +468,7 @@ export function AppsScreen({
               activeOperation={activeOperation}
               platform={overview.host.platform}
               offline={!online}
+              catalogLoaded={overview.catalog.fetchedAt !== null}
               selectMode={selectMode}
               selectable={isSelectable(state)}
               selected={selection.selectedIds.has(state.app)}

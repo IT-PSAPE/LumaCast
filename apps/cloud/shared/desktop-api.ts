@@ -88,6 +88,8 @@ export interface OperationProgress {
   /** 0–100, or null when the total is unknown. */
   percent: number | null;
   bytesPerSecond: number | null;
+  /** The connection was lost, and the download waits to continue where it stopped. */
+  reconnecting?: boolean;
 }
 
 /**
@@ -107,7 +109,7 @@ export interface ArtifactVerification {
 }
 
 /** Machine-readable failure causes the UI offers specific recovery for. */
-export type OperationErrorCode = 'app-running' | 'signature' | 'untrusted-url' | 'user-data';
+export type OperationErrorCode = 'app-running' | 'signature' | 'untrusted-url' | 'user-data' | 'network' | 'disk-full';
 
 export interface OperationSnapshot {
   id: string;

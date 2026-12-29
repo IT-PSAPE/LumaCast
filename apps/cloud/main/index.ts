@@ -155,6 +155,7 @@ if (!app.requestSingleInstanceLock()) {
       const catalog = new CatalogService({
         cachePath: path.join(userDataDir, 'catalog-cache.json'),
         userAgent: `LumaCloud/${app.getVersion()}`,
+        log,
       });
       // Nothing is in flight yet: clear interrupted downloads/extracts and
       // long-stale installers. Never blocks startup on failure.
@@ -206,7 +207,7 @@ if (!app.requestSingleInstanceLock()) {
       // Cloud's own update.
       const releaseTrust = createReleaseTrust({
         keys: TRUSTED_MANIFEST_KEYS,
-        fetchAsset: (release, name, maxBytes) => catalog.fetchReleaseAsset(release, name, maxBytes),
+        fetchAsset: (release, name, maxBytes, signal) => catalog.fetchReleaseAsset(release, name, maxBytes, signal),
       });
       selfUpdater = new SelfUpdater({
         trust: createSelfUpdateTrust({
@@ -285,7 +286,7 @@ if (!app.requestSingleInstanceLock()) {
   // finish — the user is asked, and "Quit after it finishes" waits for it.
   const quitGuard = createQuitGuard({
     operations: () => manager?.operations() ?? [],
-    cancel: (id) => manager!.cancel(id),
+    cancel: (id) => manager!.cancel(id, { keepDownload: true }),
     onOperationChange: (listener) => {
       const activeManager = manager;
       activeManager?.on('operation-change', listener);

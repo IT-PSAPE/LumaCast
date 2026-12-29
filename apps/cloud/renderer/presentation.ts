@@ -93,6 +93,7 @@ export function operationStatusLabel(operation: OperationSnapshot): string {
   if (operation.status !== "downloading") return word;
 
   const percent = operation.progress.percent;
+  if (operation.progress.reconnecting) return percent === null ? "Reconnecting" : `Reconnecting · ${Math.round(percent)}%`;
   const parts = [percent === null ? word : `${word} ${Math.round(percent)}%`];
   const rate = formatRate(operation.progress.bytesPerSecond);
   if (rate) parts.push(rate);
@@ -103,6 +104,8 @@ export function operationStatusLabel(operation: OperationSnapshot): string {
 export function primaryAction(
   state: AppState,
   operations: readonly OperationSnapshot[],
+  /** False until the first catalog arrives, when nothing is known about any release. */
+  catalogLoaded = true,
 ): PrimaryAction {
   const active = activeOperationFor(state.app, operations);
   if (active) {
@@ -111,6 +114,7 @@ export function primaryAction(
 
   switch (state.status) {
     case "not-installed":
+      if (!catalogLoaded) return { label: "Install", action: "none" };
       // Nothing published yet: the catalog has no artifact to install.
       return state.latest
         ? { label: "Install", action: "install" }
@@ -242,6 +246,10 @@ export function failureAdvice(operation: OperationSnapshot): string | null {
       return "The release could not be verified as published by LumaCast, so nothing was installed.";
     case "user-data":
       return "The app itself was removed.";
+    case "network":
+      return operation.progress.transferred > 0 ? "Retry continues where the download stopped." : null;
+    case "disk-full":
+      return "Free up some space, then retry.";
     case "untrusted-url":
       return "The release points somewhere LumaCloud does not download from.";
     default:
@@ -359,6 +367,17 @@ export function selfUpdateView(selfUpdate: SelfUpdateState): SelfUpdateView {
   }
 }
 
+/** electron-updater reports a lost connection as Chromium's bare error code. */
+function selfUpdateDetail(error: string | null): string | null {
+  // It also appends the whole HTTP response below the first line.
+  const line = error?.split("\n")[0] ?? null;
+  const code = /net::ERR_(\w+)/.exec(line ?? "")?.[1];
+  if (!code) return line;
+  return code.startsWith("CERT_")
+    ? "LumaCloud could not verify GitHub's identity. This network may be inspecting secure connections."
+    : "LumaCloud could not reach GitHub. Check the internet connection.";
+}
+
 /** What went wrong with LumaCloud's own update. */
 export function selfUpdateNotice(selfUpdate: SelfUpdateState): Notice | null {
   if (selfUpdate.status !== "error") return null;
@@ -372,8 +391,7 @@ export function selfUpdateNotice(selfUpdate: SelfUpdateState): Notice | null {
   return {
     tone: "error",
     title: selfUpdate.availableVersion ? `Could not update LumaCloud to ${selfUpdate.availableVersion}` : "Could not check for LumaCloud updates",
-    // electron-updater appends the whole HTTP response below the first line.
-    detail: selfUpdate.error?.split("\n")[0] ?? null,
+    detail: selfUpdateDetail(selfUpdate.error),
   };
 }
 
