@@ -107,9 +107,14 @@ export function followersOf(
   }).map(({ id }) => id));
 }
 
-/** Whether anybody else shows that a member hosts: by its signature, or by saying that it is connected to it. */
-export function isFollowed(replies: ReadonlyMap<string, ProbeReply>, hostId: string, followers: number): boolean {
-  return followers > 0 || [...replies].some(([id, reply]) => id !== hostId && !reply.hosting && reply.connected && reply.hostId === hostId);
+/**
+ * Whether anybody else shows that a member hosts. What a member says itself counts before what it signed once. One that
+ * does not answer counts by its signature for a later epoch than this machine has been in; an earlier one is history.
+ */
+export function isFollowed(replies: ReadonlyMap<string, ProbeReply>, hostId: string, signers: ReadonlySet<string>, ownEpoch: number): boolean {
+  const follows = ({ hosting, connected, hostId: followed }: ProbeReply) => !hosting && connected && followed === hostId;
+  return [...replies].some(([id, reply]) => id !== hostId && follows(reply))
+    || (replies.get(hostId)!.epoch > ownEpoch && [...signers].some((id) => !replies.has(id)));
 }
 
 export function errorMessage(error: unknown): string {

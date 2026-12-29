@@ -68,6 +68,8 @@ export class ClientRole {
   private readonly waitingFor = new Map<string, number>();
   /** The one this machine tried last, or waits because of, as far as the others could tell then. */
   private tried: { id: string; epoch: number; followed: boolean; canGoOn: boolean; newerCopies: string[] } | null = null;
+  /** The operator was offered to go on without a host in this outage, so others may have done so. */
+  private wasAsked = false;
   /** When the operator chose to go on without a host. */
   private choseAt: number | null = null;
   private awakeAt: number;
@@ -95,11 +97,16 @@ export class ClientRole {
     this.stopTicking = startTicking(node.clock, node.timing.heartbeatMs, (now, stalled) => {
       this.checkAwake();
       // Time alone can make the choice appear.
-      if (this.waitingFor.size > 0) node.stateChanged();
+      if (this.waitingFor.size > 0) {
+        if (this.keptOutBy) this.wasAsked = true;
+        node.stateChanged();
+      }
       const host = this.current;
       if (!host) return;
       if (stalled) host.link.lastHeardAt = now;
-      if (now - host.link.lastHeardAt > node.timing.lostMs) host.link.channel.destroy();
+      // A joiner waits for the host's operator. A member that comes back is let in at once, or by nobody.
+      const isKeptOut = this.stage === 'active' && !host.admitted && now - host.openedAt > node.timing.lostMs * KEPT_OUT;
+      if (isKeptOut || now - host.link.lastHeardAt > node.timing.lostMs) host.link.channel.destroy();
       else this.send({ t: 'ping', at: now });
     });
   }
@@ -122,7 +129,7 @@ export class ClientRole {
       this.staleSince = now;
       // What happened meanwhile is not known, so everybody gets their time again.
       this.waitingFor.clear();
-      if (this.choseAt !== null) this.choseAt = now;
+      if (this.choseAt !== null) this.choseAt = now + this.node.timing.lostMs;
     }
     this.awakeAt = now;
   }
@@ -163,6 +170,7 @@ export class ClientRole {
     this.node.gaveWayTo = null;
     this.node.olderCopies.clear();
     this.waitingFor.clear();
+    this.wasAsked = false;
     this.choseAt = null;
   }
 
@@ -188,7 +196,7 @@ export class ClientRole {
       message: (lane, bytes) => this.receive(host, lane, bytes),
       closed: () => this.lost(host),
     });
-    const host: HostLink = { link, peer, awaitingSnapshot: false, admitted: false, openedAt: clock.now(), samples: [], isOlder: this.node.olderCopies.has(peer.id) };
+    const host: HostLink = { link, peer, awaitingSnapshot: false, admitted: false, openedAt: clock.now(), samples: [], isOlder: this.wasAsked && this.node.olderCopies.has(peer.id) };
     this.current = host;
     hints.set(peer.id, { address: peer.address, port: peer.port });
     this.send({ t: 'auth', signature: sign(identity, 'channel-dialer', opened.transcript), port: server.port, held: this.applied });
@@ -550,14 +558,17 @@ export class ClientRole {
     this.checkAwake();
     if (this.staleSince !== staleSince) return false;
 
-    const proven = new Map([...answers].map(([id, { reply }]) => [id, followersOf({ ...node, roster }, id, reply).size]));
+    const proven = new Map([...answers].map(([id, { reply }]) => [id, followersOf({ ...node, roster }, id, reply)]));
     const said = new Map([...answers].map(([id, { reply }]) => [id, reply]));
     for (const id of node.passedOver) {
       if (!said.get(id)?.hosting) continue;
-      if (isFollowed(said, id, proven.get(id)!)) node.passedOver.delete(id);
+      if (isFollowed(said, id, proven.get(id)!, node.epoch)) node.passedOver.delete(id);
       else answers.delete(id);
     }
-    for (const [id, { reply }] of answers) if (reply.changedAt < node.changedAt) node.olderCopies.add(id);
+    for (const [id, { reply }] of answers) {
+      if (reply.changedAt < node.changedAt) node.olderCopies.add(id);
+      else if (reply.changedAt === node.changedAt) node.olderCopies.delete(id);
+    }
     // This machine cannot host. Without somebody else who does, there is nothing it could go on with.
     const hasOtherHost = (without: string | null) => [...answers].some(([id, { reply }]) => id !== without && reply.hosting);
     const mayHost = memberOf(roster, node.identity.id)!.canHost;
@@ -565,7 +576,7 @@ export class ClientRole {
     const waitFor = (id: string): void => {
       if (!this.waitingFor.has(id)) this.waitingFor.set(id, node.clock.now());
       this.tried = {
-        id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!), canGoOn: mayHost || hasOtherHost(id),
+        id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!, node.epoch), canGoOn: mayHost || hasOtherHost(id),
         newerCopies: [...answers].filter(([other, { reply }]) => other !== id && !reply.hosting && reply.changedAt > node.changedAt).map(([other]) => other),
       };
     };
@@ -579,7 +590,7 @@ export class ClientRole {
     if (returned?.reply.hosting && returned.reply.known && !returned.reply.doubted) return tryHost(roster.hostId);
 
     const replies = new Map<string, ProbeReply>([...answers].map(([id, { reply }]) => (
-      [id, { ...reply, online: 1 + proven.get(id)! }]
+      [id, { ...reply, online: 1 + proven.get(id)!.size }]
     )));
     const recently = node.clock.now() - node.timing.dialTimeoutMs - node.timing.retryMs * 2;
     const searching = new Set([...node.searching].filter(([, at]) => at >= recently).map(([id]) => id));

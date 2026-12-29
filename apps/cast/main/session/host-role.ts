@@ -71,6 +71,8 @@ interface MemberLink {
   promisedRoles: SessionRole[];
   /** Its signed word that it follows this host. It counts as a member against another host from then on. */
   allegiance: Allegiance | null;
+  /** Since when it has followed this host over this connection. */
+  followsSince: number | null;
   watching: boolean;
   ackedRevision: number;
   performs: number;
@@ -249,6 +251,10 @@ export class HostRole {
     const { timing } = this.node;
     this.wokeUp();
     for (const link of this.links()) if (now - link.lastHeardAt > timing.lostMs) link.channel.destroy();
+    // It has come back for good, and may host again like anybody else.
+    for (const { id, followsSince } of this.members.values()) {
+      if (followsSince !== null && now - followsSince >= timing.lostMs * KEPT_OUT) this.node.passedOver.delete(id);
+    }
     this.standing();
     if (this.doubt) void this.lookForSuccessor();
     for (const joiner of [...this.joiners.values()]) {
@@ -544,7 +550,6 @@ export class HostRole {
       previous.link.channel.destroy();
     }
     this.expected.delete(id);
-    this.node.passedOver.delete(id);
     const member = this.connect(id, link, []);
     this.setRoster(updateMember(this.roster, id, { online: true, addresses: [endpoint.address], port: endpoint.port }));
     this.admit(member, held);
@@ -569,7 +574,7 @@ export class HostRole {
 
   private connect(id: string, link: Link, promisedRoles: SessionRole[]): MemberLink {
     const member: MemberLink = {
-      id, link, admitted: false, synced: false, promisedRoles, allegiance: null, watching: false,
+      id, link, admitted: false, synced: false, promisedRoles, allegiance: null, followsSince: null, watching: false,
       ackedRevision: 0, performs: 0, writes: 0, writeQueue: Promise.resolve(),
     };
     this.members.set(id, member);
@@ -628,6 +633,7 @@ export class HostRole {
         member.allegiance = { at: message.at, signature: message.signature };
         if (this.doubt) this.doubt.followed = true;
         this.wasFollowed = true;
+        member.followsSince ??= this.node.clock.now();
         this.followedAt.set(member.id, message.at);
         break;
       }
@@ -860,7 +866,21 @@ export class HostRole {
     this.wokeUp();
     if (!answer) return;
     this.tellPassedOver(id, answer);
-    if (!this.doubt && this.losesTo(id, answer.reply)) this.giveWay(id, answer);
+    const confirmed = await this.confirmedFollowers(id, answer.reply);
+    if (!this.doubt && this.losesTo(id, answer.reply, [], confirmed)) this.giveWay(id, answer);
+  }
+
+  /** Who follows a member that was passed over, in their own words now. What they signed can be from long ago. */
+  private async confirmedFollowers(id: string, reply: ProbeReply): Promise<ReadonlySet<string>> {
+    const { node } = this;
+    if (!node.passedOver.has(id)) return new Set();
+    const signers = [...followersOf(node, id, reply, this.followedAt)].filter((other) => !this.members.has(other));
+    const answers = await Promise.all(signers.map((other) => askMember(node, memberOf(this.roster, other)!, true)));
+    this.wokeUp();
+    return new Set(signers.filter((_other, index) => {
+      const said = answers[index]?.reply;
+      return said && !said.hosting && said.connected && said.hostId === id;
+    }));
   }
 
   private tellPassedOver(id: string, { reply, peer }: Answer): void {
@@ -906,7 +926,9 @@ export class HostRole {
       const witnesses = [...answers].filter(([, { reply }]) => !(reply.hosting && reply.doubted)).map(([id]) => id);
       for (const [id, answer] of answers) this.tellPassedOver(id, answer);
       for (const [id, answer] of answers) {
-        if (!this.losesTo(id, answer.reply, witnesses)) continue;
+        const confirmed = await this.confirmedFollowers(id, answer.reply);
+        if (this.doubt !== doubt) return;
+        if (!this.losesTo(id, answer.reply, witnesses, confirmed)) continue;
         this.giveWay(id, answer);
         return;
       }
@@ -915,7 +937,7 @@ export class HostRole {
     }
   }
 
-  private losesTo(id: string, reply: ProbeReply, witnesses: readonly string[] = []): boolean {
+  private losesTo(id: string, reply: ProbeReply, witnesses: readonly string[] = [], confirmed: ReadonlySet<string> = new Set()): boolean {
     const own = this.standing();
     const member = memberOf(this.roster, id);
     if (this.stopped || !member || !reply.hosting || this.members.has(id) || !canHaveEpoch(member, reply.epoch)) return false;
@@ -924,8 +946,9 @@ export class HostRole {
     // Just held up for a moment: these answer within a heartbeat, or are given up soon.
     if ([...this.members.values()].some(({ link }) => !link.isHeard)) return false;
     // Without those that have followed this host since.
-    const theirs = followersOf(node, id, reply, this.followedAt);
-    if (theirs.size === 0 && node.passedOver.has(id)) return false;
+    const isPassedOver = node.passedOver.has(id);
+    const theirs = isPassedOver ? confirmed : followersOf(node, id, reply, this.followedAt);
+    if (isPassedOver && theirs.size === 0) return false;
     // One machine's word that it took over is enough only when there is nobody else to ask or wait for.
     const others = this.members.size > 0 || [...witnesses, ...this.expected.keys()].some((other) => other !== id);
     // Two whose operators both chose to go on may have done so at once, with members left that can tell neither from the other.

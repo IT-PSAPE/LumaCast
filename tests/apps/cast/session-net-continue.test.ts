@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HOST_LIMITS, Link } from '../../../apps/cast/main/session/link';
 import type { NodeServerOptions } from '../../../apps/cast/main/session/node-server';
 import { Party, contents, isHost, isIn, type Player } from './session-net-party';
 import { VirtualClient, randomFrom } from './session-net-virtual';
@@ -23,7 +24,7 @@ const idOf = (player: Player): string => optionsOf(player).identity.id;
 const keptOutBy = (player: Player): string | null => player.active?.keptOutBy?.memberId ?? null;
 const choose = (player: Player, without: Player): void => player.service.continueWithout({ memberId: idOf(without) });
 
-interface Lie { epoch: number; isAnswering: boolean }
+interface Lie { epoch: number; isAnswering: boolean; followers?: ReturnType<NodeServerOptions['probe']>['followers'] }
 
 /** A member whose software says that it hosts, whatever happens, and lets nobody in. It does nothing else. */
 function makeLiar(player: Player, lie: Lie): void {
@@ -35,11 +36,22 @@ function makeLiar(player: Player, lie: Lie): void {
   Object.assign(options, {
     probe: () => ({
       known: true, hosting: true, hostId: options.identity.id, connected: true, epoch: lie.epoch, online: 9, doubted: false,
-      changedAt: Number.MAX_SAFE_INTEGER, followers: [],
+      changedAt: Number.MAX_SAFE_INTEGER, followers: lie.followers ?? [],
     }),
     isHosting: () => true,
     channelKey: () => 'key',
-    onChannel: ({ socket }: { socket: { destroy(): void } }) => { if (!lie.isAnswering) socket.destroy(); },
+    onChannel: (channel: Parameters<NodeServerOptions['onChannel']>[0]) => {
+      if (!lie.isAnswering) {
+        channel.socket.destroy();
+        return;
+      }
+      // Keeps the connection alive, and never lets anybody in.
+      const { clock } = player.machine;
+      const link: Link = new Link({ ...channel, side: 'listener', limits: HOST_LIMITS }, () => clock.now(), {
+        message: () => { if (!link.channel.isClosed) link.control({ t: 'pong', at: clock.now(), now: clock.now() }); }, closed: () => undefined,
+      });
+      link.channel.start(channel.head);
+    },
   });
 }
 
@@ -393,7 +405,7 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
   });
 
   it('is not offered to a machine that cannot host, unless somebody else does', async () => {
-    const { party, player, mal } = await partyWithLiar(seed, ['Ana', 'Mal', 'Ben', 'Cat']);
+    const { party, player, mal } = await partyWithLiar(seed, ['Ana', 'Mal', 'Ben', 'Cat'], { epoch: 9, isAnswering: seed % 2 === 0 });
     const [ana, ben, cat] = [player('Ana'), player('Ben'), player('Cat')];
     for (const { service } of [ana, ben, cat]) {
       const { node } = (service as unknown as { session: { node: { roster: { members: { id: string }[] } } } }).session;
@@ -517,6 +529,73 @@ describe.each(SEEDS)('a member that says it went on without a host (seed %i)', (
       await pester(party, mal, cat, 60_000);
       expect([isHost(cat), cat.active!.epoch, cat.project.kept.length]).toEqual([true, epoch, 0]);
     }
+    await party.close();
+  });
+});
+
+describe.each(SEEDS)('a member that really hosted before (seed %i)', (seed) => {
+  const claim = async (party: Party, mal: Player, target: Player, ms: number) => {
+    const client = new VirtualClient({ identity: optionsOf(mal).identity, dialTimeoutMs: 2_000 } as ConstructorParameters<typeof VirtualClient>[0]);
+    for (let waited = 0; waited < ms; waited += 1_000) {
+      void client.probe({ id: idOf(target), publicKey: '', address: target.machine.address, port: 1 }, { hosting: true, port: 1 });
+      await party.network.pass(1_000);
+    }
+  };
+
+  it.each([[], ['Dan'], ['Dan', 'Eve']])('cannot stop the choice or undo it with what others signed then (absent since: %j)', async (...absent) => {
+    const party = await Party.of(['Ana', 'Mal', 'Ben', 'Cat', 'Dan', 'Eve'], randomFrom(seed));
+    const [ana, mal, ben, cat] = party.players as [Player, Player, Player, Player];
+    party.sleep('Ana');
+    const others = party.players.filter((player) => player !== ana);
+    await party.network.until('they follow Mal', () => agreeOn(others, mal));
+    const { followers, epoch } = optionsOf(mal).probe({ id: idOf(ben), known: true, fresh: false, hosting: false, address: '', port: 1 });
+    expect(followers).toHaveLength(4);
+    makeLiar(mal, { epoch, isAnswering: seed % 2 === 0, followers });
+    const gone = absent.flat();
+    party.sleep('Ben', 'Cat', 'Dan', 'Eve');
+    await party.network.pass(30_000);
+    const back = ['Ben', 'Cat', 'Dan', 'Eve'].filter((name) => !gone.includes(name));
+    party.wake(...back);
+    const awake = back.map((name) => party.player(name));
+    await party.network.until('all are asked', () => awake.every((one) => keptOutBy(one) === idOf(mal)));
+    for (const one of awake) choose(one, mal);
+    await party.network.until('one hosts', () => awake.some((one) => agreeOn(awake, one)), 60_000);
+    const next = awake.find(isHost)!;
+    await claim(party, mal, next, 60_000);
+    expect(agreeOn(awake, next)).toBe(true);
+    expect([ben, cat].map((one) => one.active!.epoch)).toEqual([epoch + 1, epoch + 1]);
+    await party.close();
+  });
+
+  it('cannot undo the choice by coming in for a moment', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat'], randomFrom(seed));
+    const [, ben, cat] = party.players as [Player, Player, Player];
+    const open = slowToOpen(ben);
+    party.sleep('Ana', 'Cat');
+    await party.network.pass(10_000);
+    party.wake('Cat');
+    await party.network.until('Cat is asked', () => keptOutBy(cat) === idOf(ben));
+    choose(cat, ben);
+    await party.network.until('Cat hosts', () => isHost(cat));
+    open();
+    await party.network.until('Ben follows', () => agreeOn([ben, cat], cat));
+    makeLiar(ben, { epoch: 2, isAnswering: false });
+    party.network.cut(ben.machine, cat.machine);
+    await party.network.pass(10_000);
+    party.network.restoreAll();
+    await claim(party, ben, cat, 40_000);
+    expect(isHost(cat)).toBe(true);
+    await party.close();
+  });
+
+  it('is replaced as before while nobody is asked, without copies to look after', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
+    const [ana, ...others] = party.players as [Player, ...Player[]];
+    ana.project.add('e', 'E');
+    await party.network.until('somebody has it', () => others.some((one) => contents(one) === 'E'));
+    party.sleep('Ana');
+    await party.network.until('the others agree', () => others.some((one) => agreeOn(others, one)));
+    expect(party.players.map(({ project }) => project.kept.length)).toEqual([0, 0, 0, 0]);
     await party.close();
   });
 });
