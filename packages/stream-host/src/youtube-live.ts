@@ -27,6 +27,7 @@ const transitionInterval = (count: number): number => Math.min(5000, 1500 * coun
 const OUTAGE_CHECK_INTERVAL_MS = 10_000;
 const GONE_CHECK_INTERVAL_MS = 3000;
 const SETUP_TIMEOUT_MS = 30_000;
+const DETAILS_TIMEOUT_MS = 20_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 const BROADCAST_ID = /^[A-Za-z0-9_-]{6,128}$/;
 const BROADCAST_PARTS = 'id,snippet,status,contentDetails';
@@ -367,13 +368,14 @@ export class YouTubeLiveService {
   /** The streams that can be sent to: the ones to come, and one still open, which can be taken up again after a crash. */
   async listBroadcasts(): Promise<YouTubeBroadcast[]> {
     // One after the other, so that an expired sign-in is renewed once.
-    const active = await this.listBroadcastsBy('active');
-    const upcoming = await this.listBroadcastsBy('upcoming');
+    const signal = AbortSignal.timeout(SETUP_TIMEOUT_MS);
+    const active = await this.listBroadcastsBy('active', signal);
+    const upcoming = await this.listBroadcastsBy('upcoming', signal);
     return [...active, ...upcoming.filter(({ id }) => !active.some((broadcast) => broadcast.id === id))]
       .filter(({ id, status }) => !isOver(status) && !this.endedBroadcasts.has(id));
   }
 
-  private async listBroadcastsBy(broadcastStatus: 'active' | 'upcoming'): Promise<YouTubeBroadcast[]> {
+  private async listBroadcastsBy(broadcastStatus: 'active' | 'upcoming', signal: AbortSignal): Promise<YouTubeBroadcast[]> {
     const generation = this.authGeneration;
     const broadcasts: YouTubeBroadcast[] = [];
     let pageToken = '';
@@ -381,7 +383,7 @@ export class YouTubeLiveService {
     while (true) {
       const params = new URLSearchParams({ part: 'id,snippet,status,contentDetails', broadcastStatus, broadcastType: 'all', maxResults: '50' });
       if (pageToken) params.set('pageToken', pageToken);
-      const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[]; nextPageToken?: string }>(`liveBroadcasts?${params}`);
+      const result = await this.apiRequest<{ items?: YouTubeBroadcastResource[]; nextPageToken?: string }>(`liveBroadcasts?${params}`, { signal });
       this.assertAuthGeneration(generation);
       broadcasts.push(...(result.items ?? []).map(broadcastSummary));
       const nextPageToken = result.nextPageToken ?? '';
@@ -397,8 +399,10 @@ export class YouTubeLiveService {
     if (typeof broadcastIdValue !== 'string' || !BROADCAST_ID.test(broadcastIdValue)) throw new Error('Select a valid YouTube stream.');
     const generation = this.authGeneration;
     const broadcastId = broadcastIdValue;
+    // Without a limit a connection that went silent keeps the viewers and health on screen from ever changing again.
+    const signal = AbortSignal.timeout(DETAILS_TIMEOUT_MS);
     const broadcastParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,status,contentDetails' });
-    const broadcastResponse = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(`liveBroadcasts?${broadcastParams}`);
+    const broadcastResponse = await this.apiRequest<{ items?: YouTubeBroadcastResource[] }>(`liveBroadcasts?${broadcastParams}`, { signal });
     this.assertAuthGeneration(generation);
     const broadcast = broadcastResponse.items?.find((item) => item.id === broadcastId);
     // Somebody can end it in YouTube Studio, which leaves this output sending to nobody.
@@ -412,9 +416,9 @@ export class YouTubeLiveService {
     const videoParams = new URLSearchParams({ id: broadcastId, part: 'id,snippet,statistics,liveStreamingDetails,status' });
     const streamId = broadcast.contentDetails?.boundStreamId;
     const [videoResponse, streamResponse] = await Promise.all([
-      this.apiRequest<{ items?: YouTubeVideoResource[] }>(`videos?${videoParams}`),
+      this.apiRequest<{ items?: YouTubeVideoResource[] }>(`videos?${videoParams}`, { signal }),
       streamId
-        ? this.apiRequest<{ items?: YouTubeStreamResource[] }>(`liveStreams?${new URLSearchParams({ id: streamId, part: 'id,status' })}`)
+        ? this.apiRequest<{ items?: YouTubeStreamResource[] }>(`liveStreams?${new URLSearchParams({ id: streamId, part: 'id,status' })}`, { signal })
         : Promise.resolve(undefined),
     ]);
     this.assertAuthGeneration(generation);

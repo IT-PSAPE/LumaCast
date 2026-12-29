@@ -489,7 +489,11 @@ function evictIfNeeded() {
 
 function acquireEntry(src: string): ImageCacheEntry {
   const existing = cache.get(src);
-  if (existing) {
+  // A picture that failed is read again once nothing shows it any more. The file may have arrived since,
+  // as when a session's host was slow to send it, and its address stays the same.
+  if (existing?.status === 'error' && !isHardPinned(existing) && !isSoftPinned(existing) && existing.warmRefs.size === 0) {
+    destroyEntry(existing);
+  } else if (existing) {
     touchEntry(existing);
     promoteEntry(existing);
     return existing;

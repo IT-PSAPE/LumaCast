@@ -107,6 +107,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const draining = useRef<Promise<void> | null>(null);
   const recordingPreferencesRef = useRef(recordingPreferences);
   recordingPreferencesRef.current = recordingPreferences;
+  const setActionErrorRef = useRef(setActionError);
+  setActionErrorRef.current = setActionError;
 
   useEffect(() => {
     let active = true;
@@ -122,7 +124,10 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
 
   useEffect(() => {
     let active = true;
-    void api.listRecoveryFiles().then((files) => { if (active) setRecoveryFiles(files); }).catch(() => undefined);
+    void api.listRecoveryFiles().then((files) => { if (active) setRecoveryFiles(files); }).catch((error) => {
+      // Saying nothing would look as if there were none.
+      if (active) setActionErrorRef.current(`Unfinished recordings could not be checked: ${friendlyError(error)}`);
+    });
     return () => { active = false; };
   }, [api]);
 

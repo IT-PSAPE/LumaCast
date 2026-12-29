@@ -290,3 +290,11 @@ it.skipIf(process.platform === 'win32')('rejects symlinks even if a listed file 
   await expect(store.discardRecoveryFile(name)).rejects.toThrow('not a recovery file');
   expect(await readFile(target, 'utf8')).toBe('unrelated');
 });
+
+it('reports a chosen folder it cannot open, but not a default folder that was never needed', async () => {
+  const { store, directory } = await recoveryFixture();
+  await rm(directory, { recursive: true });
+  expect(await store.listRecoveryFiles()).toEqual([]);
+  vi.spyOn(Reflect.get(store, 'preferences') as { load(): Promise<{ directory: string }> }, 'load').mockResolvedValue({ directory });
+  await expect(store.listRecoveryFiles()).rejects.toThrow('The recording folder could not be opened.');
+});

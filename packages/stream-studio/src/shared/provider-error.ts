@@ -88,7 +88,7 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
   }
   if (canonicalMessages.some((canonical) => lower === canonical.toLowerCase())) return message;
 
-  if (/\b(?:network|fetch)\s+(?:is\s+)?unavailable\b|failed to fetch|fetch failed|networkerror|network request failed|internet connection|connection (?:was )?reset|econn(?:reset|refused|timedout)|etimedout|enotfound|eai_again/i.test(message)) {
+  if (/\b(?:network|fetch)\s+(?:is\s+)?unavailable\b|failed to fetch|fetch failed|networkerror|network request failed|internet connection|connection (?:was )?reset|econn(?:reset|refused|timedout)|etimedout|aborted due to timeout|enotfound|eai_again/i.test(message)) {
     return `Could not reach ${provider}. Check your internet connection and try again.`;
   }
 
