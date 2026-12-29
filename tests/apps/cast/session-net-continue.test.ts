@@ -288,3 +288,166 @@ it('names the others that have newer changes, and can be made only while it is o
   expect(() => cat.service.continueWithout({ memberId: 'nobody' })).toThrow('The session has changed');
   await party.close();
 });
+
+describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
+  it('lets a second operator with a newer copy go on with that one, and keeps the first one’s', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
+    const [ana, ben, cat, dan] = party.players as [Player, Player, Player, Player];
+    party.sleep('Cat');
+    await party.network.pass(10_000);
+    ana.project.add('e', 'E');
+    await party.network.until('Ben and Dan have it', () => contents(ben) === 'E' && contents(dan) === 'E');
+    await party.network.pass(3_000);
+    makeLiar(ben, { epoch: 2, isAnswering: false });
+    party.sleep('Ana');
+    // Dan slept as well, so he cannot say who is to follow.
+    party.sleep('Dan');
+    await party.network.pass(30_000);
+    party.wake('Cat', 'Dan');
+    await party.network.until('both are asked', () => keptOutBy(cat) === idOf(ben) && keptOutBy(dan) === idOf(ben));
+    expect(cat.active!.keptOutBy!.newerCopies).toEqual([idOf(dan)]);
+    choose(cat, ben);
+    await party.network.until('Cat hosts', () => isHost(cat));
+    await party.network.pass(10_000);
+    // Without a change by Cat, Dan's project is the newer one. With one, his is put away before he gets hers.
+    const isChanged = seed % 2 === 0;
+    if (isChanged) cat.project.add('c', 'C');
+    await party.network.until('Dan is asked', () => keptOutBy(dan) === idOf(ben));
+    choose(dan, ben);
+    const [next, other] = isChanged ? [cat, dan] : [dan, cat];
+    await party.network.until('they agree', () => agreeOn([cat, dan], next), 60_000);
+    expect(contents(other)).toBe(isChanged ? 'C' : 'E');
+    expect(other.project.kept).toHaveLength(1);
+    expect(other.active!.keptCopy).toBeTruthy();
+    expect(next.project.kept).toHaveLength(0);
+    await party.network.pass(60_000);
+    expect(agreeOn([cat, dan], next)).toBe(true);
+    await party.close();
+  });
+
+  it('is not offered to a machine that cannot host, unless somebody else does', async () => {
+    const { party, player, mal } = await partyWithLiar(seed, ['Ana', 'Mal', 'Ben', 'Cat']);
+    const [ana, ben, cat] = [player('Ana'), player('Ben'), player('Cat')];
+    for (const { service } of [ana, ben, cat]) {
+      const { node } = (service as unknown as { session: { node: { roster: { members: { id: string }[] } } } }).session;
+      node.roster = { ...node.roster, members: node.roster.members.map((member) => (member.id === idOf(cat) ? { ...member, canHost: false } : member)) };
+    }
+    party.sleep('Ana', 'Ben', 'Cat');
+    await party.network.pass(60_000);
+    party.wake('Ben', 'Cat');
+    await party.network.until('Ben is asked', () => keptOutBy(ben) === idOf(mal));
+    await party.network.pass(30_000);
+    expect(keptOutBy(cat)).toBeNull();
+    choose(ben, mal);
+    await party.network.until('Ben hosts', () => isHost(ben));
+    await party.network.until('Cat can choose now', () => isIn(cat) || keptOutBy(cat) === idOf(mal));
+    if (!isIn(cat)) choose(cat, mal);
+    await party.network.until('Cat follows Ben', () => agreeOn([ben, cat], ben));
+    await party.close();
+  });
+
+  it('starts the wait again after a sleep, and counts for one outage only', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
+    const [ana, ben, cat, dan] = party.players as [Player, Player, Player, Player];
+    const open = slowToOpen(ben);
+    party.sleep('Ana', 'Cat', 'Dan');
+    await party.network.pass(10_000);
+    party.wake('Cat', 'Dan');
+    await party.network.until('they are asked', () => [cat, dan].every((one) => keptOutBy(one) === idOf(ben)));
+    party.sleep('Dan');
+    await party.network.pass(10_000);
+    party.wake('Dan');
+    await party.network.pass(15_000);
+    expect(keptOutBy(dan)).toBeNull();
+    await party.network.until('Dan is asked again', () => keptOutBy(dan) === idOf(ben));
+    choose(cat, ben);
+    choose(dan, ben);
+    await party.network.until('they go on', () => agreeOn([cat, dan], cat));
+    open();
+    await party.network.until('Ben follows', () => agreeOn([ben, cat, dan], cat));
+    party.wake('Ana');
+    await party.network.until('Ana too', () => agreeOn([ana, ben, cat, dan], cat));
+    // Ben may host like anybody else now, although the others went on without him before.
+    party.sleep('Cat', 'Ana');
+    await party.network.until('Ben is next', () => agreeOn([ben, dan], ben), 20_000);
+    await party.close();
+  });
+
+  it('leaves the first host and the others with a host each when only one goes on, and says so when one gives way', async () => {
+    const party = await Party.of(['Ana', 'Ben', 'Cat'], randomFrom(seed));
+    const [ana, ben, cat] = party.players as [Player, Player, Player];
+    ana.project.add('a', 'A');
+    await party.network.pass(5_000);
+    const refused = new Set([idOf(ben), idOf(cat)]);
+    const { onChannel } = optionsOf(ana);
+    optionsOf(ana).onChannel = (channel) => { if (refused.has(channel.memberId)) channel.socket.destroy(); else onChannel(channel); };
+    party.sleep('Ben', 'Cat');
+    await party.network.pass(10_000);
+    party.wake('Ben', 'Cat');
+    await party.network.until('they are asked', () => [ben, cat].every((one) => keptOutBy(one) === idOf(ana)));
+    choose(ben, ana);
+    await party.network.until('Ben hosts', () => isHost(ben));
+    // Ana started the session, so one that nobody follows does not take it from her.
+    await party.network.pass(60_000);
+    expect([isHost(ana), isHost(ben)]).toEqual([true, true]);
+    if (!isIn(cat)) choose(cat, ana);
+    await party.network.until('all follow Ben', () => agreeOn(party.players, ben), 60_000);
+    expect(contents(ana)).toBe('A');
+    await party.close();
+  });
+});
+
+describe.each(SEEDS)('a member that says it went on without a host (seed %i)', (seed) => {
+  /** Mal says that it hosts a later epoch, and tells the host so every second. */
+  async function pester(party: Party, mal: Player, target: Player, ms: number): Promise<void> {
+    const client = new VirtualClient({ identity: optionsOf(mal).identity } as ConstructorParameters<typeof VirtualClient>[0]);
+    const { address } = target.machine;
+    for (let waited = 0; waited < ms; waited += 1_000) {
+      void client.tellContinued({ id: idOf(target), publicKey: '', address, port: 1 }, 1);
+      await party.network.pass(1_000);
+    }
+  }
+
+  it.each(['started the session', 'was followed', 'took over just now', 'went on without it'] as const)('does not move one that %s', async (what) => {
+    const lie = { epoch: 9, isAnswering: false };
+    const party = await Party.of(['Ana', 'Ben', 'Cat', 'Mal'], randomFrom(seed));
+    const [ana, ben, cat, mal] = party.players as [Player, Player, Player, Player];
+    if (what === 'started the session') {
+      makeLiar(mal, lie);
+      party.sleep('Ben', 'Cat');
+      await party.network.pass(30_000);
+      await pester(party, mal, ana, 30_000);
+      expect(isHost(ana)).toBe(true);
+    } else if (what === 'was followed') {
+      party.sleep('Ana');
+      await party.network.until('Cat follows Ben', () => isHost(ben) && agreeOn([ben, cat], ben));
+      party.sleep('Cat');
+      makeLiar(mal, lie);
+      await party.network.pass(60_000);
+      await pester(party, mal, ben, 30_000);
+      expect(isHost(ben)).toBe(true);
+    } else if (what === 'took over just now') {
+      party.sleep('Ana', 'Cat');
+      await party.network.until('Ben hosts', () => isHost(ben));
+      const { epoch } = ben.active!;
+      // Low enough that Ben would not give way to it on his own.
+      lie.epoch = epoch + 1;
+      makeLiar(mal, lie);
+      await pester(party, mal, ben, 12_000);
+      expect([isHost(ben), ben.active!.epoch]).toEqual([true, epoch]);
+    } else {
+      makeLiar(mal, lie);
+      party.sleep('Ana', 'Ben', 'Cat');
+      await party.network.pass(60_000);
+      party.wake('Cat');
+      await party.network.until('Cat is asked', () => keptOutBy(cat) === idOf(mal));
+      choose(cat, mal);
+      await party.network.until('Cat hosts', () => isHost(cat), 60_000);
+      const { epoch } = cat.active!;
+      lie.epoch = epoch + 1;
+      await pester(party, mal, cat, 60_000);
+      expect([isHost(cat), cat.active!.epoch, cat.project.kept.length]).toEqual([true, epoch, 0]);
+    }
+    await party.close();
+  });
+});

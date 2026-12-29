@@ -53,6 +53,8 @@ export interface SessionNode {
   readonly passedOver: Set<string>;
   /** The host whose operator went on without this machine. It is followed although this machine's copy may be newer. */
   gaveWayTo: string | null;
+  /** Members whose project was older than the one here while this machine looked for a host. */
+  readonly olderCopies: Set<string>;
   emit<K extends keyof SessionEventPayloads>(event: K, payload: SessionEventPayloads[K]): void;
   stateChanged(): void;
   finish(ending: SessionEnding): void;
@@ -69,6 +71,9 @@ export function peersOf(node: SessionNode, member: WireMember): Peer[] {
     .filter(({ address, port }) => !seen.has(`${address}:${port}`) && seen.add(`${address}:${port}`))
     .map((endpoint) => ({ id: member.id, publicKey: member.publicKey, ...endpoint }));
 }
+
+/** In times `lostMs`: how long a member that says it hosts may keep others out before their operators are asked. */
+export const KEPT_OUT = 5;
 
 /** The host's clock, which everybody has measured their own against. */
 export function sessionNow(node: SessionNode): number {

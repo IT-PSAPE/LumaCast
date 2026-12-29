@@ -334,7 +334,7 @@ describe('a member that claims to host', () => {
   it('cannot talk a host out of hosting by saying that it went on without it', async () => {
     const mal = await insider();
     const tell = (identity: SessionIdentity, body: object = {}) => {
-      const text = JSON.stringify({ sessionId: ana.active.sessionId, from: identity.id, to: ana.id, nonce: randomToken(), sentAt: Date.now(), port: 1, ...body });
+      const text = JSON.stringify({ sessionId: ana.active.sessionId, from: identity.id, to: ana.id, port: 1, ...body });
       return send({ path: '/session/continued', method: 'POST' }, JSON.stringify({ body: text, signature: sign(identity, 'continued', ana.active.sessionId, text) }));
     };
     const stranger = createIdentity();

@@ -665,4 +665,12 @@ describe('a member that lets nobody back in', () => {
     expect(await screen.findByText('Your copy of Sunday was kept. You can save it after you leave.')).toBeTruthy();
     expect(screen.getByText('Ana is hosting the session now')).toBeTruthy();
   });
+
+  it('tells whoever started the session that somebody else hosts now', async () => {
+    render(<App />);
+    show(active());
+    show(active({ connection: 'reconnecting', roster: { ...active().roster, hostId: 'ben' } }));
+    expect(await screen.findByText('Ben is hosting the session now')).toBeTruthy();
+    expect(screen.getByText('Your own library keeps the project as you had it.')).toBeTruthy();
+  });
 });

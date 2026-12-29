@@ -416,10 +416,10 @@ export class VirtualClient {
   }
 
   /** Lost on a machine whose version does not know this. */
-  async tellContinued(peer: Peer, self: { port: number }): Promise<void> {
+  async tellContinued(peer: Peer, port: number): Promise<void> {
     const { id } = this.options.identity;
     await this.ask(peer, ({ options }, from) => {
-      if (options.identity.id === peer.id && from.server && !VirtualNetwork.current.olderVersion.has(options.identity.id)) options.continued({ id, address: from.address, port: self.port });
+      if (options.identity.id === peer.id && from.server && !VirtualNetwork.current.olderVersion.has(options.identity.id)) options.continued({ id, address: from.address, port });
     }).catch(() => undefined);
   }
 

@@ -600,7 +600,7 @@ class LocalSessionService implements SessionService {
     const node: SessionNode = {
       sessionId, identity, selfName, sessionName: plainText(sessionName, 80) || 'Session', project: options.project, timing, clock, server,
       client: new NodeClient({ identity, sessionId, dialTimeoutMs: timing.dialTimeoutMs, connect: options.connect }),
-      roster: null, epoch: 0, highestEpoch: 0, followedAt: 0, changedAt: 0, live: null, stream: null, clockOffsetMs: 0, hints: new Map(), rumours: new Map(), searching: new Map(), passedOver: new Set(), gaveWayTo: null,
+      roster: null, epoch: 0, highestEpoch: 0, followedAt: 0, changedAt: 0, live: null, stream: null, clockOffsetMs: 0, hints: new Map(), rumours: new Map(), searching: new Map(), passedOver: new Set(), gaveWayTo: null, olderCopies: new Set(),
       emit: (event, payload) => {
         if (this.disposed || (this.session !== null && this.session.node !== node)) return;
         this.beforeEvent(event);
@@ -626,6 +626,13 @@ class LocalSessionService implements SessionService {
   private createClient(node: SessionNode, wasHost: boolean): ClientRole {
     return new ClientRole(node, {
       wasHost,
+      keepCopy: async () => {
+        const { session } = this;
+        if (session?.node !== node) return;
+        await this.options.project.close({ keep: true });
+        await this.refreshKeptCopy();
+        session.keptCopy = this.keptCopy;
+      },
       beforeFirstCopy: async () => {
         const { session } = this;
         if (session?.node !== node) return;

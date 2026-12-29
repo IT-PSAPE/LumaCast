@@ -23,7 +23,7 @@ import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MAX_QUEUED_BYTES, MEMBER_LIMITS, STRANGER_LIMITS, STRANGER_QUEUED_BYTES, startTicking } from './link';
-import { MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, sessionNow, type Answer, type SessionNode } from './node';
+import { KEPT_OUT, MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
 import { Refusal, type IncomingChannel } from './node-server';
 import { addMember, assignRole, canHaveEpoch, hasRoom, memberOf, onlineCount, outranks, rankOf, removeMember, updateMember } from './roster';
@@ -114,6 +114,7 @@ export class HostRole {
   private lookingForSuccessor = false;
   /** Somebody has followed this host since it opened. */
   private wasFollowed = false;
+  private readonly startedAt: number;
   private requests: SessionRoleRequest[] = [];
   private exporting: { callbacks: ExportCallback[]; since: SessionProjectChange[] } | null = null;
   private seq = 0;
@@ -130,7 +131,9 @@ export class HostRole {
     /** It took over after a sleep, so its copy may lack changes the last host still has. */
     private readonly stale: boolean,
     private readonly stepDown: (winner: Endpoint & { id: string }, known: boolean) => void,
-  ) {}
+  ) {
+    this.startedAt = node.clock.now();
+  }
 
   get roster(): WireRoster {
     return this.node.roster;
@@ -863,21 +866,24 @@ export class HostRole {
   private tellPassedOver(id: string, { reply, peer }: Answer): void {
     const { node } = this;
     if (this.stopped || !reply.hosting || !node.passedOver.has(id)) return;
-    void node.client.tellContinued(peer, { port: node.server.port, sentAt: sessionNow(node) });
+    void node.client.tellContinued(peer, node.server.port);
   }
 
   /**
-   * An operator went on without this host because it took too long to open. It gives way as long as nobody has followed
-   * it: its copy is kept, and otherwise the two would never meet. The first host and one that was followed stay.
+   * An operator went on without this host because it took too long to open. It gives way if it took over and nobody has
+   * followed it since, for at least as long as an operator has to wait: its copy is kept, and otherwise the two would
+   * never meet. The first host, and one that was ever followed, stay.
    */
   async continuedWithout(id: string, endpoint: Endpoint): Promise<void> {
-    const isUnproven = () => !this.stopped && this.opened && this.promoted && !this.wasFollowed && this.members.size === 0;
+    const { clock, timing, passedOver } = this.node;
+    const isUnproven = () => !this.stopped && this.opened && this.promoted && !this.wasFollowed && this.members.size === 0
+      && clock.now() - this.startedAt >= timing.lostMs * KEPT_OUT;
     const member = memberOf(this.roster, id);
-    if (!member || !isUnproven()) return;
+    if (!member || passedOver.has(id) || !isUnproven()) return;
     this.node.rumours.set(id, endpoint);
     const answer = await askMember(this.node, member, true);
     this.wokeUp();
-    if (answer?.reply.hosting && answer.reply.epoch > this.node.epoch && isUnproven()) {
+    if (answer?.reply.hosting && answer.reply.known && answer.reply.epoch > this.node.epoch && isUnproven()) {
       this.node.gaveWayTo = id;
       this.giveWay(id, answer);
     }

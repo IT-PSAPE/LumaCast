@@ -268,13 +268,14 @@ export class NodeServer {
   }
 
   private continued(signed: SignedText, address: string): void {
-    const { sessionId, from, to, nonce, sentAt, port } = decodeContinued(JSON.parse(signed.body), context('continued'));
+    const { sessionId, from, to, port } = decodeContinued(JSON.parse(signed.body), context('continued'));
     const { options } = this;
     const { identity } = options;
     if (sessionId !== options.sessionId || to !== identity.id) throw new Refusal(404, 'Not found');
     const key = options.rosterKey(from);
     if (!key || !verify(key, signed.signature, 'continued', sessionId, signed.body)) throw new Refusal(403, 'Forbidden');
-    if (this.replay.accept(from, nonce, sentAt, options.sessionNow())) options.continued({ id: from, address, port });
+    // Two hosts may have different clocks, so it has no time. Said again it does no harm: whoever sent it is asked first.
+    options.continued({ id: from, address, port });
   }
 
   private upgrade(request: http.IncomingMessage, socket: Duplex, head: Buffer): void {

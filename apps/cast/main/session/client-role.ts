@@ -11,7 +11,7 @@ import {
 import { parseRemoteStudioState } from '@lumacast/stream-model';
 import { sign, signAllegiance } from './identity';
 import { HOST_LIMITS, Link, startTicking } from './link';
-import { MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, isFollowed, type Answer, type SessionNode } from './node';
+import { KEPT_OUT, MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, isFollowed, type Answer, type SessionNode } from './node';
 import type { OpenedChannel, Peer } from './node-client';
 import type { SessionWriteResult } from './ports';
 import { decideFailover, memberOf, placeInLine } from './roster';
@@ -25,8 +25,6 @@ const CLOCK_SAMPLES = 8;
 /** Smaller corrections than this would only make the renderer redraw. */
 const CLOCK_STEP_MS = 10;
 const MAX_RESYNCS = 3;
-/** In times `lostMs`: how long a member that says it hosts may keep this machine out before the operator is asked. */
-const KEPT_OUT = 5;
 const LOST_WRITE = SESSION_REFUSALS.lostBeforeSaved;
 const NOT_CONNECTED = SESSION_REFUSALS.notConnected;
 
@@ -44,6 +42,8 @@ interface HostLink {
   awaitingSnapshot: boolean;
   admitted: boolean;
   openedAt: number;
+  /** Its project was older than the copy here, which therefore has something that it lacks. */
+  isOlder: boolean;
   samples: { roundTrip: number; offset: number }[];
 }
 
@@ -67,7 +67,7 @@ export class ClientRole {
   /** Members that say they host and have not let this machine in, and since when. */
   private readonly waitingFor = new Map<string, number>();
   /** The one this machine tried last, or waits because of, as far as the others could tell then. */
-  private tried: { id: string; epoch: number; followed: boolean; newerCopies: string[] } | null = null;
+  private tried: { id: string; epoch: number; followed: boolean; canGoOn: boolean; newerCopies: string[] } | null = null;
   /** When the operator chose to go on without a host. */
   private choseAt: number | null = null;
   private awakeAt: number;
@@ -84,6 +84,8 @@ export class ClientRole {
       /** This machine hosted the session until now, so it starts out active and still has that project open. */
       wasHost: boolean;
       beforeFirstCopy(): Promise<void>;
+      /** Puts the copy that is open away for the operator, because the next one lacks some of it. */
+      keepCopy(): Promise<void>;
       takeOver(reachable: ReadonlySet<string>): void;
     },
   ) {
@@ -128,7 +130,7 @@ export class ClientRole {
   /** The member that has kept this machine out for so long that its operator may choose to go on without it. */
   get keptOutBy(): { memberId: string; newerCopies: string[] } | null {
     const { tried } = this;
-    if (!tried || tried.followed || this.stage !== 'active' || this.connection !== 'reconnecting') return null;
+    if (!tried || tried.followed || !tried.canGoOn || this.stage !== 'active' || this.connection !== 'reconnecting') return null;
     const since = this.waitingFor.get(tried.id);
     if (since === undefined || this.node.clock.now() - since < this.node.timing.lostMs * KEPT_OUT) return null;
     return { memberId: tried.id, newerCopies: tried.newerCopies };
@@ -159,6 +161,7 @@ export class ClientRole {
     // The choice was for this outage only.
     this.node.passedOver.clear();
     this.node.gaveWayTo = null;
+    this.node.olderCopies.clear();
     this.waitingFor.clear();
     this.choseAt = null;
   }
@@ -185,7 +188,7 @@ export class ClientRole {
       message: (lane, bytes) => this.receive(host, lane, bytes),
       closed: () => this.lost(host),
     });
-    const host: HostLink = { link, peer, awaitingSnapshot: false, admitted: false, openedAt: clock.now(), samples: [] };
+    const host: HostLink = { link, peer, awaitingSnapshot: false, admitted: false, openedAt: clock.now(), samples: [], isOlder: this.node.olderCopies.has(peer.id) };
     this.current = host;
     hints.set(peer.id, { address: peer.address, port: peer.port });
     this.send({ t: 'auth', signature: sign(identity, 'channel-dialer', opened.transcript), port: server.port, held: this.applied });
@@ -380,6 +383,7 @@ export class ClientRole {
     const { node } = this;
     const { epoch, seq, snapshot } = change;
     if (!this.applied) await this.options.beforeFirstCopy();
+    else if (this.applied.hostId !== host.peer.id && host.isOlder) await this.options.keepCopy();
     if (this.stopped) return;
     await node.project.openCopy(node.sessionId, { epoch, seq }, snapshot);
     this.applied = { hostId: host.peer.id, epoch, seq };
@@ -553,10 +557,15 @@ export class ClientRole {
       if (isFollowed(said, id, proven.get(id)!)) node.passedOver.delete(id);
       else answers.delete(id);
     }
+    for (const [id, { reply }] of answers) if (reply.changedAt < node.changedAt) node.olderCopies.add(id);
+    // This machine cannot host. Without somebody else who does, there is nothing it could go on with.
+    const hasOtherHost = (without: string | null) => [...answers].some(([id, { reply }]) => id !== without && reply.hosting);
+    const mayHost = memberOf(roster, node.identity.id)!.canHost;
+    if (!mayHost && !hasOtherHost(null)) node.passedOver.clear();
     const waitFor = (id: string): void => {
       if (!this.waitingFor.has(id)) this.waitingFor.set(id, node.clock.now());
       this.tried = {
-        id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!),
+        id, epoch: said.get(id)!.epoch, followed: isFollowed(said, id, proven.get(id)!), canGoOn: mayHost || hasOtherHost(id),
         newerCopies: [...answers].filter(([other, { reply }]) => other !== id && !reply.hosting && reply.changedAt > node.changedAt).map(([other]) => other),
       };
     };
@@ -591,7 +600,7 @@ export class ClientRole {
       case 'promote':
         // Without a copy there is nothing to host, unless this machine still has the project it hosted before.
         if (!this.applied && !this.options.wasHost) return false;
-        if (this.hasChosen && await this.isSomebodyHosting([...answers.keys()])) return false;
+        if (this.hasChosen && await this.isSomebodyHosting([...answers].filter(([, { reply }]) => !reply.hosting).map(([id]) => id))) return false;
         if (this.stopped) return true;
         this.connection = 'taking-over';
         node.stateChanged();
@@ -607,7 +616,7 @@ export class ClientRole {
     }
   }
 
-  /** A round takes seconds when a machine is off, in which another operator who chose the same can have taken over. */
+  /** A round takes seconds when a machine is off, in which another operator who chose the same can have taken over. `ids` did not host then. */
   private async isSomebodyHosting(ids: string[]): Promise<boolean> {
     const replies = await Promise.all(ids.map((id) => askMember(this.node, memberOf(this.node.roster!, id)!, false)));
     return replies.some((answer) => answer?.reply.hosting);

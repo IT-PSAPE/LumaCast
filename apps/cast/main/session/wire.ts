@@ -240,7 +240,7 @@ export const decodeProbeRequest = d.object({
 
 /** A host that took over because its operator chose to, to a member that says it hosts. */
 export const decodeContinued = d.object({
-  required: { sessionId, from: id, to: id, nonce: token, sentAt: d.finiteNumber, port },
+  required: { sessionId, from: id, to: id, port },
 });
 
 export const decodeProbeReply = d.object({

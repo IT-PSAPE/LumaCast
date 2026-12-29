@@ -39,11 +39,13 @@ export function sessionChangeNotices(previous: SessionState, next: SessionState)
   const names = sessionMemberNames(next.roster);
   const asked = (session: ActiveSession, role: SessionRole) => session.roleRequests.some((request) => request.role === role && request.memberId === session.selfId);
   const notices: ToastOptions[] = [];
-  if (next.keptCopy && previous.keptCopy?.id !== next.keptCopy.id) {
+  const keptCopy = next.keptCopy && previous.keptCopy?.id !== next.keptCopy.id ? next.keptCopy : null;
+  if (keptCopy || (isSessionHost(previous) && !isSessionHost(next))) {
+    // Only whoever started the session hosts its first epoch, from their own library.
+    const kept = keptCopy ? `Your copy of ${keptCopy.name} was kept. You can save it after you leave.`
+      : previous.epoch === 1 ? 'Your own library keeps the project as you had it.' : undefined;
     notices.push({
-      id: KEPT_COPY_ID, tone: 'warning', duration: null,
-      title: `${names.get(next.roster.hostId) ?? 'Somebody else'} is hosting the session now`,
-      description: `Your copy of ${next.keptCopy.name} was kept. You can save it after you leave.`,
+      id: KEPT_COPY_ID, tone: 'warning', duration: null, title: `${names.get(next.roster.hostId) ?? 'Somebody else'} is hosting the session now`, description: kept,
     });
   }
   for (const role of SESSION_ROLES) {
