@@ -41,7 +41,7 @@ vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   useProjectContent: () => ({
-    slides: state.slides, slideTagsById: new Map([['tag', { colorKey: 'blue' }]]),
+    slides: state.slides, liveSlidesById: new Map(state.slides.map((slide) => [slide.id, slide])), slideTagsById: new Map([['tag', { colorKey: 'blue' }]]),
     resolveItemRef: () => state.currentItem && { ...state.currentItem, title: 'Song' },
     slidesForItemRef: () => state.slides,
   }),

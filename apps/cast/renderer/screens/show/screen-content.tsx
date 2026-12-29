@@ -11,20 +11,6 @@ import { useShowScreen } from './screen-context';
 import { ShowBrowserContent } from './browser-content';
 
 export function ShowScreenContent() {
-  const { currentSlide, liveSlide, isOutputArmedOnCurrent } = useSlideData();
-  const { state: { browser } } = useShowScreen();
-  const run = async (command: FocusedMenuCommand) => {
-    const target = document.activeElement;
-    if (target instanceof HTMLElement) await runFocusedMenuCommand(target, command);
-  };
-  // F6 focuses this section. Its mounted list or grid owns the selection.
-  const onSelectionKey = useSlideSelectionKeyboard({
-    selectAll: () => { void run('edit.selectAll'); },
-    clearSelection: () => { void run('edit.clearSelection'); },
-    duplicateSelected: () => run('edit.duplicate'),
-    deleteSelected: () => run('edit.delete'),
-  });
-
   return (
     <SplitPanel.Panel splitId="show-main" orientation="horizontal" className="h-full">
       <SplitPanel.Segment id="show-left" defaultSize={300} minSize={140} collapsible>
@@ -36,20 +22,7 @@ export function ShowScreenContent() {
         <SplitPanel.Panel splitId="show-center" orientation="vertical" className="h-full">
           <SplitPanel.Segment id="show-middle" fill defaultSize={600} minSize={360} className="flex flex-col">
             <PanelErrorBoundary region="Slide browser">
-              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- F6 targets the browser region for slide selection. */}
-              <section
-                data-shortcut-panel="slide-browser"
-                data-shortcut-selection={JSON.stringify([currentSlide?.id, liveSlide?.id, isOutputArmedOnCurrent])}
-                tabIndex={-1}
-                aria-label="Slide browser"
-                onKeyDown={event => { if (event.currentTarget === event.target) onSelectionKey(event); }}
-                className="flex min-h-0 flex-1 flex-col"
-              >
-                <DeckBrowserToolbar items={browser.items} showPlaylistTabs={browser.showPlaylistTabs} />
-                <div className="min-h-0 flex-1">
-                  <ShowBrowserContent variant={browser.contentVariant} />
-                </div>
-              </section>
+              <SlideBrowserRegion />
             </PanelErrorBoundary>
           </SplitPanel.Segment>
           <SplitPanel.Segment id="show-bottom" defaultSize={260} minSize={96} collapsible>
@@ -68,5 +41,39 @@ export function ShowScreenContent() {
         </PanelErrorBoundary>
       </SplitPanel.Segment>
     </SplitPanel.Panel>
+  );
+}
+
+/** Holds what follows the slides, so a slide going live renders this region and not the panels around it. */
+function SlideBrowserRegion() {
+  const { currentSlide, liveSlide, isOutputArmedOnCurrent } = useSlideData();
+  const { state: { browser } } = useShowScreen();
+  const run = async (command: FocusedMenuCommand) => {
+    const target = document.activeElement;
+    if (target instanceof HTMLElement) await runFocusedMenuCommand(target, command);
+  };
+  // F6 focuses this section. Its mounted list or grid owns the selection.
+  const onSelectionKey = useSlideSelectionKeyboard({
+    selectAll: () => { void run('edit.selectAll'); },
+    clearSelection: () => { void run('edit.clearSelection'); },
+    duplicateSelected: () => run('edit.duplicate'),
+    deleteSelected: () => run('edit.delete'),
+  });
+
+  return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- F6 targets the browser region for slide selection.
+    <section
+      data-shortcut-panel="slide-browser"
+      data-shortcut-selection={JSON.stringify([currentSlide?.id, liveSlide?.id, isOutputArmedOnCurrent])}
+      tabIndex={-1}
+      aria-label="Slide browser"
+      onKeyDown={event => { if (event.currentTarget === event.target) onSelectionKey(event); }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <DeckBrowserToolbar items={browser.items} showPlaylistTabs={browser.showPlaylistTabs} />
+      <div className="min-h-0 flex-1">
+        <ShowBrowserContent variant={browser.contentVariant} />
+      </div>
+    </section>
   );
 }

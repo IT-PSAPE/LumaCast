@@ -74,7 +74,7 @@ vi.mock('@renderer/screens/item-editor/screen-context', () => ({ useItemEditorSc
 vi.mock('@renderer/contexts/slide-context', () => ({ useSlides: () => slideActions }));
 vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => ({ currentItemRef: { type: menuKind, id: 'item' } }) }));
 vi.mock('@renderer/contexts/use-project-content', () => ({
-  useProjectContent: () => ({ slides, slideTagsById: new Map([['blue', { colorKey: 'blue' }]]) }),
+  useProjectContent: () => ({ liveSlidesById: new Map(slides.map((slide) => [slide.id, slide])), slideTagsById: new Map([['blue', { colorKey: 'blue' }]]) }),
 }));
 vi.mock('@renderer/components/display/lazy-scene-stage', () => ({ LazySceneStage: () => <span>Preview</span> }));
 vi.mock('@renderer/features/automation', () => ({ SlideAutomationMenu: () => null, SlideBindingsMenu: () => null }));

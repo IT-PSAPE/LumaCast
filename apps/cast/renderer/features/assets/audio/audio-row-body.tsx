@@ -2,7 +2,7 @@ import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
 import { useMediaDerivative } from '../../../hooks/use-media-derivative';
-import { useElements } from '../../../contexts/canvas/canvas-context';
+import { useElementActions } from '../../../contexts/canvas/canvas-context';
 import { useContextMenuTrigger, ContextMenu, Label, ListRow, useConfirm } from '@lumacast/ui';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
 import type { AudioRowProps } from './audio-bin-types';
@@ -14,7 +14,7 @@ export function AudioRowBody(props: AudioRowProps) {
   const rowRef = useRef<HTMLElement | null>(null);
   const scrollRootRef = useBinScrollRoot();
   const { asset: resolvedAsset, displaySrc, status } = useMediaDerivative(asset, visible);
-  const { deleteMedia } = useElements();
+  const { deleteMedia } = useElementActions();
   const confirm = useConfirm();
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
 

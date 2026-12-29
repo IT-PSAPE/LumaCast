@@ -31,8 +31,8 @@ export interface SlideTileProps {
 }
 
 export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isLive, isEmpty, isGenerated = false, actionSlideIds, onSelect, containerRef, containerStyle, dragging = false, dragHandleProps, overlay = false }: SlideTileProps) {
-  const { slides, slideTagsById } = useProjectContent();
-  const slide = slides.find((entry) => entry.id === slideId);
+  const { liveSlidesById, slideTagsById } = useProjectContent();
+  const slide = liveSlidesById.get(slideId);
   const tagColors = getLabelColors(slide?.tagId ? slideTagsById.get(slide.tagId)?.colorKey ?? null : null);
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(isActive && !overlay);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ disabled: overlay });

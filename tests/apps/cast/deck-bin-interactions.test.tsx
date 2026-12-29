@@ -31,6 +31,10 @@ vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
     currentDrawerItemRef: { type: 'lyric', id: 'l2' }, isDetachedDeckBrowser: true,
     browseItem: state.browse, renameItem: state.rename, moveItem: state.move, deleteItem: state.remove,
   }),
+  useNavigationActions: () => ({
+    currentDrawerItemRef: { type: 'lyric', id: 'l2' }, isDetachedDeckBrowser: true,
+    browseItem: state.browse, renameItem: state.rename, moveItem: state.move, deleteItem: state.remove,
+  }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   itemRefKey: (ref: ItemRef) => `${ref.type}:${ref.id}`,
@@ -66,6 +70,7 @@ vi.mock('../../../apps/cast/renderer/features/items/item-bin-row-body', () => ({
 vi.mock('../../../apps/cast/renderer/features/items/item-bin-tile-body', () => ({ ItemBinTile: TestItem }));
 vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({
   createHistoryBatchId: () => 'test-batch',
+  useAppStore: (select: (state: { project: number }) => unknown) => select({ project: 0 }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ mutatePatch: vi.fn(), setStatusText: vi.fn() }),

@@ -90,6 +90,7 @@ export { SceneNodeText } from './scene-node-text';
 
 export { needsOpaqueBackdrop, SceneSlideBackground } from './scene-slide-background';
 export { SceneOutputStage } from './scene-output-stage';
+export { SceneStageRoot } from './scene-stage-root';
 export { CropModeOverlay } from './crop-mode-overlay';
 
 export {

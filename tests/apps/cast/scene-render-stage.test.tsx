@@ -14,6 +14,7 @@ vi.mock('@lumacast/canvas', async () => {
   const { createElement } = await import('react');
   return {
     ...await import('../../../packages/canvas/src/use-scene-stage-viewport'),
+    SceneStageRoot: (await import('./fixtures/rendering-konva')).Stage,
     SceneSlideBackground: ({ ownerId }: { ownerId: string }) => createElement('span', null, 'background ' + ownerId),
     renderSceneNodeContent: (node: RenderNode, _surface: string, options: { hideText?: boolean }) =>
       createElement('span', null, node.id + (options.hideText ? ' editing' : '')),

@@ -22,7 +22,6 @@ export interface NavigationStateValue {
   currentItem: Presentation | Lyric | null;
   currentPlaylistItem: Presentation | Lyric | null;
   isDetachedDeckBrowser: boolean;
-  outputArmVersion: number;
   slideCountByItem: ReadonlyMap<string, number>;
   recentlyCreatedId: Id | null;
 }

@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import type { PlaylistItemEntry } from '@lumacast/composition';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
 import { useNavigation } from '../../contexts/navigation-context';
-import { useSlides } from '../../contexts/slide-context';
+import { useSlideActions } from '../../contexts/slide-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { ContextMenu, ListRow, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
@@ -37,7 +37,7 @@ export function PlaylistItemRowBody({
   onMoveRows,
 }: PlaylistItemRowBodyProps) {
   const { currentPlaylistRows, currentPlaylistEntryId, renameItem, movePlaylistRow, removePlaylistRow } = useNavigation();
-  const { selectPlaylistEntry } = useSlides();
+  const { selectPlaylistEntry } = useSlideActions();
   const { resolveItemRef } = useProjectContent();
   const confirm = useConfirm();
   const renameRef = useRef<RenameFieldHandle>(null);

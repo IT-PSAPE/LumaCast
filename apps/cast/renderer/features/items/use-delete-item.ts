@@ -1,9 +1,9 @@
 import type { ItemRef } from '@lumacast/composition';
-import { useNavigation } from '../../contexts/navigation-context';
+import { useNavigationActions } from '../../contexts/navigation-context';
 import { useConfirm } from '@lumacast/ui';
 
 export function useDeleteItem(itemRef: ItemRef, title: string) {
-  const { deleteItem } = useNavigation();
+  const { deleteItem } = useNavigationActions();
   const confirm = useConfirm();
 
   return async function handleDelete() {

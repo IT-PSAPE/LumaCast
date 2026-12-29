@@ -1,9 +1,10 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { Stage, Layer, Group } from 'react-konva';
+import { Layer, Group } from 'react-konva';
 import type Konva from 'konva';
 import { traverseSceneNodes, type RenderScene, type SceneSurface } from '@lumacast/composition';
 import { SceneSlideBackground } from './scene-slide-background';
 import { renderSceneNodeContent } from './scene-node-content';
+import { SceneStageRoot } from './scene-stage-root';
 
 /** Read-only scene surface. Chromium owns capture; this component only paints. */
 export function SceneOutputStage({ scene, surface, width, height, pixelRatio, redrawVersion, onDraw, onFrame }: {
@@ -35,7 +36,7 @@ export function SceneOutputStage({ scene, surface, width, height, pixelRatio, re
       document.fonts?.removeEventListener?.('loadingdone', draw);
     };
   }, [draw]);
-  return <Stage ref={stage} width={width} height={height} listening={false}>
+  return <SceneStageRoot ref={stage} surface={surface} width={width} height={height} listening={false}>
     <Layer listening={false}>
       <Group scaleX={width / scene.width} scaleY={height / scene.height}>
         <SceneSlideBackground background={scene.slide.background} width={scene.width} height={scene.height} surface={surface} ownerId={scene.slide.id} onMediaLoad={draw} />
@@ -47,5 +48,5 @@ export function SceneOutputStage({ scene, surface, width, height, pixelRatio, re
         </Group>)}
       </Group>
     </Layer>
-  </Stage>;
+  </SceneStageRoot>;
 }

@@ -19,7 +19,6 @@ import { Button } from '@lumacast/ui';
 export function AppLayoutContent() {
   const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
   const project = useOpenProject();
-  useAppMenu();
   // The first screen is up, so there is time to get the next ones ready.
   const opened = snapshot !== null;
   useEffect(() => (opened ? loadPartsAhead() : undefined), [opened]);
@@ -70,6 +69,13 @@ export function AppLayoutContent() {
         )}
       </main>
       <StatusBar />
+      <AppMenu />
     </div>
   );
+}
+
+/** Follows the live slide and the selection, so it is a part of its own: the whole window must not render again with it. */
+function AppMenu() {
+  useAppMenu();
+  return null;
 }
