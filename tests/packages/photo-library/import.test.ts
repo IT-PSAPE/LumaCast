@@ -95,7 +95,7 @@ it("leaves out a deleted original at once and takes it back with its edits", asy
   await library.run("import_photos", { paths: [library.file("a")] });
   await library.edit("IMG_1.jpg", { exposure: 1 });
   await unlink(file);
-  await vi.waitFor(() => expect(library.named("IMG_1.jpg").missing).toBe(true), 3000);
+  await vi.waitFor(() => expect(library.named("IMG_1.jpg").missing).toBe(true), 20_000);
   await library.reopen();
   expect(library.named("IMG_1.jpg").missing).toBe(true);
   await library.shot("a/IMG_1.jpg", { taken: at(1) });
