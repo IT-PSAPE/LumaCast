@@ -1,27 +1,43 @@
 import { sign } from './identity';
 import { HOST_LIMITS, Link } from './link';
-import type { SessionNode } from './node';
+import { KEPT_OUT, type SessionNode } from './node';
 import type { Peer } from './node-client';
 import { LANE } from './secure-channel';
-import { decodeHostControl, readMessage } from './wire';
+import { decodeHostProject, readMessage } from './wire';
 
-/** Whether a member that says it hosts lets this machine in, which one that only says so does not. Leaves again at once. */
-export async function letsIn({ client, clock, identity, server, timing }: SessionNode, peer: Peer): Promise<boolean> {
+/**
+ * Whether a member that says it hosts lets this machine in and sends it the project, which is all a host has to do. One
+ * that only says so does not, and one that cannot is of no use. Leaves again at once.
+ */
+export async function givesProject({ client, clock, identity, server, timing }: SessionNode, peer: Peer, isWanted: () => boolean): Promise<boolean> {
   const opened = await client.openChannel(peer).catch(() => null);
   if (!opened) return false;
+  const deadline = clock.now() + timing.lostMs * KEPT_OUT;
   return new Promise((resolve) => {
-    const settle = (isIn: boolean) => {
+    let timer: unknown;
+    const settle = (result: boolean) => {
       clock.clearTimeout(timer);
       link.handlers = { message: () => undefined, closed: () => undefined };
       link.channel.destroy();
-      resolve(isIn);
+      resolve(result);
     };
     const link: Link = new Link({ ...opened, side: 'dialer', limits: HOST_LIMITS }, () => clock.now(), {
-      message: (lane, bytes) => { if (lane === LANE.control && readMessage(decodeHostControl, bytes).t === 'admitted') settle(true); },
+      message: (lane, bytes) => { if (lane === LANE.project && readMessage(decodeHostProject, bytes).t === 'snapshot') settle(true); },
       closed: () => settle(false),
     });
-    const timer = clock.setTimeout(() => settle(false), timing.lostMs);
+    // The other side gives up a member that says nothing while it waits.
+    const wait = () => {
+      timer = clock.setTimeout(() => {
+        const now = clock.now();
+        if (!isWanted() || now >= deadline) settle(false);
+        else {
+          link.control({ t: 'ping', at: now });
+          wait();
+        }
+      }, timing.heartbeatMs);
+    };
     link.control({ t: 'auth', signature: sign(identity, 'channel-dialer', opened.transcript), port: server.port, held: null });
     link.channel.start(opened.head);
+    if (!link.channel.isClosed) wait();
   });
 }

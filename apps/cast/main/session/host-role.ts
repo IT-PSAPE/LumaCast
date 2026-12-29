@@ -23,7 +23,7 @@ import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
 import { Link, MAX_QUEUED_BYTES, MEMBER_LIMITS, STRANGER_LIMITS, STRANGER_QUEUED_BYTES, startTicking } from './link';
-import { letsIn } from './admission';
+import { givesProject } from './admission';
 import { KEPT_OUT, MAX_EPOCH_LEAD, askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
 import { Refusal, type IncomingChannel } from './node-server';
@@ -41,6 +41,8 @@ const MAX_UNVERIFIED_PER_ADDRESS = 8;
 const MAX_INVITED = 32;
 const MAX_PERFORMS_PER_MEMBER = 32;
 const MAX_WRITES_PER_MEMBER = 256;
+/** In times `lostMs`. More than one try can take. */
+const MEETS_EVERY = 15;
 const ROLE_NAMES: Record<SessionRole, string> = { show: 'Show', stream: 'Stream', automation: 'Automation' };
 
 /** Somebody asking to join. Shown to the operator only once its key has been proved over a channel. */
@@ -117,7 +119,8 @@ export class HostRole {
   private lookingForSuccessor = false;
   /** When this host took over, or last had anybody with it. */
   private aloneSince: number;
-  private meeting = false;
+  /** The other host sends its whole project each time, so it is not asked often. */
+  private meetsFrom = 0;
   private requests: SessionRoleRequest[] = [];
   private exporting: { callbacks: ExportCallback[]; since: SessionProjectChange[] } | null = null;
   private seq = 0;
@@ -899,21 +902,18 @@ export class HostRole {
 
   /**
    * A member this machine went on without may host in earnest by now: it took over later, or its operator went on without
-   * this one as well. Neither would give way to the other, so the earlier of the two does if the later lets it in.
+   * this one as well. Neither would give way to the other, so the earlier of the two does if the later gives it the project.
    */
   private async meetAgain(id: string, answer: Answer): Promise<void> {
     const { node } = this;
     const { epoch } = answer.reply;
     const isLater = () => epoch > node.epoch || (epoch === node.epoch && id < this.selfId);
-    if (this.meeting || !answer.reply.known || !isLater() || !this.isAlone) return;
-    this.meeting = true;
-    try {
-      const isIn = await letsIn(node, answer.peer);
-      this.wokeUp();
-      if (isIn && isLater() && this.isAlone) this.giveWay(id, answer);
-    } finally {
-      this.meeting = false;
-    }
+    const now = node.clock.now();
+    if (now < this.meetsFrom || !answer.reply.known || !isLater() || !this.isAlone) return;
+    this.meetsFrom = now + node.timing.lostMs * MEETS_EVERY;
+    const isHost = await givesProject(node, answer.peer, () => this.isAlone);
+    this.wokeUp();
+    if (isHost && isLater() && this.isAlone) this.giveWay(id, answer);
   }
 
   /**

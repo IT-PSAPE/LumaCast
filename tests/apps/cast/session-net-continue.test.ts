@@ -393,8 +393,14 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
     await party.network.until('Ben hosts', () => isHost(ben), 90_000);
     ben.project.add('b', 'B');
     await party.network.pass(10_000);
+    // A host that cannot give anybody the project does not get the session either.
+    let send!: () => void;
+    ben.project.holdExport = new Promise((resolve) => { send = resolve; });
     party.wake('Cat');
-    await party.network.until('they agree', () => agreeOn([ben, cat], ben) || agreeOn([ben, cat], cat), 90_000);
+    await party.network.pass(150_000);
+    expect(isHost(cat)).toBe(true);
+    send();
+    await party.network.until('they agree', () => agreeOn([ben, cat], ben) || agreeOn([ben, cat], cat), 120_000);
     expect(contents(cat)).toBe('B');
     await party.close();
   });
