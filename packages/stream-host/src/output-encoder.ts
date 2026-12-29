@@ -112,6 +112,19 @@ function openH264Arguments(settings: EncoderArguments): string[] {
   return args;
 }
 
+/** How far a frame may be from the slot after the last one and still take it, in frames. */
+const SLOT_TOLERANCE = 0.8;
+
+/**
+ * Gives each frame the slot after the last one, unless it clearly belongs elsewhere. The recorder stamps frames a few
+ * milliseconds early or late. Rounding each to the nearest slot puts two in one and none in the next whenever they lie
+ * near the edge, for as long as the output runs, and `-r` then drops and repeats frames that were all there.
+ */
+export function evenFramesFilter(frameRate: number): string {
+  const nearest = 'round(ld(1))';
+  return `setpts='st(1,T*${frameRate});st(0,if(eq(N,0),${nearest},if(lt(abs(ld(1)-ld(0)-1),${SLOT_TOLERANCE}),ld(0)+1,${nearest})));ld(0)/${frameRate}/TB'`;
+}
+
 function buildVideoEncoderArguments(settings: EncoderArguments): string[] {
   validateEncoderArguments(settings);
   const args = settings.encoder === 'h264_mf' ? mediaFoundationArguments(settings)
@@ -121,6 +134,7 @@ function buildVideoEncoderArguments(settings: EncoderArguments): string[] {
           : settings.encoder === 'h264_videotoolbox' ? videoToolboxArguments(settings)
             : openH264Arguments(settings);
   if (settings.width !== undefined && settings.height !== undefined) args.push('-s:v', `${settings.width}x${settings.height}`);
+  args.push('-vf', evenFramesFilter(settings.frameRate));
   const pixelFormat = settings.encoder === 'h264_qsv' ? 'nv12' : 'yuv420p';
   const gopFrames = Math.round(settings.frameRate * settings.keyframeIntervalSeconds);
   args.push('-pix_fmt', pixelFormat, '-r', String(settings.frameRate), '-g', String(gopFrames));

@@ -40,9 +40,11 @@ function StageFeed({ picture }: { picture: ShowPicture }) {
 
 function FeedCanvas({ picture, scene, surface }: { picture: ShowPicture; scene: RenderScene; surface: SceneSurface }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const paintedAt = useRef(-Infinity);
   const mirror = useRef<(() => void) | null>(null);
   const present = useCallback((canvas: HTMLCanvasElement) => {
     canvasRef.current = canvas;
+    paintedAt.current = performance.now();
     mirror.current?.();
   }, []);
   const subscribe = useCallback((_canvas: HTMLCanvasElement, draw: () => void) => {
@@ -58,7 +60,10 @@ function FeedCanvas({ picture, scene, surface }: { picture: ShowPicture; scene: 
     // Let each new Konva paint drive the feed, including high-rate video.
     const captured = canvas.captureStream();
     setStream(captured);
-    const repaint = window.setInterval(() => setRedrawVersion((version) => version + 1), STILL_REPAINT_MS);
+    // A picture that moves needs none of these, and one more between its frames would be shown in place of the next.
+    const repaint = window.setInterval(() => {
+      if (performance.now() - paintedAt.current >= STILL_REPAINT_MS / 2) setRedrawVersion((version) => version + 1);
+    }, STILL_REPAINT_MS);
     return () => {
       window.clearInterval(repaint);
       for (const track of captured.getTracks()) track.stop();

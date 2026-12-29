@@ -70,6 +70,7 @@ export function startCompositionClock(
       const resting = !active && !thumbnail && isParked(canvas) && parked.advance(now) === null;
       if (!resting && (!active || missed !== null)) {
         lastPaint = now;
+        live?.beginPaint(1 + (missed ?? 0));
         paint(missed, live);
         live?.finishPaint();
       }
