@@ -1,6 +1,6 @@
 {
   "name": "@lumacast/flux",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "productName": "Lumaflux",
   "private": true,
   "description": "Lumaflux: a local photo editor with MCP automation.",
