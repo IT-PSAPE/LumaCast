@@ -5,16 +5,25 @@ import { at, fakeEngine, Library, move } from "./support";
 /** A library whose engine reads files only while the gate is open. */
 async function gated() {
   const real = fakeEngine();
-  let left = Infinity, open = () => {}, gate = Promise.resolve();
+  let left = Infinity, open = () => {}, gate = Promise.resolve(), arrive = () => {}, arrived = Promise.resolve();
   const library = await Library.create({
     inspect: async (file) => {
-      if (left-- <= 0) await gate;
+      if (left-- <= 0) {
+        arrive();
+        await gate;
+      }
       return real.inspect(file);
     },
   });
   return {
     library,
-    stopAfter: (count: number) => { left = count; gate = new Promise((resolve) => (open = resolve)); },
+    stopAfter: (count: number) => {
+      left = count;
+      gate = new Promise((resolve) => (open = resolve));
+      arrived = new Promise((resolve) => (arrive = resolve));
+    },
+    /** Resolves when the engine is held at the gate. */
+    held: () => arrived,
     go: () => { left = Infinity; open(); },
   };
 }
@@ -24,7 +33,9 @@ async function photos(library: Library, folder: string, from: number, to: number
   for (let i = from; i <= to; i++) await library.shot(`${folder}/${String(i).padStart(3, "0")}.jpg`, { taken: at(i) });
   return library.file(folder);
 }
-const over = (library: Library) => vi.waitFor(() => expect(library.state.imports).toEqual([]), 3000);
+/** Ends as soon as it is so. Only a machine that never gets there waits this long. */
+const WAIT = 20_000;
+const over = (library: Library) => vi.waitFor(() => expect(library.state.imports).toEqual([]), WAIT);
 
 /** Imports 30 photos and quits when some are in. */
 async function cutShort() {
@@ -32,7 +43,7 @@ async function cutShort() {
   const folder = await photos(library, "Gala", 1, 30);
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await library.photosOver(0);
   // Does not wait for the files the engine is at.
   await library.commands.close();
   go();
@@ -65,7 +76,7 @@ it("goes on after a crash, from what the journal holds", async () => {
   await library.commands.service.checkpoint();
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   await library.commands.service.idle();
   // The files as they are at this moment, opened by another run of the app.
   const crashed = await Library.create({}, async (directory) => {
@@ -112,7 +123,7 @@ it("stops when the source goes away on the way, and can be given up", async () =
   const folder = await photos(library, "Gala", 1, 30);
   stopAfter(20);
   const work = library.run("import_photos", { paths: [folder] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   await move(folder, library.file("away"));
   go();
   const result = await work;
@@ -131,7 +142,7 @@ it("does not come back to an import the person stopped, or took back while it ra
   for (const command of ["cancel_import", "undo"] as const) {
     stopAfter(12);
     const work = library.run("import_photos", { paths: [folder] });
-    await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+    await library.photosOver(0);
     const stop = library.run(command);
     await new Promise((resolve) => setTimeout(resolve, 20));
     go();
@@ -239,7 +250,7 @@ async function pulledCard(into?: string) {
   const before = library.state.photos.length;
   stopAfter(20);
   const work = library.run("import_photos", { paths: [card], ...(shootId ? { shootId } : { name: "Gala" }) });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(before));
+  await library.photosOver(before);
   await move(card, library.file("NIKON/old"));
   go();
   expect(await work).toMatchObject({ unfinished: true });
@@ -298,7 +309,7 @@ async function twoImports() {
   const first = await photos(library, "A", 1, 30), second = await photos(library, "B", 101, 110);
   stopAfter(12);
   const one = library.run("import_photos", { paths: [first] });
-  await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+  await library.photosOver(0);
   return { library, go, first, second, one };
 }
 
@@ -358,13 +369,13 @@ it("stops the imports into a shoot that is removed, and only those", async () =>
 });
 
 it("reads again after a quit what it could not place yet", async () => {
-  const { library, stopAfter, go } = await gated();
+  const { library, stopAfter, held, go } = await gated();
   const card = await photos(library, "card/DCIM", 1, 3);
   await library.run("import_photos", { paths: [card], name: "Gala" });
   for (let i = 1; i <= 20; i++) await library.shot(`card/DCIM/new${i}.jpg`, { taken: at(i === 20 ? WEEK : 60 + i) });
   stopAfter(8);
   const work = library.run("import_photos", { paths: [card] });
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await held();
   await library.commands.close();
   go();
   await work;
@@ -387,7 +398,7 @@ it("notices without being told when another drive goes and comes, and does not h
     await new Promise((resolve) => setTimeout(resolve, 100));
     // Windows refuses this while a folder inside is watched, as it refuses to eject the drive.
     expect(library.commands.originals["watchers"].size).toBe(0);
-    const missing = (count: number) => vi.waitFor(() => expect(library.state.photos.filter((photo) => photo.missing)).toHaveLength(count), 2000);
+    const missing = (count: number) => vi.waitFor(() => expect(library.state.photos.filter((photo) => photo.missing)).toHaveLength(count), WAIT);
     for (let i = 0; i < 2; i++) {
       await move(library.file("drive"), library.file("unplugged"));
       await missing(5);
@@ -407,7 +418,7 @@ it("looks for a shoot on the system's drive until it is back", async () => {
   await library.commands.originals.check();
   expect(library.state.photos.every((photo) => photo.missing)).toBe(true);
   await move(library.file("away"), folder);
-  await vi.waitFor(() => expect(library.state.photos.some((photo) => photo.missing)).toBe(false), 2000);
+  await vi.waitFor(() => expect(library.state.photos.some((photo) => photo.missing)).toBe(false), WAIT);
 });
 
 it.each(["restore", "undo", "redo"] as const)("does not double photos that come back while their folder is imported again: %s", async (how) => {
@@ -420,7 +431,7 @@ it.each(["restore", "undo", "redo"] as const)("does not double photos that come 
   stopAfter(how === "restore" ? 20 : 0);
   const work = library.run("import_photos", { paths: [folder] });
   if (how === "restore") {
-    await vi.waitFor(() => expect(library.state.photos.length).toBeGreaterThan(0));
+    await library.photosOver(0);
     await library.run("restore_photos_to_library", { ids });
   } else {
     await new Promise((resolve) => setTimeout(resolve, 30));

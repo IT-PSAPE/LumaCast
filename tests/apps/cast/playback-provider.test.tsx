@@ -19,7 +19,8 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ setStatusText: fixture.status }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
-  useNavigation: () => ({ currentOutputItemRef: null, outputArmVersion: 0, clearOutputItem: fixture.clearOutput }),
+  useNavigation: () => ({ currentOutputItemRef: null, clearOutputItem: fixture.clearOutput }),
+  useOutputArmVersion: () => 0,
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   useProjectContent: () => fixture,

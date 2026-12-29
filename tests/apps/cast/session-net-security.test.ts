@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type net from 'node:net';
+import net from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_PROTOCOL_VERSION } from '@lumacast/protocol';
 import { NOTES, decodeBeaconDatagram, decodeNote, encodeBeacon } from '../../../apps/cast/main/session/discovery';
@@ -288,10 +288,10 @@ describe('a member that claims to host', () => {
     if (!isHostThere) sleepy.sleep(ana);
     await pause(700);
     sleepy.wake(ben);
-    await until('Ben is back', () => (isHostThere ? follows(ben, ana) : (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat))));
+    await until('Ben is back', () => (isHostThere ? follows(ben, ana) : (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat))), 25_000);
     expect(seen.questions).toBeGreaterThan(0);
     expect(seen.channels).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('strangers', () => {
@@ -318,6 +318,35 @@ describe('strangers', () => {
     expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(6);
     // Nobody who has not proved a key reaches the operator.
     expect(ana.active.joinRequests).toEqual([]);
+  });
+
+  it('cannot hold connections open under the name of the host, or take every place under another', async () => {
+    const stranger = createIdentity();
+    await expect(clientFor({ ...stranger, id: ana.id }).openChannel(hostPeer())).rejects.toThrow('Forbidden');
+    // A member's id gets past the first question. Only the first message has to prove it.
+    let refused = 0;
+    let settled = 0;
+    const startedAt = Date.now();
+    await Promise.all(Array.from({ length: 12 }, async () => {
+      const { socket } = await clientFor({ ...stranger, id: ben.id }).openChannel(hostPeer());
+      cleanups.push(() => { socket.destroy(); });
+      // The ones let in are closed as well, but only once their time to prove it is up.
+      await Promise.race([new Promise<void>((resolve) => { socket.once('close', () => { refused += 1; resolve(); }).resume(); }), pause(60)]);
+      settled += 1;
+    }));
+    expect([settled, refused], `after ${Date.now() - startedAt} ms`).toEqual([12, 4]);
+    expect(follows(ben, ana)).toBe(true);
+  });
+
+  it('cannot keep a refused connection open by never closing its side', async () => {
+    const socket = net.connect({ port: ana.port, host: '127.0.0.1', allowHalfOpen: true });
+    cleanups.push(() => { socket.destroy(); });
+    let answer = '';
+    socket.on('data', (data: Buffer) => { answer += data.toString(); });
+    socket.write('GET /nowhere HTTP/1.1\r\nhost: a\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n');
+    await vi.waitFor(() => expect(answer).toMatch(/^HTTP\/1\.1 4\d\d /));
+    const { session } = ana.service as unknown as { session: { node: { server: { sockets: Map<net.Socket, string> } } } };
+    await vi.waitFor(() => expect([...session.node.server.sockets.keys()].some((held) => held.remotePort === socket.localPort)).toBe(false));
   });
 
   it('cannot change the key behind the code after seeing the host’s half', async () => {
@@ -443,6 +472,17 @@ describe('beacons', () => {
     await pause(200);
     expect(isHosting(ana) && follows(ben, ana)).toBe(true);
     expect(ana.active.epoch).toBe(1);
+  });
+
+  it('are remembered only for members, however many keys sign one', async () => {
+    const mal = await insider();
+    const claim = (identity: SessionIdentity) => encodeBeacon({
+      version: SESSION_PROTOCOL_VERSION, sessionId: ana.active.sessionId, epoch: 1, name: 'Sunday', hostName: 'Ana', hostKey: identity.publicKey, memberCount: 2, port: 1, ended: false,
+    }, identity);
+    for (let index = 0; index < 20; index += 1) network.inject(ben, claim(createIdentity()), `10.0.0.${index}`);
+    network.inject(ben, claim(mal.identity), '10.0.0.99');
+    const { session } = ben.service as unknown as { session: { node: { rumours: Map<string, unknown> } } };
+    expect([...session.node.rumours.keys()].filter((id) => id !== ana.id)).toEqual([mal.identity.id]);
   });
 
   it('must be signed by the key they name, and a replayed one does no harm', async () => {

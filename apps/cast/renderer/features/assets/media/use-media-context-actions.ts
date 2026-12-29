@@ -1,12 +1,12 @@
 import type { MediaAsset } from '@lumacast/composition';
-import { useElements } from '../../../contexts/canvas/canvas-context';
+import { useElementActions } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
 import { castMediaSrc } from '../../../utils/slides';
 import { useConfirm } from '@lumacast/ui';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, reportCastError } from '@renderer/runtime/cast-gateway';
 
 export function useMediaContextActions(asset: MediaAsset) {
-  const { deleteMedia } = useElements();
+  const { deleteMedia } = useElementActions();
   const { mutatePatch, setStatusText } = useCast();
   const confirm = useConfirm();
 
@@ -19,8 +19,7 @@ export function useMediaContextActions(asset: MediaAsset) {
     try {
       filePath = await castApi.chooseImportReplacementMediaPath(asset.type);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Could not choose a replacement source: ${message}`);
+      reportCastError('Choose a replacement', error);
       return;
     }
     if (!filePath) return;

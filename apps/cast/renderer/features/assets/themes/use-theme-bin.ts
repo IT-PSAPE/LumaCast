@@ -7,6 +7,7 @@ import { useNavigation } from '../../../contexts/navigation-context';
 import { filterByText } from '../../../utils/filter-by-text';
 import { compareByKey, useThemeBinSort, type BinSort, type BinTabSortKey } from '../../../hooks/use-bin-sort';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 export interface ThemeBinSection {
   type: ThemeOwnerType;
@@ -51,8 +52,7 @@ export function useThemeBin() {
     try {
       await applyThemeToTarget(theme.id, { type: 'item', itemRef: currentItemRef });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to apply theme: ${message}`);
+      if (!wasErrorShown(error)) setStatusText(`Failed to apply theme: ${readableError(error)}`);
     }
   }, [applyThemeToTarget, currentItemRef, setStatusText, themesByType]);
 

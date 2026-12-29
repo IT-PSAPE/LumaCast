@@ -6,7 +6,7 @@ import type { Run } from '../../../apps/recast/renderer/store';
 
 const file: FileInfo = { id: 'a', name: 'opening-night.mov', bytes: 1, extension: 'mov', kind: 'video', playable: true };
 const run = (more: Partial<Run> = {}): Run => ({
-  phase: 'running', kind: 'video', format: 'mp4', targets: ['a', 'b', 'c'], again: false, current: 'b', fraction: 0.52, secondsLeft: 540,
+  phase: 'running', kind: 'video', format: 'mp4', targets: ['a', 'b', 'c'], again: false, working: ['b'], current: 'b', fraction: 0.52, secondsLeft: 540,
   saved: [], failed: [], left: [], stopped: false, folder: 'Movies', ...more,
 });
 const saved = (...ids: string[]) => ids.map((id) => ({ id, name: `${id}.mp4`, bytes: 1e9, files: 1 }));
@@ -71,6 +71,15 @@ describe('words about an export', () => {
     expect(labels(failed('took-too-long')).at(-1)).toBe('Back to Editing');
     expect(status(run({ phase: 'ended', failed: ['a', 'b', 'c'].map((id) => ({ id, problem: 'folder' as const })) })).title).toBe('None of the 3 videos could be exported');
     expect(status(run({ phase: 'ended', kind: 'archive', format: 'zip', failed: [{ id: 'b', problem: 'moved' }] })).text).toBe('b.mov has moved. Remove it, then try again.');
+  });
+  it('gives the reason of the file on screen when files failed for different ones', () => {
+    const of = (failed: Run['failed'], selected?: string) => statusOf(run({ phase: 'ended', kind: 'picture', saved: saved('a'), failed }), { nameOf: (id) => `${id}.png`, sizeText: () => '', platform: 'darwin', selected });
+    const two: Run['failed'] = [{ id: 'b', problem: 'size-unreachable' }, { id: 'c', problem: 'disk-full' }];
+    expect(of(two, 'c').text).toBe('The disk is full.');
+    expect(of(two, 'c').actions.map(({ action }) => action)).toContain('folder');
+    // A file that was saved has none, so the first failure speaks.
+    expect(of(two, 'a').text).toBe('b.png: It cannot be made that small. Try a larger size.');
+    expect(of([two[1]!, { id: 'b', problem: 'disk-full' }], 'b').text).toBe('The disk is full.');
   });
   it('names the format a picture is too large for', () => {
     const failed = run({ phase: 'ended', kind: 'picture', format: 'webp', failed: [{ id: 'c', problem: 'too-large-for-format' }] });

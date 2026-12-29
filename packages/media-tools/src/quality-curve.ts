@@ -5,9 +5,14 @@ import { keptDuration, levelForQuality, LOOKS_THE_SAME, scoreForQuality, videoBi
 import { planVideo, type VideoPlan } from './encoding';
 import { inputArguments, runFfmpeg, type MediaEngine } from './engine';
 import { MediaToolError } from './run';
-import { bytesIn, cutSource, keptPart, movingBytes, pictureUntouched, readPackets, sourceBits, type Packet } from './source';
+import { bytesIn, cutSource, keptPart, movingBytes, pictureUntouched, readPackets, sourceBits, type Beginning, type Kept, type Packet } from './source';
 
-export interface MeasureOptions { signal?: AbortSignal; onProgress?: (fraction: number) => void }
+export interface MeasureOptions {
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+  /** From `keptPart`, for the same choice. Left out, it is looked up first. */
+  kept?: Kept;
+}
 
 /** Rough compression order. A codec further along needs less data for the same picture. */
 const efficiency: Record<string, number> = { h264: 1, vp9: 2, hevc: 2, h265: 2, vvc: 4, av1: 3 };
@@ -116,12 +121,12 @@ function overall(scores: number[]): number {
 interface Trial { rates: Rate[]; scores: number[][]; sourceRate?: number }
 
 /** What every trial in one measurement shares. */
-interface Bench { engine: MediaEngine; file: string; info: MediaInfo; plan: VideoPlan; speed: number; seconds: number; metric?: Metric; weighSource: boolean; folder: string; signal?: AbortSignal }
+interface Bench { engine: MediaEngine; file: string; info: MediaInfo; plan: VideoPlan; speed: number; seconds: number; metric?: Metric; weighSource: boolean; folder: string; begins: Beginning; signal?: AbortSignal }
 
 /** Encodes one spot at the levels asked for. Only a scored one is compared with the source. */
 async function trySample(bench: Bench, sample: Sample, levels: readonly number[], id: number): Promise<Trial> {
   const { engine, file, info, plan, speed, seconds, metric, weighSource, folder, signal } = bench;
-  const cut = await cutSource(engine, file, info, sample.start, sample.length, signal);
+  const cut = await cutSource(engine, file, info, sample.start, sample.length, signal, bench.begins);
   const filters = [...cut.picture, plan.filters].join(',');
   const run = (args: string[]) => runFfmpeg(engine, args, { signal, cwd: folder, onProgress: () => undefined });
   const names = levels.map((_, index) => `${id}-${index}`);
@@ -217,7 +222,7 @@ export async function measureVideo(engine: MediaEngine, file: string, info: Medi
   const { speed = 1, trim } = choice;
   const kept = info.duration ? keptDuration(trim, info.duration) : 0;
   if (kept <= 0) return finish(plan, ruleOfThumb(plan), false, info);
-  const part = await keptPart(engine, file, info, choice, signal);
+  const part = options.kept ?? await keptPart(engine, file, info, choice, signal);
   const limit = sourceBits(part, info, choice);
   const copied = pictureUntouched(info, choice, plan.codec);
   const samples = chooseSamples(part.pieces, speed, plan, part.packets);
@@ -230,7 +235,7 @@ export async function measureVideo(engine: MediaEngine, file: string, info: Medi
   const step = (sample: Sample) => { done += sample.scored ? 5 : 1; onProgress?.(done / steps); };
 
   const folder = await mkdtemp(path.join(tmpdir(), 'media-measure-'));
-  const bench: Bench = { engine, file, info, plan, speed, seconds: kept / speed, metric, weighSource, folder, signal };
+  const bench: Bench = { engine, file, info, plan, speed, seconds: kept / speed, metric, weighSource, folder, begins: {}, signal };
   try {
     const started = performance.now();
     const trials: Trial[] = [];

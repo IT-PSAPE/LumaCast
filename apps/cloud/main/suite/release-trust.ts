@@ -27,13 +27,13 @@ import {
 } from './manifest-verify';
 
 /** Returns the asset's bytes, or null when the release has no such asset. */
-export type FetchReleaseAsset = (release: AppRelease, name: string, maxBytes: number) => Promise<Uint8Array | null>;
+export type FetchReleaseAsset = (release: AppRelease, name: string, maxBytes: number, signal?: AbortSignal) => Promise<Uint8Array | null>;
 
 export interface ReleaseTrust {
   /** True when a trusted key is embedded, so a signed manifest is mandatory. */
   readonly required: boolean;
   /** The release's verified manifest. Throws ReleaseSignatureError. Only meaningful when `required`. */
-  verifiedManifest: (release: AppRelease) => Promise<ReleaseManifest>;
+  verifiedManifest: (release: AppRelease, signal?: AbortSignal) => Promise<ReleaseManifest>;
   /**
    * The artifact to download. Unchanged when no key is embedded; otherwise the
    * artifact as the signed manifest records it, after the metadata file and
@@ -44,6 +44,7 @@ export interface ReleaseTrust {
     artifact: InstallArtifact;
     metadata: UpdateMetadata;
     platform: HostPlatform;
+    signal?: AbortSignal;
   }) => Promise<InstallArtifact>;
 }
 
@@ -57,11 +58,11 @@ export function createReleaseTrust(options: ReleaseTrustOptions): ReleaseTrust {
   // Releases are immutable, so a verified manifest is good for the session.
   const verified = new Map<string, ReleaseManifest>();
 
-  async function verifiedManifest(release: AppRelease): Promise<ReleaseManifest> {
+  async function verifiedManifest(release: AppRelease, signal?: AbortSignal): Promise<ReleaseManifest> {
     const cached = verified.get(release.tag);
     if (cached) return cached;
-    const manifestBytes = await options.fetchAsset(release, MANIFEST_FILE_NAME, MANIFEST_MAX_BYTES);
-    const signatureBytes = await options.fetchAsset(release, MANIFEST_SIGNATURE_FILE_NAME, MANIFEST_SIGNATURE_MAX_BYTES);
+    const manifestBytes = await options.fetchAsset(release, MANIFEST_FILE_NAME, MANIFEST_MAX_BYTES, signal);
+    const signatureBytes = await options.fetchAsset(release, MANIFEST_SIGNATURE_FILE_NAME, MANIFEST_SIGNATURE_MAX_BYTES, signal);
     if (!manifestBytes || !signatureBytes) throw new ReleaseSignatureError(`${release.tag} has no signed manifest`);
     const manifest = verifySignedManifest(manifestBytes, signatureBytes, options.keys);
     assertManifestMatchesRelease(manifest, release);
@@ -72,9 +73,9 @@ export function createReleaseTrust(options: ReleaseTrustOptions): ReleaseTrust {
   return {
     required,
     verifiedManifest,
-    async authorizeArtifact({ release, artifact, metadata, platform }) {
+    async authorizeArtifact({ release, artifact, metadata, platform, signal }) {
       if (!required) return artifact;
-      const manifest = await verifiedManifest(release);
+      const manifest = await verifiedManifest(release, signal);
       const metadataName = updateMetadataFileNameFor(platform);
       const signedDigest = manifest.metadata[metadataName];
       if (!signedDigest || !metadata.sourceSha512 || signedDigest !== metadata.sourceSha512) {

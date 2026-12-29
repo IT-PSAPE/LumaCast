@@ -81,8 +81,7 @@ async function inspectRecoveryFile(directory: string, name: unknown, profileId: 
 }
 
 export async function listRecoveryFiles(directory: string, profileId: string): Promise<RecoveryFile[]> {
-  let names: string[];
-  try { names = await readdir(directory); } catch { return []; }
+  const names = await readdir(directory);
   const files: RecoveryFile[] = [];
   for (const name of names.filter((entry) => RECOVERY_FILE_PATTERN.test(entry))) {
     try {

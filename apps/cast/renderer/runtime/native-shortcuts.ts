@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { normalizeGlobalShortcut, type StreamShortcutProfile } from '@lumacast/stream-model';
-import { castApi, errorMessage } from './cast-gateway';
+import { castApi } from './cast-gateway';
+import { readableError } from './readable-error';
 
 const OUTPUT_KEY = 'lumacast.output-shortcuts.v1';
 
@@ -46,7 +47,7 @@ export function loadStreamShortcuts(prepare: (next?: StreamShortcutProfile) => P
     void prepare().then(profile => {
       if (!cancelled) setStreamBindings(profile, prepare);
     }, error => {
-      if (!cancelled) useNativeShortcuts.setState({ streamError: errorMessage(error), retryStreamLoad: load });
+      if (!cancelled) useNativeShortcuts.setState({ streamError: readableError(error), retryStreamLoad: load });
     });
   }
   load();
@@ -62,7 +63,7 @@ export async function setShortcutCapture(active: boolean) {
     await castApi.setShortcutCapture?.(active);
     if (!active) useNativeShortcuts.setState({ captureError: '' });
   } catch (error) {
-    useNativeShortcuts.setState({ captureError: errorMessage(error) });
+    useNativeShortcuts.setState({ captureError: readableError(error) });
     throw error;
   }
 }
@@ -123,11 +124,11 @@ export async function applyShortcutChanges(outputs: OutputBindings, profile: Str
   } catch (error) {
     if (streamSaved) {
       try { await saveStream(previous); }
-      catch (restoreError) { useNativeShortcuts.setState({ streamError: errorMessage(restoreError) }); }
+      catch (restoreError) { useNativeShortcuts.setState({ streamError: readableError(restoreError) }); }
     }
     if (outputChanged) {
       try { await registerOutputBindings(state.outputs); }
-      catch (restoreError) { useNativeShortcuts.setState({ outputError: errorMessage(restoreError) }); }
+      catch (restoreError) { useNativeShortcuts.setState({ outputError: readableError(restoreError) }); }
     }
     throw error;
   }

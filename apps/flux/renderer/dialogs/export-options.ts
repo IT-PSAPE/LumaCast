@@ -1,5 +1,5 @@
 import type { ExportNaming, ExportOptions, Photo } from '@lumacast/photo-model';
-import { outputSize, readExportNaming } from '@lumacast/photo-model';
+import { LEAST_EXPORT_QUALITY, outputSize, readExportNaming } from '@lumacast/photo-model';
 import { useEffect, useRef, useState } from 'react';
 import type { ViewFrame } from '../../shared/desktop-api';
 
@@ -45,14 +45,22 @@ function pixels(photo: Photo, edge: number): number {
  * The export sharpens, from quality 90 it keeps the full color of a JPEG, and a smaller picture has more detail in each pixel.
  */
 export function heavier({ edge, format, quality }: Pick<Choices, 'edge' | 'format' | 'quality'>): number {
-  if (format === 'png') return 1.1;
   const size = edge === 0 ? 0 : edge > 2048 ? 1 : edge > 1080 ? 2 : 3;
+  // Lighter, as the export packs PNG better than the window does.
+  if (format === 'png') return [0.7, 0.75, 0.75, 0.8][size]!;
   return (format === 'webp' ? [1.1, 1.1, 1.1, 1.2] : quality < 90 ? [1, 1, 1, 1.1] : [1.1, 1.2, 1.3, 1.4])[size]!;
 }
+/** What the samples came to at the chosen quality, and at the least one an export falls back to. */
+export type Sample = { bytes: number; leastBytes: number; pixels: number };
 /** Bytes for all photos, from what each pixel of a few of them came to when they were really compressed. */
-export function totalBytes(samples: readonly { bytes: number; pixels: number }[], wanted: readonly number[]): number {
-  const rate = samples.reduce((sum, sample) => sum + sample.bytes / sample.pixels, 0) / samples.length;
-  return wanted.reduce((sum, count) => sum + count, 0) * rate;
+export function totalBytes(samples: readonly Sample[], photos: readonly { size: number; pixels: number }[], choices: Pick<Choices, 'edge' | 'format' | 'quality'>): number {
+  const rate = (bytes: (sample: Sample) => number, quality: number) =>
+    (samples.reduce((sum, sample) => sum + bytes(sample) / sample.pixels, 0) / samples.length) * heavier({ ...choices, quality });
+  const wanted = rate(({ bytes }) => bytes, choices.quality);
+  if (choices.format === 'png' || choices.quality <= LEAST_EXPORT_QUALITY) return photos.reduce((sum, { pixels }) => sum + pixels * wanted, 0);
+  // No file gets larger than its original, unless even the least quality makes it so.
+  const least = rate(({ leastBytes }) => leastBytes, LEAST_EXPORT_QUALITY);
+  return photos.reduce((sum, { size, pixels }) => sum + Math.min(pixels * wanted, Math.max(size, pixels * least)), 0);
 }
 export function sizeWords(bytes: number): string {
   const [value, unit] = bytes >= 1e9 ? [bytes / 1e9, 'GB'] : bytes >= 1e6 ? [bytes / 1e6, 'MB'] : [bytes / 1e3, 'KB'];
@@ -72,7 +80,7 @@ export function useEstimate(photos: readonly Photo[], { edge, format, quality }:
     const timer = window.setTimeout(async () => {
       try {
         const nameOf = (photo: Photo) => `${photo.id}.${photo.revision}`, start = performance.now(), first = !picked.some((photo) => frames.current.has(nameOf(photo)));
-        const samples: { bytes: number; pixels: number }[] = [];
+        const samples: Sample[] = [];
         for (const photo of picked) {
           const known = frames.current.get(nameOf(photo));
           if (!known && samples.length >= LEAST && (!first || performance.now() - start > PATIENCE)) continue;
@@ -82,9 +90,11 @@ export function useEstimate(photos: readonly Photo[], { edge, format, quality }:
           frames.current.set(nameOf(photo), frame);
           const canvas = new OffscreenCanvas(frame.width, frame.height);
           canvas.getContext('2d')!.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0);
-          samples.push({ bytes: (await canvas.convertToBlob({ type: `image/${format}`, quality: quality / 100 })).size, pixels: frame.width * frame.height });
+          const weigh = async (at: number) => (await canvas.convertToBlob({ type: `image/${format}`, quality: at / 100 })).size;
+          const bytes = await weigh(quality), leastBytes = format !== 'png' && quality > LEAST_EXPORT_QUALITY ? await weigh(LEAST_EXPORT_QUALITY) : bytes;
+          samples.push({ bytes, leastBytes, pixels: frame.width * frame.height });
         }
-        if (!stopped) setBytes(samples.length ? totalBytes(samples, photos.map((photo) => pixels(photo, edge))) * heavier({ edge, format, quality }) : null);
+        if (!stopped) setBytes(samples.length ? totalBytes(samples, photos.map((photo) => ({ size: photo.size, pixels: pixels(photo, edge) })), { edge, format, quality }) : null);
       } catch { if (!stopped) setBytes(null); }
     }, 120);
     return () => { stopped = true; window.clearTimeout(timer); };

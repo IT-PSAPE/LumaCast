@@ -68,13 +68,16 @@ Plane blur(const Plane& in, const std::vector<float>& half) {
   const int r = static_cast<int>(half.size()) - 1, w = in.width, h = in.height;
   Plane mid(w, h), out(w, h);
   parallelRows(h, [&](int first, int last) {
+    std::vector<float> line(static_cast<std::size_t>(w) + 2 * r);  // edges repeat
     for (int y = first; y < last; y++) {
-      const float* p = in.row(y);
+      const float* p = line.data() + r;
+      std::copy(in.row(y), in.row(y) + w, line.begin() + r);
+      for (int k = 1; k <= r; k++) line[r - k] = p[0], line[r + w - 1 + k] = p[w - 1];
       float* q = mid.row(y);
-      for (int x = 0; x < w; x++) {
-        float s = half[0] * p[x];
-        for (int k = 1; k <= r; k++) s += half[k] * (p[std::max(0, x - k)] + p[std::min(w - 1, x + k)]);
-        q[x] = s;
+      for (int x = 0; x < w; x++) q[x] = half[0] * p[x];
+      for (int k = 1; k <= r; k++) {
+        const float *a = p - k, *b = p + k;
+        for (int x = 0; x < w; x++) q[x] += half[k] * (a[x] + b[x]);
       }
     }
   });

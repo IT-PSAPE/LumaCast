@@ -50,7 +50,7 @@ function setUp(options: { open?: boolean; staysOpen?: boolean; canQuit?: boolean
     await vi.advanceTimersByTimeAsync(90_000);
     return queue.operations()[0]!;
   };
-  return { run, steps, statuses };
+  return { run, steps, statuses, queue };
 }
 
 it('downloads while the app is open, then closes, updates and reopens it', async () => {
@@ -101,4 +101,25 @@ it('asks politely on macOS and Windows, never by force, and not at all on Linux'
   expect(exec.mock.lastCall?.[0]).toBe('osascript');
   expect(exec.mock.lastCall?.[1].at(-1)).toBe(installed.location);
   expect(createLinuxPlatformAdapter(deps).requestQuit).toBeUndefined();
+});
+
+it('changes nothing on disk while paused, then goes on; a paused download can still be cancelled', async () => {
+  const { run, steps, queue } = setUp({ open: false });
+  queue.pause();
+  expect(await run()).toMatchObject({ status: 'queued' });
+  expect(steps).toEqual([]);
+  vi.mocked(downloadArtifact).mockImplementationOnce(async () => { queue.pause(); });
+  queue.resume();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(queue.operations()[0]).toMatchObject({ status: 'downloading' });
+  queue.resume();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(queue.operations()[0]).toMatchObject({ status: 'done' });
+
+  vi.mocked(downloadArtifact).mockImplementationOnce(async () => { queue.pause(); });
+  const second = await queue.enqueueInstall({ app: 'cast' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  await queue.cancel(second.id);
+  expect(queue.operations()[1]).toMatchObject({ status: 'cancelled' });
+  expect(steps).toEqual(['install while closed']);
 });

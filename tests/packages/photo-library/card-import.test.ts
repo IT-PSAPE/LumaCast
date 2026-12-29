@@ -195,10 +195,14 @@ it("says when the folder for the copies cannot be used, and remembers another", 
 });
 
 it("stops at once for a signal, whatever the engine is at", async () => {
-  const library = await withCard(3, { inspect: async (file) => (await new Promise((resolve) => setTimeout(resolve, 2000)), fakeEngine().inspect(file)) });
-  const stop = new AbortController(), started = Date.now();
+  let reading = () => {};
+  const atEngine = new Promise<void>((resolve) => (reading = resolve));
+  const library = await withCard(3, { inspect: async (file) => (reading(), await new Promise((resolve) => setTimeout(resolve, 2000)), fakeEngine().inspect(file)) });
+  const stop = new AbortController();
   const work = library.commands.importer.run(card(library), "Assistant", stop.signal);
-  setTimeout(() => stop.abort(), 50);
+  await atEngine;
+  const stopped = Date.now();
+  stop.abort();
   expect(await work).toMatchObject({ cancelled: true, imported: [], notCopied: 3 });
-  expect(Date.now() - started).toBeLessThan(1000);
+  expect(Date.now() - stopped).toBeLessThan(1000);
 });

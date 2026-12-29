@@ -7,6 +7,7 @@ import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 const NO_TEMPLATE_VALUE = '';
 
@@ -79,8 +80,7 @@ export function ItemInspector() {
     try {
       await applyThemeToTarget(currentItem.themeId, { type: 'item', itemRef: currentItemRef });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to reset to theme: ${message}`);
+      if (!wasErrorShown(error)) setStatusText(`Failed to reset to theme: ${readableError(error)}`);
     }
   }
 
@@ -89,8 +89,7 @@ export function ItemInspector() {
     try {
       await applyThemeToTarget(themeId, { type: 'item', itemRef: currentItemRef });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to apply theme: ${message}`);
+      if (!wasErrorShown(error)) setStatusText(`Failed to apply theme: ${readableError(error)}`);
     }
   }
 
@@ -99,8 +98,7 @@ export function ItemInspector() {
     try {
       await detachThemeFromItem(currentItemRef);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to detach theme: ${message}`);
+      if (!wasErrorShown(error)) setStatusText(`Failed to detach theme: ${readableError(error)}`);
     }
   }
 

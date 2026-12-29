@@ -5,6 +5,7 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 import { castMediaSrc } from '../../utils/slides';
 import { isConnectionMade, markConnectionMade, retargetCuePayload, type ImportedConnection } from './bundle-import';
 import { AskAssistantButton, ConnectionRow, TargetPicker, connectingTitle } from './import-connections';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 /** The pending connections not made yet, read from the project as it is now. */
 export function useOpenConnections(pending: readonly ImportedConnection[]): ImportedConnection[] {
@@ -51,7 +52,7 @@ function ConnectControl({ connection }: { connection: ImportedConnection }) {
         if (cue) await mutatePatch(() => castApi.updateCue({ id: cue.id, payload: retargetCuePayload(cue, targetId) }));
       }
     } catch (error) {
-      setStatusText(error instanceof Error ? error.message : 'Could not connect it.');
+      if (!wasErrorShown(error)) setStatusText(readableError(error));
     }
   }
 
@@ -62,10 +63,10 @@ function ConnectControl({ connection }: { connection: ImportedConnection }) {
       const filePath = await castApi.chooseImportReplacementMediaPath(connection.mediaType ?? 'image');
       // The picked file travels as an import capability, as the Media library's relink does.
       if (!filePath) return;
-      await mutatePatch(() => castApi.updateMediaAssetSrc(assetId, castMediaSrc(filePath)));
+      await mutatePatch(() => castApi.updateMediaAssetSrc(assetId, castMediaSrc(filePath)), { action: 'Connect file' });
       markConnectionMade(connection.key);
     } catch (error) {
-      setStatusText(error instanceof Error ? error.message : 'Could not use that file.');
+      if (!wasErrorShown(error)) setStatusText(readableError(error));
     }
   }
 

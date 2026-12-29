@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { useCast } from '../app-context';
-import { useNavigation } from '../navigation-context';
+import { useNavigation, useOutputArmVersion } from '../navigation-context';
 import { useProjectContent } from '../use-project-content';
 import { useObservabilityPort } from '../observability-port';
 import { useAudioPlayback } from './use-audio-playback';
@@ -43,7 +43,8 @@ const StagePlaybackContext = createContext<StageValue | null>(null);
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const { setStatusText } = useCast();
   const { record } = useObservabilityPort();
-  const { currentOutputItemRef, outputArmVersion, clearOutputItem } = useNavigation();
+  const { currentOutputItemRef, clearOutputItem } = useNavigation();
+  const outputArmVersion = useOutputArmVersion();
   const { mediaAssets, mediaAssetsById, overlaysById } = useProjectContent();
 
   // `raw*` pass no session gate. Automations, the host's own runtimes and the session bridge use them.

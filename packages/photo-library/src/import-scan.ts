@@ -27,20 +27,21 @@ export async function collectImportCandidates(
   const visited = new Set<string>();
   const errors: ImportError[] = [];
   let limitReached = false;
-  const walk = async (input: string, explicit = false): Promise<void> => {
+  // What a folder lists needs no asking about: with the folder's real path, its own is real, and its kind is told.
+  const walk = async (input: string, listed?: "folder" | "file"): Promise<void> => {
     if (limitReached || stopped()) return;
     try {
-      const canonical = await realpath(input);
+      const canonical = listed ? input : await realpath(input);
       if (visited.has(canonical)) return;
       visited.add(canonical);
-      const info = await stat(canonical);
-      if (info.isDirectory()) {
+      if (listed ? listed === "folder" : (await stat(canonical)).isDirectory()) {
         for (const item of await readdir(canonical, { withFileTypes: true })) {
           if (limitReached) break;
           // Hidden files include the "._" twins macOS leaves on memory cards.
           if (item.isSymbolicLink() || item.name.startsWith(".")) continue;
           const file = path.join(canonical, item.name);
-          if (!item.isDirectory() || !isHousekeepingFolder(file)) await walk(file);
+          if (!item.isDirectory()) await walk(file, "file");
+          else if (!isHousekeepingFolder(file)) await walk(file, "folder");
         }
       } else if (isImage(canonical)) {
         if (candidates.length >= MAX_PHOTO_BATCH_SIZE) {
@@ -52,7 +53,7 @@ export async function collectImportCandidates(
           return;
         }
         candidates.push(canonical);
-      } else if (explicit)
+      } else if (!listed)
         errors.push({
           path: input,
           message:
@@ -64,7 +65,7 @@ export async function collectImportCandidates(
   };
   for (const input of inputs) {
     if (limitReached) break;
-    await walk(input, true);
+    await walk(input);
   }
   const byName = new Intl.Collator("en", { numeric: true });
   return { candidates: candidates.sort(byName.compare), errors };

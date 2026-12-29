@@ -5,7 +5,7 @@ import type { LyricBlankSlideMode } from '@lumacast/composition';
 import { LYRIC_SAVE_CONFLICT_MESSAGE } from '@lumacast/protocol';
 import DocEditor, { type DocEditorHandle, type LyricDocument } from '../../components/form/doc-editor';
 import { isEditorComposition, isEditorMod } from '../../components/form/doc-keyboard';
-import { useNavigation } from '../../contexts/navigation-context';
+import { useNavigationActions } from '../../contexts/navigation-context';
 import { useOpenProject } from '../../contexts/use-project-switch';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
@@ -36,7 +36,7 @@ function describeCount(slides: number, blanks: number): string {
 
 // Mounted fresh on every opening (see LyricEditorProvider), so nothing leaks from one song to the next.
 export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
-  const { saveLyric } = useNavigation();
+  const { saveLyric } = useNavigationActions();
   const { lyricsById, lyricThemesById, liveSlidesById, liveSlideElementsBySlideId } = useProjectContent();
   const proxyMediaBySource = useMediaProxyMap();
   const confirm = useConfirm();

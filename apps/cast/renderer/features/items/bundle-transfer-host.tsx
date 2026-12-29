@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { castApi } from '@renderer/runtime/cast-gateway';
-import { isBundlePath, useBundleImport } from './bundle-import';
+import { castApi, reportCastError } from '@renderer/runtime/cast-gateway';
+import { importFailure, isBundlePath, useBundleImport } from './bundle-import';
 import { ExportDialogHost } from './export-dialog';
 import { ImportDialog } from './import-dialog';
 
@@ -20,7 +20,12 @@ export function BundleTransferHost() {
       event.preventDefault();
       // Reading the path also lets main open this one dropped file.
       const filePath = castApi.getPathForFile(file);
-      if (filePath) void importFile.current(filePath);
+      if (!filePath) return;
+      // Settings shows the reason, but a file can be dropped anywhere.
+      void importFile.current(filePath).then(() => {
+        const failure = importFailure();
+        if (failure) reportCastError(`Import ${file.name}`, failure);
+      });
     }
     window.addEventListener('drop', handleDrop);
     return () => window.removeEventListener('drop', handleDrop);

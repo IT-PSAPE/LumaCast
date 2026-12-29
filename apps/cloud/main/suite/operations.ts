@@ -33,7 +33,7 @@ import type {
 import { AppRunningError, type PlatformAdapter } from '../platform/adapter';
 import { assertInside, assertPlainFileName } from '../platform/safety';
 import { assertManaged } from './permissions';
-import { downloadArtifact } from './download';
+import { discardPartialDownloads, downloadArtifact } from './download';
 import type { ReleaseTrust } from './release-trust';
 
 /** The last 50 finished operations are kept; older ones are dropped. */
@@ -55,9 +55,11 @@ export function isUncancellableActive(status: OperationStatus): boolean {
   return UNCANCELLABLE_ACTIVE_STATUSES.has(status);
 }
 
+const ERROR_CODES: readonly OperationErrorCode[] = ['app-running', 'signature', 'untrusted-url', 'user-data', 'network', 'disk-full'];
+
 function errorCodeOf(error: unknown): OperationErrorCode | null {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-  return code === 'app-running' || code === 'signature' || code === 'untrusted-url' || code === 'user-data' ? code : null;
+  return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code) ? (code as OperationErrorCode) : null;
 }
 
 /** Long enough to answer LumaCast's "Stop and quit?" and for a recording to finish saving. */
@@ -69,7 +71,7 @@ const CANCELLABLE_STATUSES: ReadonlySet<OperationStatus> = new Set(['queued', 'd
 
 export interface OperationCatalog {
   releasesFor: (app: SuiteAppId) => AppRelease[] | null;
-  metadataFor: (release: AppRelease, platform: HostPlatform) => Promise<UpdateMetadata>;
+  metadataFor: (release: AppRelease, platform: HostPlatform, signal?: AbortSignal) => Promise<UpdateMetadata>;
 }
 
 export interface OperationSettingsReader {
@@ -97,6 +99,11 @@ export interface OperationQueueDeps {
   log?: AppLog;
 }
 
+export interface CancelOptions {
+  /** Keep what was downloaded so far, for the next time this version is installed. */
+  keepDownload?: boolean;
+}
+
 export interface EnqueueInstallRequest {
   app: SuiteAppId;
   version?: string;
@@ -121,6 +128,7 @@ interface OperationRecord {
   startedAt: string;
   finishedAt: string | null;
   controller: AbortController | null;
+  keepDownload: boolean;
   /** Resolves once the operation's task has fully settled (any terminal status). */
   settled: Promise<void> | null;
 }
@@ -160,6 +168,8 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
   private readonly pending: string[] = [];
   private readonly tasks = new Map<string, () => Promise<void>>();
   private activeId: string | null = null;
+  /** Set while nothing may start to change the disk; resolves when that is over. */
+  private hold: { released: Promise<void>; release: () => void } | null = null;
 
   constructor(private readonly deps: OperationQueueDeps) {
     super();
@@ -210,7 +220,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     return this.toSnapshot(record);
   }
 
-  async cancel(id: string): Promise<void> {
+  async cancel(id: string, options: CancelOptions = {}): Promise<void> {
     const record = this.records.get(id);
     if (!record) {
       throw new Error(`Unknown operation "${id}"`);
@@ -224,18 +234,55 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       const index = this.pending.indexOf(id);
       if (index !== -1) this.pending.splice(index, 1);
       this.tasks.delete(id);
+      // What an earlier try left goes too, unless this app is downloading right now.
+      const active = this.activeId === null ? undefined : this.records.get(this.activeId);
+      if (!options.keepDownload && active?.app !== record.app) await this.discardDownloads(record);
       this.finish(record, 'cancelled');
       return;
     }
 
     // 'downloading': abort the in-flight fetch and wait for the task's catch
     // branch to settle the operation as 'cancelled'.
+    record.keepDownload = options.keepDownload ?? false;
     record.controller?.abort();
     await record.settled;
   }
 
   operations(): OperationSnapshot[] {
     return this.order.map((id) => this.toSnapshot(this.records.get(id)!));
+  }
+
+  /**
+   * Keeps every operation from starting to change the disk until `resume`.
+   * Downloads carry on and wait at their end, where they can still be cancelled;
+   * an operation that already changes the disk finishes.
+   */
+  pause(): void {
+    if (this.hold) return;
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    this.hold = { released, release };
+  }
+
+  resume(): void {
+    this.hold?.release();
+    this.hold = null;
+    this.pump();
+  }
+
+  private async untilResumed(signal: AbortSignal): Promise<void> {
+    while (this.hold) {
+      const { released } = this.hold;
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = (): void => reject(signal.reason as Error);
+        if (signal.aborted) onAbort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        void released.then(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+    }
   }
 
   private get log(): AppLog {
@@ -258,6 +305,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       startedAt,
       finishedAt: null,
       controller: null,
+      keepDownload: false,
       settled: null,
     };
     this.records.set(id, record);
@@ -268,7 +316,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
   }
 
   private pump(): void {
-    if (this.activeId !== null) return;
+    if (this.activeId !== null || this.hold) return;
     const nextId = this.pending.shift();
     if (nextId === undefined) return;
 
@@ -304,7 +352,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     try {
       // Refuse before the download only where the app cannot be closed for the user.
       if (!this.deps.adapter.requestQuit) await this.assertNotRunning(descriptor);
-      const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform);
+      const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform, controller.signal);
       const selected = selectInstallArtifact({
         app: descriptor,
         release,
@@ -316,7 +364,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       // bytes are accepted; a missing or invalid signature fails closed here,
       // before anything is downloaded.
       const artifact = this.deps.trust
-        ? await this.deps.trust.authorizeArtifact({ release, artifact: selected, metadata, platform: this.deps.platform })
+        ? await this.deps.trust.authorizeArtifact({ release, artifact: selected, metadata, platform: this.deps.platform, signal: controller.signal })
         : selected;
       if (this.deps.trust?.required) {
         this.log.info('operation.manifest-verified', { id: record.id, app: record.app, version: record.version, artifact: artifact.name });
@@ -337,6 +385,7 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
         onProgress: (progress) => this.updateProgress(record, progress),
       });
 
+      if (this.hold) await this.untilResumed(controller.signal);
       this.setStatus(record, 'verifying');
       // Closed only now, so the app stays usable while its update downloads.
       closedApp = await this.closeRunningApp(record, descriptor);
@@ -364,10 +413,19 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
       // The previous version is usually still in place: give it back.
       if (closedApp) await this.reopenApp(record, descriptor);
       if (isAbortError(error)) {
+        if (!record.keepDownload) await this.discardDownloads(record);
         this.finish(record, 'cancelled');
       } else {
         this.fail(record, error);
       }
+    }
+  }
+
+  private async discardDownloads(record: OperationRecord): Promise<void> {
+    try {
+      await discardPartialDownloads(path.join(this.deps.downloadsDir, record.app));
+    } catch (error) {
+      this.log.error('operation.discard-failed', { id: record.id, app: record.app, ...describeError(error) });
     }
   }
 

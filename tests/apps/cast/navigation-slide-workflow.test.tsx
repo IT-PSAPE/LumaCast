@@ -7,7 +7,7 @@ import {
   TestCastProvider, useTestCast, makeSnapshot, makeSlide, deckRow, duplicateRow, songRow, separator,
   firstSlide, secondSlide, songSlide, presentation, lyric, playlist, otherPlaylist,
 } from './fixtures/navigation-workflow';
-import { NavigationProvider, useNavigation, useNavigationActions, useNavigationState } from '../../../apps/cast/renderer/contexts/navigation-context';
+import { NavigationProvider, useNavigation, useNavigationActions, useNavigationState, useOutputArmVersion } from '../../../apps/cast/renderer/contexts/navigation-context';
 import { SlideProvider, useSlides, useSlideActions, useSlideData, findCreatedSlideIndex } from '../../../apps/cast/renderer/contexts/slide-context';
 import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT } from '../../../apps/cast/renderer/utils/automation-events';
 
@@ -36,7 +36,7 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 function renderWorkflow() {
   return renderHook(() => ({
-    nav: useNavigation(), navActions: useNavigationActions(), navState: useNavigationState(),
+    nav: useNavigation(), navActions: useNavigationActions(), navState: useNavigationState(), armVersion: useOutputArmVersion(),
     slides: useSlides(), slideActions: useSlideActions(), slideData: useSlideData(), cast: useTestCast(),
   }), { wrapper: Wrapper });
 }
@@ -64,7 +64,7 @@ it('recovers playlist selection while keeping Program independent of the browsed
   expect(result.current.nav.currentPlaylistEntryId).toBe(duplicateRow.id);
   act(() => actions.armOutputPlaylistEntry(duplicateRow.id));
   expect(result.current.nav.currentOutputPlaylistEntryId).toBe(duplicateRow.id);
-  expect(result.current.nav.outputArmVersion).toBe(1);
+  expect(result.current.armVersion).toBe(1);
   act(() => actions.setCurrentPlaylistId(otherPlaylist.id));
   expect(result.current.nav.currentPlaylistRows).toEqual([]);
   expect(result.current.nav.currentItemRef).toBeNull();
@@ -106,7 +106,17 @@ it('preserves a lyric selection across playlist switches and resolves repeated i
   expect(result.current.nav.currentPlaylistItemRef).toEqual(lyric);
   act(() => result.current.nav.clearOutputItem());
   act(() => result.current.nav.armOutputPlaylistEntry('missing'));
-  expect(result.current.nav.outputArmVersion).toBe(0);
+  expect(result.current.armVersion).toBe(0);
+});
+
+it('leaves the navigation state alone when another slide of the live item is taken', () => {
+  const { result } = renderWorkflow();
+  act(() => result.current.navActions.armOutputPlaylistEntry(deckRow.id));
+  const { navState, armVersion } = result.current;
+  act(() => result.current.navActions.armOutputPlaylistEntry(deckRow.id));
+  // Every list and tile of Show reads this value, so a new one renders all of them for each slide.
+  expect(result.current.navState).toBe(navState);
+  expect(result.current.armVersion).toBe(armVersion + 1);
 });
 
 it('deduplicates creation, resolves themes, selects created items, and retries failed creation', async () => {

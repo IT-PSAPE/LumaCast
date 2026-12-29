@@ -15,6 +15,8 @@ import { bytesIn, keptPart, pictureUntouched, readPackets, silentTracks, sourceB
 export interface ConvertOptions {
   /** From `measureVideo`, with the same settings. Left out, it is measured first. */
   curve?: QualityCurve;
+  /** From `readTracks`, where `info` comes from as well. Left out, the file is read again. */
+  tracks?: SourceTracks;
   signal?: AbortSignal;
   /** 0 to 1 for the whole job. */
   onProgress?: (fraction: number) => void;
@@ -504,8 +506,7 @@ async function sizeOfCover({ engine, source, signal }: Pick<Job<AudioExport>, 'e
 const coverCodecOf = (codec: string) => codec === 'png' || codec === 'mjpeg' ? 'copy' : 'mjpeg';
 
 /** How much larger a sound becomes when it keeps the file's cover picture. */
-export async function coverBytes(engine: MediaEngine, source: string, signal?: AbortSignal): Promise<number> {
-  const { cover } = await readTracks(engine, source, signal);
+export async function coverBytes(engine: MediaEngine, source: string, { cover }: SourceTracks, signal?: AbortSignal): Promise<number> {
   return cover ? sizeOfCover({ engine, source, signal }, cover.index, coverCodecOf(cover.codec)) : 0;
 }
 
@@ -586,7 +587,7 @@ async function checkTracks({ engine, destination, tracks, choice, signal }: Job<
  * By size, the result is never above the size asked for.
  */
 export async function convertMedia(
-  engine: MediaEngine, source: string, destination: string, info: MediaInfo, choice: MediaExport, { curve, signal, onProgress }: ConvertOptions = {},
+  engine: MediaEngine, source: string, destination: string, info: MediaInfo, choice: MediaExport, { curve, tracks: known, signal, onProgress }: ConvertOptions = {},
 ): Promise<{ bytes: number }> {
   signal?.throwIfAborted();
   if (await access(destination).then(() => true, () => false)) throw new MediaToolError('failed', 'The file is already there.');
@@ -603,7 +604,7 @@ export async function convertMedia(
       step(1);
       return log;
     };
-    const tracks = await readTracks(engine, source, signal);
+    const tracks = known ?? await readTracks(engine, source, signal);
     const cut = await keptPart(engine, source, info, choice, signal);
     const { pace } = cut;
     const job: Job<MediaExport> = {
@@ -611,7 +612,7 @@ export async function convertMedia(
       runKept: (args, share) => pace ? run([...args, ...pace.args], share, (at) => at / pace.seconds) : run(args, share),
     };
     if (choice.kind === 'audio') await convertAudio(job as Job<AudioExport>);
-    else await convertVideo(job as Job<VideoExport>, curve, () => measureVideo(engine, source, info, choice, { signal, onProgress: bar.step(0.15) }));
+    else await convertVideo(job as Job<VideoExport>, curve, () => measureVideo(engine, source, info, choice, { signal, kept: cut, onProgress: bar.step(0.15) }));
     await checkTracks(job);
     signal?.throwIfAborted();
     const { size: bytes } = await stat(destination);

@@ -137,6 +137,7 @@ export class Commands {
       cancel_auto: command(nothing, () => this.auto.cancel()),
 
       export_photos: command(exportSchema, (a) => this.exports.start(a)),
+      retry_export: command(byId, (a) => this.exports.retry(a.id)),
       cancel_export_job: command(byId, (a) => this.exports.cancel(a.id)),
     };
   }

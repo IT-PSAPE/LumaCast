@@ -1,7 +1,7 @@
 /** Snapshot, backup, bundle import/export and project-level queries. */
-import { adoptBundleMediaFiles, collectBundleMediaFiles, estimateBundleMediaBytes } from '../bundle-media';
+import { adoptBundleMediaFiles, collectBundleMediaFiles, estimateBundleMediaBytes, withoutForeignPaths } from '../bundle-media';
 import { readDeckBundleArchive, writeDeckBundleArchive } from '../deck-bundle-archive';
-import { revokeAllManagedMedia } from '../media-capability';
+import { isGrantedMediaSource, revokeAllManagedMedia } from '../media-capability';
 import { MEDIA_FILE_EXTENSIONS, validateMediaSourceKind } from '../media-validation';
 import { type IpcContext } from './context';
 import { buildMediaDerivativePatchReconcilePlan, executeMediaDerivativePatchReconcilePlan, reconcileMediaDerivativeSnapshotChange } from './media-reconcile';
@@ -100,7 +100,7 @@ export function createProjectHandlers(ctx: IpcContext) {
     inspectImportBundle: async (_event, filePath: string) => {
       expectRpcPrimitiveArgs([filePath], [{ name: 'filePath', kind: 'string' }], rpcContext('inspectImportBundle'));
       pathGrants.assertGranted('bundle-import', filePath);
-      const bundle = await readDeckBundleArchive(filePath);
+      const bundle = withoutForeignPaths(await readDeckBundleArchive(filePath), isGrantedMediaSource);
       return repo.inspectImportBundle(bundle);
     },
     finalizeImportBundle: async (_event, filePath: string, input: BundleImportInput) => {
@@ -111,7 +111,7 @@ export function createProjectHandlers(ctx: IpcContext) {
       for (const choice of decoded.connections) {
         if (choice.replacementPath) pathGrants.assertGranted('replacement-media', choice.replacementPath);
       }
-      const bundle = await readDeckBundleArchive(filePath);
+      const bundle = withoutForeignPaths(await readDeckBundleArchive(filePath), isGrantedMediaSource);
       const inspection = await repo.inspectImportBundle(bundle);
       const connections = new Map(inspection.connections.map((connection) => [connection.key, connection]));
       // Files from outside the app are copied into the library before anything
@@ -132,7 +132,8 @@ export function createProjectHandlers(ctx: IpcContext) {
           await validateMediaSourceKind(extracted, kind);
           return mediaLibrary.adopt(extracted);
         });
-        return original.finalizeImportBundle(withMedia, { decisions: decoded.decisions, connections: adoptedChoices });
+        // A file that did not come out of the bundle still has the path it was given there.
+        return original.finalizeImportBundle(withoutForeignPaths(withMedia, isGrantedMediaSource), { decisions: decoded.decisions, connections: adoptedChoices });
       });
       mediaDerivatives.scheduleBatch(await mediaDerivatives.unfinished(result.snapshot.mediaAssets));
       return result;

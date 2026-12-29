@@ -6,6 +6,7 @@ import { type RenameFieldHandle } from '../../../components/form/rename-field';
 import { useThemeEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useCast } from '../../../contexts/app-context';
 import { useProjectContent } from '../../../contexts/use-project-content';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 // A theme family's items are always its exclusive apply targets — structural
 // gating (#219 D2) means there is no cross-family compatibility to filter,
@@ -41,8 +42,7 @@ export function ThemeContextMenuItems({
     try {
       await applyThemeToTarget(theme.id, { type: 'item', itemRef: { type: itemType, id: itemId } });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setStatusText(`Failed to apply theme: ${message}`);
+      if (!wasErrorShown(error)) setStatusText(`Failed to apply theme: ${readableError(error)}`);
     }
   }
 

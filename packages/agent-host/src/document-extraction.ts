@@ -77,6 +77,8 @@ export class DocumentExtractionError extends Error {
 
 const DEFAULT_MAX_CHARS = 200_000;
 const DEFAULT_MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** A DOCX is a ZIP, and a few megabytes of one can unpack to several gigabytes. */
+const MAX_UNPACKED_BYTES = 100 * 1024 * 1024;
 
 /**
  * Extracts plain text from a document already authorized for reading by a
@@ -225,8 +227,32 @@ async function extractPdf(
   }
 }
 
+/** Unpacks every part as a stream that is thrown away, and stops at the limit. The sizes a ZIP states can be made up. */
+async function assertUnpackedSize(filePath: string, fileName: string): Promise<void> {
+  // The library mammoth reads the file with, so both see the same parts.
+  const { default: JSZip } = await import('jszip');
+  const archive = await JSZip.loadAsync(await fs.readFile(filePath));
+  let unpacked = 0;
+  for (const part of Object.values(archive.files)) {
+    if (part.dir) continue;
+    await new Promise<void>((resolve, reject) => {
+      const stream = part.nodeStream();
+      stream.on('data', (chunk: Buffer) => {
+        unpacked += chunk.length;
+        if (unpacked <= MAX_UNPACKED_BYTES) return;
+        stream.pause();
+        reject(new DocumentExtractionError('too-large', `${fileName} is too large to read once unpacked`));
+      });
+      stream.on('error', reject);
+      stream.on('end', () => resolve());
+      stream.resume();
+    });
+  }
+}
+
 async function extractDocx(filePath: string, fileName: string): Promise<string> {
   try {
+    await assertUnpackedSize(filePath, fileName);
     // Slow to load, and only this needs it.
     const { default: mammoth } = await import('mammoth');
     const result = await mammoth.extractRawText({ path: filePath });
@@ -238,6 +264,7 @@ async function extractDocx(filePath: string, fileName: string): Promise<string> 
     }
     return result.value;
   } catch (error) {
+    if (error instanceof DocumentExtractionError) throw error;
     throw new DocumentExtractionError('parse-failed', `Failed to parse DOCX ${fileName}: ${errorMessage(error)}`);
   }
 }

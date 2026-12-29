@@ -315,3 +315,20 @@ it("starts the copy of an old catalog again when it was cut short", async () => 
   expect(await readdir(library.file("catalog.json.before-upgrade"))).toEqual(["catalog.json"]);
   expect((await readdir(library.directory)).some((name) => name.endsWith(".part"))).toBe(false);
 });
+
+it("applies each line of the journal whole, up to the first that is damaged", async () => {
+  const day = at(0), photo = (id: string) => oldPhoto(id, "/in", { path: `/in/${id}.jpg`, name: `${id}.jpg`, size: 1, modifiedAt: day });
+  const library = await Library.create({}, async (directory) => {
+    const lines = [
+      { e: "e", up: [{ id: "a", set: { rating: 1 } }, photo("c")], rm: ["b"] },
+      { e: "other", up: [{ id: "a", set: { rating: 9 } }], rm: [] },
+      { e: "e", up: [{ id: "a", set: { rating: 2 } }, { id: "c", set: { rating: 3 } }, photo("b")], rm: [] },
+      // Its second part is about a photo that this very line takes away.
+      { e: "e", up: [{ id: "a", set: { rating: 5 } }, { id: "c", set: { rating: 5 } }], rm: ["c"] },
+      { e: "e", up: [{ id: "a", set: { rating: 4 } }], rm: [] },
+    ];
+    await writeFile(path.join(directory, "catalog.json"), JSON.stringify({ version: 1, epoch: "e", photos: [photo("a"), photo("b")] }));
+    await writeFile(path.join(directory, "catalog.json.journal"), lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+  });
+  expect(library.state.photos.map(({ id, rating }) => [id, rating]).sort()).toEqual([["a", 2], ["b", 0], ["c", 3]]);
+});

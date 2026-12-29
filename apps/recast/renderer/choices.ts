@@ -8,6 +8,11 @@ export interface AllChoices {
 
 export const noTools: Tools = { ffmpeg: false, ghostscript: false, formats: [], codecs: [] };
 
+/** Until main has looked, nothing is said to be missing. */
+export const toolsUnknown: Tools = {
+  ffmpeg: true, ghostscript: true, formats: [...videoFormats, ...audioFormats], codecs: ['h264', 'h265', 'av1', 'vp9'],
+};
+
 export const firstChoices: AllChoices = {
   video: {
     kind: 'video', format: 'mp4', quality: LOOKS_THE_SAME, codec: 'h264', encodeSpeed: 'balanced',

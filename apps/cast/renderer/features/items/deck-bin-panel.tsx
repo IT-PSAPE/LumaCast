@@ -1,4 +1,4 @@
-import { useCallback, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { useCast } from '../../contexts/app-context';
 import { createHistoryBatchId } from '../../contexts/app-store';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -9,8 +9,9 @@ import { useConfirm } from '@lumacast/ui';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { GroupedVirtualizedCollection, type GroupedVirtualizedCollectionSection } from '@renderer/components/layout/virtualized-grouped-collection';
-import { useNavigation } from '../../contexts/navigation-context';
+import { useNavigationActions } from '../../contexts/navigation-context';
 import { itemRefKey } from '../../contexts/use-project-content';
+import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/selection';
 import { useCreateItem } from './create-item';
 import { CreateItemDropZone } from './create-item-drop-zone';
@@ -18,12 +19,28 @@ import { ItemBinRow } from './item-bin-row-body';
 import { ItemBinTile } from './item-bin-tile-body';
 import type { ItemLike } from './item-bin-types';
 import { useDeckBin } from './use-deck-bin';
+import { useStableActions } from '../../contexts/use-stable-actions';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 export { useDuplicateItem } from './use-duplicate-item';
 
+const NO_SLIDES: Slide[] = [];
+const getItemKey = (item: ItemLike) => item.id;
+
+const itemRefs = new WeakMap<ItemLike, ItemRef>();
+
+/** The same row gives the same reference in every listing, so a search renders only the tiles it adds. */
+function itemRefOf(type: ItemRef['type'], item: ItemLike): ItemRef {
+  const known = itemRefs.get(item);
+  if (known) return known;
+  const itemRef = { type, id: item.id } as ItemRef;
+  itemRefs.set(item, itemRef);
+  return itemRef;
+}
+
 export function DeckBinPanel() {
   const { open: openCreateItem } = useCreateItem();
-  const { deleteItem, moveItem } = useNavigation();
+  const { deleteItem, moveItem } = useNavigationActions();
   const { mutatePatch, setStatusText } = useCast();
   const [focusedKey, setFocusedKey] = useState<string | null | undefined>(undefined);
   const [renameRequest, setRenameRequest] = useState<ItemRef | null>(null);
@@ -40,9 +57,20 @@ export function DeckBinPanel() {
   } = useDeckBin();
   const { state: { viewMode, grid } } = useBinControls();
   const gridSize = grid?.value ?? 6;
-  const orderedItemRefs = sections.flatMap((section) => section.items.map((item) => ({ type: section.type, id: item.id } as ItemRef)));
-  const orderedItemIds = orderedItemRefs.map(itemRefKey);
-  const itemRefByKey = new Map(orderedItemRefs.map((itemRef) => [itemRefKey(itemRef), itemRef]));
+  // Kept until the listing changes: a tile renders again only when something it is given is another object.
+  const { orderedItemRefs, orderedItemIds, itemRefByKey, virtualSections } = useMemo(() => {
+    const refs = sections.flatMap((section) => section.items.map((item) => itemRefOf(section.type, item)));
+    return {
+      orderedItemRefs: refs,
+      orderedItemIds: refs.map(itemRefKey),
+      itemRefByKey: new Map(refs.map((itemRef) => [itemRefKey(itemRef), itemRef])),
+      virtualSections: sections.map<GroupedVirtualizedCollectionSection<(typeof sections)[number]['items'][number]>>((section) => ({
+        key: section.type,
+        label: section.label,
+        items: section.items,
+      })),
+    };
+  }, [sections]);
   const selection = useMultiSelection(orderedItemIds, 'deck-bin');
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
@@ -50,17 +78,16 @@ export function DeckBinPanel() {
     clearSelection: selection.clearSelection,
   });
 
-  function getActionItemRefs(clickedItemRef: ItemRef): ItemRef[] {
-    return selection.actionIds(itemRefKey(clickedItemRef)).flatMap((id) => {
-      const itemRef = itemRefByKey.get(id);
-      return itemRef ? [itemRef] : [];
-    });
-  }
+  // What an action on any selected item applies to. An item outside the selection acts on itself.
+  const selectedItemRefs = useMemo(
+    () => orderedItemRefs.filter((itemRef) => selection.selectedIds.has(itemRefKey(itemRef))),
+    [orderedItemRefs, selection.selectedIds],
+  );
 
   // The focused row owns shortcuts. If it is part of a multi-selection,
   // actions use that selection in visible order.
   const focusedItem = focusedKey ? itemRefByKey.get(focusedKey) : undefined;
-  const shortcutTargets = focusedKey === undefined ? null : focusedItem ? getActionItemRefs(focusedItem) : [];
+  const shortcutTargets = focusedKey === undefined ? null : focusedItem ? (selection.selectedIds.has(itemRefKey(focusedItem)) ? selectedItemRefs : [focusedItem]) : [];
 
   async function duplicateItems(itemRefs: readonly ItemRef[]) {
     const batchId = createHistoryBatchId();
@@ -72,12 +99,13 @@ export function DeckBinPanel() {
           const result = await castApi.duplicateItem(itemRef);
           lastCopy = { type: itemRef.type, id: result.itemId };
           return result.patch;
-        }, { batchId });
+        }, { batchId, action: 'Duplicate' });
         completed += 1;
       }
       setStatusText(`Duplicated ${completed} ${completed === 1 ? 'item' : 'items'}`);
     } catch (error) {
-      setStatusText(`Duplicated ${completed} of ${itemRefs.length} items: ${error instanceof Error ? error.message : String(error)}`);
+      const reason = wasErrorShown(error) ? '' : `: ${readableError(error)}`;
+      setStatusText(`Duplicated ${completed} of ${itemRefs.length} items${reason}`);
     }
     if (lastCopy) browseItem(lastCopy);
   }
@@ -184,11 +212,36 @@ export function DeckBinPanel() {
     if (event?.shiftKey || event?.metaKey || event?.ctrlKey) return;
     browseItem(itemRef);
   }
-  const virtualSections = sections.map<GroupedVirtualizedCollectionSection<(typeof sections)[number]['items'][number]>>((section) => ({
-    key: section.type,
-    label: section.label,
-    items: section.items,
-  }));
+  const tileActions = useStableActions({
+    onDeleteItems: handleDeleteItems,
+    onMoveItems: handleMoveItems,
+    onOpen: handleOpen,
+    onRename: handleRename,
+    onMove: handleMove,
+  });
+  const renderItem = (viewMode: 'grid' | 'list') => (item: ItemLike, index: number, section: GroupedVirtualizedCollectionSection<ItemLike>) => {
+    const key = itemRefKey({ type: section.key as ItemRef['type'], id: item.id });
+    const itemRef = itemRefByKey.get(key);
+    if (!itemRef) return null;
+    const isMultiSelected = selection.selectedIds.has(key);
+    const Item = viewMode === 'list' ? ItemBinRow : ItemBinTile;
+    return (
+      <Item
+        key={item.id}
+        {...tileActions}
+        item={item}
+        itemRef={itemRef}
+        slides={slidesByItem.get(key) ?? NO_SLIDES}
+        isMultiSelected={isMultiSelected}
+        actionItemRefs={isMultiSelected ? selectedItemRefs : undefined}
+        isSelected={isDetachedDeckBrowser && itemRefsEqual(currentDrawerItemRef, itemRef)}
+        onRenameStarted={renameStarted}
+        isEditing={itemRefsEqual(renameRequest, itemRef)}
+        isFirst={index === 0}
+        isLast={index === section.items.length - 1}
+      />
+    );
+  };
 
   return (
     <BinShell>
@@ -206,105 +259,11 @@ export function DeckBinPanel() {
               onActivate={() => openCreateItem(section.key as ItemRef['type'])}
             />
           )}
-          getItemKey={(item) => item.id}
-          renderListItem={(item, index, section) => renderItemBinNode({
-            item,
-            index,
-            section,
-            viewMode: 'list',
-            isDetachedDeckBrowser,
-            currentDrawerItemRef,
-            editingItemRef: renameRequest,
-            onRenameStarted: renameStarted,
-            slidesByItem,
-            selectedItemIds: selection.selectedIds,
-            getActionItemRefs,
-            onDeleteItems: handleDeleteItems,
-            onMoveItems: handleMoveItems,
-            onOpen: handleOpen,
-            onRename: handleRename,
-            onMove: handleMove,
-          })}
-          renderGridItem={(item, index, section) => renderItemBinNode({
-            item,
-            index,
-            section,
-            viewMode: 'grid',
-            isDetachedDeckBrowser,
-            currentDrawerItemRef,
-            editingItemRef: renameRequest,
-            onRenameStarted: renameStarted,
-            slidesByItem,
-            selectedItemIds: selection.selectedIds,
-            getActionItemRefs,
-            onDeleteItems: handleDeleteItems,
-            onMoveItems: handleMoveItems,
-            onOpen: handleOpen,
-            onRename: handleRename,
-            onMove: handleMove,
-          })}
+          getItemKey={getItemKey}
+          renderListItem={renderItem('list')}
+          renderGridItem={renderItem('grid')}
         />
       </BinShell.Content>
     </BinShell>
   );
-}
-
-function renderItemBinNode<T extends ItemLike>({
-  item,
-  index,
-  section,
-  viewMode,
-  isDetachedDeckBrowser,
-  currentDrawerItemRef,
-  editingItemRef,
-  onRenameStarted,
-  slidesByItem,
-  selectedItemIds,
-  getActionItemRefs,
-  onDeleteItems,
-  onMoveItems,
-  onOpen,
-  onRename,
-  onMove,
-}: {
-  item: T;
-  index: number;
-  section: GroupedVirtualizedCollectionSection<T>;
-  viewMode: 'grid' | 'list';
-  isDetachedDeckBrowser: boolean;
-  currentDrawerItemRef: ItemRef | null;
-  editingItemRef: ItemRef | null;
-  onRenameStarted: () => void;
-  slidesByItem: ReadonlyMap<string, Slide[]>;
-  selectedItemIds: ReadonlySet<string>;
-  getActionItemRefs: (itemRef: ItemRef) => ItemRef[];
-  onDeleteItems: (itemRefs: readonly ItemRef[]) => void | Promise<void>;
-  onMoveItems: (itemRefs: readonly ItemRef[], direction: 'up' | 'down') => void | Promise<void>;
-  onOpen: (itemRef: ItemRef, event?: React.MouseEvent<HTMLElement>) => void;
-  onRename: (itemRef: ItemRef, title: string) => void;
-  onMove: (itemRef: ItemRef, direction: 'up' | 'down') => void;
-}) {
-  const itemRef: ItemRef = { type: section.key as ItemRef['type'], id: item.id };
-  const shared = {
-    item,
-    itemRef,
-    slides: slidesByItem.get(itemRefKey(itemRef)) ?? [],
-    isMultiSelected: selectedItemIds.has(itemRefKey(itemRef)),
-    actionItemRefs: getActionItemRefs(itemRef),
-    onDeleteItems,
-    onMoveItems,
-    isSelected: isDetachedDeckBrowser && currentDrawerItemRef !== null
-      && currentDrawerItemRef.type === itemRef.type && currentDrawerItemRef.id === item.id,
-    onRenameStarted,
-    isEditing: editingItemRef !== null && editingItemRef.type === itemRef.type && editingItemRef.id === item.id,
-    isFirst: index === 0,
-    isLast: index === section.items.length - 1,
-    onOpen,
-    onRename,
-    onMove,
-  };
-
-  return viewMode === 'list'
-    ? <ItemBinRow key={item.id} {...shared} />
-    : <ItemBinTile key={item.id} {...shared} />;
 }

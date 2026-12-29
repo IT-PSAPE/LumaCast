@@ -34,13 +34,23 @@ type QueuedExport = {
   photos: Photo[];
   options: z.infer<typeof exportSchema>;
   directory: string;
+  /** Of files that have theirs already, because they were tried before. */
+  names?: readonly string[];
 };
+
+async function folder(given: string) {
+  const directory = await realpath(given);
+  if (!(await stat(directory)).isDirectory()) throw new Error("INVALID_DIRECTORY: Choose a folder");
+  return directory;
+}
 
 export class ExportManager {
   private queue: QueuedExport[] = [];
   private current?: QueuedExport;
   private pendingPhotos = 0;
   private draining?: Promise<void>;
+  /** What did not work of each job that `canRetry`. */
+  private readonly unfinished = new Map<string, Omit<QueuedExport, "job">>();
   constructor(
     private service: PhotoService,
     private engine: Pick<PhotoEngine, "encode">,
@@ -49,19 +59,39 @@ export class ExportManager {
   ) {}
   async start(input: z.input<typeof exportSchema>) {
     const opts = exportSchema.parse(input);
-    const directory = await realpath(opts.directory);
-    if (!(await stat(directory)).isDirectory())
-      throw new Error("INVALID_DIRECTORY: Choose a folder");
+    const directory = await folder(opts.directory);
+    // No await separates the snapshot from the admission.
     const ids = [...new Set(opts.ids)];
+    this.checkRoom(ids.length);
+    return this.admit({ photos: this.service.photosByIds(ids), options: opts, directory });
+  }
+  /** Exports the photos of a finished job that could not be, with the edits and names they had then. Once: what fails again is up to the new job. */
+  async retry(id: string) {
+    const directory = await folder(this.left(id).directory);
+    // Looked up again, as someone else may have been quicker.
+    const left = this.left(id);
+    this.checkRoom(left.photos.length);
+    this.unfinished.delete(id);
+    const old = this.service.jobs.find((job) => job.id === id);
+    if (old) delete old.canRetry;
+    return this.admit({ ...left, directory });
+  }
+  private left(id: string) {
+    const left = this.unfinished.get(id);
+    if (!left) throw new Error("NOT_FOUND: Export job");
+    return left;
+  }
+  private checkRoom(photos: number) {
     if (
       this.queue.length + (this.current ? 1 : 0) >= MAX_PENDING_EXPORT_JOBS ||
-      this.pendingPhotos + ids.length > MAX_PENDING_EXPORT_PHOTOS
+      this.pendingPhotos + photos > MAX_PENDING_EXPORT_PHOTOS
     )
       throw new Error(
         "QUEUE_FULL: Export queue is full. Wait for exports to finish or cancel a queued batch, then try again.",
       );
-    // No await separates the capacity check, snapshot capture and admission.
-    const photos = this.service.photosByIds(ids);
+  }
+  private admit(entry: Omit<QueuedExport, "job">) {
+    const { photos } = entry;
     const job: ExportJob = {
       id: randomUUID(),
       status: "queued",
@@ -72,7 +102,7 @@ export class ExportManager {
       createdAt: new Date().toISOString(),
     };
     this.service.jobs.unshift(job);
-    this.queue.push({ job, photos, options: opts, directory });
+    this.queue.push({ ...entry, job });
     this.pendingPhotos += photos.length;
     const result = structuredClone(job);
     this.service.emit("change", { kind: "jobs" });
@@ -96,13 +126,14 @@ export class ExportManager {
       this.draining = undefined;
     }
   }
-  private async run({ job, photos, options: opts, directory }: QueuedExport) {
+  private async run({ job, photos, options: opts, directory, names: given }: QueuedExport) {
     job.status = "running";
     this.service.emit("change", { kind: "jobs" });
     const cancelled = () => (job.status as string) === "cancelled";
     // Decided for all of them at once, so that one that fails leaves its number unused.
     const taken = await readdir(directory).catch(() => []);
-    const names = exportNames(photos, opts.naming, opts.format, taken);
+    const names = given ?? exportNames(photos, opts.naming, opts.format, taken);
+    const failed: number[] = [];
     await each(photos.entries(), EXPORT_AT_ONCE, async ([i, photo]) => {
       let temp: string | undefined;
       try {
@@ -114,6 +145,7 @@ export class ExportManager {
           recipe: photo.recipe,
           format: opts.format,
           quality: opts.quality,
+          withinOriginal: true,
           ...(opts.maxDimension && { maxEdge: opts.maxDimension }),
           sharpen: opts.sharpen ?? opts.maxDimension !== undefined,
           priority: "background",
@@ -138,6 +170,7 @@ export class ExportManager {
         }
         if (!saved) throw new Error("Too many filename collisions");
       } catch (e) {
+        failed.push(i);
         job.errors.push({ id: photo.id, message: `${photo.name}: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? LOST : (e as Error).message}` });
       } finally {
         if (temp) await unlink(temp).catch(() => {});
@@ -145,8 +178,11 @@ export class ExportManager {
       job.done++;
       this.service.emit("change", { kind: "jobs" });
     }, cancelled);
-    if (!cancelled())
-      job.status = job.errors.length === job.total ? "failed" : "completed";
+    if (cancelled()) return;
+    job.status = job.errors.length === job.total ? "failed" : "completed";
+    if (!failed.length) return;
+    this.unfinished.set(job.id, { photos: failed.map((i) => photos[i]!), names: failed.map((i) => names[i]!), options: opts, directory });
+    job.canRetry = true;
   }
   private pruneHistory() {
     let jobs = 0;
@@ -173,6 +209,8 @@ export class ExportManager {
       return true;
     });
     this.service.jobs.splice(0, this.service.jobs.length, ...retained);
+    const kept = new Set(retained.map((job) => job.id));
+    for (const id of this.unfinished.keys()) if (!kept.has(id)) this.unfinished.delete(id);
   }
   get(id: string) {
     const job = this.service.jobs.find((j) => j.id === id);

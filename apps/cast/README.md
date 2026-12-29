@@ -56,7 +56,8 @@ and automations, with the slide triggers and cues they use. With Include media
 files on, it carries the media too. Playlists, devices and settings stay on the
 computer. Import adds everything in one step and asks only when something
 already exists (by name and kind) or needs connecting; Settings › Import &
-Export lists what is still to connect. Older files open without their
+Export lists what is still to connect. A file named only by its path counts as
+to connect, unless this project already uses it. Older files open without their
 playlists. Files from this version need an updated copy of Cast.
 
 ## Automations

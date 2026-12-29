@@ -1,11 +1,13 @@
 import path from 'node:path';
 import { createAppWindow, createSecureWebPreferences, describeUrlSchemeForLogging, isTrustedRendererUrl, resolveDevServerOrigin, windowChromeOptions } from '@lumacast/desktop';
+import { killRunningEngines, picturesUnderway } from '@lumacast/media-tools';
 import { app, dialog, nativeTheme, protocol, session, type BrowserWindow } from 'electron';
 import { MEDIA_SCHEME } from '../shared/api';
 import { installApplicationMenu } from './application-menu';
 import { FolderMemory } from './folder-memory';
 import { registerHandlers, type ExportState } from './handlers';
 import { createInspector } from './inspect';
+import { Leftovers } from './leftovers';
 import { Measures } from './measures';
 import { mediaResponse } from './media-response';
 import { OpenFiles } from './open-files';
@@ -60,6 +62,12 @@ else {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', holdExit);
+  // sharp cannot stop a picture it has begun, and the process would stay until it is done. Meanwhile Recast could not be opened again.
+  app.on('quit', () => {
+    if (!picturesUnderway()) return;
+    killRunningEngines();
+    process.kill(process.pid, 'SIGKILL');
+  });
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -72,10 +80,13 @@ else {
     const measures = new Measures(tools);
     const files = new OpenFiles(createInspector(tools, pdfs), (id) => { previews.forget(id); measures.forget(id); });
     const folder = new FolderMemory(path.join(app.getPath('userData'), 'recast.json'), app.getPath('downloads'));
+    const leftovers = new Leftovers(path.join(app.getPath('userData'), 'unfinished.json'));
+    void leftovers.clear();
     protocol.handle(MEDIA_SCHEME, (request) => mediaResponse(request, files, windowOrigin));
-    await tools.find();
+    // Trying the graphics card's encoders can take seconds, so nobody waits for it but the files that need FFmpeg.
+    void tools.find();
 
-    registerHandlers({ files, tools, pdfs, previews, measures, folder }, exporting, (event) => {
+    registerHandlers({ files, tools, pdfs, previews, measures, folder, leftovers }, exporting, (event) => {
       const frame = event.senderFrame;
       if (!window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame.parent || !trusted(frame.url)) {
         throw new Error('The Recast window is unavailable.');

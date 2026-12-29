@@ -7,7 +7,7 @@ import { APP_IDENTITY } from './app-identity';
 import { createMainWindow } from './window';
 import { createRotatingLog, describeError, noopLog, type AppLog } from './app-log';
 import { installApplicationMenu } from './application-menu';
-import { registerIpc } from './ipc';
+import { registerIpc, type IpcServices } from './ipc';
 import { MENU_COMMAND_CHANNEL } from './ipc-channels';
 import { SelfUpdater } from './self-updater';
 import { BackgroundUpdateMonitor } from './background-updates';
@@ -110,23 +110,67 @@ if (!app.requestSingleInstanceLock()) {
       log = createRotatingLog({ directory: app.getPath('logs') });
       log.info('main.start', { version: app.getVersion(), platform: PLATFORM, arch: ARCH, packaged: app.isPackaged });
 
+      // The window loads while main reads its files and looks for installed
+      // apps, which can take a while (Spotlight, the Windows registry, dpkg).
+      let startServices: (services: IpcServices) => void = () => {};
+      registerIpc({
+        services: new Promise((resolve) => { startServices = resolve; }),
+        getWindow: () => mainWindow,
+        log,
+      });
+      installApplicationMenu({
+        onCheckForUpdates: () => {
+          void selfUpdater?.check();
+        },
+        onRefresh: () => {
+          void manager?.refresh();
+          void selfUpdater?.check();
+        },
+        onOpenSettings: () => {
+          windowLifecycle.showWindow();
+          const contents = mainWindow?.webContents;
+          if (!contents) return;
+          // A window reopened from the tray is still loading; send once it can listen.
+          const send = () => contents.send(MENU_COMMAND_CHANNEL, 'open-settings');
+          if (contents.isLoading()) contents.once('did-finish-load', send);
+          else send();
+        },
+      });
+      tray = createCloudTray({
+        onOpen: windowLifecycle.showWindow,
+        onCheckForUpdates: () => {
+          void backgroundUpdates?.checkNow();
+          void selfUpdater?.check();
+        },
+        onQuit: () => app.quit(),
+      });
+
+      // Before the window: closing it while main still starts must not quit LumaCloud.
+      app.on('activate', windowLifecycle.onActivate);
+      app.on('window-all-closed', windowLifecycle.onAllWindowsClosed);
+      openMainWindow();
+
       const userDataDir = app.getPath('userData');
       await mkdir(userDataDir, { recursive: true });
       const downloadsDir = path.join(userDataDir, 'downloads');
-      // Nothing is in flight yet: clear interrupted downloads/extracts and
-      // long-stale installers. Never blocks startup on failure.
-      await sweepDownloads(downloadsDir).catch((error: unknown) => {
-        console.error('[main] download sweep failed', error);
-        log.error('main.download-sweep-failed', describeError(error));
-      });
-
-      const settings = await SettingsStore.open(path.join(userDataDir, 'settings.json'));
-
       const catalog = new CatalogService({
         cachePath: path.join(userDataDir, 'catalog-cache.json'),
         userAgent: `LumaCloud/${app.getVersion()}`,
+        log,
       });
-      await catalog.load();
+      // Nothing is in flight yet: clear interrupted downloads/extracts and
+      // long-stale installers. Never blocks startup on failure.
+      const sweep = sweepDownloads(downloadsDir).catch((error: unknown) => {
+        console.error('[main] download sweep failed', error);
+        log.error('main.download-sweep-failed', describeError(error));
+      });
+      const [settings, records, journal] = await Promise.all([
+        SettingsStore.open(path.join(userDataDir, 'settings.json')),
+        InstallRecordStore.open(path.join(userDataDir, 'installs.json')),
+        ReplaceJournalStore.open(path.join(userDataDir, 'replace-journal.json')),
+        catalog.load(),
+        sweep,
+      ]);
 
       const env: PlatformEnv = {
         platform: PLATFORM,
@@ -145,8 +189,6 @@ if (!app.requestSingleInstanceLock()) {
               ? process.execPath
               : undefined,
       };
-      const records = await InstallRecordStore.open(path.join(userDataDir, 'installs.json'));
-      const journal = await ReplaceJournalStore.open(path.join(userDataDir, 'replace-journal.json'));
       const adapter = createPlatformAdapter({
         ...createNodePlatformDeps(env, (p) => shell.trashItem(p)),
         records,
@@ -166,9 +208,11 @@ if (!app.requestSingleInstanceLock()) {
       // Cloud's own update.
       const releaseTrust = createReleaseTrust({
         keys: TRUSTED_MANIFEST_KEYS,
-        fetchAsset: (release, name, maxBytes) => catalog.fetchReleaseAsset(release, name, maxBytes),
+        fetchAsset: (release, name, maxBytes, signal) => catalog.fetchReleaseAsset(release, name, maxBytes, signal),
       });
       selfUpdater = new SelfUpdater({
+        beforeRestart: () => quitGuard.readyToRestart(),
+        onRestartFailed: () => quitGuard.restartFailed(),
         trust: createSelfUpdateTrust({
           trust: releaseTrust,
           releaseFor: async (version) => {
@@ -221,44 +265,18 @@ if (!app.requestSingleInstanceLock()) {
         applyBackgroundSetting(overview.settings.checkInBackground);
       });
       selfUpdater.on('change', (state) => backgroundUpdates?.observeSelfUpdate(state));
+      let updateFailed = false;
+      selfUpdater.on('change', (state) => {
+        // Once per failure, and only its first line: electron-updater appends the whole HTTP response.
+        if (state.status === 'error' && !updateFailed) log.error('self-update.failed', { version: state.availableVersion, message: state.error?.split('\n')[0] });
+        updateFailed = state.status === 'error';
+      });
       applyBackgroundSetting(settings.get().checkInBackground);
 
-      registerIpc({ manager, selfUpdater, getWindow: () => mainWindow });
-
-      installApplicationMenu({
-        onCheckForUpdates: () => {
-          void selfUpdater?.check();
-        },
-        onRefresh: () => {
-          void manager?.refresh();
-          void selfUpdater?.check();
-        },
-        onOpenSettings: () => {
-          windowLifecycle.showWindow();
-          const contents = mainWindow?.webContents;
-          if (!contents) return;
-          // A window reopened from the tray is still loading; send once it can listen.
-          const send = () => contents.send(MENU_COMMAND_CHANNEL, 'open-settings');
-          if (contents.isLoading()) contents.once('did-finish-load', send);
-          else send();
-        },
-      });
-
-      openMainWindow();
-
-      tray = createCloudTray({
-        onOpen: windowLifecycle.showWindow,
-        onCheckForUpdates: () => {
-          void backgroundUpdates?.checkNow();
-          void selfUpdater?.check();
-        },
-        onQuit: () => app.quit(),
-      });
+      startServices({ manager, selfUpdater });
 
       // Apps can be removed or installed outside LumaCloud while it is in the background.
       app.on('browser-window-focus', () => void manager?.recheckInstalls());
-      app.on('activate', windowLifecycle.onActivate);
-      app.on('window-all-closed', windowLifecycle.onAllWindowsClosed);
 
       if (settings.get().checkOnLaunch) {
         // Fire-and-forget: the window must not wait on a network round trip,
@@ -277,7 +295,7 @@ if (!app.requestSingleInstanceLock()) {
   // finish — the user is asked, and "Quit after it finishes" waits for it.
   const quitGuard = createQuitGuard({
     operations: () => manager?.operations() ?? [],
-    cancel: (id) => manager!.cancel(id),
+    cancel: (id) => manager!.cancel(id, { keepDownload: true }),
     onOperationChange: (listener) => {
       const activeManager = manager;
       activeManager?.on('operation-change', listener);
@@ -285,11 +303,11 @@ if (!app.requestSingleInstanceLock()) {
         activeManager?.off('operation-change', listener);
       };
     },
-    confirm: async (busy) => {
-      const { message, detail } = describeBusyOperations(busy);
+    confirm: async (busy, purpose) => {
+      const { message, detail, wait } = describeBusyOperations(busy, purpose);
       const options = {
         type: 'question' as const,
-        buttons: ['Quit after it finishes', 'Cancel'],
+        buttons: [wait, 'Cancel'],
         defaultId: 1,
         cancelId: 1,
         message,
@@ -302,6 +320,8 @@ if (!app.requestSingleInstanceLock()) {
       return response === 0 ? 'wait' : 'cancel';
     },
     quit: () => app.quit(),
+    pause: () => manager?.pauseOperations(),
+    resume: () => manager?.resumeOperations(),
   });
 
   app.on('before-quit', (event) => {

@@ -122,6 +122,8 @@ export interface PhotoCommandMap {
 
   /** Numbered in the order of `ids`. */
   export_photos: Contract<Pick<ExportOptions, 'ids' | 'directory'> & Partial<Omit<ExportOptions, 'ids' | 'directory'>>, ExportJob>;
+  /** For a job that `canRetry`: exports what it could not, with the edits, names and folder of then. */
+  retry_export: Contract<PhotoId, ExportJob>;
   cancel_export_job: Contract<PhotoId, ExportJob>;
 }
 

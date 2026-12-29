@@ -51,6 +51,8 @@ export interface State {
   card: CardSource | null;
   /** How the last copy from a card went, until it is put away or another card is read. */
   cardNote: CardNote | null;
+  /** Exports that left photos out and that the person does not want to hear of any more. */
+  exportsPutAway: readonly string[];
 
   view: View;
   shoot: string | null;
@@ -104,7 +106,7 @@ export const emptyRail: Rail = { chosen: [], selected: false, marks: ['picks', '
 
 export function firstState(prefs: Prefs): State {
   return {
-    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false, card: null, cardNote: null,
+    ready: false, version: 0, photos: new Map(), order: [], shoots: [], jobs: [], auto: null, history: { undo: null, redo: null, step: null }, imports: [], importing: false, card: null, cardNote: null, exportsPutAway: [],
     view: 'library', shoot: null, filter: 'all', least: 1, rail: emptyRail, sort: 'time', active: null, selected: [], drafts: {}, histogram: null, copied: null, asking: null,
     grid: true, gridAt: null, tool: 'adjust', zoom: 'fit', compare: false, clipping: false, picking: false, mask: null, part: null, showMask: false, spot: null,
     brush: { mode: 'heal', erase: false, radius: 0.02, feather: 50, strength: 100 }, stroke: null, ratio: null, ratioLock: true,

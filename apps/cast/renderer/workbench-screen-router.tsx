@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { memo, Suspense } from 'react';
 import { useWorkbench } from './contexts/workbench-context';
 import { useKeyboardShortcuts } from './application/use-keyboard-shortcuts';
 import type { WorkbenchMode } from './types/ui';
@@ -22,9 +22,21 @@ type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show' | 'stream'>;
 
 export function WorkbenchScreenRouter() {
   const { state: { workbenchMode } } = useWorkbench();
+  return (
+    <>
+      <WorkbenchScreen mode={workbenchMode} />
+      <KeyboardShortcuts />
+    </>
+  );
+}
 
+/** Follows the live slide, so it is a part of its own: a screen must not render again with it. */
+function KeyboardShortcuts() {
   useKeyboardShortcuts();
+  return null;
+}
 
+const WorkbenchScreen = memo(function WorkbenchScreen({ mode: workbenchMode }: { mode: WorkbenchMode }) {
   switch (workbenchMode) {
     case 'show':
       return <ShowScreen />;
@@ -39,7 +51,7 @@ export function WorkbenchScreenRouter() {
         </Suspense>
       );
   }
-}
+});
 
 function EditorScreen({ mode }: { mode: EditorWorkbenchMode }) {
   switch (mode) {

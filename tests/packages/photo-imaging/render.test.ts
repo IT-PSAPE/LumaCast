@@ -126,3 +126,21 @@ it("counts the finished picture and shows a mask", async () => {
   expect(mean(mask, 0.28, 0.48, 0.32, 0.52)[0]).toBeGreaterThan(240);
   expect(mean(mask, 0.8, 0, 1, 1)[0]).toBe(0);
 });
+
+it("draws the same whichever slider came first", async () => {
+  const plain = neutralRecipe();
+  const clear = { ...busy, masks: busy.masks.map((mask) => ({ ...mask, adjustments: { ...mask.adjustments, dehaze: 40 } })) };
+  // What the picture is made from stays between these, and each needs more of it than the one before.
+  for (const recipe of [{ ...plain, exposure: 0.5 }, { ...plain, clarity: 40 }, { ...plain, dehaze: 40 }, { ...plain, clarity: 40, shadows: 20 }, busy, clear]) {
+    const kept = await engine.render({ path: file, recipe, maxEdge: 500, priority: "interactive" });
+    expect(difference(kept, await engine.render({ path: file, recipe, maxEdge: 500 })).largest).toBe(0);
+  }
+});
+
+it("judges the light of a photo with clarity or haze taken away", async () => {
+  // Judged from the photo afresh each time: nothing it needs is left from a render before.
+  for (const adjusted of [{ clarity: 40 }, { dehaze: 40 }, { clarity: 40, dehaze: -20, exposure: 1 }, { masks: busy.masks }]) {
+    const light = await engine.autoLight(file, { ...neutralRecipe(), ...adjusted });
+    expect(Number.isFinite(light.exposure)).toBe(true);
+  }
+});

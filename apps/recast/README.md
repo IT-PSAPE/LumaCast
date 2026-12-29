@@ -33,12 +33,14 @@ Ghostscript. Recast finds both when they are installed, without a restart.
 
 ## Exporting
 
-Files export one after another into the folder chosen last. Existing files are
+Files export into the folder chosen last: pictures and sounds a few at once,
+videos and files with a typed size one after another. Existing files are
 never replaced: the new one gets " (2)". When that folder is gone, the export
 fails. A file that fails does not stop the
 others, and stopping keeps the finished ones. A video in several
 parts, up to 20, becomes one video or a file for each part, "Name-part-1". A typed size is the total for all
-open files.
+open files. Unfinished files are in a hidden `.recast-` folder there, which goes when the
+export ends, or at the next start after a crash.
 
 ## Code
 

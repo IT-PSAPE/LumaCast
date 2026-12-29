@@ -43,6 +43,8 @@ const MAX_KEY_TEXT_LENGTH = 256;
 const INPUT_MODIFIER_MASK = 0b1111;
 const AUDIO_CAPTURE_GRANT_MS = 10_000;
 
+const refuseDownload = (event: { preventDefault(): void }) => event.preventDefault();
+
 function nativeMediaOrigin(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   try {
@@ -242,6 +244,9 @@ export class BrowserSourceManager {
       callback(this.authorizeAudioCapture(contents, permission, details));
     });
     window.webContents.session.setPermissionCheckHandler(() => false);
+    // A page nobody clicks in has no reason to save a file, and asking where would put a dialog over the show.
+    window.webContents.session.removeListener('will-download', refuseDownload);
+    window.webContents.session.on('will-download', refuseDownload);
     const session: BrowserSourceSession = {
       ...config,
       frameToken: rawToken,

@@ -10,7 +10,7 @@ const FORMER = 'https://github.com/IT-PSAPE/cast-interface#readme';
 const recast = suiteApp('recast');
 
 /** `packages`: what `dpkg-query -W` prints per package, or null on a system without dpkg. */
-function machine(options: { packages?: Record<string, string> | null; files?: string[]; pkexec?: number } = {}) {
+function machine(options: { packages?: Record<string, string> | null; files?: string[]; pkexec?: number; chmod?: () => Promise<void> } = {}) {
   const { packages = {}, pkexec = 0 } = options;
   const files = new Set(options.files);
   const commands: string[][] = [];
@@ -31,7 +31,7 @@ function machine(options: { packages?: Record<string, string> | null; files?: st
       exists: async (target: string) => files.has(target), isFile: async (target: string) => files.has(target),
       readDir: async (dir: string) => [...files].filter((file) => path.posix.dirname(file) === dir).map((file) => path.posix.basename(file)),
       readFile: async () => { throw new Error('unreadable'); }, realPath: async (target: string) => target,
-      mkdir: async () => {}, chmod: async () => {},
+      mkdir: async () => {}, chmod: options.chmod ?? (async () => {}),
       copyFile: async (_from: string, to: string) => { files.add(to); },
       rename: async (from: string, to: string) => { files.delete(from); files.add(to); },
       remove: async (target: string) => { files.delete(target); }, trash: async (target: string) => { files.delete(target); },
@@ -85,6 +85,12 @@ describe('an AppImage', () => {
     await adapter.install({ app: recast, artifact: artifact('linux-appimage', name), artifactPath: '/tmp/downloads/a', scope: 'user' });
     expect(await adapter.discover(recast)).toMatchObject({ version: '0.1.1', location: `${APPS}/${name}` });
     expect([...files]).toContain(`${APPS}/Recast-0.1.4-linux.AppImage`);
+  });
+
+  it('goes back to the downloads when it cannot be put in place', async () => {
+    const { adapter, files } = machine({ packages: null, files: ['/tmp/downloads/a'], chmod: async () => { throw new Error('read-only'); } });
+    await expect(adapter.install({ app: recast, artifact: artifact('linux-appimage', 'Recast-0.1.1-x86_64-linux.AppImage'), artifactPath: '/tmp/downloads/a', scope: 'user' })).rejects.toThrow('read-only');
+    expect([...files]).toEqual(['/tmp/downloads/a']);
   });
 
   it('is the installed version when it is newer than the deb', async () => {

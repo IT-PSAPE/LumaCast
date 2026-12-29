@@ -3,6 +3,7 @@ import type { LyricBlankSlideMode } from '@lumacast/composition';
 import { ContextMenu, MenuEntries } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError, wasErrorShown } from '@renderer/runtime/readable-error';
 
 const BLANK_SLIDE_OPTIONS: Array<{ value: LyricBlankSlideMode; label: string }> = [
   { value: 'none', label: 'None' },
@@ -40,7 +41,7 @@ export function LyricItemBlankSlidesMenu({ lyricId }: { lyricId: Id }) {
         setStatusText('Updated blank slides');
       });
     } catch (error) {
-      setStatusText(error instanceof Error ? error.message : 'Failed to update blank slides.');
+      if (!wasErrorShown(error)) setStatusText(readableError(error));
     }
   }
 

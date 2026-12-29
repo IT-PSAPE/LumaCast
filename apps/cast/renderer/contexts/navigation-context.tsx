@@ -30,6 +30,11 @@ type ContentBrowseSource = 'playlist' | 'project';
 
 const NavigationStateContext = createContext<NavigationStateValue | null>(null);
 const NavigationActionsContext = createContext<NavigationActionsValue | null>(null);
+/**
+ * Counts takes, for the one consumer that must see a repeated take of the same item. It is not part of the
+ * navigation state: every list and tile of Show reads that, and would render again for each slide that goes live.
+ */
+const OutputArmVersionContext = createContext<number | null>(null);
 
 export function NavigationProvider({ children }: { children: ReactNode }) {
   const { snapshot, mutatePatch, runOperation, setStatusText } = useCast();
@@ -198,9 +203,14 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setStatusText('Browsing item');
   };
 
+  // The next slide of the item that is on is no change to what is on.
+  const setOutputItemRef = (itemRef: ItemRef) => {
+    setCurrentOutputItemRef((current) => (itemRefsEqual(current, itemRef) ? current : itemRef));
+  };
+
   const armOutputItem = (itemRef: ItemRef) => {
     setCurrentOutputPlaylistEntryId(null);
-    setCurrentOutputItemRef(itemRef);
+    setOutputItemRef(itemRef);
     setOutputArmVersion((current) => current + 1);
   };
 
@@ -209,7 +219,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     const found = findPlaylistRowById(snapshot?.playlistEntries ?? [], rowId);
     if (!found) return;
     setCurrentOutputPlaylistEntryId(found.rowId);
-    setCurrentOutputItemRef(found.itemRef);
+    setOutputItemRef(found.itemRef);
     setOutputArmVersion((current) => current + 1);
   };
 
@@ -400,7 +410,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     currentItem,
     currentPlaylistItem,
     isDetachedDeckBrowser: deckBrowseSource === 'project',
-    outputArmVersion,
     slideCountByItem,
     recentlyCreatedId,
   }), [
@@ -415,7 +424,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     currentPlaylistItemRef,
     currentPlaylistRows,
     deckBrowseSource,
-    outputArmVersion,
     recentlyCreatedId,
     slideCountByItem,
   ]);
@@ -450,7 +458,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   return (
     <NavigationStateContext.Provider value={stateValue}>
       <NavigationActionsContext.Provider value={actionsValue}>
-        {children}
+        <OutputArmVersionContext.Provider value={outputArmVersion}>{children}</OutputArmVersionContext.Provider>
       </NavigationActionsContext.Provider>
     </NavigationStateContext.Provider>
   );
@@ -465,6 +473,12 @@ export function useNavigationActions(): NavigationActionsValue {
   const context = useContext(NavigationActionsContext);
   if (!context) throw new Error('useNavigationActions must be used within NavigationProvider');
   return context;
+}
+/** Changes with every take, also one of the item that is on already. */
+export function useOutputArmVersion(): number {
+  const version = useContext(OutputArmVersionContext);
+  if (version === null) throw new Error('useOutputArmVersion must be used within NavigationProvider');
+  return version;
 }
 export function useNavigation(): NavigationContextValue {
   const state = useNavigationState();

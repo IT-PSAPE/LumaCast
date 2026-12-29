@@ -1,12 +1,13 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MediaToolError } from '@lumacast/media-tools';
 import { writeZip } from '../../../apps/recast/main/archive';
 import { runExport, type Job, type WorkContext } from '../../../apps/recast/main/export-queue';
+import { roomFor } from '../../../apps/recast/main/jobs';
 import type { OpenFile } from '../../../apps/recast/main/open-files';
-import type { ExportEvent } from '../../../apps/recast/shared/api';
+import type { ExportEvent, FileInfo, PictureChoices, VideoChoices } from '../../../apps/recast/shared/api';
 
 let root: string;
 let folder: string;
@@ -111,6 +112,86 @@ describe('export queue', () => {
     expect(await readdir(folder)).toEqual(['a.txt']);
   });
 
+  describe('several at once', () => {
+    /** Writes when it is let go, and says how many were busy together. */
+    let busy: string[];
+    let most: number;
+    let letGo: Map<string, () => void>;
+    beforeEach(() => { busy = []; most = 0; letGo = new Map(); });
+    const held = (id: string, stem = id): Job['work'] => async (context) => {
+      busy.push(id);
+      most = Math.max(most, busy.length);
+      await new Promise<void>((resolve, reject) => {
+        letGo.set(id, resolve);
+        context.signal.addEventListener('abort', () => reject(context.signal.reason as Error));
+      });
+      busy.splice(busy.indexOf(id), 1);
+      return write(1, stem)(context);
+    };
+    const until = (check: () => boolean) => vi.waitFor(() => { expect(check()).toBe(true); });
+
+    it('runs as many as there is room for and reports them in the order they were given', async () => {
+      const jobs = await Promise.all(['a', 'b', 'c', 'd'].map(async (id): Promise<Job> => ({ files: [await open(id)], weight: 1, room: 1 / 3, work: held(id) })));
+      const done = run(jobs);
+      await until(() => busy.length === 3);
+      letGo.get('c')!();
+      await until(() => busy.includes('d'));
+      for (const id of ['d', 'b', 'a']) letGo.get(id)!();
+      const { summary, paths } = await done;
+      expect(most).toBe(3);
+      expect(summary).toMatchObject({ saved: ['a', 'b', 'c', 'd'], failed: [], left: [] });
+      expect(paths.map((file) => path.basename(file))).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt']);
+      expect((await readdir(folder)).sort()).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt']);
+      const fractions = events.flatMap((event) => event.type === 'progress' ? event.fraction : []);
+      expect(fractions).toEqual([...fractions].sort((one, other) => one - other));
+      expect(fractions.at(-1)).toBe(1);
+    });
+
+    it('keeps a large file, and any file of a typed size, to itself', async () => {
+      const jobs = async (rooms: number[]) => Promise.all(rooms.map(async (room, index): Promise<Job> => ({
+        files: [await open(`${index}`)], weight: 1, room,
+        work: async (context) => { busy.push('x'); most = Math.max(most, busy.length); await new Promise((resolve) => setTimeout(resolve, 5)); busy.pop(); return write(1)(context); },
+      })));
+      await run(await jobs([0.3, 1, 0.3]));
+      expect(most).toBe(1);
+      await run(await jobs([0.3, 0.3, 0.3]), 1000);
+      expect(most).toBe(1);
+    });
+
+    it('gives the first of two files with one name the plain name', async () => {
+      const jobs: Job[] = [
+        { files: [await open('Beach.png')], weight: 1, room: 0.3, work: held('first', 'Beach') },
+        { files: [await open('beach (2).gif')], weight: 1, room: 0.3, work: held('second', 'Beach') },
+      ];
+      const done = run(jobs);
+      await until(() => letGo.has('first'));
+      expect(busy).toEqual(['first']);
+      letGo.get('first')!();
+      await until(() => letGo.has('second'));
+      letGo.get('second')!();
+      expect((await done).paths.map((file) => path.basename(file))).toEqual(['Beach.txt', 'Beach (2).txt']);
+    });
+
+    it('stops all of them, and leaves nothing of the ones that were not finished', async () => {
+      const jobs = await Promise.all(['a', 'b', 'c', 'd', 'e'].map(async (id): Promise<Job> => ({ files: [await open(id)], weight: 1, room: 1 / 3, work: held(id) })));
+      const done = run(jobs);
+      await until(() => busy.length === 3);
+      letGo.get('b')!();
+      await until(() => busy.includes('d'));
+      stop.abort(new Error('stopped'));
+      const { summary } = await done;
+      expect(summary).toMatchObject({ saved: ['b'], failed: [], left: ['a', 'c', 'd', 'e'], stopped: true });
+      expect(await readdir(folder)).toEqual(['b.txt']);
+    });
+
+    it('fails every file by itself', async () => {
+      const failing: Job['work'] = () => Promise.reject(new MediaToolError('took-too-long', ''));
+      const { summary } = await run(await Promise.all(['a', 'b', 'c'].map(async (id): Promise<Job> => ({ files: [await open(id)], weight: 1, room: 1 / 3, work: id === 'b' ? failing : write(1, id) }))));
+      expect(summary).toMatchObject({ saved: ['a', 'c'], failed: [{ id: 'b', problem: 'took-too-long' }] });
+      expect((await readdir(folder)).sort()).toEqual(['a.txt', 'c.txt']);
+    });
+  });
+
   it('shares a typed size and passes on what a file did not use', async () => {
     const shares: number[] = [];
     const using = (part: number) => write(({ bytes }) => { shares.push(bytes!); return Math.floor(bytes! * part); });
@@ -149,6 +230,25 @@ describe('export queue', () => {
     expect(known.at(-1)).toBe(0);
     for (const [index, left] of known.slice(1, -1).entries()) expect(Math.abs(left - known[index]!)).toBeLessThanOrEqual(3);
     for (const [index, report] of reports.slice(1).entries()) expect(report.fraction).toBeGreaterThanOrEqual(reports[index]!.fraction);
+  });
+});
+
+describe('room for a file', () => {
+  const picture: PictureChoices = { kind: 'picture', format: 'jpg', quality: 80, profile: 'srgb', background: 'white', keepCamera: false, keepPlace: false, keepCopyright: false };
+  const info = (width: number, height: number): FileInfo => ({ id: 'a', name: 'a', bytes: 1, extension: 'png', kind: 'picture', playable: false, width, height });
+
+  it('goes by the pixels of a large picture, before or after it is made larger', () => {
+    expect(roomFor(info(10_000, 10_000), {}, picture)).toBe(1);
+    expect(roomFor(info(10_000, 6000), {}, picture)).toBeCloseTo(0.6);
+    expect(roomFor(info(100, 100), {}, picture)).toBeLessThanOrEqual(1);
+    expect(roomFor(info(100, 60), {}, { ...picture, longestSide: 10_000 })).toBeCloseTo(0.6);
+    expect(roomFor(info(10_000, 6000), { crop: { x: 0, y: 0, width: 10, height: 10 } }, picture)).toBeCloseTo(0.6);
+  });
+
+  it('gives a video all of it, and its sound alone a part', () => {
+    const video: VideoChoices = { kind: 'video', format: 'mp4', quality: 70, codec: 'h264', encodeSpeed: 'faster', evenLoudness: false, colour: 'standard', keepSubtitles: true, keepDetails: false };
+    expect(roomFor(info(640, 360), {}, video)).toBe(1);
+    expect(roomFor(info(640, 360), {}, { ...video, format: 'mp3' })).toBe(1 / Math.min(4, availableParallelism()));
   });
 });
 

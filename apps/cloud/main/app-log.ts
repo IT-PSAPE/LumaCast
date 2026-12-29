@@ -29,11 +29,11 @@ export interface RotatingLogOptions {
   now?: () => Date;
 }
 
-/** Message, name and code only: never the stack or any field the error happens to carry. */
+/** Message, name and code, and those of its cause: never the stack or any field the error happens to carry. */
 export function describeError(error: unknown): LogFields {
   if (error instanceof Error) {
     const code = (error as { code?: unknown }).code;
-    return { name: error.name, message: error.message, ...(typeof code === 'string' ? { code } : {}) };
+    return { name: error.name, message: error.message, ...(typeof code === 'string' ? { code } : {}), ...(error.cause instanceof Error ? { cause: describeError(error.cause) } : {}) };
   }
   return { message: String(error) };
 }

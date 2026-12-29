@@ -8,6 +8,7 @@ import type { ExportReply } from './export-reply';
 import { runExport } from './export-queue';
 import type { FolderMemory } from './folder-memory';
 import { planJobs } from './jobs';
+import type { Leftovers } from './leftovers';
 import type { Measures } from './measures';
 import type { OpenFile, OpenFiles } from './open-files';
 import type { PdfReader } from './pages';
@@ -37,6 +38,7 @@ export interface Workspace {
   previews: Previews;
   measures: Measures;
   folder: FolderMemory;
+  leftovers: Leftovers;
 }
 
 let announced = 0;
@@ -59,7 +61,7 @@ export interface ExportState {
 }
 
 export function registerHandlers(workspace: Workspace, exporting: ExportState, assertWindow: (event: IpcMainInvokeEvent) => BrowserWindow) {
-  const { files, tools, pdfs, previews, measures, folder } = workspace;
+  const { files, tools, pdfs, previews, measures, folder, leftovers } = workspace;
   let saved: string[] = [];
 
   const handle = (channel: string, work: (owner: BrowserWindow, ...values: unknown[]) => unknown) =>
@@ -85,7 +87,10 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   };
 
   handle(channels.menu, (owner, x, y) => popupApplicationMenu(owner, numberIn(x, 0, 100_000, 'place'), numberIn(y, 0, 100_000, 'place')));
-  handle(channels.tools, () => tools.available);
+  handle(channels.tools, async () => {
+    await tools.ready;
+    return tools.available;
+  });
   handle(channels.checkTools, async () => {
     await tools.find();
     return { tools: tools.available, files: tools.media ? await files.reread('needs-ffmpeg') : [] };
@@ -131,6 +136,7 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   });
   show(channels.measure, async (file, edit, value) => {
     const choices = checkChoices(value);
+    if (choices.kind === 'pdf') await tools.ready;
     if (choices.kind === 'picture') return measures.picture(file, checkEdit(edit, file.info), choices);
     return choices.kind === 'pdf' ? measures.pdf(file, checkEdit(edit, file.info), choices) : null;
   });
@@ -163,7 +169,7 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
     };
     try {
       const { summary, paths } = await runExport(jobs, {
-        folder: await folder.current(), totalBytes: 'totalBytes' in choices ? choices.totalBytes : undefined, signal: stop.signal, send,
+        folder: await folder.current(), totalBytes: 'totalBytes' in choices ? choices.totalBytes : undefined, signal: stop.signal, leftovers, send,
       });
       saved = paths;
       return { summary, events } satisfies ExportReply;

@@ -273,7 +273,13 @@ export class RecordingStore {
 
   /** Orphaned recovery files from failed recordings in the configured recordings folder. */
   async listRecoveryFiles(): Promise<RecoveryFile[]> {
-    return listRecoveryFiles(await this.recoveryDirectory(), await this.profileId);
+    try {
+      return await listRecoveryFiles(await this.recoveryDirectory(), await this.profileId);
+    } catch {
+      // The default folder is made by the first recording. One the operator chose holds their recordings.
+      if (!(await this.preferences.load()).directory) return [];
+      throw new Error('The recording folder could not be opened. Connect its drive, or choose another folder in Settings.');
+    }
   }
 
   async recoverFile(name: unknown): Promise<string> {

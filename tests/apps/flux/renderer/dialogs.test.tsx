@@ -41,7 +41,7 @@ async function choose(menu: string, option: string) {
 }
 
 it('numbers photos that share a name, in the order shown, and shows the first one', async () => {
-  const window = await openWindow([photo('b'), photo('a'), photo('c')], { export_photos: () => undefined });
+  const window = await openWindow([photo('b'), photo('a'), photo('c')], { export_photos: () => ({ id: 'job' }) });
   window.store.set({ selected: ['c', 'a'] });
   const view = show(window, <ExportDialog selected onClose={() => undefined} />);
   expect(screen.getByText('a.jpg')).toBeTruthy();
@@ -62,7 +62,7 @@ it('numbers photos that share a name, in the order shown, and shows the first on
 });
 
 it('never brings the name of one shoot into the next', async () => {
-  const window = await openWindow([photo('a'), photo('b')], { export_photos: () => undefined });
+  const window = await openWindow([photo('a'), photo('b')], { export_photos: () => ({ id: 'job' }) });
   const name = () => screen.getByLabelText<HTMLInputElement>('Custom name').value;
   // Also not one that an earlier version kept.
   localStorage.setItem('lumaflux.export', JSON.stringify({ naming: { base: 'custom', custom: 'Christmas Eve', prefix: 'LF', suffix: 'number', start: 1 } }));

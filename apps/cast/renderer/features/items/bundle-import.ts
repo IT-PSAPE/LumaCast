@@ -11,6 +11,7 @@ import type {
 import { useCast } from '../../contexts/app-context';
 import { holdProject, tellEditDropped, useAppStore } from '../../contexts/app-store';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError } from '@renderer/runtime/readable-error';
 
 /** The dialog that shows only when an import hits a snag: things that already exist, or things to connect. */
 export interface ImportReview {
@@ -71,6 +72,11 @@ export function markConnectionMade(key: string) {
   const { lastImport } = state;
   if (!lastImport) return;
   setState({ lastImport: { ...lastImport, pending: lastImport.pending.map((connection) => (connection.key === key ? { ...connection, made: true } : connection)) } });
+}
+
+/** Why the last import did not happen, unless its dialog is open and says so. */
+export function importFailure(): string | null {
+  return state.review ? null : state.error;
 }
 
 export function resetBundleImportState() {
@@ -150,14 +156,14 @@ export function useBundleImport() {
       setState({ review: null, lastImport: { fileName, pending } });
       setStatusText(`${fileName} was added.`);
     } catch (error) {
-      setState({ error: error instanceof Error ? error.message : 'Import failed.' });
+      setState({ error: readableError(error) });
     } finally {
       setState({ busy: false });
     }
   }
 
   /** Imports the file. Stops to ask only when something already exists here or needs connecting. */
-  async function importFile(filePath: string, requireReview = false) {
+  async function importFile(filePath: string, requireReview = false): Promise<void> {
     if (state.busy) return;
     setState({ busy: true, error: null });
     let inspection: BundleInspection;
@@ -166,7 +172,7 @@ export function useBundleImport() {
       inspection = await castApi.inspectImportBundle(filePath);
       requireProject();
     } catch (error) {
-      setState({ busy: false, error: error instanceof Error ? error.message : 'This file could not be read.' });
+      setState({ busy: false, error: readableError(error) });
       return;
     }
     setState({ busy: false });
@@ -184,7 +190,7 @@ export function useBundleImport() {
       const filePath = await castApi.chooseBundleImportPath();
       if (filePath) await importFile(filePath);
     } catch (error) {
-      setState({ error: error instanceof Error ? error.message : 'Import failed.' });
+      setState({ error: readableError(error) });
     }
   }
 
@@ -195,7 +201,7 @@ export function useBundleImport() {
       if (filePath) await importFile(filePath, true);
       if (state.error) setStatusText(state.error);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Import failed.';
+      const message = readableError(error);
       setState({ error: message });
       setStatusText(message);
     }

@@ -52,6 +52,7 @@ vi.mock('@renderer/contexts/workbench-context', () => ({
 }));
 vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => ({ deleteMedia: vi.fn() }),
+  useElementActions: () => ({ deleteMedia: vi.fn() }),
   useThumbnailScene: () => (id: string) => ({ id, width: 1920, height: 1080 }),
 }));
 vi.mock('@renderer/contexts/asset-editor/asset-editor-context', () => ({
@@ -93,7 +94,7 @@ vi.mock('@lumacast/automation', async (importOriginal) => ({
 vi.mock('@renderer/contexts/use-project-content', () => {
   const slidesForItemRef = () => fixture.slides;
   const content = {
-    mediaAssets: fixture.media, stages: fixture.stages, lyrics: [], presentations: [], slides: fixture.slides,
+    mediaAssets: fixture.media, stages: fixture.stages, lyrics: [], presentations: [], slides: fixture.slides, liveSlidesById: new Map(fixture.slides.map((slide) => [slide.id, slide])),
     slideTagsById: new Map(), slidesForItemRef, resolveItemRef: () => ({ id: 'song', title: 'Song' }),
   };
   return { useProjectContent: () => content };

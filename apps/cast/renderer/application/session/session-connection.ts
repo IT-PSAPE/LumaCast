@@ -3,7 +3,8 @@ import {
   isSessionClient, isSessionHost, liveIntentRole, sessionRoleOwnerName,
   type SessionActionResult, type SessionLiveIntent, type SessionLiveState, type SessionPerformRequest, type SessionState,
 } from '@lumacast/protocol';
-import { castApi, errorMessage } from '@renderer/runtime/cast-gateway';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import { readableError } from '@renderer/runtime/readable-error';
 import {
   getAppliedSessionSeq, hasSessionContent, subscribeAppliedSessionSeq, useAppStore,
 } from '../../contexts/app-store';
@@ -84,7 +85,7 @@ export function connectSession(): () => void {
   async function answer(request: SessionPerformRequest) {
     const result = await perform(request).catch((error: unknown): SessionActionResult => {
       console.error('[SessionBridge] An operator\'s action failed:', error);
-      return { ok: false, reason: errorMessage(error) };
+      return { ok: false, reason: readableError(error) };
     });
     await castApi.sessionPerformed({ requestId: request.requestId, result }).catch((error: unknown) => {
       console.error('[SessionBridge] Failed to answer an operator:', error);

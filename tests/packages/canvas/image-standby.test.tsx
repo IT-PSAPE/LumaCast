@@ -108,3 +108,23 @@ it('keeps the previous picture up until its replacement is ready, only where ask
   overlay.rerender({ src: null });
   expect(overlay.result.current).toEqual({ status: 'empty' });
 });
+
+it('reads a picture that failed again once nothing shows it, and not while something does', async () => {
+  const shown = canvas.retainImage('late');
+  await finish('late', { loads: false });
+  expect(canvas.peekImageEntry('late')?.status).toBe('error');
+  const second = canvas.retainImage('late');
+  expect(second.entry).toBe(shown.entry);
+  expect(requests()).toEqual(['late']);
+  shown.release();
+  second.release();
+  const again = canvas.retainImage('late');
+  expect(requests()).toEqual(['late', 'late']);
+  await finish('late');
+  expect(again.entry.status).toBe('loaded');
+  again.release();
+  // One that loaded is still taken from memory.
+  canvas.retainImage('late').release();
+  expect(requests()).toEqual(['late', 'late']);
+  expect(canvas.getImageCacheStats()).toMatchObject({ entryCount: 1, errorCount: 0, loadedCount: 1, retainedCount: 0 });
+});

@@ -307,15 +307,20 @@ async function installAppImage(deps: PlatformAdapterDeps, request: InstallReques
   const targetPath = path.posix.join(dir, fileName);
   assertInside(dir, targetPath);
 
-  // Stage next to the target, then rename into place: a failed copy or chmod
-  // leaves the existing install untouched, and the rename is atomic.
+  // The download becomes the app: moving it is instant and needs no second copy
+  // on disk. Only a downloads folder on another volume has to be copied.
+  // Staged next to the target, then renamed into place: a failure on the way
+  // leaves the existing install untouched, and the last rename is atomic.
   const stagedPath = path.posix.join(dir, `.${fileName}.part-${randomSuffix()}`);
   assertInside(dir, stagedPath);
+  const moved = await deps.fs.rename(artifactPath, stagedPath).then(() => true, () => false);
   try {
-    await deps.fs.copyFile(artifactPath, stagedPath);
+    if (!moved) await deps.fs.copyFile(artifactPath, stagedPath);
     await deps.fs.chmod(stagedPath, 0o755);
     await deps.fs.rename(stagedPath, targetPath);
   } catch (error) {
+    // Back to the downloads, so that a retry has it.
+    if (moved) await deps.fs.rename(stagedPath, artifactPath).catch(() => undefined);
     await deps.fs.remove(stagedPath).catch(() => undefined);
     throw error;
   }
@@ -469,7 +474,7 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   if (installed?.location.endsWith('.AppImage')) {
     await uninstallAppImage(deps, app, installed);
   } else if (installed) {
-    const result = await deps.exec('pkexec', ['dpkg', '-r', app.linux.debPackageName], { signal });
+    const result = await deps.exec('pkexec', ['/usr/bin/dpkg', '-r', app.linux.debPackageName], { signal });
     if (result.code === PKEXEC_DISMISSED) throw new PermissionDeclinedError();
     if (result.code !== 0) {
       throw new Error(`dpkg remove failed (${result.code}): ${result.stderr}`);

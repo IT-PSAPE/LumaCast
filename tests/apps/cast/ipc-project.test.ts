@@ -168,7 +168,7 @@ describe('project IPC', () => {
     await expect(handlers.chooseImportReplacementMediaPath(event, 'other' as never)).rejects.toThrow(/kind/);
     pathGrants.grant('bundle-import', bundlePath);
     pathGrants.grant('replacement-media', picture);
-    const bundle = { items: ['item'] };
+    const bundle = { items: [{ slides: [] }], themes: [] };
     archives.read.mockResolvedValue(bundle);
     const inspection = await repo.inspectImportBundle(bundle);
     await expect(handlers.inspectImportBundle(event, bundlePath)).resolves.toEqual(inspection);
@@ -207,7 +207,7 @@ describe('project IPC', () => {
     const bundlePath = path.join(directory, 'show.cst');
     pathGrants.grant('bundle-import', bundlePath);
     pathGrants.grant('replacement-media', picture);
-    archives.read.mockResolvedValue({ items: [] });
+    archives.read.mockResolvedValue({ items: [], themes: [] });
     repo.inspectImportBundle.mockResolvedValue({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [
       { key: 'media:image', kind: 'media', name: 'a.png', usedIn: [], mediaType: 'image' },
       { key: 'media:video', kind: 'media', name: 'b.mp4', usedIn: [], mediaType: 'video' },
@@ -285,7 +285,7 @@ describe('project IPC', () => {
       // Only the file that is really an image is adopted; the other stays missing.
       expect(mediaLibrary.adopt).toHaveBeenCalledOnce();
       const [imported] = repo.finalizeImportBundle.mock.calls[0] as [typeof manifest, unknown];
-      expect(imported.mediaAssets!.map((asset) => asset.src)).toEqual([expect.stringMatching(/^managed:.*\.png$/), text]);
+      expect(imported.mediaAssets!.map((asset) => asset.src)).toEqual([expect.stringMatching(/^managed:.*\.png$/), expect.stringMatching(/^cast-media:\/\/library\/[0-9a-f]{64}\.png$/)]);
       expect(imported.mediaFiles).toEqual([]);
       expect(mediaDerivatives.scheduleBatch).toHaveBeenCalledWith(['imported']);
     } finally {
@@ -325,7 +325,7 @@ describe('project IPC', () => {
     expect(pathGrants.isGranted('replacement-media', '/picked/video.mp4')).toBe(true);
     expect(pathGrants.isGranted('replacement-media', '/picked/audio.mp3')).toBe(true);
     pathGrants.grant('bundle-import', '/picked/show.cst');
-    archives.read.mockResolvedValue({ items: [] });
+    archives.read.mockResolvedValue({ items: [], themes: [] });
     repo.finalizeImportBundle.mockResolvedValueOnce({ snapshot: { ...snapshot, mediaAssets: [{ id: 'imported' }] }, pending: [] });
     await handlers.finalizeImportBundle(event, '/picked/show.cst', { decisions: [{ key: 'item:a', action: 'keep-both' }], connections: [] });
     expect(mediaDerivatives.scheduleBatch).toHaveBeenCalledWith(['imported']);

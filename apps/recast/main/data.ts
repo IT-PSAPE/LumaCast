@@ -27,23 +27,27 @@ export function parseTable(text: string, format: DataFormat): Table {
   return { columns: columns!, rows };
 }
 
+const quote = 0x22;
+const newLine = 0x0a;
+const carriageReturn = 0x0d;
+
+/** Takes each cell in one piece. Going letter by letter takes over three times as long, and the whole app waits meanwhile. */
 function parseDelimited(text: string, separator: string): string[][] {
+  const separates = separator.charCodeAt(0);
+  const { length } = text;
   const rows: string[][] = [];
   let row: string[] = [];
-  let field = '';
-  let state: 'plain' | 'quoted' | 'closed' = 'plain';
   let number = 1;
   let cells = 0;
+  let at = 0;
 
-  function endField() {
+  function endField(field: string) {
     row.push(field);
-    field = '';
-    state = 'plain';
     if (++cells > cellLimit) throw new FileError({ code: 'data-too-large' });
   }
-  function endRow() {
-    const blank = row.length === 0 && !field && state === 'plain';
-    endField();
+  function endRow(field: string, quoted: boolean) {
+    const blank = row.length === 0 && !field && !quoted;
+    endField(field);
     const expected = rows[0]?.length ?? row.length;
     // Many programs leave blank lines around a table.
     if (!blank || (rows.length > 0 && expected === 1)) {
@@ -53,23 +57,42 @@ function parseDelimited(text: string, separator: string): string[][] {
     row = [];
     number += 1;
   }
-
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index]!;
-    if (state === 'quoted') {
-      if (char !== '"') field += char;
-      else if (text[index + 1] === '"') { field += '"'; index += 1; }
-      else state = 'closed';
-    } else if (char === separator) endField();
-    else if (char === '\n' || char === '\r') {
-      endRow();
-      if (char === '\r' && text[index + 1] === '\n') index += 1;
-    } else if (state === 'closed' || (char === '"' && field)) throw new FileError({ code: 'quote-mark', row: number });
-    else if (char === '"') state = 'quoted';
-    else field += char;
+  /** From behind the opening mark to behind the closing one. Two marks inside stand for one. */
+  function quotedField(): string {
+    let field = '';
+    for (let from = at + 1; ; from = at + 1) {
+      const end = text.indexOf('"', from);
+      if (end < 0) throw new FileError({ code: 'quote-mark', row: number });
+      field += text.slice(from, end);
+      at = end + 1;
+      if (text.charCodeAt(at) !== quote) return field;
+      field += '"';
+    }
   }
-  if (state === 'quoted') throw new FileError({ code: 'quote-mark', row: number });
-  if (field || row.length || (state as string) === 'closed') endRow();
+
+  while (at < length) {
+    const quoted = text.charCodeAt(at) === quote;
+    const start = at;
+    let field = quoted ? quotedField() : '';
+    let code = text.charCodeAt(at);
+    while (at < length && code !== separates && code !== newLine && code !== carriageReturn) {
+      if (quoted || code === quote) throw new FileError({ code: 'quote-mark', row: number });
+      code = text.charCodeAt(++at);
+    }
+    if (!quoted) field = text.slice(start, at);
+    if (at >= length) {
+      endRow(field, quoted);
+      return rows;
+    }
+    at += 1;
+    if (code === separates) {
+      endField(field);
+      if (at === length) endRow('', false);
+    } else {
+      endRow(field, quoted);
+      if (code === carriageReturn && text.charCodeAt(at) === newLine) at += 1;
+    }
+  }
   return rows;
 }
 
@@ -156,6 +179,9 @@ function asText(value: unknown): string {
   return value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+/** Without this, a few cells that are kept would hold on to the text of the whole file. */
+function ownCopy(text: string): string { return Buffer.from(text, 'utf16le').toString('utf16le'); }
+
 export function previewTable({ columns, rows }: Table): TablePreview {
   const numeric = columns.map((_, index) => {
     let filled = false;
@@ -168,8 +194,8 @@ export function previewTable({ columns, rows }: Table): TablePreview {
     return filled;
   });
   return {
-    columns: columns.map((name, index) => ({ name, numeric: numeric[index]! })),
-    rows: rows.slice(0, previewRows).map((row) => row.map(asText)),
+    columns: columns.map((name, index) => ({ name: ownCopy(name), numeric: numeric[index]! })),
+    rows: rows.slice(0, previewRows).map((row) => row.map((cell) => ownCopy(asText(cell)))),
     rowCount: rows.length,
   };
 }

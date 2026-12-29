@@ -30,6 +30,8 @@ export type RenderedPixels = {
 export type EncodeRequest = Omit<RenderRequest, "histogram" | "maskId"> & {
   format: "jpeg" | "png" | "webp";
   quality?: number;
+  /** Lowers the quality of a JPEG or WebP, though not below `LEAST_EXPORT_QUALITY`, until the file is no larger than the original. */
+  withinOriginal?: boolean;
   /** A little sharpness for the finished size. */
   sharpen?: boolean;
   /** Camera data in the file, unless off: when it was taken, with what, by whom. */

@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
   close: vi.fn(),
 }));
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => ({ snapshot: fixture.snapshot }) }));
-vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => ({ createItem: fixture.createItem }) }));
+vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => ({ createItem: fixture.createItem }), useNavigationActions: () => ({ createItem: fixture.createItem }) }));
 
 const separator = { id: 'sep', playlistId: 'list', kind: 'separator' as const, label: 'Opening', colorKey: null, order: 0, createdAt: '', updatedAt: '' };
 const entry = {

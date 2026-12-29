@@ -24,6 +24,7 @@ import {
   OVERVIEW_CHANGE_CHANNEL,
   type IpcChannel,
 } from './ipc-channels';
+import { describeError, type AppLog } from './app-log';
 import { isApprovedExternalUrl } from './navigation-policy';
 
 // Handlers depend only on the methods they call.
@@ -98,12 +99,28 @@ function parseUninstallOptions(value: unknown): UninstallOptions | undefined {
   return uninstallOptionsSchema.parse(value);
 }
 
+type EffectChannel = typeof IPC_CHANNELS.openLogs | typeof IPC_CHANNELS.systemFigures | typeof IPC_CHANNELS.showApplicationMenu;
+
+/** The channels that need neither the manager nor the self-updater, so they work while those start. */
+function createEffectHandlers(effects: IpcEffects): Record<EffectChannel, (...args: unknown[]) => unknown> {
+  return {
+    [IPC_CHANNELS.openLogs]: async () => effects.openLogs(),
+
+    [IPC_CHANNELS.systemFigures]: async () => effects.readSystemFigures(),
+
+    [IPC_CHANNELS.showApplicationMenu]: async (xArg: unknown, yArg: unknown) =>
+      effects.showApplicationMenu(menuCoordinateSchema.parse(xArg), menuCoordinateSchema.parse(yArg)),
+  };
+}
+
 export function createIpcHandlers(
   manager: IpcSuiteManager,
   selfUpdater: IpcSelfUpdater,
   effects: IpcEffects,
 ): IpcHandlerMap {
   return {
+    ...createEffectHandlers(effects),
+
     [IPC_CHANNELS.overview]: async () => manager.overview(),
 
     [IPC_CHANNELS.refresh]: async () => {
@@ -147,8 +164,6 @@ export function createIpcHandlers(
       await effects.openExternal(url);
     },
 
-    [IPC_CHANNELS.openLogs]: async () => effects.openLogs(),
-
     [IPC_CHANNELS.checkForSelfUpdate]: async () => selfUpdater.check(),
 
     [IPC_CHANNELS.downloadSelfUpdate]: async () => selfUpdater.download(),
@@ -156,22 +171,27 @@ export function createIpcHandlers(
     [IPC_CHANNELS.installSelfUpdate]: async () => {
       await selfUpdater.installAndRestart();
     },
-
-    [IPC_CHANNELS.systemFigures]: async () => effects.readSystemFigures(),
-
-    [IPC_CHANNELS.showApplicationMenu]: async (xArg: unknown, yArg: unknown) =>
-      effects.showApplicationMenu(menuCoordinateSchema.parse(xArg), menuCoordinateSchema.parse(yArg)),
   };
 }
 
-export interface RegisterIpcOptions {
+export interface IpcServices {
   manager: IpcSuiteManager;
   selfUpdater: IpcSelfUpdater;
+}
+
+export interface RegisterIpcOptions {
+  /**
+   * The window opens while these still start: a call made before then waits
+   * for them, and the window shows that it is loading.
+   */
+  services: Promise<IpcServices>;
   getWindow: () => BrowserWindow | null;
+  /** Every refused or failed call is written here, since the window offers "Open Logs" for it. */
+  log: AppLog;
 }
 
 export function registerIpc(options: RegisterIpcOptions): void {
-  const { manager, selfUpdater, getWindow } = options;
+  const { services, getWindow, log } = options;
   const readFigures = createSystemFiguresReader({ app });
   const effects: IpcEffects = {
     showItemInFolder: (path) => {
@@ -191,15 +211,25 @@ export function registerIpc(options: RegisterIpcOptions): void {
       if (window) await popupApplicationMenu(window, x, y);
     },
   };
-  const handlers = createIpcHandlers(manager, selfUpdater, effects);
+  const early: Partial<IpcHandlerMap> = createEffectHandlers(effects);
+  const handlers = services.then(({ manager, selfUpdater }) => createIpcHandlers(manager, selfUpdater, effects));
+  // Main reports a failed start itself, and quits.
+  handlers.catch(() => {});
 
   for (const channel of INVOKED_CHANNELS) {
-    ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+    ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const window = getWindow();
       if (event.sender !== window?.webContents || event.senderFrame !== window?.webContents.mainFrame) {
         throw new Error('Invalid IPC sender');
       }
-      return handlers[channel](...args);
+      try {
+        return await (early[channel] ?? (await handlers)[channel])(...args);
+      } catch (error) {
+        const failure = describeError(error);
+        // The first line only: a self-update failure carries the whole HTTP response.
+        log.error('call.failed', { channel, ...failure, message: String(failure.message).split('\n')[0] });
+        throw error;
+      }
     });
   }
 
@@ -212,10 +242,12 @@ export function registerIpc(options: RegisterIpcOptions): void {
     if (window && !window.isDestroyed()) window.webContents.send(OPERATION_CHANGE_CHANNEL, operation);
   };
 
-  manager.on('overview-change', pushOverview);
-  manager.on('operation-change', pushOperation);
-  // The self-updater isn't a manager event, but its state is embedded in
-  // every overview (`SuiteOverview.selfUpdate`); without this the renderer's
-  // self-update section would only ever refresh on the next manual refresh.
-  selfUpdater.on('change', () => pushOverview(manager.overview()));
+  services.then(({ manager, selfUpdater }) => {
+    manager.on('overview-change', pushOverview);
+    manager.on('operation-change', pushOperation);
+    // The self-updater isn't a manager event, but its state is embedded in
+    // every overview (`SuiteOverview.selfUpdate`); without this the renderer's
+    // self-update section would only ever refresh on the next manual refresh.
+    selfUpdater.on('change', () => pushOverview(manager.overview()));
+  }).catch(() => {});
 }

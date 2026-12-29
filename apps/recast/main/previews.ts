@@ -72,7 +72,7 @@ export class Previews {
     const engine = this.engineFor(file, 'video');
     if (!engine) return null;
     return this.remember(file, `still:${edge}:${at}`, lane,
-      async () => dataUrl('image/jpeg', await stillFrame(engine, file.path, at, edge, { signal: file.closed.signal, video: file.media?.video })), (text) => text.length);
+      async () => dataUrl('image/jpeg', await stillFrame(engine, file.path, at, edge, { signal: file.closed.signal, video: file.tracks?.info.video })), (text) => text.length);
   }
 
   async strip(file: OpenFile, start: number, end: number, count: number): Promise<Strip | null> {
@@ -80,7 +80,7 @@ export class Previews {
     if (!engine) return null;
     return this.remember(file, `strip:${start}:${end}:${count}`, this.details, async () => {
       const frames = await filmStrip(engine, file.path, { start, end, count, height: stripHeight },
-        { signal: file.closed.signal, video: file.media?.video });
+        { signal: file.closed.signal, video: file.tracks?.info.video });
       return { frames: frames.map((frame) => dataUrl('image/jpeg', frame)) };
     }, ({ frames }) => frames.reduce((sum, frame) => sum + frame.length, 0));
   }

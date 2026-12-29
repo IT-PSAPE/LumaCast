@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { PropsWithChildren } from 'react';
+import { markErrorShown } from '../../../apps/cast/renderer/runtime/readable-error';
 import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
@@ -49,9 +50,9 @@ afterAll(() => configure({ asyncUtilTimeout: initialAsyncTimeout }));
 
 vi.mock('@renderer/contexts/use-project-content', () => ({ useProjectContent: () => state.project }));
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => state.cast }));
-vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => state.elements }));
+vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => state.elements, useElementActions: () => state.elements }));
 vi.mock('@renderer/contexts/workbench-context', () => ({ useWorkbench: () => state.workbench }));
-vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => state.navigation }));
+vi.mock('@renderer/contexts/navigation-context', () => ({ useNavigation: () => state.navigation, useNavigationActions: () => state.navigation }));
 vi.mock('@renderer/contexts/asset-editor/asset-editor-context', () => ({
   useOverlayEditor: () => state.overlay,
   useStageEditor: () => state.stage,
@@ -64,7 +65,8 @@ vi.mock('@renderer/contexts/playback/playback-context', () => ({
   usePresentationOverlayLayer: () => state.overlayPlayback,
   useStagePlayback: () => state.stagePlayback,
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: state.api }));
+vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: state.api, reportCastError: reported }));
+const reported = vi.hoisted(() => vi.fn());
 // jsdom has no viewport geometry. Keep collection grouping and render each virtual row.
 vi.mock('@renderer/components/layout/virtualized-list', () => ({
   VirtualizedList: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -221,7 +223,7 @@ describe('media collection', { timeout: 30000 }, () => {
     expect(state.cast.setStatusText).toHaveBeenCalledTimes(1);
     state.api.chooseImportReplacementMediaPath.mockRejectedValueOnce(new Error('Dialog unavailable'));
     await chooseMenu(photo.parentElement!, 'Replace source…');
-    await waitFor(() => expect(state.cast.setStatusText).toHaveBeenCalledWith('Could not choose a replacement source: Dialog unavailable'));
+    await waitFor(() => expect(reported).toHaveBeenCalledWith('Choose a replacement', new Error('Dialog unavailable')));
   });
 
   it('supports direct item deletion and ignores modified shortcuts in a row', async () => {
@@ -418,6 +420,13 @@ describe('theme collection', { timeout: 30000 }, () => {
     state.theme.applyThemeToTarget.mockRejectedValueOnce(new Error('Item removed'));
     fireEvent.click(screen.getByRole('button', { name: /Lyric style/ }));
     await waitFor(() => expect(state.cast.setStatusText).toHaveBeenCalledWith('Failed to apply theme: Item removed'));
+    state.cast.setStatusText.mockClear();
+    const shown = new Error('Disk full');
+    markErrorShown(shown);
+    state.theme.applyThemeToTarget.mockRejectedValueOnce(shown);
+    fireEvent.click(screen.getByRole('button', { name: /Lyric style/ }));
+    await waitFor(() => expect(state.theme.applyThemeToTarget).toHaveBeenCalledTimes(3));
+    expect(state.cast.setStatusText).not.toHaveBeenCalled();
   });
 
   it('renames and removes themes across list and grid views', async () => {
