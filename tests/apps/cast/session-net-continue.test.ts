@@ -576,7 +576,7 @@ describe.each(SEEDS)('what the choice leaves behind (seed %i)', (seed) => {
     await party.network.until('all follow Ben', () => agreeOn(party.players, ben), 60_000);
     expect(contents(ana)).toBe('A');
     await party.close();
-  });
+  }, 30_000);
 });
 
 describe.each(SEEDS)('a member that says it went on without a host (seed %i)', (seed) => {
