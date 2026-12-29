@@ -590,11 +590,13 @@ describe.each(SEEDS)('a member that really hosted before (seed %i)', (seed) => {
 
   it('is replaced as before while nobody is asked, without copies to look after', async () => {
     const party = await Party.of(['Ana', 'Ben', 'Cat', 'Dan'], randomFrom(seed));
-    const [ana, ...others] = party.players as [Player, ...Player[]];
+    const [ana, ben, cat, dan] = party.players as [Player, Player, Player, Player];
+    // Ben is next, and the only one that the last change does not reach.
+    party.network.cut(ana.machine, ben.machine);
     ana.project.add('e', 'E');
-    await party.network.until('somebody has it', () => others.some((one) => contents(one) === 'E'));
+    await party.network.until('the others have it', () => contents(cat) === 'E' && contents(dan) === 'E');
     party.sleep('Ana');
-    await party.network.until('the others agree', () => others.some((one) => agreeOn(others, one)));
+    await party.network.until('they follow Ben', () => agreeOn([ben, cat, dan], ben));
     expect(party.players.map(({ project }) => project.kept.length)).toEqual([0, 0, 0, 0]);
     await party.close();
   });
