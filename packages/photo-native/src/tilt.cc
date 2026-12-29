@@ -17,7 +17,8 @@ struct Line {
 // groups that are long and thin.
 void findLines(const Plane& p, std::vector<Line>& uprights, std::vector<Line>& levels) {
   const int w = p.width, h = p.height, longer = std::max(w, h);
-  std::vector<float> strength(static_cast<std::size_t>(w) * h, 0), angle(strength.size(), 0);
+  std::vector<float> strength(static_cast<std::size_t>(w) * h, 0), across(strength.size()), down(strength.size());  // where the edge of a pixel points
+  constexpr float kWeak = 0.09f;  // about 3 levels of 255 from pixel to pixel
   parallelRows(h - 2, [&](int first, int last) {
     for (int y = first + 1; y < last + 1; y++) {
       const float *a = p.row(y - 1), *b = p.row(y), *c = p.row(y + 1);
@@ -26,11 +27,13 @@ void findLines(const Plane& p, std::vector<Line>& uprights, std::vector<Line>& l
         const float gy = c[x - 1] - a[x - 1] + 2 * (c[x] - a[x]) + c[x + 1] - a[x + 1];
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
         strength[i] = std::sqrt(gx * gx + gy * gy);
-        angle[i] = std::atan2(gy, gx);
+        if (strength[i] <= kWeak) continue;
+        const float angle = std::atan2(gy, gx);
+        across[i] = std::cos(angle);
+        down[i] = std::sin(angle);
       }
     }
   });
-  constexpr float kWeak = 0.09f;  // about 3 levels of 255 from pixel to pixel
   // Strongest first, in coarse steps.
   std::vector<std::vector<int>> order(64);
   for (std::size_t i = 0; i < strength.size(); i++)
@@ -42,11 +45,11 @@ void findLines(const Plane& p, std::vector<Line>& uprights, std::vector<Line>& l
     for (const int seed : bucket) {
       if (used[seed]) continue;
       // Only near-upright and near-level edges matter.
-      const float s = std::abs(std::sin(angle[seed])), c = std::abs(std::cos(angle[seed]));
+      const float s = std::abs(down[seed]), c = std::abs(across[seed]);
       if (std::min(s, c) > 0.42f) continue;
       group.assign(1, seed);
       used[seed] = 1;
-      float dx = std::cos(angle[seed]), dy = std::sin(angle[seed]);
+      float dx = across[seed], dy = down[seed];
       for (std::size_t k = 0; k < group.size() && group.size() < 20000; k++) {
         const int gx = group[k] % w, gy = group[k] / w;
         const float len = std::sqrt(dx * dx + dy * dy);
@@ -56,7 +59,7 @@ void findLines(const Plane& p, std::vector<Line>& uprights, std::vector<Line>& l
             if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
             const int i = y * w + x;
             if (used[i] || strength[i] <= kWeak) continue;
-            const float ax = std::cos(angle[i]), ay = std::sin(angle[i]);
+            const float ax = across[i], ay = down[i];
             if ((ax * dx + ay * dy) / len < slack) continue;
             used[i] = 1;
             dx += ax;

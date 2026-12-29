@@ -129,22 +129,25 @@ export class CatalogFiles {
     } catch {
       return out;
     }
+    // One copy for the whole journal: a library is large and its lines are many.
+    const photos = new Map(base.photos);
     for (const line of text.split("\n")) {
       if (!line) continue;
       try {
         const entry = journalEntrySchema.parse(JSON.parse(line));
         if (entry.e !== base.epoch) continue;
-        const next = new Map(out.photos);
-        for (const id of entry.rm) next.delete(id);
+        // All of a line or nothing of it, so it is worked out before anything changes.
+        const gone = new Set(entry.rm), changed = new Map<string, Photo>();
         for (const item of entry.up) {
-          if (item.path !== undefined) next.set(item.id, item);
+          if (item.path !== undefined) changed.set(item.id, item);
           else {
-            const prev = next.get(item.id);
+            const prev = changed.get(item.id) ?? (gone.has(item.id) ? undefined : photos.get(item.id));
             if (!prev) throw new Error(`Journal patch for unknown photo ${item.id}`);
-            next.set(item.id, applyPhotoPatch(prev, item));
+            changed.set(item.id, applyPhotoPatch(prev, item));
           }
         }
-        out.photos = next;
+        for (const id of gone) photos.delete(id);
+        for (const [id, photo] of changed) photos.set(id, photo);
         if (entry.shoots) out.shoots = entry.shoots;
         if (entry.imports) out.imports = entry.imports;
         for (const news of entry.read ?? []) out.imports = out.imports.map((note) => (note.id === news.id ? { ...note, ...news } : note));
@@ -156,6 +159,7 @@ export class CatalogFiles {
         break;
       }
     }
+    out.photos = photos;
     return out;
   }
 

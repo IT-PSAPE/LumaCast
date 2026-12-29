@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "../vendor/facedetection/facedetectcnn.h"
+#include "image.h"
 
 void init_parameters();
 extern bool param_initialized;
@@ -36,31 +37,45 @@ Bgr reduce(const std::uint8_t* src, int w, int h, int edge) {
     return out;
   }
   const double sx = static_cast<double>(w) / out.w, sy = static_cast<double>(h) / out.h;
-  std::vector<float> line(static_cast<std::size_t>(out.w) * 3), sum(line.size());
-  for (int y = 0; y < out.h; y++) {
-    const double top = y * sy, bottom = std::min<double>(h, (y + 1) * sy);
-    std::fill(sum.begin(), sum.end(), 0.f);
-    for (int v = static_cast<int>(top); v < bottom; v++) {
-      const float wy = static_cast<float>(std::min<double>(bottom, v + 1) - std::max<double>(top, v));
-      const std::uint8_t* row = src + static_cast<std::size_t>(v) * w * 3;
-      for (int x = 0; x < out.w; x++) {
-        const double left = x * sx, right = std::min<double>(w, (x + 1) * sx);
-        float b = 0, g = 0, r = 0;
-        for (int u = static_cast<int>(left); u < right; u++) {
-          const float wx = static_cast<float>(std::min<double>(right, u + 1) - std::max<double>(left, u));
-          b += wx * row[u * 3];
-          g += wx * row[u * 3 + 1];
-          r += wx * row[u * 3 + 2];
-        }
-        sum[x * 3] += wy * b;
-        sum[x * 3 + 1] += wy * g;
-        sum[x * 3 + 2] += wy * r;
-      }
-    }
-    const float norm = static_cast<float>(1 / (sx * sy));
-    std::uint8_t* to = out.px.data() + static_cast<std::size_t>(y) * out.w * 3;
-    for (std::size_t i = 0; i < sum.size(); i++) to[i] = static_cast<std::uint8_t>(std::min(255.f, sum[i] * norm + 0.5f));
+  // Which pixels of a row make up each one of the small picture, and how much each counts.
+  struct Part {
+    int first, count;
+    std::size_t weights;
+  };
+  std::vector<Part> parts(out.w);
+  std::vector<float> weights;
+  for (int x = 0; x < out.w; x++) {
+    const double left = x * sx, right = std::min<double>(w, (x + 1) * sx);
+    parts[x] = {static_cast<int>(left), 0, weights.size()};
+    for (int u = parts[x].first; u < right; u++, parts[x].count++) weights.push_back(static_cast<float>(std::min<double>(right, u + 1) - std::max<double>(left, u)));
   }
+  parallelRows(out.h, [&](int firstRow, int lastRow) {
+    std::vector<float> sum(static_cast<std::size_t>(out.w) * 3);
+    for (int y = firstRow; y < lastRow; y++) {
+      const double top = y * sy, bottom = std::min<double>(h, (y + 1) * sy);
+      std::fill(sum.begin(), sum.end(), 0.f);
+      for (int v = static_cast<int>(top); v < bottom; v++) {
+        const float wy = static_cast<float>(std::min<double>(bottom, v + 1) - std::max<double>(top, v));
+        const std::uint8_t* row = src + static_cast<std::size_t>(v) * w * 3;
+        for (int x = 0; x < out.w; x++) {
+          const float* wx = weights.data() + parts[x].weights;
+          const std::uint8_t* in = row + static_cast<std::size_t>(parts[x].first) * 3;
+          float b = 0, g = 0, r = 0;
+          for (int u = 0; u < parts[x].count; u++, in += 3) {
+            b += wx[u] * in[0];
+            g += wx[u] * in[1];
+            r += wx[u] * in[2];
+          }
+          sum[x * 3] += wy * b;
+          sum[x * 3 + 1] += wy * g;
+          sum[x * 3 + 2] += wy * r;
+        }
+      }
+      const float norm = static_cast<float>(1 / (sx * sy));
+      std::uint8_t* to = out.px.data() + static_cast<std::size_t>(y) * out.w * 3;
+      for (std::size_t i = 0; i < sum.size(); i++) to[i] = static_cast<std::uint8_t>(std::min(255.f, sum[i] * norm + 0.5f));
+    }
+  });
   return out;
 }
 
