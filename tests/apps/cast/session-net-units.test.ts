@@ -192,7 +192,7 @@ describe('the encrypted channel', () => {
     const receiver = new SecureChannel({
       ...base, socket: ends[1]!, sendKey: back, receiveKey: there, onMessage: (lane, bytes) => { received.push({ lane, bytes }); },
     });
-    return { sender, receiver, received };
+    return { sender, receiver, received, ends };
   }
 
   it('lets urgent messages pass a large one, and keeps only the newest picture', async () => {
@@ -227,6 +227,32 @@ describe('the encrypted channel', () => {
     sender.send(LANE.control, 'x'.repeat(1_001));
     await vi.waitFor(() => expect(receiver.isClosed).toBe(true));
     expect(received).toEqual([]);
+  });
+
+  it('closes on an empty part of a message, which no limit would ever stop', async () => {
+    const { sender, receiver, received, ends } = wire();
+    sender.send(LANE.control, '');
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    const { seal } = sender as unknown as { seal(lane: Lane, final: boolean, fragment: Buffer): Buffer };
+    ends[0]!.write(seal.call(sender, LANE.control, false, Buffer.alloc(0)));
+    await vi.waitFor(() => expect(receiver.isClosed).toBe(true));
+    expect(received).toHaveLength(1);
+  });
+
+  it('gives up on a machine that never reads its answers, sooner before it is let in', () => {
+    const stuck = new Duplex({ read() { /* nothing arrives */ }, write() { /* never done */ }, highWaterMark: 1 });
+    const channel = new SecureChannel({
+      socket: stuck, sendKey: crypto.randomBytes(32), receiveKey: crypto.randomBytes(32), limits: { 0: 1, 1: 0, 2: 0 },
+      maxQueuedBytes: 100, onMessage: () => undefined, onActivity: () => undefined, onClose: () => undefined,
+    });
+    channel.send(LANE.control, 'x'.repeat(50));
+    channel.send(LANE.control, 'x'.repeat(90));
+    expect(channel.isClosed).toBe(false);
+    channel.setLimits({ 0: 1, 1: 0, 2: 0 }, 200);
+    channel.send(LANE.control, 'x'.repeat(90));
+    expect(channel.isClosed).toBe(false);
+    channel.send(LANE.control, 'x'.repeat(90));
+    expect(channel.isClosed).toBe(true);
   });
 });
 

@@ -22,7 +22,7 @@ import { parseRemoteStudioCommand } from '@lumacast/stream-model';
 import { plainText } from '@lumacast/kernel';
 import { sameToken } from './guards';
 import { joinCode, joinCommitment, memberIdOf, personProofParts, randomToken, verify, verifyAllegiance, type Allegiance } from './identity';
-import { Link, MEMBER_LIMITS, STRANGER_LIMITS, startTicking } from './link';
+import { Link, MAX_QUEUED_BYTES, MEMBER_LIMITS, STRANGER_LIMITS, STRANGER_QUEUED_BYTES, startTicking } from './link';
 import { askMember, errorMessage, followersOf, type Answer, type SessionNode } from './node';
 import type { Endpoint, Peer } from './node-client';
 import { Refusal, type IncomingChannel } from './node-server';
@@ -35,6 +35,8 @@ import {
 
 const MAX_WAITING = 8;
 const MAX_UNVERIFIED = 16;
+/** Half of them, so one machine cannot keep everybody else out. */
+const MAX_UNVERIFIED_PER_ADDRESS = 8;
 const MAX_INVITED = 32;
 const MAX_PERFORMS_PER_MEMBER = 32;
 const MAX_WRITES_PER_MEMBER = 256;
@@ -93,7 +95,8 @@ export class HostRole {
   private readonly joiners = new Map<string, Joiner>();
   /** By person. They end with this host: whoever takes over does not know them. */
   private readonly invited = new Map<string, Invitation>();
-  private readonly unverified = new Set<Link>();
+  /** Connections that have not proved who they are, with the address each came from. */
+  private readonly unverified = new Map<Link, string>();
   private readonly performs = new Map<string, (result: SessionActionResult) => void>();
   private readonly ackWaiters = new Set<() => void>();
   /** Members of the previous host that answered a probe and should connect any moment. */
@@ -178,7 +181,7 @@ export class HostRole {
     return [
       ...[...this.members.values()].map((member) => member.link),
       ...[...this.joiners.values()].flatMap((joiner) => (joiner.link ? [joiner.link] : [])),
-      ...this.unverified,
+      ...this.unverified.keys(),
     ];
   }
 
@@ -225,7 +228,7 @@ export class HostRole {
       this.expected.set(id, now + timing.lostMs * 2);
     }
     this.members.clear();
-    for (const link of [...this.unverified, ...[...this.joiners.values()].map((joiner) => joiner.link)]) link?.channel.destroy();
+    for (const link of [...this.unverified.keys(), ...[...this.joiners.values()].map((joiner) => joiner.link)]) link?.channel.destroy();
     this.updateWatched();
     for (const check of [...this.ackWaiters]) check();
     return true;
@@ -486,12 +489,13 @@ export class HostRole {
 
   accept(incoming: IncomingChannel): void {
     this.wokeUp();
-    if (this.stopped || this.unverified.size >= MAX_UNVERIFIED) {
+    const fromAddress = [...this.unverified.values()].filter((address) => address === incoming.address).length;
+    if (this.stopped || this.unverified.size >= MAX_UNVERIFIED || fromAddress >= MAX_UNVERIFIED_PER_ADDRESS) {
       incoming.socket.destroy();
       return;
     }
     const { clock, timing } = this.node;
-    const link: Link = new Link({ ...incoming, side: 'listener', limits: STRANGER_LIMITS }, () => clock.now(), {
+    const link: Link = new Link({ ...incoming, side: 'listener', limits: STRANGER_LIMITS, maxQueuedBytes: STRANGER_QUEUED_BYTES }, () => clock.now(), {
       message: (lane, bytes) => {
         const message = lane === LANE.control ? readMessage(decodeMemberControl, bytes) : null;
         if (message?.t !== 'auth' || !verify(incoming.publicKey, message.signature, 'channel-dialer', incoming.transcript)) {
@@ -507,7 +511,7 @@ export class HostRole {
       },
     });
     const timer = clock.setTimeout(() => link.channel.destroy(), timing.dialTimeoutMs);
-    this.unverified.add(link);
+    this.unverified.set(link, incoming.address);
     link.channel.start(incoming.head);
   }
 
@@ -565,7 +569,7 @@ export class HostRole {
       ackedRevision: 0, performs: 0, writes: 0, writeQueue: Promise.resolve(),
     };
     this.members.set(id, member);
-    link.channel.setLimits(MEMBER_LIMITS);
+    link.channel.setLimits(MEMBER_LIMITS, MAX_QUEUED_BYTES);
     link.handlers = {
       message: (lane, bytes) => {
         if (this.wokeUp()) return;

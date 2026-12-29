@@ -10,7 +10,9 @@ export const STRANGER_LIMITS: LaneLimits = { 0: 4 * KIB, 1: 0, 2: 0 };
 export const MEMBER_LIMITS: LaneLimits = { 0: 256 * KIB, 1: 64 * MIB, 2: 0 };
 /** What a member accepts from its host: whole projects and pictures. */
 export const HOST_LIMITS: LaneLimits = { 0: 8 * MIB, 1: 384 * MIB, 2: MIB };
-const MAX_QUEUED_BYTES = 512 * MIB;
+export const MAX_QUEUED_BYTES = 512 * MIB;
+/** A stranger is sent small answers only. One that asks and never reads them is let go. */
+export const STRANGER_QUEUED_BYTES = 64 * KIB;
 
 export interface LinkHandlers {
   message(lane: Lane, bytes: Buffer): void;
@@ -27,11 +29,11 @@ export class Link {
   handlers: LinkHandlers;
 
   constructor(
-    source: { socket: Duplex; keys: ChannelKeys; side: 'dialer' | 'listener'; limits: LaneLimits },
+    source: { socket: Duplex; keys: ChannelKeys; side: 'dialer' | 'listener'; limits: LaneLimits; maxQueuedBytes?: number },
     private readonly now: () => number,
     handlers: LinkHandlers,
   ) {
-    const { socket, keys, side, limits } = source;
+    const { socket, keys, side, limits, maxQueuedBytes = MAX_QUEUED_BYTES } = source;
     this.handlers = handlers;
     this.lastHeardAt = now();
     if ('setTimeout' in socket && typeof socket.setTimeout === 'function') socket.setTimeout(0);
@@ -41,7 +43,7 @@ export class Link {
       sendKey: side === 'dialer' ? keys.dialer : keys.listener,
       receiveKey: side === 'dialer' ? keys.listener : keys.dialer,
       limits,
-      maxQueuedBytes: MAX_QUEUED_BYTES,
+      maxQueuedBytes,
       onActivity: () => {
         this.lastHeardAt = this.now();
         this.isHeard = true;

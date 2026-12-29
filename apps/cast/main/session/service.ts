@@ -337,7 +337,8 @@ class LocalSessionService implements SessionService {
       return;
     }
     if (session && beacon.sessionId === session.node.sessionId) {
-      session.node.rumours.set(hostId, endpoint);
+      // Anybody can sign one with a new key. Only where a member is matters to anyone.
+      if (session.node.roster && memberOf(session.node.roster, hostId)) session.node.rumours.set(hostId, endpoint);
       if (session.role.kind === 'host') void session.role.checkRival(hostId, endpoint);
       return;
     }

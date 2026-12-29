@@ -62,9 +62,11 @@ export class SecureChannel {
   private blocked = false;
   private closed = false;
   private limits: LaneLimits;
+  private maxQueuedBytes: number;
 
   constructor(private readonly options: SecureChannelOptions) {
     this.limits = options.limits;
+    this.maxQueuedBytes = options.maxQueuedBytes;
     const { socket } = options;
     socket.on('data', this.receive);
     socket.on('drain', this.unblock);
@@ -77,8 +79,9 @@ export class SecureChannel {
     return this.closed;
   }
 
-  setLimits(limits: LaneLimits): void {
+  setLimits(limits: LaneLimits, maxQueuedBytes: number): void {
     this.limits = limits;
+    this.maxQueuedBytes = maxQueuedBytes;
   }
 
   /** Bytes that arrived together with the upgrade. Call once the owner is ready for messages. */
@@ -97,7 +100,7 @@ export class SecureChannel {
     this.queuedBytes += payload.length - (waiting?.payload.length ?? 0);
     if (waiting) waiting.payload = payload;
     else queue.push({ payload, key, offset: 0 });
-    if (this.queuedBytes > this.options.maxQueuedBytes) {
+    if (this.queuedBytes > this.maxQueuedBytes) {
       this.destroy();
       return;
     }
@@ -217,6 +220,11 @@ export class SecureChannel {
     this.options.onActivity();
     const lane = body[0] as Lane;
     if (!LANES.includes(lane)) {
+      this.destroy();
+      return;
+    }
+    // `pump` never sends one. It adds nothing to the size limits, so any number of them would be kept.
+    if (body.length === HEADER_BYTES && body[1] !== 1) {
       this.destroy();
       return;
     }
