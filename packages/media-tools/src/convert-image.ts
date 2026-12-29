@@ -52,7 +52,7 @@ function open(source: string, options: SharpOptions = {}): Sharp {
 }
 
 function pictureError(cause: unknown): unknown {
-  if (!(cause instanceof Error) || cause instanceof PictureError) return cause;
+  if (!(cause instanceof Error) || cause instanceof PictureError || cause instanceof MediaToolError) return cause;
   if (/pixel limit/i.test(cause.message)) return new PictureError('too-large', 'The picture has more than 100 megapixels.', undefined, { cause });
   return new PictureError('damaged', 'The picture could not be read.', undefined, { cause });
 }
@@ -97,10 +97,11 @@ export async function imagePreview(source: string, edge = 1600, look: Look = {})
   const { metadata } = await read(source);
   const opened = metadata.depth === 'ushort' ? open(source).pipelineColourspace('srgb') : open(source);
   const image = applyLook(opened.resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true }), look);
+  const make = (shown: Sharp) => metadata.format === 'svg' ? draw(() => shown.toBuffer()) : counted(shown.toBuffer());
   try {
     return metadata.hasAlpha
-      ? { data: await image.png({ compressionLevel: 3 }).toBuffer(), type: 'image/png' }
-      : { data: await image.jpeg({ quality: 88 }).toBuffer(), type: 'image/jpeg' };
+      ? { data: await make(image.png({ compressionLevel: 3 })), type: 'image/png' }
+      : { data: await make(image.jpeg({ quality: 88 })), type: 'image/jpeg' };
   } catch (error) { throw pictureError(error); }
 }
 
@@ -143,14 +144,54 @@ async function unlessStopped<T>(work: Promise<T>, signal?: AbortSignal): Promise
   try { return await Promise.race([work, stopped]); } finally { signal.removeEventListener('abort', stop); }
 }
 
+let working = 0;
+
+/** Pictures sharp is still busy with, wanted or not. A process cannot end by itself before they are done. */
+export function picturesUnderway(): number { return working; }
+
+function counted<T>(work: Promise<T>): Promise<T> {
+  working += 1;
+  return work.finally(() => { working -= 1; });
+}
+
+/** A large drawing with thousands of shapes can take minutes to become an AVIF. */
+const drawingLimit = 10 * 60_000;
+let lastDrawing: Promise<unknown> = Promise.resolve();
+/** Aborted once a drawing has gone past the limit, for it and all behind it. A new one takes its place if it ends after all. */
+let patience = new AbortController();
+
+/**
+ * A drawing of a few lines can ask for work without end, and nothing can stop it once it has begun. One at a time, such
+ * a drawing keeps one thread and leaves the others to everything else. The limit is on a drawing itself, not on its wait.
+ */
+export async function draw<T>(work: () => Promise<T>, signal?: AbortSignal, limit = drawingLimit): Promise<T> {
+  const either = signal ? AbortSignal.any([signal, patience.signal]) : patience.signal;
+  const mine = lastDrawing.then(async () => {
+    either.throwIfAborted();
+    const current = patience;
+    const timer = setTimeout(() => current.abort(new MediaToolError('took-too-long', 'The drawing takes too long.')), limit);
+    try { return await counted(work()); }
+    finally {
+      clearTimeout(timer);
+      if (current.signal.aborted) patience = new AbortController();
+    }
+  });
+  lastDrawing = mine.catch(() => undefined);
+  return unlessStopped(mine, either);
+}
+
 /** Encodes nobody waits for any more. A slider can leave many, and they would fill the threads every file operation shares. */
 const leftRunning = new Set<Promise<unknown>>();
 const mostLeftRunning = 2;
 
-async function run(build: () => Sharp, signal?: AbortSignal): Promise<Buffer> {
+async function run(build: () => Sharp, drawing: boolean, signal?: AbortSignal): Promise<Buffer> {
+  if (drawing) {
+    try { return await draw(() => build().toBuffer(), signal); }
+    catch (error) { throw signal?.aborted ? error : pictureError(error); }
+  }
   while (leftRunning.size >= mostLeftRunning) await unlessStopped(Promise.race(leftRunning), signal);
   signal?.throwIfAborted();
-  const work = build().toBuffer();
+  const work = counted(build().toBuffer());
   try {
     return await unlessStopped(work, signal);
   } catch (error) {
@@ -224,7 +265,7 @@ async function prepare(source: string, settings: ImageExport): Promise<Prepared>
   }
   return {
     width, height,
-    render: (quality, signal) => run(() => encode(build(), format, quality, width * height), signal),
+    render: (quality, signal) => run(() => encode(build(), format, quality, width * height), metadata.format === 'svg', signal),
   };
 }
 

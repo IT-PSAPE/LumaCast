@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createAppWindow, createSecureWebPreferences, describeUrlSchemeForLogging, isTrustedRendererUrl, resolveDevServerOrigin, windowChromeOptions } from '@lumacast/desktop';
+import { killRunningEngines, picturesUnderway } from '@lumacast/media-tools';
 import { app, dialog, nativeTheme, protocol, session, type BrowserWindow } from 'electron';
 import { MEDIA_SCHEME } from '../shared/api';
 import { installApplicationMenu } from './application-menu';
@@ -61,6 +62,12 @@ else {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', holdExit);
+  // sharp cannot stop a picture it has begun, and the process would stay until it is done. Meanwhile Recast could not be opened again.
+  app.on('quit', () => {
+    if (!picturesUnderway()) return;
+    killRunningEngines();
+    process.kill(process.pid, 'SIGKILL');
+  });
 
   void app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
