@@ -119,6 +119,7 @@ interface AppsScreenProps {
   api: CloudDesktopAPI;
   refresh: () => Promise<void>;
   onOpenLogs: () => void;
+  onReveal: (app: SuiteAppId) => void;
   actions: ManagedActionOwner;
   cancellation: OperationCancellationOwner;
   /** Why the last refresh failed, shown beside Refresh. */
@@ -133,6 +134,7 @@ export function AppsScreen({
   api,
   refresh,
   onOpenLogs,
+  onReveal,
   actions,
   cancellation,
   refreshError = null,
@@ -488,7 +490,7 @@ export function AppsScreen({
                     break;
                 }
               }}
-              onReveal={() => { void api.reveal(state.app); }}
+              onReveal={() => onReveal(state.app)}
               onVersions={() => setVersionsApp(state.app)}
               onUninstall={() => setUninstallApp(state.app)}
               onCancel={() => {

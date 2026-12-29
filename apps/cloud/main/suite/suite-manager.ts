@@ -251,7 +251,12 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
       void this.recheckInstalls();
       throw new Error(`${descriptor.productName} is no longer installed.`);
     }
-    await this.deps.adapter.launch(descriptor, installed);
+    try {
+      await this.deps.adapter.launch(descriptor, installed);
+    } catch (error) {
+      this.deps.log?.error('open.failed', { app, location: installed.location, ...describeError(error) });
+      throw new Error(`${descriptor.productName} did not start. Its files may be damaged or blocked; installing it again can help.`, { cause: error });
+    }
   }
 
   /** The path for main to hand to `shell.showItemInFolder`. No grant required — read-only. */
@@ -291,12 +296,22 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
     return this.deps.adapter.discover(suiteApp(app));
   }
 
+  /** One app that cannot be looked up keeps its last known state, so that the others still show. */
+  private async discoverForScan(app: SuiteAppId): Promise<InstalledApp | null> {
+    try {
+      return await this.discoverApp(app);
+    } catch (error) {
+      this.deps.log?.error('scan.failed', { app, ...describeError(error) });
+      return this.appStates.find((state) => state.app === app)?.installed ?? null;
+    }
+  }
+
   private async rescanInstalls(): Promise<void> {
     const scan = ++this.startedScans;
     const [appStates, systemScopeWritable] = await Promise.all([
       Promise.all(
         SUITE_APP_IDS.map(async (app) => {
-          const installed = await this.discoverApp(app);
+          const installed = await this.discoverForScan(app);
           const releases = this.deps.catalog.releasesFor(app);
           return deriveAppState({ app: suiteApp(app), installed, releases });
         }),

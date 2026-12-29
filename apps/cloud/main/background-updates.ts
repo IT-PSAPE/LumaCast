@@ -3,6 +3,12 @@ import type { SelfUpdateState, SuiteOverview } from '../shared/desktop-api';
 
 export const BACKGROUND_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * After a check that failed, e.g. because the computer was not online yet. With
+ * no window open, nothing else would try again before the next interval.
+ */
+export const FAILED_CHECK_DELAYS_MS: readonly number[] = [5 * 60_000, 15 * 60_000, 60 * 60_000];
+
 export interface UpdateNotice {
   appName: string;
   version: string;
@@ -27,6 +33,8 @@ export class BackgroundUpdateMonitor {
   private timer: ReturnType<typeof setInterval> | null = null;
   private checkPromise: Promise<void> | null = null;
   private enabled = false;
+  private failedChecks = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCatalogFetchedAt: string | null;
 
   constructor(options: BackgroundUpdateMonitorOptions) {
@@ -43,12 +51,15 @@ export class BackgroundUpdateMonitor {
 
     if (enabled) {
       this.timer = setInterval(() => {
+        this.failedChecks = 0;
         void this.checkInBackground();
       }, this.intervalMs);
       this.timer.unref?.();
-    } else if (this.timer) {
-      clearInterval(this.timer);
+    } else {
+      if (this.timer) clearInterval(this.timer);
       this.timer = null;
+      this.failedChecks = 0;
+      this.clearRetry();
     }
   }
 
@@ -56,8 +67,29 @@ export class BackgroundUpdateMonitor {
     this.setEnabled(false);
   }
 
+  private clearRetry(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  /** Tries a few more times after a failed check, then leaves it to the interval. */
+  private planRetry(succeeded: boolean): void {
+    this.clearRetry();
+    if (succeeded) {
+      this.failedChecks = 0;
+      return;
+    }
+    const delay = FAILED_CHECK_DELAYS_MS[this.failedChecks];
+    if (!this.enabled || delay === undefined) return;
+    this.failedChecks += 1;
+    this.retryTimer = setTimeout(() => void this.checkInBackground(), delay);
+    this.retryTimer.unref?.();
+  }
+
   /** Manual checks remain available even when background checking is disabled. */
   async checkNow(): Promise<void> {
+    // Someone is there: the tries in the background start over after this one.
+    this.failedChecks = 0;
     await this.runCheck();
   }
 
@@ -70,7 +102,16 @@ export class BackgroundUpdateMonitor {
     if (this.checkPromise) return this.checkPromise;
 
     const checks: Promise<unknown>[] = [
-      this.refresh().then((overview) => this.observeOverview(overview)),
+      this.refresh().then(
+        (overview) => {
+          this.observeOverview(overview);
+          this.planRetry(overview.catalog.status !== 'error');
+        },
+        (error: unknown) => {
+          this.planRetry(false);
+          throw error;
+        },
+      ),
     ];
     if (includeSelfUpdate && this.checkSelfUpdate) {
       checks.push(

@@ -145,6 +145,7 @@ export function App() {
           api={api}
           refresh={refresh}
           onOpenLogs={openLogs}
+          onReveal={(app) => openOutside("the folder", () => api.reveal(app))}
           actions={actions}
           cancellation={cancellation}
           refreshError={error?.source === "refresh" ? error.message : null}

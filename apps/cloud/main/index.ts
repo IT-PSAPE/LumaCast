@@ -116,6 +116,7 @@ if (!app.requestSingleInstanceLock()) {
       registerIpc({
         services: new Promise((resolve) => { startServices = resolve; }),
         getWindow: () => mainWindow,
+        log,
       });
       installApplicationMenu({
         onCheckForUpdates: () => {
@@ -264,6 +265,12 @@ if (!app.requestSingleInstanceLock()) {
         applyBackgroundSetting(overview.settings.checkInBackground);
       });
       selfUpdater.on('change', (state) => backgroundUpdates?.observeSelfUpdate(state));
+      let updateFailed = false;
+      selfUpdater.on('change', (state) => {
+        // Once per failure, and only its first line: electron-updater appends the whole HTTP response.
+        if (state.status === 'error' && !updateFailed) log.error('self-update.failed', { version: state.availableVersion, message: state.error?.split('\n')[0] });
+        updateFailed = state.status === 'error';
+      });
       applyBackgroundSetting(settings.get().checkInBackground);
 
       startServices({ manager, selfUpdater });

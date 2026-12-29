@@ -24,6 +24,7 @@ import {
   OVERVIEW_CHANGE_CHANNEL,
   type IpcChannel,
 } from './ipc-channels';
+import { describeError, type AppLog } from './app-log';
 import { isApprovedExternalUrl } from './navigation-policy';
 
 // Handlers depend only on the methods they call.
@@ -185,10 +186,12 @@ export interface RegisterIpcOptions {
    */
   services: Promise<IpcServices>;
   getWindow: () => BrowserWindow | null;
+  /** Every refused or failed call is written here, since the window offers "Open Logs" for it. */
+  log: AppLog;
 }
 
 export function registerIpc(options: RegisterIpcOptions): void {
-  const { services, getWindow } = options;
+  const { services, getWindow, log } = options;
   const readFigures = createSystemFiguresReader({ app });
   const effects: IpcEffects = {
     showItemInFolder: (path) => {
@@ -219,7 +222,14 @@ export function registerIpc(options: RegisterIpcOptions): void {
       if (event.sender !== window?.webContents || event.senderFrame !== window?.webContents.mainFrame) {
         throw new Error('Invalid IPC sender');
       }
-      return (early[channel] ?? (await handlers)[channel])(...args);
+      try {
+        return await (early[channel] ?? (await handlers)[channel])(...args);
+      } catch (error) {
+        const failure = describeError(error);
+        // The first line only: a self-update failure carries the whole HTTP response.
+        log.error('call.failed', { channel, ...failure, message: String(failure.message).split('\n')[0] });
+        throw error;
+      }
     });
   }
 
