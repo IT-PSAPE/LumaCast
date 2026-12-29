@@ -33,6 +33,10 @@ export function problemWords(error: unknown): string | undefined {
 export const folderProblem = (error: unknown): string | undefined =>
   /ENOENT|ENOTDIR/.test(error instanceof Error ? error.message : '') ? 'This folder is gone. Choose another.' : problemWords(error);
 
+/** And for one that was there a moment ago, where trying again is all there is to do. */
+export const awayProblem = (error: unknown): string | undefined =>
+  /ENOENT|ENOTDIR|INVALID_DIRECTORY/.test(error instanceof Error ? error.message : '') ? 'The folder can’t be reached. Connect the drive and try again.' : problemWords(error);
+
 /** Which photo went wrong in an export, and why. */
 export function exportProblem({ errors }: Pick<ExportJob, 'errors'>): string | undefined {
   const first = errors[0];

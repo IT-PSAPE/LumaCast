@@ -117,6 +117,8 @@ export type ExportJob = {
   outputs: string[];
   errors: { id: string; message: string }[];
   createdAt: string;
+  /** What is in `errors` can be tried again. Not once it was, nor when the export was cancelled. */
+  canRetry?: true;
 };
 export type Activity = {
   id: string;

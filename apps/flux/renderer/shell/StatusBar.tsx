@@ -1,10 +1,12 @@
-import type { AutoJob, ImportJob } from '@lumacast/photo-model';
+import type { AutoJob, ExportJob, ImportJob } from '@lumacast/photo-model';
 import { Button, Check, Progress, StatusBar as Bar, X } from '@lumacast/ui';
 import { Warning } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { plural } from '../../shared/text';
 import { AssistantButton } from '../assistant';
 import { useSession } from '../state/context';
 import type { CardNote } from '../state/card';
+import { exportProblem } from '../state/problem';
 import { useFlux } from '../state/store';
 import { counts, importProgress, shownPhotos } from '../state/view';
 
@@ -100,17 +102,22 @@ function autoWords({ picked, rejected, edited, skipped, failed, status }: AutoJo
 type Result =
   | { kind: 'import'; key: string; stopped: ImportJob }
   | { kind: 'card'; key: string; note: CardNote }
+  | { kind: 'export'; key: string; job: ExportJob }
   | { kind: 'auto'; key: string; job: AutoJob; step: string | null; onClose: () => void };
 
 /** The newest result. The ones before it come back when it is closed or no longer true: a card that can be emptied is still that after Auto. */
 function useResult(auto: AutoJob | null): Result | undefined {
   const imports = useFlux((state) => state.imports);
   const note = useFlux((state) => state.cardNote);
+  const jobs = useFlux((state) => state.jobs);
+  const putAway = useFlux((state) => state.exportsPutAway);
   const finished = useFinished(auto);
   const results: Result[] = imports
     .filter(({ running }) => !running)
     .map((stopped) => ({ kind: 'import', key: `import ${stopped.id}`, stopped }));
   if (note) results.push({ kind: 'card', key: 'card', note });
+  // Newest first there, and last here.
+  for (const job of [...jobs].reverse()) if (job.canRetry && !putAway.includes(job.id)) results.push({ kind: 'export', key: `export ${job.id}`, job });
   if (finished) results.push({ kind: 'auto', key: `auto ${finished.job.id}`, ...finished });
   // In the order they came.
   const [order, setOrder] = useState<readonly string[]>([]);
@@ -144,6 +151,19 @@ function ResultLine(result: Result) {
         {safe ? <Check className="size-icon-sm text-success" /> : <Warning className="size-icon-sm text-warning" />}
         {text}
         <PutAway label="Close" onClick={session.closeCardNote} />
+      </Bar.Item>
+    );
+  }
+  if (result.kind === 'export') {
+    const { id, errors } = result.job;
+    return (
+      <Bar.Item live className="tabular-nums" title={exportProblem(result.job)}>
+        <Warning className="size-icon-sm text-warning" />
+        {plural(errors.length)} not exported
+        <Button size="sm" onClick={() => void session.retryExport(id)}>
+          Try again
+        </Button>
+        <PutAway label="Close" onClick={() => session.putExportAway(id)} />
       </Bar.Item>
     );
   }

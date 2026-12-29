@@ -1,9 +1,9 @@
 // Photos that come in and go out.
-import type { ExportOptions } from '@lumacast/photo-model';
+import type { ExportJob, ExportOptions } from '@lumacast/photo-model';
 import type { ImportAnswer } from '../../shared/photo-command';
 import { lastPathPart, plural } from '../../shared/text';
 import { cardNote, type CardSource } from './card';
-import { exportProblem, folderProblem } from './problem';
+import { awayProblem, exportProblem, folderProblem } from './problem';
 import type { State } from './store';
 import type { Notice, Work } from './work';
 
@@ -86,16 +86,28 @@ export function createTransfer({ store, api, notify, dismiss, fail, refresh, inT
   const cancelImport = () => void api.command('cancel_import').catch(fail('Could not stop the import'));
 
   async function exportPhotos(options: Omit<ExportOptions, 'ids'>, ids: readonly string[]) {
-    await inTurn(() => api.command('export_photos', { ...options, ids: [...ids] }).then(refresh));
+    await inTurn(() => api.command('export_photos', { ...options, ids: [...ids] }).then(begun));
   }
+  /** Tries what an export left out once more. When the folder is still away, the offer stays. */
+  const retryExport = (id: string) => inTurn(async () => {
+    // Pressed twice, it was done the first time.
+    if (get().jobs.some((job) => job.id === id && job.canRetry)) await api.command('retry_export', { id }).then(begun);
+  }).catch((error: unknown) => notify({ title: 'Could not export', description: awayProblem(error), tone: 'error' }));
+  const putExportAway = (id: string) => set(({ exportsPutAway }) => ({ exportsPutAway: [...exportsPutAway, id] }));
   const cancelExport = (id: string) => void api.command('cancel_export_job', { id }).then(refresh).catch(fail('Could not stop the export'));
 
   const announced = new Set<string>();
+  /** Started here. A small one can be over before the window reads of it. */
+  const own = new Set<string>();
+  function begun({ id }: ExportJob) {
+    own.add(id);
+    return refresh();
+  }
   function announceExports(before: State, after: State) {
     for (const job of after.jobs) {
       const old = before.jobs.find(({ id }) => id === job.id);
-      if (!old || announced.has(job.id) || job.status === 'queued' || job.status === 'running') continue;
-      if (old.status !== 'queued' && old.status !== 'running') continue;
+      if (announced.has(job.id) || job.status === 'queued' || job.status === 'running') continue;
+      if (!own.has(job.id) && old?.status !== 'queued' && old?.status !== 'running') continue;
       announced.add(job.id);
       const show = { label: 'Show', onClick: () => void api.revealExport(job.id).catch(fail('Could not open the folder')) };
       if (job.errors.length) notify({ title: `${plural(job.errors.length)} could not be exported`, description: exportProblem(job), tone: 'error', ...(job.outputs.length ? { action: show } : {}) });
@@ -103,5 +115,5 @@ export function createTransfer({ store, api, notify, dismiss, fail, refresh, inT
     }
   }
 
-  return { importPaths, importCard, continueImport, forgetImport, chooseImport, cancelImport, closeCardNote, exportPhotos, cancelExport, announceExports };
+  return { importPaths, importCard, continueImport, forgetImport, chooseImport, cancelImport, closeCardNote, exportPhotos, retryExport, putExportAway, cancelExport, announceExports };
 }
