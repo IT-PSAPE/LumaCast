@@ -292,6 +292,25 @@ describe('a member that claims to host', () => {
     expect(seen.questions).toBeGreaterThan(0);
     expect(seen.channels).toBe(0);
   }, 30_000);
+
+  it('does not keep members that all slept from finding a host among themselves', async () => {
+    const sleepy = new SleepyNetwork();
+    await network.close();
+    network = sleepy;
+    [ana, ben] = [await network.node('Ana'), await network.node('Ben')];
+    const cat = await network.node('Cat');
+    await host(ana);
+    await join(ben, ana);
+    await join(cat, ana);
+    const seen = await pretender(() => ({ epoch: 9 }), [ben, cat]);
+    for (const node of [ana, ben, cat]) sleepy.sleep(node);
+    await pause(700);
+    sleepy.wake(ben);
+    sleepy.wake(cat);
+    // Neither was awake to say that Mal took nothing over, so both have to try it first.
+    await until('one of them hosts', () => (isHosting(ben) && follows(cat, ben)) || (isHosting(cat) && follows(ben, cat)), 12_000);
+    expect(seen.channels).toBeGreaterThan(0);
+  });
 });
 
 describe('strangers', () => {

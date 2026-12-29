@@ -25,6 +25,12 @@ const CLOCK_SAMPLES = 8;
 /** Smaller corrections than this would only make the renderer redraw. */
 const CLOCK_STEP_MS = 10;
 const MAX_RESYNCS = 3;
+/**
+ * In times `lostMs`: how long a host that nobody is known to follow may go without letting this machine in. One that
+ * is still opening its project turns everybody away as well, so this is far longer than that takes.
+ */
+const HOST_PATIENCE = 8;
+const HOST_IGNORED = 3;
 const LOST_WRITE = SESSION_REFUSALS.lostBeforeSaved;
 const NOT_CONNECTED = SESSION_REFUSALS.notConnected;
 
@@ -62,6 +68,8 @@ export class ClientRole {
   private searching = false;
   /** The best host found last time could not say whether it had been replaced. */
   private hostWasDoubted = false;
+  /** Members that say they host but have not let this machine in: since when, and until when they are not believed. */
+  private readonly failedHosts = new Map<string, { since: number; ignoredUntil: number }>();
   private awakeAt: number;
   /** This machine slept, or gave way as the host, and has not been in step with a host since. */
   private isStale: boolean;
@@ -108,6 +116,7 @@ export class ClientRole {
     if (now - this.awakeAt > this.node.timing.heartbeatMs * 2) {
       this.isStale = true;
       this.staleSince = now;
+      this.failedHosts.clear();
     }
     this.awakeAt = now;
   }
@@ -178,6 +187,7 @@ export class ClientRole {
   private lost(host: HostLink): void {
     if (this.current !== host || this.stopped) return;
     this.current = null;
+    if (!host.admitted) this.hostFailed(host.peer.id);
     this.dropPending();
     this.roleRequests = [];
     if (this.stage !== 'active') {
@@ -220,6 +230,7 @@ export class ClientRole {
       case 'admitted':
         this.adoptRoster(host, message.roster);
         host.admitted = true;
+        this.failedHosts.clear();
         host.awaitingSnapshot = message.resync;
         node.sessionName = message.sessionName;
         node.epoch = message.epoch;
@@ -501,6 +512,11 @@ export class ClientRole {
     const replies = new Map<string, ProbeReply>([...answers].map(([id, { reply }]) => (
       [id, { ...reply, online: 1 + followersOf({ ...node, roster }, id, reply).size }]
     )));
+    // Otherwise machines that all slept, so that none of them can dispute it, would try the same one for ever.
+    for (const [id, { ignoredUntil }] of this.failedHosts) {
+      const reply = replies.get(id);
+      if (id !== roster.hostId && reply?.hosting && reply.online === 1 && node.clock.now() < ignoredUntil) replies.delete(id);
+    }
     const recently = node.clock.now() - node.timing.dialTimeoutMs - node.timing.retryMs * 2;
     const searching = new Set([...node.searching].filter(([, at]) => at >= recently).map(([id]) => id));
     const decision = decideFailover({ selfId: node.identity.id, roster, epoch: node.epoch, stale: this.isStale, changedAt: node.changedAt, replies, searching });
@@ -539,7 +555,16 @@ export class ClientRole {
       this.attach(peer, opened);
       return true;
     } catch {
+      this.hostFailed(peer.id);
       return false;
     }
+  }
+
+  /** It is tried again later, because it may only have been busy. */
+  private hostFailed(id: string): void {
+    const { clock, timing } = this.node;
+    const now = clock.now();
+    const since = this.failedHosts.get(id)?.since ?? now;
+    this.failedHosts.set(id, { since, ignoredUntil: now - since < timing.lostMs * HOST_PATIENCE ? 0 : now + timing.lostMs * HOST_IGNORED });
   }
 }
