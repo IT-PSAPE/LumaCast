@@ -18,7 +18,7 @@ it('takes only full paths to files that exist from a command line', async () => 
   const [one, two] = [await make('Sunday service (2).webm'), await make('-dash.mp4')];
   await mkdir(path.join(folder, 'folder'));
   const argv = [
-    program, '--no-sandbox', `--user-data-dir=${folder}`, `--file=${one}`, '--', one, 'relative.mp4', path.relative(process.cwd(), one),
+    program, '--no-sandbox', `--user-data-dir=${folder}`, `--file=${one}`, '--', one, 'relative.mp4', 'package.json',
     path.join(folder, 'gone.mp4'), path.join(folder, 'folder'), `file://${one}`, 'https://example.com/a.mp4', '', `${one}\0`, two,
   ];
   expect(await filesFromArguments(argv)).toEqual([one, two]);
