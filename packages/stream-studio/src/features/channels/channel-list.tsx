@@ -50,6 +50,7 @@ export function ChannelList({ onOpenSettings, className }: ChannelListProps) {
           startedAt={streaming.outputStartedAt.youtube ?? null}
           now={now}
           onGoLive={() => streaming.goLiveForService('youtube')}
+          onGoLiveNow={streaming.goLiveNow}
           onStop={() => streaming.stopStreaming('youtube')}
           onOpenSettings={onOpenSettings}
           onOpenDashboard={() => {

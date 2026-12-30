@@ -50,8 +50,8 @@ export function channelStates(source: RemoteStudioSourceValue, safe: (text: stri
     const state = ({ stopped: 'off', connecting: 'starting', live: 'on', error: 'error' } as const)[status.state];
     return channel(id, {
       state, canStart: isServiceConfigured(source, id),
-      message: state === 'starting' || state === 'error' ? status.message : null,
-      startedAtMs: state === 'on' ? streaming.outputStartedAt[id] ?? null : null,
+      message: state === 'starting' || state === 'error' ? status.message : status.notSending ? `Nothing is reaching ${CHANNEL_LABELS[id]}` : null,
+      startedAtMs: state === 'on' && !status.notSending ? streaming.outputStartedAt[id] ?? null : null,
     });
   };
   const recordingState = () => {

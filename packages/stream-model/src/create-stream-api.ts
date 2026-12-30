@@ -22,7 +22,7 @@ const INVOKE_METHODS = [
   'updateYouTubeStream', 'chooseYouTubeThumbnail', 'fetchYouTubeThumbnail', 'getLastYouTubeThumbnail',
   'startYouTubeStreaming', 'getZoomAccount', 'connectZoomAccount',
   'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'getZoomMeeting', 'updateZoomMeeting', 'startZoomStreaming',
-  'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'restartStreaming', 'stopStreaming',
+  'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'goLiveOnYouTubeNow', 'restartStreaming', 'stopStreaming',
   'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
   'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'controlOnlineVideo', 'loadStreamServiceSettings',
   'saveStreamServiceSettings', 'openExternal',

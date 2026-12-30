@@ -1,5 +1,6 @@
 import type { StreamOutputSettings, StreamProject, StreamRuntimeStatus } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
+import { formatGoesLive } from '../../shared/format-schedule';
 import { providerErrorMessage } from '../../shared/provider-error';
 
 export function buildStreamOutputSettings(output: StreamProject['output']): StreamOutputSettings {
@@ -27,6 +28,14 @@ export function aggregateOutputStatuses(statuses: Record<string, StreamRuntimeSt
   return values.find((value) => value.state === 'connecting')
     ?? values.find((value) => value.state === 'error')
     ?? { state: 'stopped' };
+}
+
+/** The output that does not get through now. It must not hide behind another that is fine. */
+export function outputInTrouble(statuses: Record<string, StreamRuntimeStatus>): StreamRuntimeStatus | undefined {
+  const values = Object.values(statuses);
+  return values.find((value) => value.notSending)
+    ?? values.find((value) => value.state === 'connecting' && value.reconnectAttempt !== undefined)
+    ?? values.find((value) => value.state === 'connecting');
 }
 
 export function outputFailureMessage(outputId: string, error: unknown, fallback: string): string {
@@ -57,5 +66,5 @@ export function visibleOutputStatus(status: StreamRuntimeStatus, outputId: strin
               ? 'Starting Zoom output.'
               : 'Connecting to Zoom.',
         }
-        : status;
+        : status.startsAt !== undefined ? { ...status, message: formatGoesLive(status.startsAt) } : status;
 }

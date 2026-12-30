@@ -26,8 +26,11 @@ export function StreamSummaryPublisher() {
 function ReadySummaryPublisher() {
   const { features } = useWorkbenchContext();
   const { streaming, recording, replayBuffer } = features;
+  const trouble = streaming.troubledOutput;
   const summary = summarizeStreamActivity({
-    streamStatus: streaming.streamStatus,
+    streamStatus: trouble ?? streaming.streamStatus,
+    named: Object.values(streaming.outputStatuses).filter(({ state }) => state === 'live' || state === 'connecting').length > 1,
+    alsoLive: trouble && Object.values(streaming.outputStatuses).find((status) => status !== trouble && status.state === 'live'),
     streamUnhealthy: Object.values(streaming.streamHealth).some((snapshot) => snapshot.stalled || snapshot.backpressure),
     recording: { startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing },
     replayBufferStartedAt: replayBuffer.replayBufferStartedAt,
