@@ -1,6 +1,5 @@
 import type { StreamOutputSettings, StreamProject, StreamRuntimeStatus } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
-import { formatGoesLive } from '../../shared/format-schedule';
 import { providerErrorMessage } from '../../shared/provider-error';
 
 export function buildStreamOutputSettings(output: StreamProject['output']): StreamOutputSettings {
@@ -66,5 +65,5 @@ export function visibleOutputStatus(status: StreamRuntimeStatus, outputId: strin
               ? 'Starting Zoom output.'
               : 'Connecting to Zoom.',
         }
-        : status.startsAt !== undefined ? { ...status, message: formatGoesLive(status.startsAt) } : status;
+        : status;
 }

@@ -57,7 +57,7 @@ it('captures at the bound YouTube rate while leaving other outputs at the projec
 });
 
 it('finds the output that does not get through next to one that is fine', () => {
-  const live = { state: 'live' } as const, silent = { state: 'live', notSending: true } as const, waiting = { state: 'connecting', startsAt: 1 } as const;
+  const live = { state: 'live' } as const, silent = { state: 'live', notSending: true } as const, waiting = { state: 'connecting' } as const;
   expect(outputInTrouble({ youtube: live, zoom: live })).toBeUndefined();
   expect(outputInTrouble({ youtube: waiting, zoom: live })).toBe(waiting);
   expect(outputInTrouble({ youtube: waiting, zoom: silent })).toBe(silent);

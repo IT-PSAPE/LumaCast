@@ -488,8 +488,6 @@ export interface StreamRuntimeStatus {
   notSending?: true;
   /** Sent with a stream key, so nobody says whether the service shows it to viewers. */
   unconfirmed?: true;
-  /** Video is arriving at the service, which shows it to nobody before this time. */
-  startsAt?: number;
   /** Effective video rate of this output's encoder. */
   frameRate?: number;
   /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
@@ -614,8 +612,6 @@ export interface StreamAPI {
   stopZoomStreaming(id: string): Promise<void>;
   writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
   cancelStreamStart(provider: 'youtube' | 'zoom'): Promise<void>;
-  /** Goes live at once with a YouTube stream that waits for its start time. */
-  goLiveOnYouTubeNow(id: string): Promise<void>;
   /** Starts the output's encoder again and asks for a new capture. `behind` when media came faster than it could be sent, which lowers the bitrate. */
   restartStreaming(id: string, captureGeneration: number, behind: boolean): Promise<void>;
   /** True when this also ended a YouTube stream, which can never be started again. */

@@ -65,7 +65,7 @@ export function describePlayback(draft: YouTubeStreamDraft): string {
 }
 
 export function describeStartAndStop(draft: YouTubeStreamDraft): string {
-  return `${draft.autoStart ? 'Goes live when video arrives' : 'Waits for the start time'}, ${draft.autoStop ? 'ends if video stops' : 'stays open if video drops'}`;
+  return `${draft.autoStart ? 'Goes live when video arrives' : 'Goes live when you press Play'}, ${draft.autoStop ? 'ends if video stops' : 'stays open if video drops'}`;
 }
 
 const PART_WORDS: Record<YouTubeStreamPart, { noun: string; reason: string }> = {

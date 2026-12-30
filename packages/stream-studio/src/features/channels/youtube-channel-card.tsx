@@ -8,8 +8,7 @@ import { YouTubeStreamDetails } from '../../docks/youtube-stream-details';
 import { ChannelCard, type ChannelState } from './channel-card';
 import { CHANNEL_ICONS } from './channel-icons';
 import { ChannelRunActions } from './channel-run-actions';
-import { formatScheduleShort } from '../../shared/format-schedule';
-import { formatKbps, formatScheduledFor, joinDetail } from './channel-format';
+import { formatKbps, formatScheduleShort, formatScheduledFor, joinDetail } from './channel-format';
 import { useYouTubeChannel } from './use-youtube-channel';
 import { YouTubeStreamDialog } from './youtube-stream-dialog';
 
@@ -26,8 +25,6 @@ export interface YouTubeChannelCardProps {
   startedAt: number | null;
   now: number;
   onGoLive(): void;
-  /** Skips the wait for the start time. */
-  onGoLiveNow(): void;
   onStop(): void;
   onOpenSettings(page: 'channels'): void;
   onOpenDashboard(): void;
@@ -37,7 +34,7 @@ export interface YouTubeChannelCardProps {
 }
 
 /** The YouTube channel: pick a scheduled stream, start it, watch it. */
-export function YouTubeChannelCard({ api, settings, onChange, status, outputActive, startedAt, now, onGoLive, onGoLiveNow, onStop, onOpenSettings, onOpenDashboard, onOperationStart, onRemove }: YouTubeChannelCardProps) {
+export function YouTubeChannelCard({ api, settings, onChange, status, outputActive, startedAt, now, onGoLive, onStop, onOpenSettings, onOpenDashboard, onOperationStart, onRemove }: YouTubeChannelCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const running = status.state === 'connecting' || status.state === 'live';
   const channel = useYouTubeChannel({ api, settings, onChange, status, outputActive, onOperationStart, detailsShown: running || detailsOpen });
@@ -80,8 +77,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
     detail = { tone: 'default', text: displayedBroadcast.status === 'live' ? 'Live on YouTube' : formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
 
-  const waiting = status.state === 'connecting' && status.startsAt !== undefined;
-  const badge = waiting ? 'Not live yet' : state === 'live' && status.notSending ? 'Not sending' : state === 'live' && startedAt !== null ? `${status.unconfirmed ? 'Sending' : 'Live'} ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
+  const badge = state === 'live' && status.notSending ? 'Not sending' : state === 'live' && startedAt !== null ? `${status.unconfirmed ? 'Sending' : 'Live'} ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
   const endStream = async () => {
     const ok = await confirm({
       title: 'End this YouTube stream?',
@@ -141,7 +137,6 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
           </ChannelCard.Actions>
         </>}
       {detail?.text ? detail.tone === 'error' ? <ChannelCard.Problem message={detail.text} /> : <ChannelCard.Detail>{detail.text}</ChannelCard.Detail> : null}
-      {waiting ? <div className="col-span-2"><Button fullWidth onClick={onGoLiveNow}>Go Live Now</Button></div> : null}
 
       <YouTubeStreamDialog api={api} channel={channel} settings={settings} />
       {detailsOpen ? (

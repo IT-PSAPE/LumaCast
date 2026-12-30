@@ -228,7 +228,7 @@ function StreamForm({ api, channel, settings, broadcastId }: YouTubeStreamDialog
             <SetupSwitch label="Allow embedding" hint="Other websites can show this stream" checked={draft.embedding} disabled={busy} onChange={(embedding) => update({ embedding })} />
           </SetupSection>
           <SetupSection value="start-stop" title="Start and stop" summary={describeStartAndStop(draft)}>
-            <SetupSwitch label="Auto start" locked={started} hint={lockedHint ?? 'Go live as soon as video arrives, without waiting for the start time'} checked={draft.autoStart} disabled={busy} onChange={(autoStart) => update({ autoStart })} />
+            <SetupSwitch label="Auto start" locked={started} hint={lockedHint ?? 'YouTube goes live by itself when video arrives, also from another app'} checked={draft.autoStart} disabled={busy} onChange={(autoStart) => update({ autoStart })} />
             <SetupSwitch label="Auto stop" hint="End the stream when video stops arriving, even by accident" checked={draft.autoStop} disabled={busy} onChange={(autoStop) => update({ autoStop })} />
           </SetupSection>
         </SetupSections>
