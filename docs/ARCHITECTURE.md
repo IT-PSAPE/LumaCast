@@ -201,16 +201,21 @@ for as long as the refresh stalls.
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep two frames of a steady input ready, so that
 one that comes early or late is neither lost nor shown twice. That delays the
-picture by about one frame. FFmpeg gives each
-frame the slot after the last for the same reason. Any other input shows its
+picture by about one frame. Any other input shows its
 newest frame. Generated
 tracks feed encoders when available, with canvas capture as a fallback.
 Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order. A recording stops on sustained
 backpressure. Show NDI uses its own sender clocks and GPU frame leases.
 
-A stream is recorded in the renderer, as H.264 where the system can, and
-encoded again by FFmpeg in main, which also spaces the sound evenly. A second
+The renderer encodes a stream once, for the service itself, straight from the
+finished picture (`stream-studio/src/output/encoded-program-recorder.ts`). Each
+frame has an evenly spaced slot, a missed one repeats the last, and up to 16
+wait for a busy encoder. FFmpeg in main then only copies the video and encodes
+the sound. Where the system cannot do that, where it fails, or for an NVIDIA,
+Intel or AMD encoder or a quality target chosen in the settings, a
+MediaRecorder captures the programme and FFmpeg encodes it again. Either way
+FFmpeg spaces the sound evenly. A second
 FFmpeg process only sends. Between them `stream-backlog.ts` holds up to two
 minutes or 256 MB, so the encoder never waits for the network. After a lost connection
 the next one starts at a key picture two seconds before the break and catches

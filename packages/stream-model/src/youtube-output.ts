@@ -16,6 +16,9 @@ export function youtubeStreamProfile(settings: Pick<StreamOutputSettings, 'heigh
   return { frameRate, resolution, cdnFrameRate: frameRate > 30 ? '60fps' : '30fps' };
 }
 
+/** YouTube recommends a two second keyframe interval and allows at most four. */
+const MAX_KEYFRAME_SECONDS = 4;
+
 export function youtubeStreamSettings(settings: StreamOutputSettings, boundFrameRate?: string): StreamOutputSettings {
-  return { ...settings, frameRate: youtubeStreamProfile(settings, boundFrameRate).frameRate };
+  return { ...settings, frameRate: youtubeStreamProfile(settings, boundFrameRate).frameRate, keyframeIntervalSeconds: Math.min(settings.keyframeIntervalSeconds, MAX_KEYFRAME_SECONDS) };
 }

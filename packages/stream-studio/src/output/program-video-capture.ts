@@ -23,6 +23,18 @@ export interface ProgramCaptureMisses {
 type CaptureCounters = Omit<ProgramCaptureMisses, 'total'> & { purpose: CapturePurpose };
 const canvasCounters = new WeakMap<HTMLCanvasElement, Set<CaptureCounters>>();
 
+/** Counts what a capture of this canvas misses until it is released. */
+export function countCaptureMisses(canvas: HTMLCanvasElement, purpose: CapturePurpose): { counters: CaptureCounters; release: () => void } {
+  const counters: CaptureCounters = { purpose, backpressureFrames: 0, clockMissedFrames: 0 };
+  const active = canvasCounters.get(canvas) ?? new Set<CaptureCounters>();
+  active.add(counters);
+  canvasCounters.set(canvas, active);
+  return { counters, release: () => {
+    active.delete(counters);
+    if (!active.size && canvasCounters.get(canvas) === active) canvasCounters.delete(canvas);
+  } };
+}
+
 /** Return a snapshot. Stopped captures are excluded. */
 export function getProgramCaptureMisses(canvas: HTMLCanvasElement | null): ProgramCaptureMisses {
   let backpressureFrames = 0;
@@ -70,10 +82,7 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
 
   const videoTrack = track;
   const trackWriter = writer;
-  const counters: CaptureCounters = { purpose, backpressureFrames: 0, clockMissedFrames: 0 };
-  const activeCounters = canvasCounters.get(canvas) ?? new Set<CaptureCounters>();
-  activeCounters.add(counters);
-  canvasCounters.set(canvas, activeCounters);
+  const { counters, release } = countCaptureMisses(canvas, purpose);
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   let writing = false;
@@ -86,8 +95,7 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
     unsubscribe?.();
     unsubscribe = undefined;
     videoTrack.removeEventListener('ended', onEnded);
-    activeCounters.delete(counters);
-    if (!activeCounters.size) canvasCounters.delete(canvas);
+    release();
     captures.delete(videoTrack);
     videoTrack.stop();
     inFlightFrame?.close();

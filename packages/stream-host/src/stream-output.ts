@@ -34,6 +34,8 @@ interface StreamingSession {
   backlog: StreamBacklog;
 
   encoder: Encoder;
+  /** The renderer has encoded the video for the service, so only the sound still needs it. */
+  encoded: boolean;
   /** From the end of one encoder to the start of the next. */
   encoderLost: boolean;
   encoderTimer: NodeJS.Timeout | null;
@@ -245,7 +247,7 @@ export class StreamOutput {
     const session: StreamingSession = {
       id: randomUUID(), outputId, statusMode, destination, settings, fullSettings: settings, reduced: {}, closed, close, stopping: false, stopTask: null, failure: null,
       backlog: new StreamBacklog(),
-      encoder: this.spawnEncoder(settings), encoderLost: false, encoderTimer: null, encoderFailures: 0, encoderSince: Date.now(), encodingSince: null, unansweredSince: null, captureGeneration: 0, receivedMedia: false, captureUnreadable: false,
+      encoder: this.spawnEncoder(settings, false), encoded: false, encoderLost: false, encoderTimer: null, encoderFailures: 0, encoderSince: Date.now(), encodingSince: null, unansweredSince: null, captureGeneration: 0, receivedMedia: false, captureUnreadable: false,
       droppedFrames: 0, droppedFramesBase: 0, repeatedFrames: 0, repeatedFramesBase: 0, dataLost: false,
       sender: null, senderSerial: 0, senderTimer: null, senderFull: false, onConnection, connected: false, sendingSince: null, outageSince: null, retryCount: 0,
       bitrateKbps: 0, sent: [], behind: [], slowChecks: 0, sentFrom: 0, sentUntil: 0, lastSentAt: 0, notSending: false,
@@ -261,7 +263,7 @@ export class StreamOutput {
     return session.id;
   }
 
-  async write(id: string, value: unknown, captureGeneration: unknown = 0): Promise<void> {
+  async write(id: string, value: unknown, captureGeneration: unknown = 0, encoded = false): Promise<void> {
     const session = this.requireSession(id);
     if (session.failure) throw session.failure;
     if (session.stopping) throw new Error('The stream output is stopping.');
@@ -281,6 +283,7 @@ export class StreamOutput {
       session.dataLost = true;
       return;
     }
+    if (encoded !== session.encoded && !session.receivedMedia) this.matchCapture(session, encoded);
     const { encoder } = session;
     if (!this.isProcessAlive(encoder) || encoder.stdin.destroyed) {
       this.loseEncoder(session, encoder);
@@ -297,6 +300,16 @@ export class StreamOutput {
       this.loseEncoder(session, encoder);
     }
     if (session.failure) throw session.failure;
+  }
+
+  /** The first piece of a capture says what it is, and the encoder that waits for it may expect the other kind. */
+  private matchCapture(session: StreamingSession, encoded: boolean): void {
+    const waiting = session.encoder;
+    session.encoder = this.spawnEncoder(session.settings, encoded);
+    session.encoded = encoded;
+    this.terminateProcess(waiting);
+    session.encoderSince = Date.now();
+    this.watchEncoder(session, session.encoder);
   }
 
   /**
@@ -487,7 +500,7 @@ export class StreamOutput {
     return !catchingUp && this.throughputKbps(session, RECENT_MS) >= INTERRUPTED_KBPS;
   }
 
-  private spawnEncoder(settings: StreamOutputSettings): Encoder {
+  private spawnEncoder(settings: StreamOutputSettings, encoded: boolean): Encoder {
     return this.spawnProcess(bundledMediaEnginePath(), [
       '-hide_banner', '-nostats', '-loglevel', 'error', '-progress', 'pipe:2',
       // Each destination has its own decoder and filter graph. Keep their
@@ -496,7 +509,7 @@ export class StreamOutput {
       '-filter_threads', '2', '-probesize', '1048576', '-analyzeduration', '100000', '-threads', '2',
       '-f', 'webm', '-i', 'pipe:0',
       '-map', '0:v:0', '-map', '0:a:0?',
-      ...buildStreamVideoEncoderArguments(settings),
+      ...(encoded ? ['-c:v', 'copy'] : buildStreamVideoEncoderArguments(settings)),
       '-af', STREAM_SOUND_FILTER,
       '-c:a', 'aac', '-b:a', String(settings.audioBitrateKbps) + 'k',
       '-ar', '48000', '-ac', '2',
@@ -803,7 +816,7 @@ export class StreamOutput {
     session.encoderTimer = setTimeout(() => {
       session.encoderTimer = null;
       if (!this.isActive(session) || session.stopping || session.failure) return;
-      try { session.encoder = this.spawnEncoder(session.settings); }
+      try { session.encoder = this.spawnEncoder(session.settings, session.encoded); }
       catch (error) {
         this.log(session, `the encoder could not start: ${String(error)}`);
         if (!this.givesUp(session, session.encoderFailures)) this.replaceEncoder(session, this.retryDelay(session.encoderFailures += 1));
@@ -831,8 +844,9 @@ export class StreamOutput {
           // Reconnecting, whichever half of it fails now, unless it has yet to connect for the first time.
           ...((session.hasProgress || session.retryCount > 0) && this.isLive(session) ? { reconnectAttempt: Math.max(session.retryCount, session.encoderFailures) } : {}),
         }),
-        captureGeneration: session.captureGeneration,
-        ...(session.captureUnreadable ? { captureUnreadable: true as const } : {}),
+        captureGeneration: session.captureGeneration, captureSettings: session.settings,
+        // Copying video that somehow cannot be sent would fail the same way each time.
+        ...(session.captureUnreadable || (session.encoded && session.encoderFailures >= 2) ? { captureUnreadable: true as const } : {}),
       }, session.outputId, session);
     }, delay);
   }
