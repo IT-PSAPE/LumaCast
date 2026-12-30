@@ -615,7 +615,7 @@ export class YouTubeLiveService {
       throw new Error('This YouTube stream requires at least 720p for 60fps ingest. Select a higher output resolution or another stream.');
     }
     const destination = this.ingestDestination(stream);
-    const outputId = this.output.start(destination, this.youtubeSettings(settings, stream.cdn?.frameRate), 'youtube', 'external',
+    const outputId = this.output.start(destination, youtubeStreamSettings(settings, stream.cdn?.frameRate), 'youtube', 'external',
       (connected) => this.connectionChanged(outputId, broadcastId, connected));
     this.broadcastsByOutput.set(outputId, broadcastId);
     if (broadcast.status?.lifeCycleStatus === 'live') this.joining.add(outputId);
@@ -929,11 +929,6 @@ export class YouTubeLiveService {
     const info = stream.cdn?.ingestionInfo;
     if (!info?.rtmpsIngestionAddress || !info.streamName) throw new Error('This YouTube stream does not accept RTMPS video. Choose another stream.');
     return buildIngestDestination(info.rtmpsIngestionAddress, info.streamName);
-  }
-
-  private youtubeSettings(settings: StreamOutputSettings, boundFrameRate?: string): StreamOutputSettings {
-    // YouTube recommends a two second keyframe interval and allows at most four.
-    return { ...youtubeStreamSettings(settings, boundFrameRate), keyframeIntervalSeconds: Math.min(settings.keyframeIntervalSeconds, 4) };
   }
 
   private async completeBroadcastWithDeadline(broadcastId: string, transitionAttempted: boolean): Promise<void> {

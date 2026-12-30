@@ -463,3 +463,15 @@ it('only copies video that was already encoded for the service, also after a new
   expect(stream.encoder().argument('-c:v')).toBe('libopenh264');
   expect(stream.encoder().argument('-s:v')).toBe('1280x720');
 });
+
+it('asks for another kind of capture when copying keeps failing', async () => {
+  const stream = run();
+  await output.write(stream.id, new Uint8Array(8), 0, true);
+  for (const generation of [1, 2]) {
+    stream.encoder().ends(1, 'Error writing header\n');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(stream.last().captureGeneration).toBe(generation);
+    expect(stream.last().captureUnreadable).toBe(generation === 2 ? true : undefined);
+    await output.write(stream.id, new Uint8Array(8), generation, true);
+  }
+});

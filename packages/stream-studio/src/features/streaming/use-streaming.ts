@@ -46,6 +46,9 @@ const TIMER_TOLERANCE_MS = 1_500;
 /** A recorder that has delivered nothing after this long is not going to. */
 const SILENT_CAPTURE_MS = 8_000;
 
+/** A capture that overloads the computer this soon after another one did gains nothing from yet another. */
+const OVERLOADED_AGAIN_MS = 60_000;
+
 const saysItEnded = (message = ''): boolean => /\bstream has ended\./i.test(message);
 /** Ending it now also ends its YouTube stream, for good. */
 const endsForGood = (active: ActiveStreaming): boolean => active.wentLive && active.broadcastId !== '';
@@ -556,6 +559,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         writeQueue: new MediaChunkQueue(), recovering: false, ending: false, discardWrites: false, stopRequested: false, failure: null, health: createHealth(),
       };
       streaming.current.set(outputId, active);
+      let overloadedAt = -Infinity;
       const skipCaptureType = () => {
         if (encoder && captureTypes.length) encoder = null;
         else if (captureTypes.length > 1) captureTypes.shift();
@@ -566,8 +570,10 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         const encoded = encoder !== null;
         const breaks = (error: unknown) => {
           if (active.recorder !== currentRecorder) return;
-          // It would most likely fail the same way again, unless it only had too much to do.
-          if (!(error instanceof MediaBacklogError)) skipCaptureType();
+          // It would most likely fail the same way again, unless it only had too much to do for once.
+          const now = performance.now();
+          if (!(error instanceof MediaBacklogError) || now - overloadedAt < OVERLOADED_AGAIN_MS) skipCaptureType();
+          else overloadedAt = now;
           recover(error);
         };
         const silence = window.setTimeout(() => breaks(new Error('The capture delivers nothing.')), SILENT_CAPTURE_MS);
@@ -598,6 +604,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         active.recovering = false;
         if (unreadable) skipCaptureType();
         if (encoder && settings) encoder = { ...encoder, width: settings.width, height: settings.height, bitrate: settings.videoBitrateKbps * 1000 };
+        // The computer may not have room for two encoders at once, and what is left in this one is no longer wanted.
+        previous.recorder.abandon?.();
         try {
           stream = openCapture();
           const replacement = createRecorder(stream);

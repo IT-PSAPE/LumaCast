@@ -845,7 +845,8 @@ export class StreamOutput {
           ...((session.hasProgress || session.retryCount > 0) && this.isLive(session) ? { reconnectAttempt: Math.max(session.retryCount, session.encoderFailures) } : {}),
         }),
         captureGeneration: session.captureGeneration, captureSettings: session.settings,
-        ...(session.captureUnreadable ? { captureUnreadable: true as const } : {}),
+        // Copying video that somehow cannot be sent would fail the same way each time.
+        ...(session.captureUnreadable || (session.encoded && session.encoderFailures >= 2) ? { captureUnreadable: true as const } : {}),
       }, session.outputId, session);
     }, delay);
   }

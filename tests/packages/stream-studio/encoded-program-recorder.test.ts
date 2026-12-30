@@ -94,10 +94,62 @@ it('waits for a busy encoder before it leaves anything out, and says so when tha
 
 it('gives up an encoder that takes pictures and delivers nothing', () => {
   const { encoder, errors, paint } = record();
+  paint(0);
   encoder.stuck = true;
-  for (let index = 0; index < 130; index += 1) paint();
+  // Its queue is full long before that, which must not pass for an overload.
+  for (let index = 0; index < 100; index += 1) { encoder.encodeQueueSize = Math.min(16, encoder.frames.length); paint(); }
   expect(errors).toHaveLength(1);
   expect(errors[0]).not.toBeInstanceOf(MediaBacklogError);
+});
+
+it('keeps an encoder that holds a picture back until the next one, whatever pause lies between', () => {
+  const { encoder, errors, paint } = record();
+  paint(0);
+  encoder.stuck = true;
+  paint();
+  paint(6_000);
+  expect(errors).toEqual([]);
+  expect(encoder.frames.length).toBeGreaterThan(2);
+});
+
+it('fails rather than pass on pictures in another order', () => {
+  const { encoder, errors, paint } = record();
+  paint(0); paint(); paint();
+  encoder.init.output({ byteLength: 1, type: 'delta', timestamp: 33_333, copyTo: () => undefined } as unknown as EncodedVideoChunk);
+  expect(errors).toHaveLength(1);
+});
+
+it('ends without a word when it is abandoned', async () => {
+  const { recorder, encoder, pieces, stopped, errors, paint } = record();
+  paint(0); paint();
+  recorder.abandon!();
+  recorder.stop();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect([encoder.state, pieces.length, stopped.mock.calls.length, errors.length, open]).toEqual(['closed', 0, 0, 0, 0]);
+});
+
+it('places sound by the quickest that came where it has a clock of its own', async () => {
+  let hear!: (sound: unknown) => void;
+  const waiting: unknown[] = [];
+  vi.stubGlobal('MediaStreamTrackProcessor', class {
+    readable = { getReader: () => ({ read: () => waiting.length ? Promise.resolve({ done: false, value: waiting.shift() }) : new Promise((resolve) => { hear = (value) => resolve({ done: false, value }); }), cancel: async () => undefined }) };
+  });
+  const canvas = { width: 1920, height: 1080 } as HTMLCanvasElement;
+  const recorder = createEncodedProgramRecorder(canvas, {} as MediaStreamTrack, config, 2);
+  const pieces: Blob[] = [];
+  recorder.addEventListener('dataavailable', (event) => pieces.push((event as BlobEvent).data));
+  recorder.start(0);
+  publishCanvasFrame(canvas, undefined, 30, 0);
+  const start = performance.now();
+  const sound = (at: number) => ({ timestamp: (at + 1e7) * 1000, sampleRate: 48_000, numberOfFrames: 1, numberOfChannels: 2, copyTo: () => undefined, close: () => undefined });
+  // The first is heard 400 ms late, the next at once.
+  await vi.advanceTimersByTimeAsync(400); hear(sound(0));
+  await vi.advanceTimersByTimeAsync(200); hear(sound(600));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(performance.now() - start).toBe(600);
+  // The cluster's own time.
+  expect(Buffer.from(await pieces.at(-1)!.arrayBuffer()).readUIntBE(21, 2)).toBe(600);
+  recorder.abandon!();
 });
 
 it('delivers in pieces, the rest at the end, and leaves nothing open', async () => {

@@ -14,6 +14,8 @@ export interface ProgramRecorder extends EventTarget {
   readonly state: string;
   start(timeslice: number): void;
   stop(): void;
+  /** Ends at once, without what is still being encoded and without a word. */
+  abandon?(): void;
 }
 
 /** H.264 High, Main and Baseline: the better ones compress more. */
@@ -22,8 +24,11 @@ const PROFILES = ['6400', '4d00', '42e0'];
 const MAX_WAITING_FRAMES = 16;
 /** An encoder this far behind for this long does not catch up. */
 const OVERLOADED_MS = 3_000;
-/** Frames taken without any coming back for this long mean that the encoder is stuck. */
-const STUCK_MS = 4_000;
+/** This many frames waiting and none coming back for this long mean that the encoder is stuck. It is noticed before an overload. */
+const STUCK_MS = 2_500;
+const STUCK_FRAMES = 8;
+/** After a pause this long, what the encoder did before it says nothing. */
+const PAUSE_MS = 1_000;
 /** How far a frame may be from the slot after the last one and still take it, in frames. */
 const SLOT_TOLERANCE = 0.8;
 /** Covers a renderer that is busy for about two seconds. */
@@ -79,7 +84,7 @@ function toPcm(sound: AudioData): Uint8Array {
  * evenly spaced slot, and one the programme missed repeats the last.
  */
 export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: MediaStreamTrack | null, config: VideoEncoderConfig, keyframeSeconds: number): ProgramRecorder {
-  const events = new EventTarget() as EventTarget & { state: string } & Pick<ProgramRecorder, 'start' | 'stop'>;
+  const events = new EventTarget() as EventTarget & { state: string } & Pick<ProgramRecorder, 'start' | 'stop' | 'abandon'>;
   const frameRate = config.framerate!;
   const { counters, release } = countCaptureMisses(canvas, 'stream');
   const slots = createOutputSlots(frameRate);
@@ -98,6 +103,9 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
   let keyAt = -Infinity;
   let encoded = 0;
   let taken = 0;
+  let paintedAt = -Infinity;
+  /** The newest picture that came back. Any other order could not be copied. */
+  let deliveredUntil = -Infinity;
   let waitingSince: number | null = null;
   let fullSince: number | null = null;
 
@@ -109,10 +117,14 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
     last = null;
     release();
   };
-  const fail = (error: unknown) => {
+  const abandon = () => {
     if (events.state !== 'recording') return;
     letGo();
     if (encoder?.state !== 'closed') encoder?.close();
+  };
+  const fail = (error: unknown) => {
+    if (events.state !== 'recording') return;
+    abandon();
     events.dispatchEvent(Object.assign(new Event('error'), { error }));
   };
   const deliver = () => {
@@ -128,6 +140,8 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
     if (performance.now() - pieceSince >= pieceMs) deliver();
   };
   const receive = (chunk: EncodedVideoChunk, metadata?: EncodedVideoChunkMetadata) => {
+    if (chunk.timestamp <= deliveredUntil) { fail(new Error('The video encoder changes the order of the pictures.')); return; }
+    deliveredUntil = chunk.timestamp;
     encoded += 1;
     waitingSince = encoded < taken ? performance.now() : null;
     const description = metadata?.decoderConfig?.description;
@@ -163,7 +177,9 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
     const slot = Math.abs(at - next) < SLOT_TOLERANCE ? next : Math.round(at);
     if (slot < next) return;
     const busy = encoder!.encodeQueueSize;
-    if (waitingSince !== null && now - waitingSince >= STUCK_MS) { fail(new Error('The video encoder delivers nothing.')); return; }
+    if (now - paintedAt >= PAUSE_MS) { waitingSince = encoded < taken ? now : null; fullSince = null; }
+    paintedAt = now;
+    if (waitingSince !== null && now - waitingSince >= STUCK_MS && taken - encoded >= STUCK_FRAMES) { fail(new Error('The video encoder delivers nothing.')); return; }
     if (busy >= MAX_WAITING_FRAMES) {
       counters.backpressureFrames += 1;
       fullSince ??= now;
@@ -185,14 +201,16 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
   const listen = async (track: MediaStreamTrack) => {
     const Processor = (globalThis as unknown as { MediaStreamTrackProcessor: ProcessorConstructor }).MediaStreamTrackProcessor;
     hearing = new Processor({ track, maxBufferSize: MAX_WAITING_SOUNDS }).readable.getReader();
-    let shift: number | undefined;
+    let delay = Infinity;
     for (;;) {
       const { done, value } = await hearing.read();
       if (done) return;
       try {
         if (value.sampleRate !== SOUND_RATE) throw new Error('The stream sound has an unexpected sample rate.');
         const heardAt = value.timestamp / 1000;
-        shift ??= Math.abs(performance.now() - heardAt) < OTHER_CLOCK_MS ? 0 : performance.now() - heardAt;
+        // The quickest one tells the clocks apart best: the others waited for the renderer.
+        delay = Math.min(delay, performance.now() - heardAt);
+        const shift = Math.abs(delay) < OTHER_CLOCK_MS ? 0 : delay;
         // What came before the first picture has no place in the stream.
         const at = origin === null ? -1 : heardAt + shift - origin;
         if (at >= 0) add({ track: 'audio', at, key: true, data: toPcm(value) });
@@ -215,6 +233,7 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
     });
     if (sound) listen(sound).catch(fail);
   };
+  events.abandon = abandon;
   events.stop = () => {
     if (events.state !== 'recording') return;
     letGo();

@@ -170,6 +170,7 @@ it('encodes for the service directly where it can, at the quality the host asks 
   expect(recorders).toHaveLength(0);
   expect(configured).toEqual([expect.objectContaining({ width: settings.width, bitrate: settings.videoBitrateKbps * 1000, framerate: settings.frameRate })]);
   await report({ state: 'live', captureGeneration: 1, captureSettings: { ...settings, width: 1280, height: 720, videoBitrateKbps: 3000 } });
+  expect(configured).toHaveLength(2);
   expect(configured[1]).toMatchObject({ width: 1280, height: 720, bitrate: 3_000_000 });
   await act(async () => { fail(new Error('The device was removed.')); });
   expect(restart.mock.calls).toEqual([['stream', 1, false]]);
