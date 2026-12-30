@@ -6,6 +6,7 @@ import type { AppSnapshot, MediaLibraryProgress, MediaLibraryReclaimResult } fro
 import type { PersistenceServiceLike } from './persistence/persistence-service-proxy';
 import { MediaLibraryAccess } from './media-library-access';
 import { maskManagedMediaSource } from './media-capability';
+import { renameHeld } from './rename-held';
 import {
   buildMediaLibraryReference,
   isMediaLibraryReference,
@@ -102,7 +103,7 @@ export class MediaLibraryService {
         await file.close();
       }
       if (hash.digest('hex') !== fileName.slice(0, 64)) throw new Error('The file did not arrive intact.');
-      await fs.promises.rename(temporary, target);
+      await renameHeld(temporary, target);
     } catch (error) {
       await fs.promises.rm(temporary, { force: true }).catch(() => {});
       throw error;
@@ -300,7 +301,7 @@ export class MediaLibraryService {
       // it (APFS, Btrfs, XFS): instant, and no extra disk until one side is
       // written to. It falls back to a real copy everywhere else.
       await fs.promises.copyFile(sourcePath, temporary, fs.constants.COPYFILE_FICLONE);
-      await fs.promises.rename(temporary, target);
+      await renameHeld(temporary, target);
     } catch (error) {
       await fs.promises.rm(temporary, { force: true }).catch(() => {});
       throw error;
