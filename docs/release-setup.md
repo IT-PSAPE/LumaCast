@@ -51,6 +51,8 @@ a numeric build revision (`major.minor.patch+<number>`).
   macOS runner is available. The macOS checks and installers are left out, the
   release notes say so, and the feed keeps the previous macOS version. A
   published release cannot be extended, so macOS follows with the next version.
+  Until then LumaCloud on macOS lists the version but cannot install it. A run
+  still waiting for a macOS runner holds the app's release queue; cancel it first.
 
 There is no prerelease workflow; prerelease versions fail the gate.
 
