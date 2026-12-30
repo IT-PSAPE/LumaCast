@@ -104,6 +104,7 @@ describe('a window whose refresh stalls', () => {
 
   it('draws each new picture of a video once, also when nothing else is painting', () => {
     const video = document.createElement('video');
+    Object.defineProperty(video, 'paused', { get: () => false });
     const seen = { count: 0 };
     const draw = () => { seen.count += 1; video.requestVideoFrameCallback(draw); };
     video.requestVideoFrameCallback(draw);
@@ -117,6 +118,35 @@ describe('a window whose refresh stalls', () => {
     expect(drawn).toBeLessThanOrEqual(311);
     const paused = within(5_000, seen);
     expect(paused).toBeLessThanOrEqual(6);
+  });
+
+  it('draws the last picture, which shows only after the count has stopped, and then rests', () => {
+    const video = document.createElement('video');
+    let position = 0;
+    Object.defineProperties(video, { currentTime: { get: () => position }, paused: { get: () => true } });
+    const drawn: number[] = [];
+    const draw = () => { drawn.push(position); video.requestVideoFrameCallback(draw); };
+    video.requestVideoFrameCallback(draw);
+    countPaints();
+    screen.refreshEvery(1_000_000);
+    vi.advanceTimersByTime(1_000);
+    frames += 1;
+    vi.advanceTimersByTime(50);
+    position = 5;
+    vi.advanceTimersByTime(3_000);
+    expect(drawn).toEqual([0, 5]);
+  });
+
+  it('lets a window rest while its videos are paused', () => {
+    const video = document.createElement('video');
+    video.requestVideoFrameCallback(vi.fn());
+    const asked = vi.spyOn(window, 'requestAnimationFrame');
+    vi.advanceTimersByTime(1_000);
+    expect(asked).not.toHaveBeenCalled();
+    Object.defineProperty(video, 'paused', { get: () => false });
+    vi.advanceTimersByTime(400);
+    expect(asked).toHaveBeenCalled();
+    asked.mockRestore();
   });
 
   it('runs nothing that was cancelled, and the rest when one throws', () => {

@@ -1,9 +1,11 @@
 /** Well past a slow frame, and short enough that viewers see at most a brief hold. */
 const STALL_MS = 150;
 const STEP_MS = 1000 / 60;
+/** Longer than any picture stays while a video plays. */
+const SETTLE_MS = 100;
 
 type Paint = { callback: FrameRequestCallback; since: number };
-type Picture = { callback: VideoFrameRequestCallback; frames: number };
+type Picture = { callback: VideoFrameRequestCallback; frames: number; position: number; since: number };
 
 const framesOf = (video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames;
 
@@ -53,7 +55,7 @@ export function keepRefreshSteady(): () => void {
       lookForRefresh();
     }
     // A paused video also waits for a picture, so only a missing refresh says that the window has stalled.
-    if (!stalled && !oldest && pictures.size > 0) window.requestAnimationFrame(() => undefined);
+    if (!stalled && !oldest && [...pictures.keys()].some((element) => !element.paused)) window.requestAnimationFrame(() => undefined);
     if (stalled) {
       due = Math.max(due + STEP_MS, now);
       runPaints(now);
@@ -79,8 +81,10 @@ export function keepRefreshSteady(): () => void {
   function runPictures(now: number): void {
     for (const [element, waiting] of [...pictures]) {
       const frames = framesOf(element);
-      for (const [id, { callback, frames: seen }] of [...waiting]) {
-        if (frames === seen || !forget(element, id)) continue;
+      for (const [id, { callback, frames: seen, position, since }] of [...waiting]) {
+        // Pictures are counted a little before they show, so the last ones of a video come after the count has stopped.
+        const settled = now - since >= SETTLE_MS && element.currentTime !== position;
+        if ((frames === seen && !settled) || !forget(element, id)) continue;
         cancelPicture.call(element, id);
         run(() => callback(now, {
           presentationTime: now, expectedDisplayTime: now, mediaTime: element.currentTime,
@@ -115,7 +119,7 @@ export function keepRefreshSteady(): () => void {
       if (forget(this, id)) callback(now, metadata);
     });
     const waiting = pictures.get(this) ?? new Map<number, Picture>();
-    waiting.set(id, { callback, frames: framesOf(this) });
+    waiting.set(id, { callback, frames: framesOf(this), position: this.currentTime, since: performance.now() });
     pictures.set(this, waiting);
     watch();
     return id;
