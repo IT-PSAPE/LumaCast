@@ -227,6 +227,10 @@ connection. After a crash it can be taken up again from the channel. YouTube
 cannot start an ended stream again, so it leaves the list at once. One that
 never went live stays on it.
 
+On the video layer, the last video plays on until the one that replaces it has
+started or failed, for five seconds at most, so neither picture nor sound is
+missing in between.
+
 Show and Stream have separate video players, both on the browser's decoder.
 They share the way past a damaged spot (`packages/playback/src/media-recovery.ts`):
 load the file again and go on just after it. Each spot is passed on its own,

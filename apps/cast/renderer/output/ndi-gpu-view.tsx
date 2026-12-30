@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BindingProvider, SceneOutputStage, retainVideoSource, retryLayerVideo, getLayerVideoElement, subscribeToVideoPool, useImageStandby } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
 import { projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
@@ -39,7 +39,8 @@ export function NdiGpuView() {
   useImageStandby(snapshot?.standbyImages ?? NO_IMAGES);
   const video = snapshot?.layerVideo;
   const videoRef = useRef(video);
-  useEffect(() => {
+  // Before the effects below let go of the last source.
+  useLayoutEffect(() => {
     videoRef.current = video;
   });
   const videoSrc = video?.src;
@@ -48,7 +49,11 @@ export function NdiGpuView() {
     const current = videoRef.current;
     if (!current) return;
     const handle = retainVideoSource(current.src, { autoplay: false, muted: true, loop: current.loop, playbackRate: current.playbackRate });
-    return () => handle.release();
+    return () => {
+      const next = videoRef.current?.src;
+      if (next && next !== current.src) handle.handOver(next);
+      else handle.release();
+    };
   }, [videoSrc]);
   const videoPlaying = video?.playing ?? false;
   useEffect(() => {
