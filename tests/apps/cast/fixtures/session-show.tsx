@@ -49,7 +49,9 @@ vi.mock('@lumacast/canvas', () => ({
     loaded(element);
     media.videos.set(src, element);
     for (const listener of [...media.listeners]) listener();
-    return { setOptions, release: () => { media.videos.delete(src); } };
+    const release = () => { media.videos.delete(src); };
+    // Everything here has loaded, so nothing is held.
+    return { setOptions, release, handOver: (_next: string, onReleased?: () => void) => { release(); onReleased?.(); } };
   },
 }));
 
