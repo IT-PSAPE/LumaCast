@@ -203,3 +203,21 @@ it('does not offer a stream YouTube no longer lists', async () => {
   expect(card().queryByText(/Sunday Service/)).toBeNull();
   expect(card().getByRole('button', { name: 'Start YouTube' })).toHaveProperty('disabled', true);
 });
+
+it('says on the card when viewers do not see the stream', async () => {
+  const api = createApi(async () => [broadcast]);
+  const at = (status: StreamRuntimeStatus) => <ConfirmProvider><YouTubeChannelCard
+    api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={status} outputActive
+    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+  /></ConfirmProvider>;
+  const view = render(at({ state: 'connecting' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(card().getByText('Connecting')).toBeTruthy();
+  view.rerender(at({ state: 'live', bitrateKbps: 6000 }));
+  expect(card().getByText('Live 00:01:00')).toBeTruthy();
+  view.rerender(at({ state: 'live', bitrateKbps: 0, notSending: true }));
+  expect(card().getByText('Not sending')).toBeTruthy();
+  expect(card().getByText('Nothing is reaching YouTube')).toBeTruthy();
+  view.rerender(at({ state: 'live', unconfirmed: true }));
+  expect(card().getByText('Sending 00:01:00')).toBeTruthy();
+});

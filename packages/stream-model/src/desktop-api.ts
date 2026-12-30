@@ -482,6 +482,12 @@ export interface StreamRuntimeStatus {
   /** A live Zoom feed can continue sending while its spotlight is unavailable. */
   zoomSpotlightWarning?: string;
   bitrateKbps?: number;
+  /** How much of the programme the service has been sent since it went live. Time without a connection is not in it. */
+  liveMs?: number;
+  /** Live, but nothing has got through for a moment. */
+  notSending?: true;
+  /** Sent with a stream key, so nobody says whether the service shows it to viewers. */
+  unconfirmed?: true;
   /** Effective video rate of this output's encoder. */
   frameRate?: number;
   /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */

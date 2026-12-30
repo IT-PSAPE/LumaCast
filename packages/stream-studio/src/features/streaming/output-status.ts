@@ -29,6 +29,14 @@ export function aggregateOutputStatuses(statuses: Record<string, StreamRuntimeSt
     ?? { state: 'stopped' };
 }
 
+/** The output that does not get through now. It must not hide behind another that is fine. */
+export function outputInTrouble(statuses: Record<string, StreamRuntimeStatus>): StreamRuntimeStatus | undefined {
+  const values = Object.values(statuses);
+  return values.find((value) => value.notSending)
+    ?? values.find((value) => value.state === 'connecting' && value.reconnectAttempt !== undefined)
+    ?? values.find((value) => value.state === 'connecting');
+}
+
 export function outputFailureMessage(outputId: string, error: unknown, fallback: string): string {
   if (outputId === 'youtube') return providerErrorMessage('YouTube', error, fallback);
   if (outputId === 'zoom') return providerErrorMessage('Zoom', error, fallback);

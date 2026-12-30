@@ -8,6 +8,7 @@
   "dependencies": {
     "@lumacast/composition": "file:../composition",
     "@lumacast/kernel": "file:../kernel",
+    "@lumacast/playback": "file:../playback",
     "@lumacast/protocol": "file:../protocol",
     "@lumacast/selection": "file:../selection"
   },

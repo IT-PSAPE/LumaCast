@@ -16,15 +16,20 @@
 
 .cast-status-frames {
   width: 100%;
+  table-layout: fixed;
   margin-top: 8px;
   font-size: 12px;
   line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 
+/* One line each, so that every line is another output. */
 .cast-status-frames th {
+  overflow: hidden;
   font-weight: 400;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cast-status-frames thead th {
@@ -32,7 +37,6 @@
 }
 
 .cast-status-frames tr > :not(:first-child) {
-  padding-left: 12px;
+  width: 88px;
   text-align: right;
-  white-space: nowrap;
 }

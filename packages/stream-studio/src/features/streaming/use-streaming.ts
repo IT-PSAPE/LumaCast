@@ -4,7 +4,7 @@ import { getStreamService, resolveStreamDestination, updateStreamServiceSettings
 import type { StreamServiceId } from '@lumacast/stream-model';
 import { toast } from '@lumacast/ui';
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
-import { buildStreamOutputSettings, aggregateOutputStatuses, outputFailureMessage, visibleOutputStatus } from './output-status';
+import { buildStreamOutputSettings, aggregateOutputStatuses, outputFailureMessage, outputInTrouble, visibleOutputStatus } from './output-status';
 import { useZoomOutput, type ActiveZoomStreaming } from './zoom-output';
 import { friendlyError, ipcErrorMessage } from '../../shared/friendly-error';
 import { asksToReconnect, dismissProblem, showProblem } from '../../shared/problem';
@@ -26,6 +26,8 @@ interface ActiveStreaming {
   restartCapture: (generation: number, unreadable?: boolean) => void;
   captureStream: MediaStream;
   startedAt: number;
+  /** When the timer of a stream that never lost its connection would have started. Null before it is live. */
+  liveSince: number | null;
   writeQueue: MediaChunkQueue;
   discardWrites: boolean;
   /** A new capture has been asked for and has not started yet. */
@@ -38,6 +40,8 @@ interface ActiveStreaming {
   health: ChunkHealthMonitor;
 }
 
+/** The timer follows what the host says was sent, but not each small wobble of it. */
+const TIMER_TOLERANCE_MS = 1_500;
 /** A recorder that has delivered nothing after this long is not going to. */
 const SILENT_CAPTURE_MS = 8_000;
 
@@ -54,6 +58,11 @@ const STREAM_TIMESLICE_MS = 500;
  * the least work from the others; VP9 takes the most, and an encoder that cannot keep up breaks the stream.
  */
 const CAPTURE_TYPES = ['video/x-matroska;codecs=avc1,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
+function liveTitle(outputId: string, unconfirmed = false): string {
+  if (outputId === 'zoom') return 'Live in Zoom';
+  if (outputId !== 'youtube') return 'Stream is live';
+  return unconfirmed ? 'Sending to YouTube' : 'Live on YouTube';
+}
 /** The capture never leaves the computer, so it may be much finer than what is sent. */
 const CAPTURE_BITRATE_FACTOR = 2;
 
@@ -111,6 +120,8 @@ export interface UseStreamingResult {
   cancelPendingStarts: () => void;
   streamingStartedAt: number | null;
   streamStatus: StreamRuntimeStatus;
+  /** The output that does not get through now, also while another is live. */
+  troubledOutput: StreamRuntimeStatus | undefined;
   /** Last stream-service settings save failure (for example the key could not be stored securely), or null. */
   streamSettingsSaveError: string | null;
   outputStatuses: Record<string, StreamRuntimeStatus>;
@@ -301,7 +312,10 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     const previousStatus = outputStatusRef.current[outputId];
     const previousState = previousStatus?.state ?? 'stopped';
     // Spotlight updates arrive from main while the renderer owns the Zoom frame counters.
-    const visibleStatus = outputId === 'zoom' && status.state === 'live' && previousStatus?.state === 'live'
+    const ownStream = streaming.current.get(outputId);
+    const visibleStatus: StreamRuntimeStatus = outputId === 'youtube' && status.state === 'live' && ownStream?.broadcastId === ''
+      ? { ...status, unconfirmed: true }
+      : outputId === 'zoom' && status.state === 'live' && previousStatus?.state === 'live'
       ? { ...status, droppedFrames: status.droppedFrames ?? previousStatus.droppedFrames }
       : visibleOutputStatus(status, outputId);
     outputStatusRef.current[outputId] = visibleStatus;
@@ -310,13 +324,18 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       toast({ id: `${outputId}-quality`, title: 'Stream quality lowered', description: 'This computer or its internet connection could not keep up.', tone: 'warning' });
     }
     if (visibleStatus.state === 'live') {
+      if (!outputsEverLive.current.has(outputId)) toast({ id: `${outputId}-live`, title: liveTitle(outputId, visibleStatus.unconfirmed), tone: 'success' });
       // Count reconnects independently so one destination cannot affect another.
       if (previousState === 'connecting' && outputsEverLive.current.has(outputId)) {
         setReconnectCounts((counts) => ({ ...counts, [outputId]: (counts[outputId] ?? 0) + 1 }));
       }
       outputsEverLive.current.add(outputId);
       const active = streaming.current.get(outputId);
-      if (active) active.wentLive = true;
+      if (active) {
+        active.wentLive = true;
+        const since = Date.now() - (visibleStatus.liveMs ?? 0);
+        if (active.liveSince === null || Math.abs(since - active.liveSince) > TIMER_TOLERANCE_MS) active.liveSince = since;
+      }
     } else if (visibleStatus.state === 'stopped') {
       outputsEverLive.current.delete(outputId);
       setReconnectCounts((counts) => {
@@ -509,7 +528,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         });
       };
       const openCapture = (): MediaStream => {
-        const video = createProgramVideoCapture(programCanvasRef.current ?? canvas, frameRate, recover);
+        const video = createProgramVideoCapture(programCanvasRef.current ?? canvas, frameRate, 'stream', recover);
         return new MediaStream([...video.getVideoTracks(), ...audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone())]);
       };
       const createRecorder = (stream: MediaStream) => new MediaRecorder(stream, {
@@ -519,7 +538,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       const recorder = createRecorder(captureStream);
       const createHealth = () => new ChunkHealthMonitor(() => performance.now(), { expectedIntervalMs: STREAM_TIMESLICE_MS });
       const active: ActiveStreaming = {
-        id: streamId, outputId, broadcastId, wentLive: outputsEverLive.current.has(outputId), recorder, captureGeneration: 0, restartCapture: () => undefined, captureStream, startedAt: Date.now(),
+        id: streamId, outputId, broadcastId, wentLive: outputsEverLive.current.has(outputId), recorder, captureGeneration: 0, restartCapture: () => undefined, captureStream, startedAt: Date.now(), liveSince: null,
         writeQueue: new MediaChunkQueue(), recovering: false, ending: false, discardWrites: false, stopRequested: false, failure: null, health: createHealth(),
       };
       streaming.current.set(outputId, active);
@@ -746,9 +765,9 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const streamHealth = useStreamHealth(streaming, streamingStartedAt !== null);
 
   return {
-    streamingStartedAt, streamStatus, streamSettingsSaveError, outputStatuses, activeOutputIds: [...new Set([...streaming.current.keys(), ...(zoomStreaming.current ? ['zoom'] : []), ...startingOutputs.current])],
+    streamingStartedAt, streamStatus, troubledOutput: outputInTrouble(outputStatuses), streamSettingsSaveError, outputStatuses, activeOutputIds: [...new Set([...streaming.current.keys(), ...(zoomStreaming.current ? ['zoom'] : []), ...startingOutputs.current])],
     outputStartedAt: Object.fromEntries([
-      ...[...streaming.current.values()].map((active) => [active.outputId, active.startedAt]),
+      ...[...streaming.current.values()].flatMap(({ outputId, liveSince }) => liveSince === null ? [] : [[outputId, liveSince]]),
       ...(zoomStreaming.current?.started ? [['zoom', zoomStreaming.current.startedAt]] : []),
     ]), reconnectCount, streamHealth,
     streamDialogOpen, setStreamDialogOpen, openStreamDialog,

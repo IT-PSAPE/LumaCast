@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createDefaultProject, createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { Toaster } from '@lumacast/ui';
 import { useStreaming } from '../../../packages/stream-studio/src/features/streaming/use-streaming';
-import { aggregateOutputStatuses, buildStreamOutputSettings } from '../../../packages/stream-studio/src/features/streaming/output-status';
+import { aggregateOutputStatuses, buildStreamOutputSettings, outputInTrouble } from '../../../packages/stream-studio/src/features/streaming/output-status';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -54,6 +54,17 @@ it('captures at the bound YouTube rate while leaving other outputs at the projec
   expect(start.mock.calls[1]![1]).toMatchObject({ frameRate: 120 });
   expect(project.output.frameRate).toBe(120);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('finds the output that does not get through next to one that is fine', () => {
+  const live = { state: 'live' } as const, silent = { state: 'live', notSending: true } as const, waiting = { state: 'connecting' } as const;
+  expect(outputInTrouble({ youtube: live, zoom: live })).toBeUndefined();
+  expect(outputInTrouble({ youtube: waiting, zoom: live })).toBe(waiting);
+  expect(outputInTrouble({ youtube: waiting, zoom: silent })).toBe(silent);
+  const reconnecting = { state: 'connecting', reconnectAttempt: 1 } as const;
+  expect(outputInTrouble({ zoom: { state: 'connecting' }, youtube: reconnecting })).toBe(reconnecting);
+  // The figures still come from what is live.
+  expect(aggregateOutputStatuses({ youtube: waiting, zoom: live })).toBe(live);
 });
 
 it('reports the live output that dropped the most frames', () => {

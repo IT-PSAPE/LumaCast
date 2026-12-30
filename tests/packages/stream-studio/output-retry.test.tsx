@@ -194,3 +194,41 @@ describe('a YouTube stream that is over', () => {
     expect(setup.result.current.streamServiceSettings.youtube.broadcastId).toBe('sunday');
   });
 });
+
+describe('telling whether a stream is live', () => {
+  const texts = () => screen.queryAllByRole('region', { name: 'Notifications' }).map((element) => element.textContent).join(' ');
+
+  it('says so on every page when viewers can see it', async () => {
+    const { goLive, report } = setUp('sunday');
+    await goLive();
+    await report({ state: 'connecting' });
+    expect(texts()).toBe('');
+    await report({ state: 'live', liveMs: 0 });
+    expect(texts()).toMatch(/Live on YouTube/);
+  });
+
+  it('does not claim that YouTube shows a stream sent with a key', async () => {
+    const { goLive, report } = setUp();
+    await goLive();
+    await report({ state: 'live', liveMs: 0 });
+    expect(texts()).toMatch(/Sending to YouTube/);
+    expect(texts()).not.toMatch(/Live on YouTube/);
+  });
+
+  it('starts the timer when the stream is live and leaves out the time without a connection', async () => {
+    const { goLive, report, result } = setUp('sunday');
+    await goLive();
+    const shown = () => (Date.now() - result.current.outputStartedAt.youtube!) / 1000;
+    expect(result.current.outputStartedAt.youtube).toBeUndefined();
+    await report({ state: 'live', liveMs: 0 });
+    expect(shown()).toBeCloseTo(0, 0);
+    await report({ state: 'live', liveMs: 60_000 });
+    expect(shown()).toBeCloseTo(60, 0);
+    const before = result.current.outputStartedAt.youtube;
+    await report({ state: 'live', liveMs: 60_900 });
+    expect(result.current.outputStartedAt.youtube).toBe(before);
+    await report({ state: 'connecting', reconnectAttempt: 1 });
+    await report({ state: 'live', liveMs: 45_000 });
+    expect(shown()).toBeCloseTo(45, 0);
+  });
+});

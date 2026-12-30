@@ -194,7 +194,11 @@ the configured rate, whichever is higher. Recordings and streams still
 take the configured rate from it.
 
 Active Stream outputs run on frame deadlines independent of the workbench
-refresh rate. Track processors keep only the newest live frame. Generated
+refresh rate. Track processors keep two frames of a steady input ready, so that
+one that comes early or late is neither lost nor shown twice. That delays the
+picture by about one frame. FFmpeg gives each
+frame the slot after the last for the same reason. Any other input shows its
+newest frame. Generated
 tracks feed encoders when available, with canvas capture as a fallback.
 Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order. A recording stops on sustained
@@ -212,6 +216,11 @@ when the operator does, when LumaCast closes or after five minutes without a
 connection. After a crash it can be taken up again from the channel. YouTube
 cannot start an ended stream again, so it leaves the list at once. One that
 never went live stays on it.
+
+Show and Stream have separate video players, both on the browser's decoder.
+They share the way past a damaged spot (`packages/playback/src/media-recovery.ts`):
+load the file again and go on just after it. Each spot is passed on its own,
+and only a file that plays nowhere is given up.
 
 An online video is a browser source that opens the platform's own embedded
 player, or the page itself, and shows nothing but its video. A script in an

@@ -209,6 +209,9 @@ describe('channel states', () => {
     expect(channel('replay')).toMatchObject({ state: 'on', startedAtMs: 7, canSave: false });
     Object.assign(streaming, { outputStatuses: { youtube: { state: 'live' } }, outputStartedAt: { youtube: 9 } });
     expect(channel('youtube')).toMatchObject({ state: 'on', startedAtMs: 9, canStart: true });
+    // A timer that runs on would claim that viewers still see it.
+    Object.assign(streaming, { outputStatuses: { youtube: { state: 'live', notSending: true } } });
+    expect(channel('youtube')).toMatchObject({ state: 'on', startedAtMs: null, message: 'Nothing is reaching YouTube' });
     expect(channel('zoom').canStart).toBe(false);
   });
 });

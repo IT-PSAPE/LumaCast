@@ -449,6 +449,31 @@ test('a video plays on past a damaged spot and can still be scrubbed', async () 
   }
 });
 
+test('a video with many damaged spots plays to its end and loops, on other pages too', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-faults-'));
+  try {
+    await withCast(directory, async (page) => {
+      // Stream may finish flushing and close the window before Playwright acknowledges beforeunload.
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      // Half a minute with a spot every three seconds.
+      await page.getByRole('tab', { name: 'Videos', exact: true }).click();
+      await page.locator('input[type=file]').setInputFiles(path.resolve('tests/apps/cast/fixtures/media/damaged-often.mp4'));
+      await page.getByRole('region', { name: 'Videos', exact: true }).locator('[data-shortcut-id]').filter({ hasText: 'damaged-often.mp4' }).click();
+      const slider = page.getByRole('region', { name: 'Video transport' }).getByRole('slider', { name: 'Video scrubber' });
+      const seconds = async () => Number(await slider.getAttribute('aria-valuenow') ?? await slider.inputValue());
+      await expect(page.getByText('damaged-often.mp4 is damaged')).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('button', { name: 'Stream', exact: true }).first().click();
+      await page.waitForTimeout(8_000);
+      await page.getByRole('button', { name: 'Show', exact: true }).first().click();
+      await expect.poll(seconds, { timeout: 20_000 }).toBeGreaterThan(24);
+      await expect.poll(seconds, { timeout: 15_000 }).toBeLessThan(10);
+      await expect(page.getByRole('region', { name: 'Video transport' }).getByRole('alert')).toHaveCount(0);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test('video markers follow a deck outside the playlist and keep Detach visible while scrolling', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-video-sync-'));
   try {
@@ -1276,6 +1301,8 @@ test('a Stream source is selected, moved and typed into on Preview, and in the s
       await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
       await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+      // Shortcuts are ignored until the closing dialog has left the page.
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       const selection = page.locator('[data-selection-box]');
       const editOn = async (canvas: Locator, text: string) => {
         if (await selection.count()) await canvas.press('Escape');

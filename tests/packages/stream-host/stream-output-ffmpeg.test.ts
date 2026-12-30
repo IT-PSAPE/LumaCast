@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configureMediaEngine } from '../../../packages/stream-host/src/media-engine-path';
+import { buildStreamVideoEncoderArguments } from '../../../packages/stream-host/src/output-encoder';
 import { STREAM_SOUND_FILTER, StreamOutput } from '../../../packages/stream-host/src/stream-output';
 
 vi.mock('electron', () => ({ app: { isPackaged: false } }));
@@ -69,3 +70,40 @@ it.skipIf(!hasEngine).each([
 ])('keeps the sound whole through %s', (_name, seconds, timing, expected) => {
   expect(silences(seconds, timing)).toEqual(expected);
 }, 30_000);
+
+/** What the encoder dropped and repeated of twenty seconds whose frames are stamped at the given times, in seconds. */
+function unevenFrames(timing: string, rate = 30): { dropped: number; repeated: number } {
+  const uneven = spawnSync('ffmpeg', [
+    '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=64x64:rate=${rate}:duration=20`,
+    '-vf', `settb=1/1000,setpts='(${timing})/TB'`, '-fps_mode', 'passthrough', '-enc_time_base', '1/1000', '-c:v', 'mjpeg', '-f', 'matroska', 'pipe:1',
+  ], { maxBuffer: 64 * 1024 * 1024 });
+  // The browser's recorder does not state a rate, so that part of the header becomes padding.
+  const stated = uneven.stdout.indexOf(Buffer.from('23e383', 'hex'));
+  expect(stated).toBeGreaterThan(0);
+  uneven.stdout.set([0xec, uneven.stdout[stated + 3]! + 2], stated);
+  const args = buildStreamVideoEncoderArguments({ ...EVEN, frameRate: rate });
+  const encoded = spawnSync('ffmpeg', [
+    '-v', 'error', '-nostats', '-progress', 'pipe:1', '-probesize', '1048576', '-analyzeduration', '100000', '-f', 'matroska', '-i', 'pipe:0',
+    '-c:v', 'mpeg4', '-vf', args[args.indexOf('-vf') + 1]!, '-r', String(rate), '-f', 'null', '-',
+  ], { input: uneven.stdout, maxBuffer: 64 * 1024 * 1024 });
+  expect(encoded.status, encoded.stderr.toString()).toBe(0);
+  const last = (name: string) => Number([...encoded.stdout.toString().matchAll(new RegExp(`${name}=(\\d+)`, 'g'))].at(-1)?.[1]);
+  return { dropped: last('drop_frames'), repeated: last('dup_frames') };
+}
+
+const EVEN = {
+  width: 64, height: 64, frameRate: 30, videoBitrateKbps: 1000, audioBitrateKbps: 128, rateControl: 'cbr' as const,
+  encoder: 'libopenh264' as const, encoderQuality: 60, hardwareEncoding: false, keyframeIntervalSeconds: 2,
+};
+
+it.skipIf(!hasEngine)('keeps every frame, however unluckily the recorder stamps them', () => {
+  for (const rate of [30, 60]) {
+    // Hardly slower than the output, a few milliseconds early or late: without help some 70 are dropped and 70 repeated.
+    const slow = unevenFrames(`(N*1.01+1+0.25*sin(N*2.1))/${rate}`, rate);
+    expect(slow.dropped).toBe(0);
+    expect(slow.repeated).toBeLessThan(rate / 2);
+  }
+  // A real hole is filled, and a recorder whose clock runs fast costs a frame now and then.
+  expect(unevenFrames('(N+1+30*gte(N,300))/30')).toEqual({ dropped: 0, repeated: 30 });
+  expect(unevenFrames('(N+1)/30.1').dropped).toBeLessThan(4);
+}, 60_000);

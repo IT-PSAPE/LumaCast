@@ -63,6 +63,8 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
     detail = { tone: 'error', text: providerErrorMessage('YouTube', status.message, 'YouTube streaming failed.') };
   } else if (status.state === 'connecting') {
     detail = { tone: 'default', text: reconnecting ? `Attempt ${status.reconnectAttempt}` : status.message ?? 'Connecting to YouTube' };
+  } else if (status.state === 'live' && status.notSending) {
+    detail = { tone: 'default', text: 'Nothing is reaching YouTube' };
   } else if (status.state === 'live') {
     const health = details && details.health !== 'waiting' ? HEALTH_LABELS[details.health] : null;
     const viewers = details?.currentViewers;
@@ -75,7 +77,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
     detail = { tone: 'default', text: displayedBroadcast.status === 'live' ? 'Live on YouTube' : formatScheduledFor(displayedBroadcast.scheduledStartTime, now) };
   }
 
-  const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
+  const badge = state === 'live' && status.notSending ? 'Not sending' : state === 'live' && startedAt !== null ? `${status.unconfirmed ? 'Sending' : 'Live'} ${formatElapsed(now - startedAt, 'full')}` : reconnecting ? 'Reconnecting' : undefined;
   const endStream = async () => {
     const ok = await confirm({
       title: 'End this YouTube stream?',

@@ -194,20 +194,18 @@ describe('going live on YouTube', () => {
   it('leaves a stream that starts itself alone, then starts it when it does not', async () => {
     const { service, calls, shown } = setup({ contentDetails: { enableAutoStart: true } });
     await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(25_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(calls).toEqual([]);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(calls).toEqual(['live']);
     expect(shown()).toBe('live');
   });
 
-  it('says it is ready while it waits for the scheduled time', async () => {
-    const { service, output, calls, shown } = setup({ scheduledStartTime: '2027-01-03T10:05:00Z' });
+  it('goes live at once, however far ahead the scheduled time is', async () => {
+    const { service, calls, shown } = setup({ scheduledStartTime: '2027-01-10T10:00:00Z' });
     await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls).toEqual([]);
-    expect(output.reportStatus).toHaveBeenLastCalledWith('output', { state: 'connecting', message: 'Ready. Goes live at the scheduled time.' });
-    await vi.advanceTimersByTimeAsync(250_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toEqual(['live']);
     expect(shown()).toBe('live');
   });
 });

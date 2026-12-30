@@ -9,3 +9,4 @@ export { SurfacesArea } from './surfaces-area';
 export { TimersPanel } from './timers-panel';
 export { LiveViewHost } from './live-view';
 export { ProgramVideoBoundary } from './program-video-boundary';
+export { VideoFaultNotices } from './video-fault-notices';
