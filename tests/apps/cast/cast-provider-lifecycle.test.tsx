@@ -161,16 +161,16 @@ describe('Cast application provider', () => {
       mediaQuery.dispatchEvent(Object.assign(new Event('change'), { matches: mediaQuery.matches }));
     });
     expect(result.current.outputs.audience).toEqual({ kind: 'ready' });
-    expect(record).toHaveBeenCalledWith('ndi', 'Sender created', { output: 'audience', senderName: 'Studio' });
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI sender started', { output: 'audience', senderName: 'Studio' });
 
     act(() => api.diagnostic.emit(diagnostics('Studio', 'Receiver error', 1)));
     expect(result.current.outputs.audience).toEqual({ kind: 'live' });
-    expect(record).toHaveBeenCalledWith('error', 'NDI error', { error: 'Receiver error' }, 'error');
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI reported an error', { error: 'Receiver error' }, 'error');
     act(() => api.diagnostic.emit(diagnostics('Renamed', 'Receiver error')));
-    expect(record).toHaveBeenCalledWith('ndi', 'Sender renamed', { output: 'audience', from: 'Studio', to: 'Renamed' });
-    expect(record.mock.calls.filter(([category]) => category === 'error')).toHaveLength(1);
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI sender renamed', { output: 'audience', from: 'Studio', to: 'Renamed' });
+    expect(record.mock.calls.filter(([, , , level]) => level === 'error')).toHaveLength(1);
     act(() => api.diagnostic.emit(diagnostics()));
-    expect(record).toHaveBeenCalledWith('ndi', 'Sender destroyed', { output: 'audience', senderName: 'Renamed' });
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI sender stopped', { output: 'audience', senderName: 'Renamed' });
 
     await act(async () => {
       api.derivative.emit({
@@ -237,12 +237,12 @@ describe('Cast application provider', () => {
     expect(log).toHaveBeenCalledWith('[AppProvider] Failed to get output config:', error);
     expect(log).toHaveBeenCalledWith('[AppProvider] Failed to get output state:', error);
     await act(async () => result.current.actions.setOutputEnabled('stage', true));
-    expect(record).toHaveBeenCalledWith('ndi', 'NDI output enabled', { name: 'stage' });
-    expect(record).toHaveBeenCalledWith('error', 'Failed to toggle NDI output', {
-      name: 'stage', enabled: true, error: 'Error: offline',
+    expect(record).not.toHaveBeenCalledWith('ndi', 'NDI output turned on', expect.anything());
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI output could not be turned on', {
+      output: 'stage', error: 'Error: offline',
     }, 'error');
     await act(async () => result.current.actions.setOutputEnabled('audience', false));
-    expect(record).toHaveBeenCalledWith('ndi', 'NDI output disabled', { name: 'audience' });
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI output turned off', { output: 'audience' });
   });
 
   it('logs rejected local media patches and keeps status updates flowing', async () => {

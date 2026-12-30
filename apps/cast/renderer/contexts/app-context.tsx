@@ -121,16 +121,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const nextName = sender?.senderName ?? null;
         if (previousName === nextName) continue;
         if (!previousName && nextName) {
-          record('ndi', 'Sender created', { output: name, senderName: nextName });
+          record('ndi', 'NDI sender started', { output: name, senderName: nextName });
         } else if (previousName && !nextName) {
-          record('ndi', 'Sender destroyed', { output: name, senderName: previousName });
+          record('ndi', 'NDI sender stopped', { output: name, senderName: previousName });
         } else if (previousName && nextName) {
-          record('ndi', 'Sender renamed', { output: name, from: previousName, to: nextName });
+          record('ndi', 'NDI sender renamed', { output: name, from: previousName, to: nextName });
         }
         prev[name] = nextName;
       }
       if (diagnostics.lastError && diagnostics.lastError !== lastErrorRef.current) {
-        record('error', 'NDI error', { error: diagnostics.lastError }, 'error');
+        record('ndi', 'NDI reported an error', { error: diagnostics.lastError }, 'error');
       }
       lastErrorRef.current = diagnostics.lastError;
       setNdiDiagnostics(diagnostics);
@@ -225,9 +225,10 @@ export function useNdi(): NdiSlice {
   const setStoreOutputEnabled = useAppStore((s) => s.setNdiOutputEnabled);
   const { record } = useObservabilityPort();
   const setOutputEnabled = useCallback((name: NdiOutputName, enabled: boolean) => {
-    record('ndi', `NDI output ${enabled ? 'enabled' : 'disabled'}`, { name });
-    void setStoreOutputEnabled(name, enabled).catch((error) => {
-      record('error', 'Failed to toggle NDI output', { name, enabled, error: String(error) }, 'error');
+    void setStoreOutputEnabled(name, enabled).then(() => {
+      record('ndi', `NDI output turned ${enabled ? 'on' : 'off'}`, { output: name });
+    }, (error: unknown) => {
+      record('ndi', `NDI output could not be turned ${enabled ? 'on' : 'off'}`, { output: name, error: String(error) }, 'error');
     });
   }, [record, setStoreOutputEnabled]);
   const updateOutputConfig = useAppStore((s) => s.updateNdiOutputConfig);

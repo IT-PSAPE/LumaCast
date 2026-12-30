@@ -1371,3 +1371,68 @@ test('a Stream source is selected, moved and typed into on Preview, and in the s
     await rm(directory, { force: true, recursive: true });
   }
 });
+
+test('Observability keeps its toolbars whole at every width, and only its text can be selected', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-observability-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      const size = (width: number, height: number) => instance.evaluate(({ BrowserWindow }, [w, h]) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win.isMaximized()) win.unmaximize();
+        win.setSize(w || win.getMinimumSize()[0], h || win.getMinimumSize()[1]);
+      }, [width, height]);
+      const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+      const toolbar = (name: string) => page.getByRole('toolbar', { name, exact: true });
+      const drag = async (from: Locator, to: Locator) => {
+        const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
+        await page.mouse.move(a.x + 2, a.y + a.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width - 2, b.y + b.height / 2, { steps: 5 });
+        await page.mouse.up();
+      };
+      const selected = () => page.evaluate(() => window.getSelection()!.toString());
+
+      await size(1440, 900);
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).last().click();
+      await page.getByRole('button', { name: '1', exact: true }).click();
+      await page.getByRole('button', { name: /Settings/ }).first().click();
+      await page.getByRole('button', { name: 'Observability', exact: true }).click();
+      await tab('Logs').click();
+      const refresh = toolbar('Logs').getByRole('button', { name: 'Refresh' });
+      const levels = toolbar('Logs').getByRole('group', { name: 'Level' });
+      const middle = async (locator: Locator) => { const box = (await locator.boundingBox())!; return box.y + box.height / 2; };
+      for (const [width, height] of [[1440, 900], [0, 0]]) {
+        await size(width, height);
+        await tab('Logs').click();
+        expect(Math.abs(await middle(levels) - await middle(refresh))).toBeLessThan(2);
+        // The track ends where its last item does.
+        const gap = await levels.evaluate((track) => track.getBoundingClientRect().right - track.lastElementChild!.getBoundingClientRect().right);
+        expect(gap).toBeLessThan(4);
+        await tab('Events').click();
+        const { height: row, width: bar } = (await toolbar('Events').boundingBox())!;
+        expect(row).toBeLessThan(32);
+        expect(await toolbar('Events').evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(Math.ceil(bar));
+      }
+
+      await size(1440, 900);
+      await drag(page.getByRole('heading', { name: 'Settings' }), tab('Events'));
+      expect(await selected()).toBe('');
+      const slide = page.getByRole('list', { name: 'Events' }).getByRole('listitem').filter({ hasText: 'Slide shown' });
+      await drag(slide.getByText('Slide shown'), slide.getByText('Welcome Slides'));
+      expect(await selected()).toContain('Slide shown');
+      await page.mouse.click(700, 66);
+      expect(await selected()).toBe('');
+
+      await page.getByRole('button', { name: 'Account', exact: true }).click();
+      const name = page.getByRole('textbox', { name: 'Name' });
+      await name.fill('Control room');
+      await name.press('ControlOrMeta+a');
+      await name.press('ControlOrMeta+x');
+      await expect(name).toHaveValue('');
+      await name.press('ControlOrMeta+v');
+      await expect(name).toHaveValue('Control room');
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});

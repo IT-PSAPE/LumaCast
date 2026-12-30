@@ -9,6 +9,7 @@ import { buildNdiTakeScopeKey } from '../../utils/ndi-take-correlation';
 import { dispatchAutomationLiveSlideEvent, dispatchAutomationTriggerEvent } from '../../utils/automation-events';
 import { useCast } from '../app-context';
 import { useNavigation } from '../navigation-context';
+import { useObservabilityPort } from '../observability-port';
 import { itemRefKey, useProjectContent } from '../use-project-content';
 import { PERFORMED, performRefused, useLivePort, type LivePort } from '../session/live-ports';
 import { admitLive, getSession } from '../session/session-store';
@@ -31,7 +32,11 @@ export function useSlideOutput(sel: SlideSelectionState) {
     armOutputPlaylistEntry,
     armOutputItem,
   } = useNavigation();
-  const { slidesForItemRef } = useProjectContent();
+  const { resolveItemRef, slidesForItemRef } = useProjectContent();
+  const { record } = useObservabilityPort();
+  const recordTake = useCallback((itemRef: ItemRef, index: number) => {
+    record('slide', 'Slide shown', { item: resolveItemRef(itemRef)?.title, slide: index + 1 });
+  }, [record, resolveItemRef]);
   const {
     slides, currentSlideIndex, liveSlideId, liveSlideIndex, selectionKey, playlistIndices,
     canDriveOutput, isOutputArmedOnCurrent, updateVisibleSelectedSlideIndex, updateLiveSelection, setCurrentSlideIndex,
@@ -63,11 +68,12 @@ export function useSlideOutput(sel: SlideSelectionState) {
     });
     dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: slideId });
     if (kind === 'take') dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: slideId });
+    recordTake(itemRef, index);
     setStatusText(`Live slide ${index + 1} of ${itemSlides.length}`);
     return true;
   }, [
     armOutputItem, armOutputPlaylistEntry, currentOutputItemRef, currentOutputPlaylistEntryId, liveSlideIndex,
-    setStatusText, slidesForItemRef, updateLiveSelection,
+    recordTake, setStatusText, slidesForItemRef, updateLiveSelection,
   ]);
 
   /** The gate for every operator take. `goNext` and `goPrev` often only browse, so it sits here and not around them. */
@@ -165,11 +171,12 @@ export function useSlideOutput(sel: SlideSelectionState) {
       }),
     });
 
+    recordTake(itemRef, slideIndex);
     dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: slideId });
     dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: slideId });
   }, [
     armOutputItem, armOutputPlaylistEntry, currentOutputItemRef, currentOutputPlaylistEntryId,
-    currentPlaylistRows, updateLiveSelection, liveSlideIndex, slidesForItemRef,
+    currentPlaylistRows, recordTake, updateLiveSelection, liveSlideIndex, slidesForItemRef,
   ]);
 
   const restoreLiveSlide = useCallback((itemRef: ItemRef, slideId: Id, playlistEntryId: Id | null): boolean => {

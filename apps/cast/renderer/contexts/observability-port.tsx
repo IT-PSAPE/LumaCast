@@ -1,19 +1,21 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
+/** The part of LumaCast an event is about. How bad it is, is its level: a failed stream is `stream` at `error`. */
 export type ObsEventCategory =
+  | 'stream'
+  | 'recording'
   | 'ndi'
+  | 'slide'
   | 'layer'
   | 'overlay'
   | 'playback'
-  | 'slide'
-  | 'system'
-  | 'audio'
-  | 'video'
-  | 'error';
+  | 'automation'
+  | 'system';
 
 export type ObsEventLevel = 'info' | 'warn' | 'error';
 
 export interface ObservabilityPort {
+  /** Cheap, and never throws: it is called from live code. */
   record: (
     category: ObsEventCategory,
     message: string,

@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { SystemMetricsSnapshot } from '@lumacast/protocol';
 import type { ObsEventCategory, ObsEventLevel } from '../../contexts/observability-port';
+import type { WorkbenchMode } from '../../types/ui';
+import { hideAddresses } from './observability-format';
 export type { ObsEventCategory, ObsEventLevel } from '../../contexts/observability-port';
 
 // Ring-buffered domain events for the observability timeline. Events are
@@ -11,15 +13,25 @@ export type { ObsEventCategory, ObsEventLevel } from '../../contexts/observabili
 
 export interface ObsEvent {
   id: number;
+  /** When it happened, the last time for a repeated event. */
   capturedAtMs: number;
+  firstCapturedAtMs: number;
+  /** How often it happened in a row. */
+  count: number;
   category: ObsEventCategory;
   level: ObsEventLevel;
   message: string;
   details?: Record<string, unknown>;
 }
 
+/** Where a video is used. `window` is any other video element in this window. */
+export type VideoPlace = 'video-layer' | 'slide' | 'stream' | 'stream-preview' | 'window';
+
 export interface VideoQualitySample {
   capturedAtMs: number;
+  place: VideoPlace;
+  /** The Stream source it belongs to. */
+  sourceId?: string;
   elementKey: string;
   src: string;
   // Best-effort label — uses src basename or a counter when unknown.
@@ -44,27 +56,19 @@ export interface AudioHealthSnapshot {
   peakLevel: number;
   rmsLevel: number;
   clippingDetected: boolean;
-  underrunCount: number;
 }
 
-export interface CanvasRenderSnapshot {
-  capturedAtMs: number;
-  // Rolling p50/p95 of inter-frame intervals from the renderer rAF loop.
-  p50FrameIntervalMs: number;
-  p95FrameIntervalMs: number;
-  lastFrameIntervalMs: number;
-  overBudgetFrameCount: number;
-  mountedCanvasCount: number;
-  mountedVideoCount: number;
-  playingVideoCount: number;
-  visibilityState: DocumentVisibilityState;
-  workbenchMode: string;
-  drawerTab: string;
-  longTaskCount: number;
-  longTaskTotalMs: number;
-  lastLongTaskMs: number;
-  worstLongTaskMs: number;
+/** How the window redrew while one page was open. */
+export interface PageRefresh {
+  frames: number;
+  totalMs: number;
+  /** Took so long that at least one redraw was skipped. */
+  slowFrames: number;
+  longestMs: number;
 }
+
+/** By page. Every page shares the one window, so only the page that is open can be measured. */
+export type WindowRefreshSnapshot = Partial<Record<WorkbenchMode, PageRefresh>>;
 
 export interface RendererMemorySnapshot {
   capturedAtMs: number;
@@ -73,7 +77,7 @@ export interface RendererMemorySnapshot {
   jsHeapLimitBytes: number;
 }
 
-const EVENT_RING_LIMIT = 200;
+const EVENT_RING_LIMIT = 500;
 const MIRROR_TO_LOGS_STORAGE_KEY = 'obs-mirror-events-to-logs';
 let eventIdSeq = 0;
 
@@ -82,11 +86,27 @@ function readMirrorEventsToConsole(): boolean {
   return window.localStorage.getItem(MIRROR_TO_LOGS_STORAGE_KEY) === '1';
 }
 
+type EventDetails = Record<string, unknown>;
+
+/** Addresses can carry a stream key or a password, so only their host is kept. */
+function cleanDetails(details: EventDetails): EventDetails {
+  return Object.fromEntries(Object.entries(details)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, typeof value === 'string' ? hideAddresses(value) : value]));
+}
+
+/** Measurements (`…Ms`) differ each time and do not make it another event. */
+function sameEvent(event: ObsEvent, next: Pick<ObsEvent, 'category' | 'level' | 'message' | 'details'>): boolean {
+  const identity = (details: EventDetails | undefined) => JSON.stringify(details, (key, value: unknown) => (key.endsWith('Ms') ? undefined : value));
+  return event.category === next.category && event.level === next.level && event.message === next.message
+    && identity(event.details) === identity(next.details);
+}
+
 interface MetricsStoreState {
   events: ObsEvent[];
   videoQualities: Record<string, VideoQualitySample>;
   audioHealth: AudioHealthSnapshot | null;
-  canvasRender: CanvasRenderSnapshot | null;
+  windowRefresh: WindowRefreshSnapshot;
   rendererMemory: RendererMemorySnapshot | null;
   systemMetrics: SystemMetricsSnapshot | null;
   mirrorEventsToConsole: boolean;
@@ -100,7 +120,7 @@ interface MetricsStoreState {
   clearEvents: () => void;
   setVideoQualities: (entries: VideoQualitySample[]) => void;
   setAudioHealth: (snapshot: AudioHealthSnapshot | null) => void;
-  setCanvasRender: (snapshot: CanvasRenderSnapshot | null) => void;
+  setWindowRefresh: (snapshot: WindowRefreshSnapshot) => void;
   setRendererMemory: (snapshot: RendererMemorySnapshot | null) => void;
   setSystemMetrics: (snapshot: SystemMetricsSnapshot | null) => void;
   setMirrorEventsToConsole: (enabled: boolean) => void;
@@ -110,30 +130,25 @@ export const useMetricsStore = create<MetricsStoreState>()((set, get) => ({
   events: [],
   videoQualities: {},
   audioHealth: null,
-  canvasRender: null,
+  windowRefresh: {},
   rendererMemory: null,
   systemMetrics: null,
   mirrorEventsToConsole: readMirrorEventsToConsole(),
 
   recordEvent: (category, message, details, level = 'info') => {
-    const event: ObsEvent = {
-      id: ++eventIdSeq,
-      capturedAtMs: Date.now(),
-      category,
-      level,
-      message,
-      details,
-    };
-    set((state) => {
-      const next = state.events.length >= EVENT_RING_LIMIT
-        ? state.events.slice(1)
-        : state.events.slice();
-      next.push(event);
-      return { events: next };
+    const capturedAtMs = Date.now();
+    const event = { category, level, message: hideAddresses(message), details: details && cleanDetails(details) };
+    set(({ events }) => {
+      const last = events.at(-1);
+      if (last && sameEvent(last, event)) {
+        return { events: [...events.slice(0, -1), { ...last, details: event.details, capturedAtMs, count: last.count + 1 }] };
+      }
+      const kept = events.length >= EVENT_RING_LIMIT ? events.slice(1) : events;
+      return { events: [...kept, { ...event, id: ++eventIdSeq, capturedAtMs, firstCapturedAtMs: capturedAtMs, count: 1 }] };
     });
     if (!get().mirrorEventsToConsole) return;
-    const detailsText = details ? ` ${JSON.stringify(details)}` : '';
-    const line = `[obs] ${category} :: ${message}${detailsText}`;
+    const detailsText = event.details ? ` ${JSON.stringify(event.details)}` : '';
+    const line = `[obs] ${category} :: ${event.message}${detailsText}`;
     if (level === 'error') console.error(line);
     else if (level === 'warn') console.warn(line);
     else console.log(line);
@@ -145,7 +160,7 @@ export const useMetricsStore = create<MetricsStoreState>()((set, get) => ({
     return { videoQualities: map };
   }),
   setAudioHealth: (snapshot) => set({ audioHealth: snapshot }),
-  setCanvasRender: (snapshot) => set({ canvasRender: snapshot }),
+  setWindowRefresh: (snapshot) => set({ windowRefresh: snapshot }),
   setRendererMemory: (snapshot) => set({ rendererMemory: snapshot }),
   setSystemMetrics: (snapshot) => set({ systemMetrics: snapshot }),
   setMirrorEventsToConsole: (enabled) => {
@@ -158,13 +173,17 @@ export const useMetricsStore = create<MetricsStoreState>()((set, get) => ({
 
 export { useShallow };
 
-// Convenience non-React entry — call from any code path (effects, callbacks,
-// IPC handlers) that doesn't already pull the store into scope.
+// Non-React entry for any code path (effects, callbacks, IPC handlers). It
+// must never throw into live code.
 export function recordObsEvent(
   category: ObsEventCategory,
   message: string,
   details?: Record<string, unknown>,
   level?: ObsEventLevel,
 ): void {
-  useMetricsStore.getState().recordEvent(category, message, details, level);
+  try {
+    useMetricsStore.getState().recordEvent(category, message, details, level);
+  } catch (error) {
+    console.error('[obs] event could not be recorded', error);
+  }
 }

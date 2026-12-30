@@ -175,12 +175,12 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
     if (resolveMediaLayerTarget(asset.type) === 'video') {
       setVideoLayerAssetId(asset.id);
       setStatusText(`Video layer: ${asset.name}`);
-      record('layer', 'Video layer set', { assetId: asset.id, name: asset.name });
+      record('layer', 'Video layer changed', { assetId: asset.id, name: asset.name });
       return;
     }
     setMediaLayerAssetId(asset.id);
     setStatusText(`Media layer: ${asset.name}`);
-    record('layer', 'Media layer set', { assetId: asset.id, name: asset.name, type: asset.type });
+    record('layer', 'Image layer changed', { assetId: asset.id, name: asset.name });
   }, [mediaAssetsById, record, setStatusText]);
 
   const activateOverlay = useCallback((overlayId: Id) => {
@@ -196,7 +196,7 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
       now,
     ));
     setStatusText(`Overlay: ${overlay.name}`);
-    record('overlay', 'Overlay activated', { overlayId, name: overlay.name, mode: overlayMode });
+    record('overlay', 'Overlay shown', { overlayId, name: overlay.name });
   }, [overlayMode, overlaysById, record, setStatusText]);
 
   const clearOverlay = useCallback((overlayId: Id) => {
@@ -225,7 +225,7 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
       now,
     ));
     setStatusText(mode === 'single' ? 'Overlay mode: single' : 'Overlay mode: multiple');
-    record('overlay', 'Overlay mode changed', { mode });
+    record('overlay', mode === 'single' ? 'One overlay at a time' : 'Several overlays at once');
   }, [overlaysById, record, setStatusText]);
 
   const clearAllOverlays = useCallback(() => {

@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
 import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
-import { SectionShell } from './section-shell';
-import { formatBytes, lineColor } from './observability-format';
-import { Badge, Button, Label, ListRow, SegmentedControl } from '@lumacast/ui';
+import { formatBytes, lineColor, VIEW_HEIGHT } from './observability-format';
+import { Button, SegmentedControl, Select } from '@lumacast/ui';
 import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 
 type LogLevelFilter = 'all' | 'INFO' | 'WARN' | 'ERROR';
 
-export function LogViewerSection() {
+export function LogsView() {
   const [sessions, setSessions] = useState<LogSessionSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
@@ -134,6 +133,11 @@ export function LogViewerSection() {
     userScrolledRef.current = !atBottom;
   }
 
+  function handleSelect(path: string) {
+    setSelected(path);
+    userScrolledRef.current = false;
+  }
+
   function handleCopyPath() {
     if (selected) void guarded('Copy log path', () => castApi.writeClipboardText(selected));
   }
@@ -143,73 +147,51 @@ export function LogViewerSection() {
   }
 
   return (
-    <SectionShell
-      title="Logs"
-      subtitle="Session log files written by the main process. The current session live-tails."
-      headerExtra={(
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => void handleRefresh()}>Refresh</Button>
-          <Button size="sm" onClick={handleOpenFolder}>Open folder</Button>
-          <Button size="sm" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
-        </div>
-      )}
-    >
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="flex max-h-72 flex-col overflow-y-auto rounded-control border border-secondary">
-          {listError ? <p role="alert" className="p-3 text-body-sm text-error">Could not list log sessions. Refresh to try again.</p> : null}
-          {sessions.length === 0 ? (
-            !listError ? <p className="p-3 text-body-sm text-tertiary">No log sessions found.</p> : null
-          ) : (
-            sessions.map((session) => {
-              const active = session.path === selected;
-              return (
-                <ListRow
-                  key={session.path}
-                  as="button"
-                  selected={active}
-                  onClick={() => { setSelected(session.path); userScrolledRef.current = false; }}
-                >
-                  <ListRow.Content>
-                    <Label.md className="truncate">{session.fileName}</Label.md>
-                    <Label.sm tone="muted" className="truncate">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</Label.sm>
-                  </ListRow.Content>
-                  {session.isCurrent ? <ListRow.Trailing><Badge tone="success">live</Badge></ListRow.Trailing> : null}
-                </ListRow>
-              );
-            })
-          )}
-        </div>
-        <div className="flex min-h-72 flex-col gap-2">
-          <SegmentedControl
-            value={levelFilter}
-            onValueChange={(next) => { if (typeof next === 'string' && next) setLevelFilter(next as typeof levelFilter); }}
-            className="flex-wrap"
-          >
+    <div className="flex flex-col gap-3">
+      {/* On one row where there is room. Where there is none, the session takes the first row and the rest stays together. */}
+      <div role="toolbar" aria-label="Logs" className="flex flex-wrap items-center gap-2">
+        <Select size="sm" value={selected ?? ''} onValueChange={handleSelect} aria-label="Log session" placeholder="No log sessions" disabled={sessions.length === 0} className="w-full @3xl/observability:w-56">
+          {sessions.map((session) => {
+            const name = sessionName(session);
+            return <Select.Option key={session.path} value={session.path} textValue={name} selectedLabel={name}>{name} · {formatBytes(session.sizeBytes)}</Select.Option>;
+          })}
+        </Select>
+        <div className="flex flex-1 items-center gap-2">
+          <SegmentedControl aria-label="Level" value={levelFilter} onValueChange={(next) => setLevelFilter(next as LogLevelFilter)}>
             <SegmentedControl.Label value={'all' satisfies LogLevelFilter}>All</SegmentedControl.Label>
             <SegmentedControl.Label value={'INFO' satisfies LogLevelFilter}>Info</SegmentedControl.Label>
-            <SegmentedControl.Label value={'WARN' satisfies LogLevelFilter}>Warn</SegmentedControl.Label>
+            <SegmentedControl.Label value={'WARN' satisfies LogLevelFilter}>Warning</SegmentedControl.Label>
             <SegmentedControl.Label value={'ERROR' satisfies LogLevelFilter}>Error</SegmentedControl.Label>
           </SegmentedControl>
-          {tailError ? <p role="alert" className="text-body-sm text-error">Could not update live logs. Refresh to try again.</p> : null}
-          <div
-            ref={lineContainerRef}
-            onScroll={handleScroll}
-            className="h-72 overflow-y-auto rounded-control border border-secondary bg-secondary p-2 font-mono text-caption text-secondary"
-          >
-            {readError ? (
-              <div role="alert" className="text-error">Could not read this log session. Refresh to try again.</div>
-            ) : loading && filteredLines.length === 0 ? (
-              <div className="text-tertiary">Loading…</div>
-            ) : filteredLines.length === 0 ? (
-              <div className="text-tertiary">No log lines.</div>
-            ) : (
-              filteredLines.map((line, index) => (
-                <div key={`${index}-${line.length}`} className={lineColor(line)}>{line}</div>
-              ))
-            )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button size="sm" onClick={() => void handleRefresh()}>Refresh</Button>
+            <Button size="sm" onClick={handleOpenFolder}>Open folder</Button>
+            <Button size="sm" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
           </div>
         </div>
       </div>
-    </SectionShell>
+      {listError ? <p role="alert" className="text-body-sm text-error">Could not list log sessions. Refresh to try again.</p> : null}
+      {tailError ? <p role="alert" className="text-body-sm text-error">Could not update live logs. Refresh to try again.</p> : null}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Focus makes Ctrl+C and the arrow keys work on it. */}
+      <div ref={lineContainerRef} onScroll={handleScroll} role="region" aria-label="Log" tabIndex={0}
+        className={`${VIEW_HEIGHT} select-text overflow-y-auto rounded-container border border-secondary bg-secondary p-2 font-mono text-caption text-secondary`}
+      >
+        {readError ? (
+          <div role="alert" className="text-error">Could not read this log session. Refresh to try again.</div>
+        ) : loading && filteredLines.length === 0 ? (
+          <div className="text-tertiary">Loading…</div>
+        ) : filteredLines.length === 0 ? (
+          <div className="text-tertiary">No log lines.</div>
+        ) : (
+          filteredLines.map((line, index) => (
+            <div key={`${index}-${line.length}`} className={`whitespace-pre-wrap wrap-anywhere ${lineColor(line)}`}>{line}</div>
+          ))
+        )}
+      </div>
+    </div>
   );
+}
+
+function sessionName({ isCurrent, modifiedAtMs }: LogSessionSummary): string {
+  return isCurrent ? 'This session' : new Date(modifiedAtMs).toLocaleString();
 }

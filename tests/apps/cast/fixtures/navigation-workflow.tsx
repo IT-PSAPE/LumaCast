@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { vi } from 'vitest';
 import type { AppSnapshot } from '@lumacast/protocol';
+import { ObservabilityPortProvider } from '../../../../apps/cast/renderer/contexts/observability-port';
 import type { PlaylistItemEntry, PlaylistSeparator, Slide } from '@lumacast/composition';
 
 const stamp = { createdAt: '', updatedAt: '' };
@@ -52,6 +54,9 @@ interface TestCast {
   runOperation: <T>(label: string, operation: () => Promise<T>) => Promise<T>;
   setStatusText: (text: string) => void;
 }
+/** Every event the providers under test recorded. */
+export const recordEvent = vi.fn();
+const OBSERVABILITY = { record: recordEvent };
 const CastContext = createContext<TestCast | null>(null);
 export function useTestCast() {
   const cast = useContext(CastContext);
@@ -68,5 +73,5 @@ export function TestCastProvider({ children, initialSnapshot }: { children: Reac
   }, []);
   const runOperation = useCallback(async <T,>(_label: string, operation: () => Promise<T>) => operation(), []);
   const value = useMemo(() => ({ snapshot, setSnapshot, mutatePatch, runOperation, setStatusText, status }), [snapshot, mutatePatch, runOperation, status]);
-  return <CastContext.Provider value={value}>{children}</CastContext.Provider>;
+  return <CastContext.Provider value={value}><ObservabilityPortProvider port={OBSERVABILITY}>{children}</ObservabilityPortProvider></CastContext.Provider>;
 }

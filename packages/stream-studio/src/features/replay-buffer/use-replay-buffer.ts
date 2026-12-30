@@ -3,6 +3,7 @@ import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioTrack, RecordingTrackId, StreamAPI, StreamProject } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { dismissProblem, showProblem } from '../../shared/problem';
+import type { RecordingEvent } from '../../shared/recording-event';
 import { WebmReplayBuffer } from './webm-replay-buffer';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, stopProgramCapture } from '../../output/program-video-capture';
@@ -39,6 +40,7 @@ export interface UseReplayBufferParams {
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
   isClosing?: () => boolean;
+  onEvent?: (event: RecordingEvent) => void;
   /** Whether this operator may control Stream now; says why not. For Retry in a notification. */
   mayControl?: () => boolean;
   working: boolean;
@@ -63,10 +65,10 @@ export interface UseReplayBufferResult {
 
 /** The rolling replay buffer: start/stop, the `canSaveReplay` gate, and saving the trailing window to a recording. */
 export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
+  const { api, onEvent, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
-  const fail = (message: string, onRetry?: () => void) => { setReplayBufferError(message); showProblem(REPLAY_PROBLEM, message, { onRetry }); };
+  const fail = (message: string, onRetry?: () => void) => { onEvent?.({ output: 'replay', type: 'failed', error: message }); setReplayBufferError(message); showProblem(REPLAY_PROBLEM, message, { onRetry }); };
   const again = useRef({ start: () => undefined as void, save: () => undefined as void });
   const retryStart = () => { if (mayControl()) again.current.start(); };
 
@@ -167,6 +169,8 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
           if (replayBuffer.current === active) replayBuffer.current = null;
           setReplayBufferStartedAt(null);
           setCanSaveReplay(false);
+          // A failure was told when it happened.
+          if (!active.failure) onEvent?.({ output: 'replay', type: 'stopped' });
           active.complete(active.failure);
         }, { once: true });
       }
@@ -175,6 +179,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
         channel.recorder.start(1000);
         startedChannels += 1;
       }
+      onEvent?.({ output: 'replay', type: 'started' });
       setReplayBufferStartedAt(active.startedAt);
     } catch (error) {
       if (activeSession && startedChannels > 0) {
@@ -246,6 +251,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
       }
       closeAttempted = true;
       const name = await api.closeRecording(file.id);
+      onEvent?.({ output: 'replay', type: 'saved', file: name });
       setActionError(`Saved replay ${name}`);
       return null;
     } catch (error) {

@@ -79,8 +79,8 @@ describe('presentation layers', () => {
     expect(hook.result.current.mediaLayer).toMatchObject({
       mediaLayerAsset: image, mediaLayerAssetId: 'image', videoLayerAsset: video, videoLayerAssetId: 'video',
     });
-    expect(record).toHaveBeenCalledWith('layer', 'Media layer set', { assetId: 'image', name: 'Backdrop', type: 'image' });
-    expect(record).toHaveBeenCalledWith('layer', 'Video layer set', { assetId: 'video', name: 'Loop' });
+    expect(record).toHaveBeenCalledWith('layer', 'Image layer changed', { assetId: 'image', name: 'Backdrop' });
+    expect(record).toHaveBeenCalledWith('layer', 'Video layer changed', { assetId: 'video', name: 'Loop' });
     act(() => hook.result.current.layerActions.clearLayer('content'));
     expect(hook.result.current.contentLayerVisible).toBe(false);
     expect(clearOutput).toHaveBeenCalledTimes(1);

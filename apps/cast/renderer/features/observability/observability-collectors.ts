@@ -1,17 +1,21 @@
 import { useEffect, useRef } from 'react';
+import { listPoolVideos } from '@lumacast/canvas';
 import { useWorkbench } from '../../contexts/workbench-context';
-import { recordObsEvent, useMetricsStore, type AudioHealthSnapshot, type RendererMemorySnapshot, type VideoQualitySample } from './metrics-store';
+import { recordObsEvent, useMetricsStore, type AudioHealthSnapshot, type PageRefresh, type RendererMemorySnapshot, type VideoPlace, type VideoQualitySample, type WindowRefreshSnapshot } from './metrics-store';
 import { getActiveNdiAudioContext } from '../../runtime/ndi-audio-capture';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { PAGE_TITLES } from './observability-constants';
 
 const SYSTEM_METRICS_INTERVAL_MS = 2000;
 const RENDERER_MEMORY_INTERVAL_MS = 1000;
 const VIDEO_QUALITY_INTERVAL_MS = 1000;
 const AUDIO_HEALTH_INTERVAL_MS = 250;
-const CANVAS_RENDER_SAMPLE_WINDOW = 60;
-const CANVAS_RENDER_GAP_EVENT_THRESHOLD_MS = 50;
-const CANVAS_RENDER_EVENT_DEBOUNCE_MS = 1000;
-const LONG_TASK_EVENT_THRESHOLD_MS = 50;
+const WINDOW_REFRESH_INTERVAL_MS = 500;
+/** One and a half refreshes of a 60 Hz display: at least one was skipped. */
+const SLOW_FRAME_MS = 25;
+/** Long enough for anybody to see. */
+const FREEZE_MS = 200;
+const FREEZE_EVENT_DEBOUNCE_MS = 1000;
 
 interface PerformanceMemoryShim {
   usedJSHeapSize: number;
@@ -71,9 +75,19 @@ interface VideoSampleCarry {
   lastSampledAt: number;
 }
 
-// Walks the document for HTMLVideoElements and reports their playback
-// quality (drops, decoded fps). Cheap — just `document.querySelectorAll` +
-// a couple of property reads per element per second.
+/** Stream's videos rest in the document. Show's live outside it, in the video pool. */
+function findVideos(): Array<{ video: HTMLVideoElement; src: string; place: VideoPlace; sourceId?: string }> {
+  const pool = listPoolVideos().map(({ src, video, use }) => ({ video, src, place: use === 'layer' ? 'video-layer' as const : 'slide' as const }));
+  const page = Array.from(document.querySelectorAll('video')).map((video) => {
+    const { stageSource: sourceId, stagePreviewRuntimeSource } = video.dataset;
+    const place: VideoPlace = sourceId === undefined ? 'window' : stagePreviewRuntimeSource === undefined ? 'stream' : 'stream-preview';
+    return { video, src: video.currentSrc || video.src, place, sourceId };
+  });
+  return [...pool, ...page];
+}
+
+// Reports the playback quality (drops, decoded fps) of every video in use.
+// Cheap: a couple of property reads per element per second.
 export function useVideoQualityCollector(active: boolean): void {
   const setVideoQualities = useMetricsStore((s) => s.setVideoQualities);
   const carryRef = useRef<Map<string, VideoSampleCarry>>(new Map());
@@ -92,12 +106,10 @@ export function useVideoQualityCollector(active: boolean): void {
       return key;
     }
     function sample() {
-      const elements = Array.from(document.querySelectorAll('video')) as HTMLVideoElement[];
       const now = Date.now();
       const samples: VideoQualitySample[] = [];
       const liveKeys = new Set<string>();
-      for (const el of elements) {
-        const src = el.currentSrc || el.src;
+      for (const { video: el, src, place, sourceId } of findVideos()) {
         const elementKey = getVideoElementKey(el);
         liveKeys.add(elementKey);
         const quality = typeof el.getVideoPlaybackQuality === 'function'
@@ -116,6 +128,8 @@ export function useVideoQualityCollector(active: boolean): void {
         const label = labelForVideoSrc(src, elementKey);
         samples.push({
           capturedAtMs: now,
+          place,
+          sourceId,
           elementKey,
           src,
           label,
@@ -129,7 +143,7 @@ export function useVideoQualityCollector(active: boolean): void {
           durationSeconds: Number.isFinite(el.duration) ? el.duration : 0,
         });
       }
-      // Drop carry entries for elements that have left the DOM.
+      // Drop carry entries for videos that are gone.
       for (const key of carry.keys()) {
         if (!liveKeys.has(key)) carry.delete(key);
       }
@@ -158,7 +172,6 @@ export function useAudioHealthCollector(active: boolean): void {
   useEffect(() => {
     if (!active) return undefined;
     const buffer = new Float32Array(1024);
-    let underrunCount = 0;
     function sample() {
       const handle = getActiveNdiAudioContext();
       if (!handle) {
@@ -169,18 +182,11 @@ export function useAudioHealthCollector(active: boolean): void {
       analyser.getFloatTimeDomainData(buffer);
       let peak = 0;
       let sumSquares = 0;
-      let allZero = true;
       for (let i = 0; i < buffer.length; i++) {
         const v = buffer[i];
-        if (v !== 0) allZero = false;
         const abs = Math.abs(v);
         if (abs > peak) peak = abs;
         sumSquares += v * v;
-      }
-      // All-zero frames while the AudioContext is running often indicate
-      // an underrun (no upstream samples reached the analyser).
-      if (allZero && ctx.state === 'running') {
-        underrunCount += 1;
       }
       const rms = Math.sqrt(sumSquares / buffer.length);
       const clipping = peak >= 0.999;
@@ -193,7 +199,6 @@ export function useAudioHealthCollector(active: boolean): void {
         peakLevel: peak,
         rmsLevel: rms,
         clippingDetected: Date.now() - lastClipAtRef.current < 2000,
-        underrunCount,
       };
       setAudioHealth(snapshot);
     }
@@ -203,144 +208,56 @@ export function useAudioHealthCollector(active: boolean): void {
   }, [active, setAudioHealth]);
 }
 
-// Measures the renderer's rAF cadence — proxy for "is the UI smooth".
-// Not a perfect substitute for compositor-level frame stats but cheap and
-// good enough to spot stalls.
-export function useCanvasRenderCollector(active: boolean): void {
-  const setCanvasRender = useMetricsStore((s) => s.setCanvasRender);
-  const { state: { workbenchMode, drawerTab } } = useWorkbench();
+// Measures how often the window redraws, by the page that is open: the pages
+// share one window and one thread, so a page that is not open has no figure.
+// Outputs, streams and recordings keep their own time.
+export function useWindowRefreshCollector(active: boolean): void {
+  const setWindowRefresh = useMetricsStore((s) => s.setWindowRefresh);
+  const { state: { workbenchMode } } = useWorkbench();
   const workbenchModeRef = useRef(workbenchMode);
   workbenchModeRef.current = workbenchMode;
-  const drawerTabRef = useRef(drawerTab);
-  drawerTabRef.current = drawerTab;
   useEffect(() => {
     if (!active) return undefined;
-    let rafId: number | null = null;
+    const pages: WindowRefreshSnapshot = {};
     let lastTimestamp = 0;
-    const samples: number[] = [];
-    let lastEmitAt = 0;
-    let overBudgetFrameCount = 0;
-    let lastGapEventAt = 0;
-    let lastLongTaskEventAt = 0;
+    let lastPublishedAt = 0;
+    let lastFreezeEventAt = 0;
 
-    function getRenderContext() {
-      const videos = Array.from(document.querySelectorAll('video')) as HTMLVideoElement[];
-      return {
-        mountedCanvasCount: document.querySelectorAll('canvas').length,
-        mountedVideoCount: videos.length,
-        playingVideoCount: videos.filter((video) => !video.paused && !video.ended && video.readyState >= 2).length,
-        visibilityState: document.visibilityState,
-        workbenchMode: workbenchModeRef.current,
-        drawerTab: drawerTabRef.current,
+    function count(interval: number) {
+      const page = workbenchModeRef.current;
+      const { frames, totalMs, slowFrames, longestMs }: PageRefresh = pages[page] ?? { frames: 0, totalMs: 0, slowFrames: 0, longestMs: 0 };
+      pages[page] = {
+        frames: frames + 1,
+        totalMs: totalMs + interval,
+        slowFrames: slowFrames + (interval > SLOW_FRAME_MS ? 1 : 0),
+        longestMs: Math.max(longestMs, interval),
       };
-    }
-
-    const longTaskStats = {
-      count: 0,
-      totalMs: 0,
-      lastMs: 0,
-      worstMs: 0,
-    };
-    const longTaskObserver = typeof PerformanceObserver === 'function'
-      ? new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) {
-            if (document.visibilityState !== 'visible') continue;
-            longTaskStats.count += 1;
-            longTaskStats.totalMs += entry.duration;
-            longTaskStats.lastMs = entry.duration;
-            longTaskStats.worstMs = Math.max(longTaskStats.worstMs, entry.duration);
-            const now = Date.now();
-            if (
-              document.visibilityState === 'visible'
-              && entry.duration >= LONG_TASK_EVENT_THRESHOLD_MS
-              && now - lastLongTaskEventAt >= CANVAS_RENDER_EVENT_DEBOUNCE_MS
-            ) {
-              lastLongTaskEventAt = now;
-              recordObsEvent(
-                'system',
-                'Renderer long task threshold exceeded',
-                {
-                  durationMs: entry.duration,
-                  ...getRenderContext(),
-                },
-                'warn',
-              );
-            }
-          }
-        })
-      : null;
-
-    try {
-      longTaskObserver?.observe({ entryTypes: ['longtask'] });
-    } catch {
-      longTaskObserver?.disconnect();
+      const now = Date.now();
+      if (interval >= FREEZE_MS && now - lastFreezeEventAt >= FREEZE_EVENT_DEBOUNCE_MS) {
+        lastFreezeEventAt = now;
+        recordObsEvent('system', 'The window froze for a moment', { page: PAGE_TITLES[page], durationMs: interval }, 'warn');
+      }
+      if (now - lastPublishedAt >= WINDOW_REFRESH_INTERVAL_MS) {
+        lastPublishedAt = now;
+        setWindowRefresh({ ...pages });
+      }
     }
 
     function tick(timestamp: number) {
-      if (document.visibilityState !== 'visible') {
-        lastTimestamp = 0;
-        rafId = requestAnimationFrame(tick);
-        return;
+      if (document.visibilityState !== 'visible') lastTimestamp = 0;
+      else {
+        if (lastTimestamp > 0) count(timestamp - lastTimestamp);
+        lastTimestamp = timestamp;
       }
-      if (lastTimestamp > 0) {
-        const interval = timestamp - lastTimestamp;
-        if (samples.length >= CANVAS_RENDER_SAMPLE_WINDOW) samples.shift();
-        samples.push(interval);
-        if (interval > 25) {
-          overBudgetFrameCount += 1;
-        }
-        const now = Date.now();
-        if (interval >= CANVAS_RENDER_GAP_EVENT_THRESHOLD_MS && now - lastGapEventAt >= CANVAS_RENDER_EVENT_DEBOUNCE_MS) {
-          lastGapEventAt = now;
-          recordObsEvent(
-            'system',
-            'Renderer rAF gap threshold exceeded',
-            {
-              frameIntervalMs: interval,
-              ...getRenderContext(),
-            },
-            'warn',
-          );
-        }
-        if (now - lastEmitAt >= 500 && samples.length >= 2) {
-          lastEmitAt = now;
-          const sorted = samples.slice().sort((a, b) => a - b);
-          const p50 = sorted[Math.floor(sorted.length * 0.5)];
-          const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
-          const context = getRenderContext();
-          setCanvasRender({
-            capturedAtMs: now,
-            p50FrameIntervalMs: p50,
-            p95FrameIntervalMs: p95,
-            lastFrameIntervalMs: interval,
-            overBudgetFrameCount,
-            mountedCanvasCount: context.mountedCanvasCount,
-            mountedVideoCount: context.mountedVideoCount,
-            playingVideoCount: context.playingVideoCount,
-            visibilityState: context.visibilityState,
-            workbenchMode: context.workbenchMode,
-            drawerTab: context.drawerTab,
-            longTaskCount: longTaskStats.count,
-            longTaskTotalMs: longTaskStats.totalMs,
-            lastLongTaskMs: longTaskStats.lastMs,
-            worstLongTaskMs: longTaskStats.worstMs,
-          });
-        }
-      }
-      lastTimestamp = timestamp;
       rafId = requestAnimationFrame(tick);
     }
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') {
-        lastTimestamp = 0;
-      }
-    };
+    // A hidden window is not redrawn at all, so the time it was hidden is no freeze.
+    const handleVisibilityChange = () => { lastTimestamp = 0; };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    rafId = requestAnimationFrame(tick);
+    let rafId = requestAnimationFrame(tick);
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      longTaskObserver?.disconnect();
     };
-  }, [active, setCanvasRender]);
+  }, [active, setWindowRefresh]);
 }

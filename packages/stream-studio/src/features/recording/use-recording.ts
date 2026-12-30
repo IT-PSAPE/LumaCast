@@ -5,6 +5,7 @@ import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { dismissProblem, showProblem } from '../../shared/problem';
+import type { RecordingEvent } from '../../shared/recording-event';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../output/program-video-capture';
 
@@ -48,6 +49,7 @@ export interface UseRecordingParams {
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
   isClosing?: () => boolean;
+  onEvent?: (event: RecordingEvent) => void;
   /** Whether this operator may control Stream now; says why not. For Retry in a notification. */
   mayControl?: () => boolean;
   working: boolean;
@@ -86,10 +88,10 @@ export interface UseRecordingResult {
 
 /** Program-output recording: start/pause/resume/stop, the recordings folder/remux actions, and recording preferences. Mirrors the former inline App.tsx implementation exactly. */
 export function useRecording(params: UseRecordingParams): UseRecordingResult {
-  const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
+  const { api, onEvent, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [recordingError, setRecordingError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
-  const fail = (message: string, onRetry?: () => void) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
+  const fail = (message: string, onRetry?: () => void) => { onEvent?.({ output: 'recording', type: 'failed', error: message }); setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
   const startAgain = useRef<() => void>(() => undefined);
   const retry = () => { if (mayControl()) startAgain.current(); };
 
@@ -264,6 +266,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
               fail(failure.message);
             } else {
               setRecordingError(null);
+              onEvent?.({ output: 'recording', type: 'saved', file: name });
               setActionError(`Saved ${name}`);
             }
           } catch (error) {
@@ -305,6 +308,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         recorder.start(1000);
         startedChannels += 1;
       }
+      onEvent?.({ output: 'recording', type: 'started' });
       setRecordingStartedAt(active.startedAt);
       setRecordingPausedAt(null);
       setRecordingAccumulatedPauseMs(0);
@@ -413,6 +417,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     active.channels.forEach(({ captureStream }) => pauseProgramCapture(captureStream));
     active.pausedAt = Date.now();
     setRecordingPausedAt(active.pausedAt);
+    onEvent?.({ output: 'recording', type: 'paused' });
   };
 
   const resumeRecording = () => {
@@ -427,6 +432,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     active.pausedAt = null;
     setRecordingAccumulatedPauseMs(active.accumulatedPauseMs);
     setRecordingPausedAt(null);
+    onEvent?.({ output: 'recording', type: 'resumed' });
   };
 
   return {

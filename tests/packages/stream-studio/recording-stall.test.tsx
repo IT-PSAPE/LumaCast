@@ -40,11 +40,13 @@ it.each([false, true])('abandons a stalled write without publishing when recover
   const project = createDefaultProject('darwin');
   project.output.recordingAudioTracks = [];
   const canvas = { current: { captureStream: () => new FakeStream() } as unknown as HTMLCanvasElement };
-  const { result } = renderHook(() => useRecording({ api, project, programCanvasRef: canvas,
+  const onEvent = vi.fn();
+  const { result } = renderHook(() => useRecording({ api, project, onEvent, programCanvasRef: canvas,
     ensureMixer: () => ({ resume: async () => undefined }) as never,
     setActionError: vi.fn(), working: false, setWorking: vi.fn(),
   }));
   await act(async () => { await result.current.startRecording(); });
+  expect(onEvent).toHaveBeenCalledExactlyOnceWith({ output: 'recording', type: 'started' });
   const recorder = recorders[0]!;
   await act(async () => { recorder.chunk(); recorder.chunk(); });
   expect(write).toHaveBeenCalledOnce();
@@ -54,6 +56,7 @@ it.each([false, true])('abandons a stalled write without publishing when recover
   expect(await draining).toEqual(expect.objectContaining({ message: expect.stringContaining(
     ackStalls ? 'Recovery could not be confirmed' : 'Captured tracks were retained for recovery',
   ) }));
+  expect(onEvent).toHaveBeenLastCalledWith({ output: 'recording', type: 'failed', error: result.current.recordingError });
   expect(abort).toHaveBeenCalledExactlyOnceWith('recording', true);
   expect(close).not.toHaveBeenCalled();
   expect(stopTrack).toHaveBeenCalled();

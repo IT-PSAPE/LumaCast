@@ -1,34 +1,42 @@
-import type { NdiSenderPerformanceDiagnostics } from '@lumacast/protocol';
-import { PipelineStat } from './pipeline-stat';
+import type { NdiPipelineStageStats, NdiSenderPerformanceDiagnostics } from '@lumacast/protocol';
+import { Figure, FigureRow, FigureTable } from './figure-table';
 
-export function PipelineLatencyGroup({ pipeline }: { pipeline: NdiSenderPerformanceDiagnostics['pipeline'] }) {
-  // Captures the sender-side path for accepted attempts: from the first
-  // renderer-side state change to the native send call returning. Stage
-  // breakdown helps localize which hop dominates when headline latency rises.
+type Pipeline = NdiSenderPerformanceDiagnostics['pipeline'];
+
+/** The way of a frame from a change on screen to the return of the native send call, with the p95 that is too slow. */
+const STEPS: ReadonlyArray<[label: string, pick: (pipeline: Pipeline) => NdiPipelineStageStats, warnP95: number]> = [
+  ['Take to sent', (p) => p.takeToNativeSend, 66],
+  ['Take of the next slide to sent', (p) => p.takeReasonToNativeSend.sequential, 66],
+  ['Take of another slide to sent', (p) => p.takeReasonToNativeSend.jump, 66],
+  ['Take in another item to sent', (p) => p.takeReasonToNativeSend.crossItem, 66],
+  ['Slide activated to sent', (p) => p.activateToNativeSend, 66],
+  ['Change on screen to sent', (p) => p.signatureToNativeSend, 66],
+  ['Frame age when sent', (p) => p.frameAgeAtNativeSend, 50],
+  ['Capture to window send', (p) => p.captureToRendererSend, 20],
+  ['Window to main process', (p) => p.rendererToMainIpc, 10],
+  ['In the main process', (p) => p.mainHandler, 5],
+  ['Main process to NDI host', (p) => p.mainToHostIpc, 10],
+  ['Worker to NDI host', (p) => p.directWorkerToHostIpc, 10],
+  ['In the NDI host', (p) => p.hostToNative, 20],
+];
+
+export function PipelineLatencyGroup({ pipeline }: { pipeline: Pipeline }) {
   return (
-    <div className="mt-3 border-t border-secondary pt-2">
-      <div className="pb-1 text-annotation uppercase text-tertiary">
-        Pipeline latency (ms · p50 / p95 · last)
-      </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-3">
-        <PipelineStat label="Frame age at native send" stats={pipeline.frameAgeAtNativeSend} warnP95={50} />
-        <PipelineStat label="Signature → native send" stats={pipeline.signatureToNativeSend} warnP95={66} />
-        <PipelineStat label="Activate → native send" stats={pipeline.activateToNativeSend} warnP95={66} />
-        <PipelineStat label="Take → native send" stats={pipeline.takeToNativeSend} warnP95={66} />
-        <PipelineStat label="Capture → renderer send" stats={pipeline.captureToRendererSend} warnP95={20} />
-        <PipelineStat label="Renderer → main IPC" stats={pipeline.rendererToMainIpc} warnP95={10} />
-        <PipelineStat label="Main handler" stats={pipeline.mainHandler} warnP95={5} />
-        <PipelineStat label="Main → host IPC" stats={pipeline.mainToHostIpc} warnP95={10} />
-        <PipelineStat label="Worker → host direct IPC" stats={pipeline.directWorkerToHostIpc} warnP95={10} />
-        <PipelineStat label="Host → native send return" stats={pipeline.hostToNative} warnP95={20} />
-        <PipelineStat label="Sequential take → native send" stats={pipeline.takeReasonToNativeSend.sequential} warnP95={66} />
-        <PipelineStat label="Jump take → native send" stats={pipeline.takeReasonToNativeSend.jump} warnP95={66} />
-        <PipelineStat label="Cross-item take → native send" stats={pipeline.takeReasonToNativeSend.crossItem} warnP95={66} />
-        <PipelineStat label="Automation take → native send" stats={pipeline.takeReasonToNativeSend.automation} warnP95={66} />
-      </div>
-      <div className="pt-2 text-body-sm text-tertiary">
-        Per-reason rows reflect authored take reasons. Automation is currently unauthored because there is no automation-driven slide-take telemetry path today.
-      </div>
-    </div>
+    <FigureTable label="Delay" columns={['Delay (ms)', 'Median', 'p95', 'Last']}>
+      {STEPS.map(([label, pick, warnP95]) => {
+        const stats = pick(pipeline);
+        return (
+          <FigureRow key={label} name={label}>
+            {stats.count === 0 ? <Figure span={3} muted>Not measured</Figure> : (
+              <>
+                <Figure>{stats.p50.toFixed(1)}</Figure>
+                <Figure highlight={stats.p95 > warnP95}>{stats.p95.toFixed(1)}</Figure>
+                <Figure>{stats.lastMs.toFixed(1)}</Figure>
+              </>
+            )}
+          </FigureRow>
+        );
+      })}
+    </FigureTable>
   );
 }

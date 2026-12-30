@@ -5,17 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObservabilityPortProvider, useObservabilityPort } from '@renderer/contexts/observability-port';
 import { useMetricsStore, recordObsEvent, type VideoQualitySample } from '@renderer/features/observability/metrics-store';
 import { useObservabilityRuntime } from '@renderer/features/observability/observability-runtime';
-import { colorForLevel, formatDuration, lineColor } from '@renderer/features/observability/observability-format';
+import { colorForLevel, describeDetails, formatDuration, hideAddresses, lineColor } from '@renderer/features/observability/observability-format';
 import {
-  useAudioHealthCollector, useCanvasRenderCollector, useRendererMemoryCollector,
-  useSystemMetricsCollector, useVideoQualityCollector,
+  useAudioHealthCollector, useRendererMemoryCollector, useSystemMetricsCollector,
+  useVideoQualityCollector, useWindowRefreshCollector,
 } from '@renderer/features/observability/observability-collectors';
 
 const mocks = vi.hoisted(() => ({
   system: vi.fn(),
   audio: vi.fn(),
-  workbench: { workbenchMode: 'show', drawerTab: 'deck' },
+  workbench: { workbenchMode: 'show' },
+  pool: [] as Array<{ src: string; video: HTMLVideoElement; use: 'layer' | 'slide' }>,
 }));
+
+vi.mock('@lumacast/canvas', () => ({ listPoolVideos: () => mocks.pool }));
 
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { obsGetSystemMetrics: mocks.system } }));
 vi.mock('@renderer/runtime/ndi-audio-capture', () => ({ getActiveNdiAudioContext: mocks.audio }));
@@ -23,9 +26,6 @@ vi.mock('@renderer/contexts/workbench-context', () => ({ useWorkbench: () => ({ 
 
 let frames: Map<number, FrameRequestCallback>;
 let frameId: number;
-let observerCallback: PerformanceObserverCallback | undefined;
-let disconnect: ReturnType<typeof vi.fn>;
-let observe: ReturnType<typeof vi.fn>;
 
 function runFrame(time: number) {
   const pending = [...frames.values()];
@@ -38,22 +38,14 @@ beforeEach(() => {
   vi.setSystemTime(10_000);
   frames = new Map();
   frameId = 0;
-  observerCallback = undefined;
-  disconnect = vi.fn();
-  observe = vi.fn();
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++frameId, callback); return frameId; });
   vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id); });
-  vi.stubGlobal('PerformanceObserver', class {
-    constructor(callback: PerformanceObserverCallback) { observerCallback = callback; }
-    observe = observe;
-    disconnect = disconnect;
-  });
   mocks.system.mockReset().mockResolvedValue({ uptimeSeconds: 2 });
   mocks.audio.mockReset().mockReturnValue(null);
   mocks.workbench.workbenchMode = 'show';
-  mocks.workbench.drawerTab = 'deck';
+  mocks.pool = [];
   window.localStorage.clear();
-  useMetricsStore.setState({ events: [], videoQualities: {}, audioHealth: null, canvasRender: null, rendererMemory: null, systemMetrics: null, mirrorEventsToConsole: false });
+  useMetricsStore.setState({ events: [], videoQualities: {}, audioHealth: null, windowRefresh: {}, rendererMemory: null, systemMetrics: null, mirrorEventsToConsole: false });
 });
 afterEach(() => {
   cleanup();
@@ -85,20 +77,59 @@ describe('observability event and port contracts', () => {
     useMetricsStore.getState().setMirrorEventsToConsole(true);
     expect(window.localStorage.getItem('obs-mirror-events-to-logs')).toBe('1');
     recordObsEvent('ndi', 'started', { output: 'audience' });
-    recordObsEvent('audio', 'late', undefined, 'warn');
-    recordObsEvent('error', 'failed', { reason: 'offline' }, 'error');
+    recordObsEvent('playback', 'late', undefined, 'warn');
+    recordObsEvent('stream', 'failed', { reason: 'offline' }, 'error');
     expect(log).toHaveBeenCalledWith('[obs] ndi :: started {"output":"audience"}');
-    expect(warn).toHaveBeenCalledWith('[obs] audio :: late');
-    expect(error).toHaveBeenCalledWith('[obs] error :: failed {"reason":"offline"}');
+    expect(warn).toHaveBeenCalledWith('[obs] playback :: late');
+    expect(error).toHaveBeenCalledWith('[obs] stream :: failed {"reason":"offline"}');
     useMetricsStore.getState().setMirrorEventsToConsole(false);
-    for (let index = 0; index < 201; index++) recordObsEvent('slide', `take ${index}`);
+    for (let index = 0; index < 501; index++) recordObsEvent('slide', `take ${index}`);
     const events = useMetricsStore.getState().events;
-    expect(events).toHaveLength(200);
+    expect(events).toHaveLength(500);
     expect(events[0].message).toBe('take 1');
-    expect(events.at(-1)).toMatchObject({ message: 'take 200', capturedAtMs: 10_000, level: 'info' });
+    expect(events.at(-1)).toMatchObject({ message: 'take 500', capturedAtMs: 10_000, level: 'info' });
     expect(window.localStorage.getItem('obs-mirror-events-to-logs')).toBe('0');
     useMetricsStore.getState().clearEvents();
     expect(useMetricsStore.getState().events).toEqual([]);
+  });
+
+  it('collapses repeats in a row, whatever they measured, and keeps different events apart', () => {
+    const freeze = (page: string, durationMs: number) => recordObsEvent('system', 'Froze', { page, durationMs }, 'warn');
+    freeze('Show', 210);
+    vi.setSystemTime(12_000);
+    freeze('Show', 340);
+    freeze('Edit', 340);
+    recordObsEvent('slide', 'Slide shown', { slide: 1 });
+    recordObsEvent('slide', 'Slide shown', { slide: 2 });
+    freeze('Edit', 340);
+    expect(useMetricsStore.getState().events.map(({ details, count }) => [details, count])).toEqual([
+      [{ page: 'Show', durationMs: 340 }, 2], [{ page: 'Edit', durationMs: 340 }, 1], [{ slide: 1 }, 1], [{ slide: 2 }, 1], [{ page: 'Edit', durationMs: 340 }, 1],
+    ]);
+    expect(useMetricsStore.getState().events[0]).toMatchObject({ firstCapturedAtMs: 10_000, capturedAtMs: 12_000 });
+  });
+
+  it('keeps stream keys and passwords out of events and out of the log', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    useMetricsStore.getState().setMirrorEventsToConsole(true);
+    recordObsEvent('stream', 'Lost rtmp://live.example/app/SECRET', { reason: 'Could not reach srt://user:SECRET@host.example:9000?streamid=SECRET.' });
+    expect(JSON.stringify(useMetricsStore.getState().events)).not.toContain('SECRET');
+    expect(log).toHaveBeenCalledWith('[obs] stream :: Lost rtmp://live.example/… {"reason":"Could not reach srt://host.example:9000/…"}');
+    expect(hideAddresses('see https://example.com or C:\\clips\\a.mp4')).toBe('see https://example.com or C:\\clips\\a.mp4');
+  });
+
+  it('never throws into the code that records', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    expect(() => { recordObsEvent('system', 'odd', { loop }); recordObsEvent('system', 'odd', { loop }); }).not.toThrow();
+    expect(error).toHaveBeenCalledWith('[obs] event could not be recorded', expect.any(Error));
+  });
+
+  it('reads details as words and leaves identifiers out', () => {
+    expect(describeDetails({ overlayId: 'a1', id: 'b2', name: 'Lower third', durationMs: 1500, kbps: 2500, output: 'aux-1', loopEnabled: true, gone: null })).toEqual([
+      { label: 'Name', value: 'Lower third' }, { label: 'Lasted', value: '1.5 s' }, { label: 'Speed', value: '2,500 kbps' },
+      { label: 'Output', value: 'NDI output 3' }, { label: 'Loop enabled', value: 'Yes' },
+    ]);
   });
 
   it('delivers the provided port and reports missing providers', () => {
@@ -141,14 +172,14 @@ describe('always-on collectors', () => {
     await act(async () => {});
     expect(useMetricsStore.getState().systemMetrics).toEqual({ uptimeSeconds: 2 });
     expect(useMetricsStore.getState().rendererMemory).toMatchObject({ jsHeapSizeBytes: 1024, totalJSHeapSizeBytes: 2048 });
-    expect(useMetricsStore.getState().audioHealth).toMatchObject({ underrunCount: 1, clippingDetected: false, sampleRate: 48000 });
+    expect(useMetricsStore.getState().audioHealth).toMatchObject({ peakLevel: 0, clippingDetected: false, sampleRate: 48000 });
     const first = Object.values(useMetricsStore.getState().videoQualities)[0] as VideoQualitySample;
-    expect(first).toMatchObject({ label: 'clip.mp4', decodedFps: 0, isPlaying: true, hasAudio: false, durationSeconds: 0 });
+    expect(first).toMatchObject({ place: 'window', label: 'clip.mp4', decodedFps: 0, isPlaying: true, hasAudio: false, durationSeconds: 0 });
     decoded = 50;
     samples = new Float32Array(1024).fill(1);
     act(() => { vi.advanceTimersByTime(1000); });
     expect(Object.values(useMetricsStore.getState().videoQualities)[0]).toMatchObject({ elementKey: first.elementKey, decodedFps: 30 });
-    expect(useMetricsStore.getState().audioHealth).toMatchObject({ peakLevel: 1, rmsLevel: 1, clippingDetected: true, underrunCount: 1 });
+    expect(useMetricsStore.getState().audioHealth).toMatchObject({ peakLevel: 1, rmsLevel: 1, clippingDetected: true });
     samples.fill(0);
     ctx.state = 'suspended';
     video.remove();
@@ -159,7 +190,6 @@ describe('always-on collectors', () => {
     expect(mocks.system).toHaveBeenCalledTimes(2);
     hook.unmount();
     expect(frames.size).toBe(0);
-    expect(disconnect).toHaveBeenCalled();
     const count = mocks.system.mock.calls.length;
     act(() => { vi.advanceTimersByTime(5000); });
     expect(mocks.system).toHaveBeenCalledTimes(count);
@@ -175,7 +205,7 @@ describe('always-on collectors', () => {
       useRendererMemoryCollector(active);
       useVideoQualityCollector(active);
       useAudioHealthCollector(active);
-      useCanvasRenderCollector(active);
+      useWindowRefreshCollector(active);
     }, { initialProps: { active: false } });
     expect(mocks.system).not.toHaveBeenCalled();
     hook.rerender({ active: true });
@@ -200,10 +230,9 @@ describe('always-on collectors', () => {
       });
       document.body.append(video);
     }
-    vi.stubGlobal('PerformanceObserver', undefined);
     const hook = renderHook(() => {
       useVideoQualityCollector(true);
-      useCanvasRenderCollector(true);
+      useWindowRefreshCollector(true);
     });
     const samples = Object.values(useMetricsStore.getState().videoQualities);
     expect(samples.map((sample) => sample.label)).toEqual(['video-1', 'http://[', 'video-3']);
@@ -214,56 +243,52 @@ describe('always-on collectors', () => {
     expect(frames.size).toBe(0);
   });
 
-  it('reports frame gaps and long tasks with current workbench context and resumes after visibility changes', () => {
+  it('tells videos of the video layer, of slides and of Stream apart, and finds the ones outside the document', () => {
+    const layer = document.createElement('video');
+    const slide = document.createElement('video');
+    mocks.pool = [{ src: 'https://example.invalid/layer.mp4', video: layer, use: 'layer' }, { src: 'https://example.invalid/slide.mp4', video: slide, use: 'slide' }];
+    for (const [key, value] of [['stageRuntimeSource', 'runtime-1'], ['stagePreviewRuntimeSource', 'runtime-2']]) {
+      const video = document.createElement('video');
+      Object.assign(video.dataset, { testObserver: 'true', stageSource: 'camera', [key]: value });
+      document.body.append(video);
+    }
+    const hook = renderHook(() => useVideoQualityCollector(true));
+    expect(Object.values(useMetricsStore.getState().videoQualities).map(({ place, label, sourceId }) => [place, label, sourceId])).toEqual([
+      ['video-layer', 'layer.mp4', undefined], ['slide', 'slide.mp4', undefined],
+      ['stream', 'video-3', 'camera'], ['stream-preview', 'video-4', 'camera'],
+    ]);
+    hook.unmount();
+  });
+
+  it('counts redraws for the page that is open, reports a freeze once and ignores the time the window was hidden', () => {
     const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    const canvas = document.createElement('canvas');
-    canvas.dataset.testObserver = 'true';
-    document.body.append(canvas);
-    const video = document.createElement('video');
-    video.dataset.testObserver = 'true';
-    Object.defineProperties(video, {
-      paused: { configurable: true, value: false },
-      ended: { configurable: true, value: false },
-      readyState: { configurable: true, value: 3 },
-    });
-    document.body.append(video);
-    const hook = renderHook(() => useCanvasRenderCollector(true));
-    expect(observe).toHaveBeenCalledWith({ entryTypes: ['longtask'] });
+    const hook = renderHook(() => useWindowRefreshCollector(true));
     runFrame(10);
-    runFrame(70);
-    mocks.workbench.workbenchMode = 'settings';
-    mocks.workbench.drawerTab = 'image';
+    runFrame(26);
+    runFrame(86);
+    // Three redraws were skipped, but nobody would call that a freeze.
+    expect(useMetricsStore.getState().events).toEqual([]);
+    mocks.workbench.workbenchMode = 'item-editor';
     hook.rerender();
-    act(() => { vi.advanceTimersByTime(500); });
-    runFrame(90);
-    expect(useMetricsStore.getState().canvasRender).toMatchObject({
-      p50FrameIntervalMs: 60, p95FrameIntervalMs: 60, overBudgetFrameCount: 1,
-      mountedCanvasCount: 1, mountedVideoCount: 1, playingVideoCount: 1, workbenchMode: 'settings', drawerTab: 'image',
+    act(() => { vi.advanceTimersByTime(1000); });
+    runFrame(386);
+    expect(useMetricsStore.getState().windowRefresh).toEqual({
+      show: { frames: 2, totalMs: 76, slowFrames: 1, longestMs: 60 },
+      'item-editor': { frames: 1, totalMs: 300, slowFrames: 1, longestMs: 300 },
     });
-    act(() => {
-      observerCallback?.({ getEntries: () => [{ duration: 80 }, { duration: 60 }] } as unknown as PerformanceObserverEntryList, {} as PerformanceObserver);
-    });
-    expect(useMetricsStore.getState().events.map((event) => event.message)).toEqual([
-      'Renderer rAF gap threshold exceeded', 'Renderer long task threshold exceeded',
+    runFrame(686);
+    expect(useMetricsStore.getState().events).toMatchObject([
+      { category: 'system', level: 'warn', message: 'The window froze for a moment', details: { page: 'Edit', durationMs: 300 }, count: 1 },
     ]);
     visible.mockReturnValue('hidden');
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    runFrame(500);
-    act(() => { observerCallback?.({ getEntries: () => [{ duration: 100 }] } as unknown as PerformanceObserverEntryList, {} as PerformanceObserver); });
+    runFrame(5000);
     visible.mockReturnValue('visible');
-    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    runFrame(1000);
-    expect(useMetricsStore.getState().events).toHaveLength(2);
-    hook.unmount();
-    expect(disconnect).toHaveBeenCalled();
-  });
-
-  it('continues sampling if long-task observation is unsupported', () => {
-    observe.mockImplementation(() => { throw new Error('unsupported'); });
-    const hook = renderHook(() => useCanvasRenderCollector(true));
-    expect(disconnect).toHaveBeenCalled();
-    runFrame(1);
-    runFrame(17);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); vi.advanceTimersByTime(1000); });
+    runFrame(9000);
+    runFrame(9016);
+    expect(useMetricsStore.getState().windowRefresh['item-editor']).toMatchObject({ frames: 3, longestMs: 300 });
+    expect(useMetricsStore.getState().events).toHaveLength(1);
     hook.unmount();
     expect(frames.size).toBe(0);
   });

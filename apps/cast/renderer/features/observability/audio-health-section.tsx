@@ -1,25 +1,25 @@
+import { gainToDb } from '@lumacast/ui';
 import { useMetricsStore } from './metrics-store';
 import { SectionShell } from './section-shell';
-import { Stat } from './stat';
-import { formatNumber } from './observability-format';
+import { Stat, StatGrid } from './stat';
+import { formatMilliseconds, formatNumber } from './observability-format';
+
+const STATES: Partial<Record<AudioContextState, string>> = { running: 'Running', suspended: 'Paused', closed: 'Closed' };
 
 export function AudioHealthSection() {
   const audio = useMetricsStore((s) => s.audioHealth);
   return (
-    <SectionShell title="Audio health" subtitle="Sampled from the same AudioContext that feeds NDI audio.">
+    <SectionShell title="Show sound">
       {!audio ? (
-        <p className="text-body-sm text-tertiary">Audio capture not initialized — start playing audio or video to wake it up.</p>
+        <p className="text-body-sm text-tertiary">No sound or video has been opened in Show yet.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-4">
-          <Stat label="Context" value={audio.contextState ?? 'n/a'} highlight={audio.contextState !== 'running'} />
-          <Stat label="Sample rate" value={`${audio.sampleRate} Hz`} />
-          <Stat label="Base latency" value={`${audio.baseLatencyMs.toFixed(1)} ms`} />
-          <Stat label="Output latency" value={`${audio.outputLatencyMs.toFixed(1)} ms`} />
-          <Stat label="Peak" value={audio.peakLevel.toFixed(3)} highlight={audio.peakLevel >= 0.99} />
-          <Stat label="RMS" value={audio.rmsLevel.toFixed(3)} />
-          <Stat label="Clipping" value={audio.clippingDetected ? 'yes' : 'no'} highlight={audio.clippingDetected} />
-          <Stat label="Underruns" value={formatNumber(audio.underrunCount)} highlight={audio.underrunCount > 0} />
-        </div>
+        <StatGrid>
+          <Stat label="State" value={(audio.contextState && STATES[audio.contextState]) ?? 'Interrupted'} highlight={audio.contextState !== 'running'} />
+          <Stat label="Level" value={audio.peakLevel > 0 ? `${gainToDb(audio.peakLevel).toFixed(1)} dB` : 'Silent'} />
+          <Stat label="Clipping" value={audio.clippingDetected ? 'Yes' : 'No'} highlight={audio.clippingDetected} />
+          <Stat label="Delay" value={formatMilliseconds(audio.baseLatencyMs + audio.outputLatencyMs)} />
+          <Stat label="Sample rate" value={`${formatNumber(audio.sampleRate)} Hz`} />
+        </StatGrid>
       )}
     </SectionShell>
   );

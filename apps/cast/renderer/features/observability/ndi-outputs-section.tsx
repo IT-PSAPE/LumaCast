@@ -1,21 +1,25 @@
-import { useNdiDiagnostics } from '../../contexts/app-context';
+import { NDI_OUTPUT_NAMES } from '@lumacast/protocol';
+import { Banner } from '@lumacast/ui';
+import { useNdiDiagnostics, useNdiOutputStatus } from '../../contexts/app-context';
 import { SectionShell } from './section-shell';
 import { SenderCard } from './sender-card';
 
 export function NdiOutputsSection() {
   const diagnostics = useNdiDiagnostics();
-  if (!diagnostics) {
-    return <SectionShell title="NDI outputs"><p className="text-body-sm text-tertiary">Waiting for NDI diagnostics.</p></SectionShell>;
-  }
+  const status = useNdiOutputStatus();
+  // The two extra senders are of interest only while something uses them.
+  const names = NDI_OUTPUT_NAMES.filter((name) => name === 'audience' || name === 'stage' || diagnostics?.senders[name]);
   return (
-    <SectionShell title="NDI outputs" subtitle={`Runtime: ${diagnostics.runtimeLoaded ? (diagnostics.runtimePath ?? 'Loaded') : 'Not loaded'} · Source: ${diagnostics.sourceStatus}`}>
-      <div className="flex flex-col gap-4">
-        <SenderCard name="audience" sender={diagnostics.senders.audience} availabilityDrops={diagnostics.availabilityDrops.audience} />
-        <SenderCard name="stage" sender={diagnostics.senders.stage} availabilityDrops={diagnostics.availabilityDrops.stage} />
-        {diagnostics.lastError ? (
-          <div className="rounded-control border border-red-500/50 bg-error-soft px-3 py-2 text-body-sm text-error">{diagnostics.lastError}</div>
-        ) : null}
-      </div>
+    <SectionShell title="NDI outputs">
+      {!diagnostics ? <p className="text-body-sm text-tertiary">Waiting for NDI…</p> : (
+        <>
+          {diagnostics.lastError ? <Banner tone="error" size="sm">{diagnostics.lastError}</Banner> : null}
+          {names.map((name) => (
+            <SenderCard key={name} name={name} status={status[name]} sender={diagnostics.senders[name]} availabilityDrops={diagnostics.availabilityDrops[name]} />
+          ))}
+          {diagnostics.runtimePath ? <p className="select-text text-body-sm text-tertiary wrap-anywhere">NDI runtime: {diagnostics.runtimePath}</p> : null}
+        </>
+      )}
     </SectionShell>
   );
 }

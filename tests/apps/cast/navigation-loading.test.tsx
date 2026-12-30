@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { AppSnapshot } from '@lumacast/protocol';
 import { makeSnapshot, firstSlide, presentation } from './fixtures/navigation-workflow';
+import { ObservabilityPortProvider } from '../../../apps/cast/renderer/contexts/observability-port';
 import { NavigationProvider, useNavigation } from '../../../apps/cast/renderer/contexts/navigation-context';
 import { SlideProvider, useSlides } from '../../../apps/cast/renderer/contexts/slide-context';
 import { classifyTakeReason } from '../../../apps/cast/renderer/contexts/slide/slide-helpers';
@@ -17,7 +18,7 @@ vi.mock('../../../apps/cast/renderer/contexts/asset-editor/asset-editor-context'
 }));
 
 function Wrapper({ children }: { children: ReactNode }) {
-  return <NavigationProvider><SlideProvider>{children}</SlideProvider></NavigationProvider>;
+  return <ObservabilityPortProvider port={{ record: () => {} }}><NavigationProvider><SlideProvider>{children}</SlideProvider></NavigationProvider></ObservabilityPortProvider>;
 }
 
 afterEach(() => { cleanup(); fixture.snapshot = null; });

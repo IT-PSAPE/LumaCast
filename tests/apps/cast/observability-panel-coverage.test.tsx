@@ -3,13 +3,16 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ndiOutputRecord, NDI_FRAME_DROP_REASONS, type NdiActiveSenderDiagnostics, type NdiDiagnostics, type SystemMetricsSnapshot } from '@lumacast/protocol';
 import { ObservabilityPanel } from '@renderer/features/observability/observability-panel';
+import { publishStreamFigures, publishStreamSourceNames, publishStreamSummary } from '@renderer/features/observability/status-figures';
 import { useMetricsStore, recordObsEvent } from '@renderer/features/observability/metrics-store';
 
 const mocks = vi.hoisted(() => ({
   diagnostics: null as NdiDiagnostics | null,
+  status: {} as Record<string, { kind: string }>,
   list: vi.fn(), read: vi.fn(), folder: vi.fn(), clipboard: vi.fn(),
 }));
-vi.mock('@renderer/contexts/app-context', () => ({ useNdiDiagnostics: () => mocks.diagnostics }));
+vi.mock('@renderer/contexts/app-context', () => ({ useNdiDiagnostics: () => mocks.diagnostics, useNdiOutputStatus: () => mocks.status }));
+vi.mock('@renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({ mediaAssets: [{ src: 'cast-media://clip', name: 'Welcome clip' }] }) }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({
   castApi: { obsListLogSessions: mocks.list, obsReadLogSession: mocks.read, obsOpenLogFolder: mocks.folder, writeClipboardText: mocks.clipboard },
   guarded: async (_label: string, call: () => Promise<unknown>) => call(),
@@ -48,80 +51,131 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(10000);
   mocks.diagnostics = null;
+  mocks.status = ndiOutputRecord(() => ({ kind: 'off' }));
+  publishStreamSummary(null);
+  publishStreamFigures(null);
   mocks.list.mockReset().mockResolvedValue([]);
   mocks.read.mockReset();
   mocks.folder.mockReset().mockResolvedValue(undefined);
   mocks.clipboard.mockReset().mockResolvedValue(undefined);
   window.localStorage.clear();
-  useMetricsStore.setState({ events: [], videoQualities: {}, audioHealth: null, canvasRender: null, rendererMemory: null, systemMetrics: null, mirrorEventsToConsole: false });
+  useMetricsStore.setState({ events: [], videoQualities: {}, audioHealth: null, windowRefresh: {}, rendererMemory: null, systemMetrics: null, mirrorEventsToConsole: false });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 const flush = async () => { await act(async () => {}); };
-function stat(label: string) {
-  const node = screen.getByText(label);
-  return node.parentElement?.textContent;
-}
+const open = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+const stat = (label: string) => screen.getByText(label).parentElement?.textContent;
+const row = (table: string, name: RegExp) => within(screen.getByRole('table', { name: table })).getByRole('row', { name }).textContent;
+const eventRows = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
 
 describe('observability dashboard', () => {
-  it('shows unavailable data then updates with live sender, playback, audio, render and memory metrics', async () => {
+  it('shows what is sent and saved, and the NDI senders with their details folded away', async () => {
     const view = render(<ObservabilityPanel />);
     await flush();
-    expect(screen.getByText('Waiting for NDI diagnostics.')).toBeTruthy();
-    expect(screen.getByText('No video elements in the DOM.')).toBeTruthy();
-    expect(screen.getByText(/Audio capture not initialized/)).toBeTruthy();
-    expect(screen.getByText('performance.memory unavailable in this context.')).toBeTruthy();
+    expect(screen.getByText('Waiting for NDI…')).toBeTruthy();
+    expect(screen.getByText('Nothing is streaming or recording.')).toBeTruthy();
 
     mocks.diagnostics = {
-      runtimeLoaded: true, runtimePath: null, sourceStatus: 'live', lastError: 'Receiver disconnected',
+      runtimeLoaded: true, runtimePath: '/opt/ndi.so', sourceStatus: 'live', lastError: 'Receiver disconnected',
       senders: { ...ndiOutputRecord(() => null), audience: sender },
-      availabilityDrops: ndiOutputRecord((name) => ({ outputDisabled: name === 'stage' ? 3 : 0, senderUnavailable: 0 })),
+      availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 3, senderUnavailable: 0 })),
     } as unknown as NdiDiagnostics;
+    mocks.status = { ...mocks.status, audience: { kind: 'ready' } };
     act(() => {
-      useMetricsStore.getState().setVideoQualities([{ capturedAtMs: 10000, elementKey: 'video-1', src: '/clip.mp4', label: 'clip.mp4',
-        droppedVideoFrames: 3, totalVideoFrames: 100, decodedFps: 23, isPlaying: true, hasAudio: true,
-        readyState: 4, currentTimeSeconds: 3, durationSeconds: 10 }]);
-      useMetricsStore.getState().setAudioHealth({ contextState: 'suspended', sampleRate: 48000, baseLatencyMs: 4, outputLatencyMs: 5, peakLevel: 1, rmsLevel: 0.5, clippingDetected: true, underrunCount: 2 });
-      useMetricsStore.getState().setCanvasRender({ capturedAtMs: 10000, p50FrameIntervalMs: 16, p95FrameIntervalMs: 30, lastFrameIntervalMs: 20, overBudgetFrameCount: 2, mountedCanvasCount: 1, mountedVideoCount: 1, playingVideoCount: 1, visibilityState: 'visible', workbenchMode: 'show', drawerTab: 'deck', longTaskCount: 1, longTaskTotalMs: 70, lastLongTaskMs: 70, worstLongTaskMs: 70 });
+      publishStreamSummary({ text: 'Live · Recording', tone: 'success' });
+      publishStreamFigures({ bitrateKbps: 4500, recordingDroppedFrames: 2 });
+    });
+    view.rerender(<ObservabilityPanel />);
+    expect(screen.getByText('Live · Recording')).toBeTruthy();
+    expect(stat('Sending')).toContain('4,500 kbps');
+    expect(stat('Frames missed by the recording')).toContain('2');
+    // Not measured is not zero.
+    expect(screen.queryByText('Frames missed by the replay')).toBeNull();
+
+    expect(screen.getByRole('alert').textContent).toContain('Receiver disconnected');
+    expect(within(screen.getByRole('group', { name: 'Stage NDI output' })).getByText('Off')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'NDI output 3 NDI output' })).toBeNull();
+    const audience = within(screen.getByRole('group', { name: 'Audience NDI output' }));
+    expect(audience.getByText('Studio')).toBeTruthy();
+    expect(audience.getByText('Ready, nobody is watching')).toBeTruthy();
+    expect(stat('At the receiver')).toContain('On program');
+    expect(stat('Frames missed')).toContain('5 (5.0%)');
+    expect(stat('Sound')).toContain('48,000 Hz, 2 ch');
+    expect(stat('Audio queue drops')).toContain('7');
+    expect(screen.queryByText('Send, p99')).toBeNull();
+    fireEvent.click(audience.getByRole('button', { name: 'Technical details' }));
+    expect(stat('Send, p99')).toContain('34.0 ms');
+    expect(stat('Why frames were missed:')).toContain('Still sending the last frame: 5, Output off: 3');
+    expect(row('Delay', /^Frame age when sent/)).toBe('Frame age when sent4.055.08.0');
+    expect(row('Delay', /^Slide activated/)).toBe('Slide activated to sentNot measured');
+  });
+
+  it('says which page and which video each performance figure is about', async () => {
+    render(<ObservabilityPanel />);
+    await flush();
+    open('Performance');
+    for (const page of ['Show', 'Stream', 'Edit']) expect(row('Window refresh by page', new RegExp(`^${page}`))).toBe(`${page}Not opened yet`);
+    expect(screen.getByText('No video is open.')).toBeTruthy();
+    expect(screen.getByText('No sound or video has been opened in Show yet.')).toBeTruthy();
+    const video = { capturedAtMs: 10000, droppedVideoFrames: 3, totalVideoFrames: 100, decodedFps: 24.6, isPlaying: true, hasAudio: true, readyState: 4, currentTimeSeconds: 63, durationSeconds: 3700 };
+    act(() => {
+      publishStreamSourceNames({ cam: 'Front camera' });
+      useMetricsStore.getState().setVideoQualities([
+        { ...video, elementKey: 'v1', place: 'stream', sourceId: 'cam', src: '', label: 'video-1', durationSeconds: 0, isPlaying: false },
+        { ...video, elementKey: 'v2', place: 'video-layer', src: 'cast-media://clip', label: 'clip' },
+      ]);
+      useMetricsStore.getState().setAudioHealth({ contextState: 'suspended', sampleRate: 48000, baseLatencyMs: 4, outputLatencyMs: 5, peakLevel: 1, rmsLevel: 0.5, clippingDetected: true });
+      useMetricsStore.getState().setWindowRefresh({ show: { frames: 600, totalMs: 10_000, slowFrames: 60, longestMs: 1200 }, settings: { frames: 60, totalMs: 1000, slowFrames: 0, longestMs: 17 } });
       useMetricsStore.getState().setRendererMemory({ capturedAtMs: 10000, jsHeapSizeBytes: 1024, totalJSHeapSizeBytes: 2048, jsHeapLimitBytes: 4096 });
       useMetricsStore.getState().setSystemMetrics(system);
     });
-    view.rerender(<ObservabilityPanel />);
-    expect(screen.getByText('Audience · Studio')).toBeTruthy();
-    expect(screen.getByText('Stage sender: inactive')).toBeTruthy();
-    expect(screen.getByText('Receiver disconnected')).toBeTruthy();
-    expect(screen.getByText('outputDisabled:3')).toBeTruthy();
-    expect(screen.getByText('backpressure:5')).toBeTruthy();
-    expect(stat('Backpressure drops')).toContain('5 (5.0%)');
-    expect(stat('Frame age at native send')).toContain('4.0 / 55.0 · 8.0');
-    expect(stat('Activate → native send')).toContain('—');
-    expect(stat('Tally')).toContain('PGM · —');
-    expect(stat('Audio format')).toContain('48000 Hz × 2ch');
-    expect(stat('Audio frames submitted')).toContain('3');
-    expect(stat('Audio queue drops')).toContain('7');
-    expect(screen.getByText('clip.mp4')).toBeTruthy();
-    expect(stat('Dropped')).toContain('3 (3.00%)');
-    expect(stat('Clipping')).toContain('yes');
-    expect(stat('Frame interval p95')).toContain('30.00 ms');
-    expect(stat('CPU')).toContain('65.0%');
-    expect(stat('Uptime')).toContain('1h 01m');
+    expect(row('Window refresh by page', /^Show/)).toBe('Show60/s60 (10.0%)1.2 s');
+    expect(row('Window refresh by page', /^Settings/)).toBe('Settings60/s0 (0.0%)17 ms');
+    expect(row('Videos', /^Welcome clip/)).toBe('Welcome clipShow, video layer1:03 / 1:01:4025/s3 of 100');
+    expect(row('Videos', /^Front camera/)).toBe('Front cameraStreamLiveNot playing3 of 100');
+    expect(stat('State')).toContain('Paused');
+    expect(stat('Clipping')).toContain('Yes');
+    expect(stat('Delay')).toContain('9 ms');
+    expect(stat('Background CPU')).toContain('65.0%');
+    expect(stat('Open for')).toContain('1h 01m');
   });
 
-  it('filters and clears timeline events and toggles log mirroring', async () => {
+  it('finds an error under its category and among the errors, counts repeats and clears', async () => {
     render(<ObservabilityPanel />);
     await flush();
-    act(() => { recordObsEvent('ndi', 'Sender started', { name: 'Studio' }); recordObsEvent('error', 'Disconnected', undefined, 'error'); });
-    const timeline = screen.getByRole('heading', { name: 'Event timeline' }).closest('section')!;
-    expect(within(timeline).getByText('Disconnected')).toBeTruthy();
-    expect(within(timeline).getByText('{"name":"Studio"}')).toBeTruthy();
-    fireEvent.click(within(timeline).getByRole('button', { name: 'NDI' }));
-    expect(within(timeline).queryByText('Disconnected')).toBeNull();
-    expect(within(timeline).getByText('Sender started')).toBeTruthy();
-    fireEvent.click(within(timeline).getByRole('button', { name: 'Slides' }));
-    expect(within(timeline).getByText('No events yet.')).toBeTruthy();
-    fireEvent.click(within(timeline).getByRole('button', { name: 'Mirror to logs: off' }));
+    open('Events');
+    expect(screen.getByText('No events yet')).toBeTruthy();
+    act(() => {
+      recordObsEvent('ndi', 'NDI sender started', { output: 'stage', senderName: 'Studio' });
+      recordObsEvent('stream', 'Stream is live', { output: 'YouTube' });
+      recordObsEvent('stream', 'Stream failed', { output: 'YouTube', reason: 'Refused' }, 'error');
+      recordObsEvent('stream', 'Stream failed', { output: 'YouTube', reason: 'Refused' }, 'error');
+    });
+    expect(eventRows()).toHaveLength(3);
+    expect(eventRows()[0]).toMatch(/Stream failed2 times since .*Output: YouTubeReason: Refused$/);
+    expect(eventRows()[2]).toMatch(/NDI sender startedOutput: StageSender: Studio$/);
+
+    const choose = async (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Show events from' }));
+      await flush();
+      const option = screen.getByRole('option', { name });
+      fireEvent.pointerDown(option, { pointerType: 'mouse' });
+      fireEvent.click(option);
+      await flush();
+    };
+    await choose('Stream');
+    expect(eventRows()).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(eventRows()).toHaveLength(1);
+    await choose('Automations');
+    expect(screen.getByText('No matching events')).toBeTruthy();
+    await choose('Everything');
+    expect(eventRows()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Also write events to the log file' }));
     expect(window.localStorage.getItem('obs-mirror-events-to-logs')).toBe('1');
-    fireEvent.click(within(timeline).getByRole('button', { name: 'Clear' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(useMetricsStore.getState().events).toEqual([]);
   });
 
@@ -132,17 +186,22 @@ describe('observability dashboard', () => {
       : offset === -1 ? { lines: ['12:00 INFO started', '12:01 WARN slow'], nextOffset: 20 }
       : { lines: ['12:02 ERROR failed'], nextOffset: 40 });
     render(<ObservabilityPanel />);
+    open('Logs');
     await flush();
-    const logs = screen.getByRole('heading', { name: 'Logs' }).closest('section')!;
+    const logs = screen.getByRole('tabpanel', { name: 'Logs' });
     expect(within(logs).getByText('12:00 INFO started')).toBeTruthy();
     expect(mocks.read).toHaveBeenCalledWith(current.path, -1, 2000);
     await act(async () => { vi.advanceTimersByTime(1500); });
     expect(mocks.read).toHaveBeenCalledWith(current.path, 20, 1000);
     expect(within(logs).getByText('12:02 ERROR failed')).toBeTruthy();
-    fireEvent.click(within(logs).getByRole('button', { name: 'Warn' }));
+    fireEvent.click(within(logs).getByRole('button', { name: 'Warning' }));
     expect(within(logs).getByText('12:01 WARN slow')).toBeTruthy();
     expect(within(logs).queryByText('12:00 INFO started')).toBeNull();
-    fireEvent.click(within(logs).getByRole('button', { name: /old.log/ }));
+    fireEvent.click(within(logs).getByRole('combobox', { name: 'Log session' }));
+    await flush();
+    const earlier = screen.getByRole('option', { name: new Date(old.modifiedAtMs).toLocaleString() });
+    fireEvent.pointerDown(earlier, { pointerType: 'mouse' });
+    fireEvent.click(earlier);
     await flush();
     fireEvent.click(within(logs).getByRole('button', { name: 'All' }));
     expect(within(logs).getByText('12:00 INFO archived')).toBeTruthy();
@@ -161,10 +220,11 @@ describe('observability dashboard', () => {
     mocks.read.mockRejectedValueOnce(new Error('read failed')).mockResolvedValueOnce({ lines: ['12:00 INFO recovered'], nextOffset: 10 })
       .mockRejectedValueOnce(new Error('tail failed'));
     render(<ObservabilityPanel />);
+    open('Logs');
     await flush();
-    const logs = screen.getByRole('heading', { name: 'Logs' }).closest('section')!;
+    const logs = screen.getByRole('tabpanel', { name: 'Logs' });
     expect(within(logs).getByRole('alert').textContent).toContain('Could not list log sessions');
-    expect(within(logs).queryByText('No log sessions found.')).toBeNull();
+    expect(within(logs).queryByText('No log lines.')).toBeTruthy();
     fireEvent.click(within(logs).getByRole('button', { name: 'Refresh' }));
     await flush();
     expect(within(logs).getByRole('alert').textContent).toContain('Could not read');
@@ -195,6 +255,7 @@ describe('observability dashboard', () => {
     let line = 0;
     mocks.read.mockImplementation(async () => ({ lines: [`12:00 INFO line ${++line}`], nextOffset: line * 10 }));
     render(<ObservabilityPanel />);
+    open('Logs');
     await flush();
     const first = screen.getByText(/12:00 INFO line/);
     const container = first.parentElement!;
@@ -220,14 +281,15 @@ describe('observability dashboard', () => {
     mocks.list.mockResolvedValueOnce([current]).mockResolvedValueOnce([rotated]).mockResolvedValueOnce([]);
     mocks.read.mockImplementation(async (path: string) => ({ lines: [path], nextOffset: 10 }));
     render(<ObservabilityPanel />);
+    open('Logs');
     await flush();
-    const logs = screen.getByRole('heading', { name: 'Logs' }).closest('section')!;
+    const logs = screen.getByRole('tabpanel', { name: 'Logs' });
     expect(within(logs).getByText(current.path)).toBeTruthy();
     fireEvent.click(within(logs).getByRole('button', { name: 'Refresh' })); await flush();
     expect(within(logs).getByText(rotated.path)).toBeTruthy();
     expect(within(logs).queryByText(current.path)).toBeNull();
     fireEvent.click(within(logs).getByRole('button', { name: 'Refresh' })); await flush();
-    expect(within(logs).getByText('No log sessions found.')).toBeTruthy();
+    expect(within(logs).getByText('No log sessions')).toBeTruthy();
     expect(within(logs).getByText('No log lines.')).toBeTruthy();
     expect(within(logs).getByRole('button', { name: 'Copy path' }).hasAttribute('disabled')).toBe(true);
   }, 15000);
