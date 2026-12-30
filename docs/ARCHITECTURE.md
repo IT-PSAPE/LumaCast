@@ -194,7 +194,11 @@ the configured rate, whichever is higher. Recordings and streams still
 take the configured rate from it.
 
 Active Stream outputs run on frame deadlines independent of the workbench
-refresh rate. Track processors keep only the newest live frame. Generated
+refresh rate. Track processors keep two frames of a steady input ready, so that
+one that comes early or late is neither lost nor shown twice. That delays the
+picture by about one frame. FFmpeg gives each
+frame the slot after the last for the same reason. Any other input shows its
+newest frame. Generated
 tracks feed encoders when available, with canvas capture as a fallback.
 Browser sources and Zoom bound work by acknowledging frames. Recording
 and stream writes retain order. A recording stops on sustained
