@@ -4,12 +4,12 @@ name: App CI and Release
 # workflow, ci.yml, calls it, once per app the change affects, with the `app` input;
 # nothing else may call it. Each app owns `apps/<app>/package.json` as the single
 # source of its release version and publishes under its own `<app>-v<version>`
-# tag and `<app>-feed` update feed.
+# tag and `<app>-feed` update feed. Installers are built for Windows only.
 on:
   workflow_call:
     outputs:
       package_result:
-        description: Result of the complete installer matrix for the selected app.
+        description: Result of the installer checks for the selected app.
         value: ${{ jobs.package.outputs.package_result }}
     inputs:
       app:
@@ -26,11 +26,6 @@ on:
         required: false
         default: false
         type: boolean
-      macos:
-        description: Include the macOS jobs and installers.
-        required: false
-        default: true
-        type: boolean
 
 permissions:
   contents: read
@@ -43,17 +38,12 @@ jobs:
     uses: ./.github/workflows/ci-validate.yml
     with:
       app: ${{ inputs.app }}
-      macos: ${{ inputs.macos }}
 
   native-gpu:
-    name: Cast native GPU ${{ matrix.platform }}
+    name: Cast native GPU windows
     if: inputs.app == 'cast'
-    runs-on: ${{ fromJSON('{"windows":"windows-latest","macos":"macos-15","linux":"ubuntu-latest"}')[matrix.platform] }}
+    runs-on: windows-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: ${{ fromJSON(inputs.macos && '["windows","macos","linux"]' || '["windows","linux"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -61,14 +51,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Setup Python on Windows
-        if: matrix.platform == 'windows'
+      - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - name: Install Linux graphics headers
-        if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev
       - name: Select declared npm
         run: npm run ci:setup-npm
 
@@ -80,9 +66,6 @@ jobs:
         run: npm run build:ndi-native
       - name: Verify addon exports
         run: node -e "const n = require('./packages/ndi-native/build/Release/ndi_native.node'); if (typeof n.sendSharedTextureFrame !== 'function' || typeof n.replaySharedTextureFrame !== 'function' || typeof n.exportSharedTexture !== 'function') process.exit(1)"
-      - name: Test Mach transfer and available Metal conversion
-        if: matrix.platform == 'macos'
-        run: npm --prefix packages/ndi-native run test:gpu-texture
 
   detect:
     name: ${{ inputs.app }} release gate
@@ -104,7 +87,6 @@ jobs:
       reason: ${{ steps.detect.outputs.reason }}
       previous_version: ${{ steps.detect.outputs.previous_version }}
       previous_version_source: ${{ steps.detect.outputs.previous_version_source }}
-      packaging_matrix: ${{ steps.matrix.outputs.matrix }}
 
     steps:
       - name: Checkout history
@@ -190,24 +172,8 @@ jobs:
 
           echo "::notice::$APP $CURRENT_VERSION, baseline ${PREVIOUS_VERSION:-none} (${PREVIOUS_VERSION_SOURCE:-none}), highest published ${HIGHEST_PUBLISHED_VERSION:-none}, tag $TAG already published: $TAG_EXISTS"
 
-      - name: Resolve packaging matrix
-        id: matrix
-        shell: bash
-        env:
-          MACOS: ${{ inputs.macos }}
-        run: |
-          set -euo pipefail
-          # Every app packages Windows, macOS, and Linux with the same formula.
-          # Signing secrets are optional; unsigned artifacts are produced when
-          # they are absent. Cast builds the NDI addon and Flux the photo engine.
-          MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win","bundle_prefix":"WINDOWS"},{"os":"macos-15","platform":"macos","builder_flag":"--mac","bundle_prefix":"MACOS"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux","bundle_prefix":"LINUX"}]}'
-          if [ "$MACOS" != "true" ]; then
-            MATRIX="$(jq -c '.include |= map(select(.platform != "macos"))' <<< "$MATRIX")"
-          fi
-          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
-
   package:
-    name: ${{ inputs.app }} package ${{ matrix.platform }}
+    name: ${{ inputs.app }} package windows
     needs:
       - validate
       - detect
@@ -221,13 +187,12 @@ jobs:
     # Keep checkout credentials ephemeral and scope the download token to preparation.
     permissions:
       contents: write
-    runs-on: ${{ matrix.os }}
+    # Signing secrets are optional; unsigned installers are produced when they
+    # are absent. Cast builds the NDI addon and Flux the photo engine.
+    runs-on: windows-latest
     timeout-minutes: 90
     outputs:
       package_result: ${{ steps.verify.outputs.package_result }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.detect.outputs.packaging_matrix) }}
 
     env:
       APP: ${{ inputs.app }}
@@ -248,8 +213,7 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Setup Python on Windows
-        if: matrix.platform == 'windows'
+      - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
@@ -266,10 +230,6 @@ jobs:
       - name: Ensure native packages
         run: npm run ensure:native-deps
 
-      - name: Install Linux graphics headers
-        if: inputs.app == 'cast' && matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev binutils
-
       - name: Build native NDI addon
         if: inputs.app == 'cast'
         run: npm run build:ndi-native
@@ -281,11 +241,11 @@ jobs:
       - name: Prepare approved Cast Stream resources
         if: inputs.app == 'cast'
         env:
-          CAST_RELEASE_BUNDLE_URL: ${{ vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)] }}
-          CAST_RELEASE_BUNDLE_SHA256: ${{ vars[format('CAST_{0}_BUNDLE_SHA256', matrix.bundle_prefix)] }}
+          CAST_RELEASE_BUNDLE_URL: ${{ vars.CAST_WINDOWS_BUNDLE_URL }}
+          CAST_RELEASE_BUNDLE_SHA256: ${{ vars.CAST_WINDOWS_BUNDLE_SHA256 }}
           CAST_RELEASE_BUNDLE_TOKEN: >-
-            ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], format('https://api.github.com/repos/{0}/releases/assets/', github.repository))
-              && github.token || (startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '') }}
+            ${{ startsWith(vars.CAST_WINDOWS_BUNDLE_URL, format('https://api.github.com/repos/{0}/releases/assets/', github.repository))
+              && github.token || (startsWith(vars.CAST_WINDOWS_BUNDLE_URL, 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '') }}
         run: node packages/stream-host/script/prepare-cast-release.mjs
 
       - name: Build application
@@ -296,32 +256,8 @@ jobs:
         shell: bash
         run: echo 'CSC_IDENTITY_AUTO_DISCOVERY=false' >> "$GITHUB_ENV"
 
-      - name: Configure macOS signing
-        if: matrix.platform == 'macos' && !inputs.preflight
-        shell: bash
-        env:
-          APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
-          APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
-          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD_SECRET: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          if [ -n "${APPLE_CSC_LINK:-}" ]; then
-            {
-              echo "CSC_LINK=$APPLE_CSC_LINK"
-              echo "CSC_KEY_PASSWORD=$APPLE_CSC_KEY_PASSWORD"
-              echo "APPLE_ID=$APPLE_ID_SECRET"
-              echo "APPLE_APP_SPECIFIC_PASSWORD=$APPLE_APP_SPECIFIC_PASSWORD_SECRET"
-              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID_SECRET"
-            } >> "$GITHUB_ENV"
-          else
-            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::warning title=Unsigned macOS release::Apple signing secrets (APPLE_CSC_LINK and related) are absent, so this macOS build is unsigned and not notarized. Gatekeeper will warn users and macOS auto-update can fail. The release still publishes by owner decision."
-          fi
-
       - name: Configure Windows signing
-        if: matrix.platform == 'windows' && !inputs.preflight
+        if: ${{ !inputs.preflight }}
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -341,7 +277,7 @@ jobs:
       - name: Package application
         working-directory: apps/${{ inputs.app }}
         shell: bash
-        run: npx electron-builder --publish never ${{ matrix.builder_flag }}
+        run: npx electron-builder --publish never --win
 
       - name: Render with the packaged photo engine
         if: inputs.app == 'flux'
@@ -351,27 +287,6 @@ jobs:
         if: inputs.app == 'cast'
         run: node tool/ci/packaged-cast-modules.mjs apps/cast/dist
 
-      - name: Verify macOS updater framework links
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          python3 - <<'PYTHON'
-          import os, pathlib, stat, zipfile
-          app = os.environ['APP']
-          archive, = (pathlib.Path('apps') / app / 'dist').glob('*.zip')
-          product = {'cast': 'LumaCast', 'cloud': 'LumaCloud', 'flux': 'Lumaflux', 'recast': 'Recast'}[app]
-          frameworks = ['Electron Framework']
-          if app == 'cast':
-              frameworks.append('ZoomSDK')
-          with zipfile.ZipFile(archive) as bundle:
-              for name in frameworks:
-                  root = f'{product}.app/Contents/Frameworks/{name}.framework'
-                  for entry in [name, 'Versions/Current']:
-                      item = bundle.getinfo(f'{root}/{entry}')
-                      if not stat.S_ISLNK(item.external_attr >> 16):
-                          raise SystemExit(f'Broken framework link in {archive.name}: {item.filename}')
-          PYTHON
-
       - name: Verify installer and updater files
         id: verify
         if: inputs.preflight
@@ -379,13 +294,7 @@ jobs:
         working-directory: apps/${{ inputs.app }}/dist
         run: |
           set -euo pipefail
-          case "${{ matrix.platform }}" in
-            windows) assets=(latest.yml *.exe) ;;
-            macos) assets=(latest-mac.yml *.dmg *.zip) ;;
-            linux) assets=(latest-linux.yml *.AppImage *.deb) ;;
-            *) exit 1 ;;
-          esac
-          for asset in "${assets[@]}"; do
+          for asset in latest.yml *.exe; do
             if [[ ! -s "$asset" ]]; then
               echo "::error::Missing or empty installer output $asset"
               exit 1
@@ -397,17 +306,13 @@ jobs:
         if: ${{ !inputs.preflight }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-${{ inputs.app }}-${{ matrix.platform }}
+          name: release-${{ inputs.app }}-windows
           if-no-files-found: error
           retention-days: 14
           path: |
-            apps/${{ inputs.app }}/dist/*.AppImage
             apps/${{ inputs.app }}/dist/*.blockmap
-            apps/${{ inputs.app }}/dist/*.deb
-            apps/${{ inputs.app }}/dist/*.dmg
             apps/${{ inputs.app }}/dist/*.exe
-            apps/${{ inputs.app }}/dist/*.zip
-            apps/${{ inputs.app }}/dist/latest*.yml
+            apps/${{ inputs.app }}/dist/latest.yml
 
   release:
     name: ${{ inputs.app }} version release
@@ -439,16 +344,10 @@ jobs:
 
       - name: Check release installers and updater metadata
         shell: bash
-        env:
-          MACOS: ${{ inputs.macos }}
         run: |
           set -euo pipefail
           cd artifacts
-          assets=(latest.yml latest-linux.yml *.exe *.AppImage *.deb)
-          if [ "$MACOS" = "true" ]; then
-            assets+=(latest-mac.yml *.dmg *.zip)
-          fi
-          for asset in "${assets[@]}"; do
+          for asset in latest.yml *.exe; do
             if [[ ! -s "$asset" ]]; then
               echo "::error::Missing or empty release asset $asset"
               exit 1
@@ -478,9 +377,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MAKE_LATEST: ${{ inputs.app == 'cast' }}
           # Signing stays warning-only by owner decision; the release notes
-          # say which platforms shipped unsigned so users are not surprised.
-          MACOS: ${{ inputs.macos }}
-          MAC_SIGNED: ${{ secrets.APPLE_CSC_LINK != '' }}
+          # say when the installer shipped unsigned so users are not surprised.
           WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
           set -euo pipefail
@@ -503,11 +400,8 @@ jobs:
           if [ -n "$ROW" ]; then
             IS_DRAFT="$(printf '%s' "$ROW" | cut -f2)"
           else
-            UNSIGNED=""
-            [ "$MAC_SIGNED" = "true" ] || [ "$MACOS" != "true" ] || UNSIGNED="macOS"
-            [ "$WIN_SIGNED" = "true" ] || UNSIGNED="${UNSIGNED:+$UNSIGNED and }Windows"
-            printf '%s\n' "${UNSIGNED:+**Unsigned ${UNSIGNED} artifacts:** this release was built without code-signing credentials, so the operating system may warn when you open it (Gatekeeper on macOS, SmartScreen on Windows) and automatic updates may fail on ${UNSIGNED}.}" > "$RUNNER_TEMP/signing-notes.md"
-            [ "$MACOS" = "true" ] || printf '\n%s\n' "**Windows and Linux only:** this release has no macOS installer." >> "$RUNNER_TEMP/signing-notes.md"
+            printf '%s\n' "**Windows only:** this release has no macOS or Linux installer." > "$RUNNER_TEMP/signing-notes.md"
+            [ "$WIN_SIGNED" = "true" ] || printf '\n%s\n' "**Unsigned installer:** this release was built without code-signing credentials, so SmartScreen may warn when you open it and automatic updates may fail." >> "$RUNNER_TEMP/signing-notes.md"
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --draft \
@@ -604,7 +498,7 @@ jobs:
               echo "::error::Unexpected feed state '$FEED_STATE' for $APP-feed."
               exit 1
             fi
-            # A release without macOS leaves the macOS channel on its previous
+            # A Windows release leaves the macOS and Linux channels on their last
             # version, so only the channels this release produced are compared.
             for metadata in feed/latest*.yml; do
               [ -f "raw/$(basename "$metadata")" ] || rm -f "$metadata"

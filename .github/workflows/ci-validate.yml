@@ -1,7 +1,8 @@
 name: App CI
 
 # Linux runs the full validation pipeline including the Cast browser workflow.
-# macOS and Windows repeat the platform-sensitive checks and launch each app.
+# Windows, the only platform released, repeats the platform-sensitive checks and
+# launches each app.
 on:
   workflow_call:
     inputs:
@@ -9,11 +10,6 @@ on:
         description: Application workspace to validate (cast, cloud, flux, or recast).
         required: true
         type: string
-      macos:
-        description: Include the macOS jobs and installers.
-        required: false
-        default: true
-        type: boolean
     outputs:
       release_app:
         description: Whether the workspace is enabled by the release policy.
@@ -103,19 +99,15 @@ jobs:
       - name: Validate ${{ inputs.app }}
         run: node tool/ci/run.mjs --app ${{ inputs.app }} --e2e
 
-  # Platform legs run only for the apps the caller selected (the gate already
-  # filters by affected app) and only the steps whose results depend on the OS:
+  # Runs only for the apps the caller selected (the gate already filters by
+  # affected app) and only the steps whose results depend on the OS:
   # typecheck, the app's scoped unit tests, the build, and the built-app launch
   # smoke. Architecture, lint, native-addon tests and end-to-end suites stay
   # Linux-only, and packaging is covered by the release jobs.
-  validate-platforms:
-    name: ${{ inputs.app }} validate ${{ matrix.platform }}
-    runs-on: ${{ fromJSON('{"windows":"windows-latest","macos":"macos-15","linux":"ubuntu-latest"}')[matrix.platform] }}
+  validate-windows:
+    name: ${{ inputs.app }} validate windows
+    runs-on: windows-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: ${{ fromJSON(inputs.macos && '["macos","windows"]' || '["windows"]') }}
 
     steps:
       - name: Checkout
@@ -128,8 +120,7 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Setup Python on Windows
-        if: matrix.platform == 'windows'
+      - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
@@ -140,5 +131,5 @@ jobs:
       - name: Install dependencies
         run: npm run ci:install
 
-      - name: Validate ${{ inputs.app }} on ${{ matrix.platform }}
+      - name: Validate ${{ inputs.app }} on windows
         run: node tool/ci/run.mjs --app ${{ inputs.app }} --e2e --only deps,runtime,typecheck,unit,build,launch

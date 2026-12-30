@@ -10,6 +10,11 @@ name: CI
 # app; documentation selects none. ci-validate.yml owns read-only validation;
 # release-enabled apps wrap it with ci-release.yml. Neither is triggered directly.
 #
+# Apps are checked, packaged and released for Windows only. The shared checks run
+# on a Linux runner because the lint, native-addon and browser suites live there;
+# nothing is built for Linux or macOS users. The last version of these workflows
+# with macOS and Linux installers is at commit e0b1131.
+#
 # Baseline for a push: the head of the last successful push run of this
 # workflow on the branch, so an app whose run failed is retried by the next
 # push even if that push did not touch it. Without such a run the push's
@@ -46,11 +51,6 @@ on:
         description: Publish eligible selected apps on main.
         required: false
         default: false
-        type: boolean
-      macos:
-        description: Include macOS. Uncheck to release for Windows and Linux when no macOS runner is available.
-        required: false
-        default: true
         type: boolean
 
 permissions:
@@ -169,17 +169,13 @@ jobs:
           fi
 
   cast-engines:
-    name: Build Cast media engine (${{ matrix.target }})
+    name: Build Cast media engine
     needs: detect
     if: github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'build-engines' && !inputs.release && needs.detect.outputs.cast == 'true'
     runs-on: ubuntu-24.04
-    # Keep Linux compatible with glibc 2.35 while using current MinGW tools for Windows.
-    container: ${{ matrix.target == 'linux' && 'ubuntu:22.04' || 'ubuntu:24.04' }}
+    # Cross-compiled for Windows with current MinGW tools.
+    container: ubuntu:24.04
     timeout-minutes: 80
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [linux, win32]
     steps:
       - name: Install build tools
         env:
@@ -187,23 +183,20 @@ jobs:
         shell: bash
         run: |
           apt-get update
-          apt-get install -y ca-certificates curl git python3 build-essential patch nasm ninja-build pkg-config cmake
-          if [[ "${{ matrix.target }}" == win32 ]]; then
-            apt-get install -y g++-mingw-w64-x86-64-posix
-          fi
+          apt-get install -y ca-certificates curl git python3 build-essential patch nasm ninja-build pkg-config cmake g++-mingw-w64-x86-64-posix
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Compile from pinned sources
         shell: bash
-        run: bash tool/release/ffmpeg/build-x64.sh "${{ matrix.target }}" "$RUNNER_TEMP/output"
+        run: bash tool/release/ffmpeg/build-x64.sh win32 "$RUNNER_TEMP/output"
       - name: Archive engine and corresponding source
         shell: bash
-        run: tar -C "$RUNNER_TEMP/output" -czf "$RUNNER_TEMP/ffmpeg-${{ matrix.target }}.tar.gz" ffmpeg
+        run: tar -C "$RUNNER_TEMP/output" -czf "$RUNNER_TEMP/ffmpeg-win32.tar.gz" ffmpeg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ffmpeg-${{ matrix.target }}-x64
-          path: ${{ runner.temp }}/ffmpeg-${{ matrix.target }}.tar.gz
+          name: ffmpeg-win32-x64
+          path: ${{ runner.temp }}/ffmpeg-win32.tar.gz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -217,7 +210,6 @@ jobs:
       app: cast
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
-      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -237,7 +229,6 @@ jobs:
       app: cloud
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
-      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -254,7 +245,6 @@ jobs:
       app: flux
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
-      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -271,7 +261,6 @@ jobs:
       app: recast
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
-      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit

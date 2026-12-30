@@ -5,6 +5,12 @@ pushes to `main`. A manual run accepts `all`, `affected`, or a comma-separated
 list of apps. All four use [shared validation](../.github/workflows/ci-validate.yml).
 All four use the [publishing workflow](../.github/workflows/ci-release.yml).
 
+CI checks, packages and releases for Windows only. macOS is checked by hand during
+development, and Linux is not checked for its users. The apps' own macOS and
+Linux code and local `dist:mac` and `dist:linux` commands stay. The last version of the
+workflows with macOS and Linux installers is at commit `e0b1131`; restore them
+from there when those platforms are released again.
+
 ## Validation
 
 After installing dependencies, run `npm run ci -- --app cast --e2e` to
@@ -12,10 +18,10 @@ reproduce Cast validation. This opens Electron and runs the browser test.
 
 - Linux checks types, lint, architecture, scoped unit tests, the app build,
   and startup with an isolated profile. Cast also checks NDI and Playwright.
-- macOS and Windows repeat typechecking, unit tests, the build, and startup.
+- Windows repeats typechecking, unit tests, the build, and startup.
 - The coverage job measures all workspaces together and verifies portable playback.
-- The Cast release workflow builds the native addon on all three platforms
-  and checks IOSurface transfer on macOS.
+- The Cast release workflow also builds the native addon on Windows. On a Mac,
+  `npm --prefix packages/ndi-native run test:gpu-texture` checks IOSurface transfer.
 
 Electron 44 installs its binary lazily when required. CI explicitly prepares the
 selected app's runtime before native or end-to-end checks; Linux sandbox setup
@@ -47,12 +53,6 @@ a numeric build revision (`major.minor.patch+<number>`).
 - A manual dispatch is CI-only unless `release` is checked. On `main`, that
   request may publish an unpublished version without a baseline increase;
   it still refuses versions older than the highest published release.
-- Uncheck `macos` on that dispatch to publish for Windows and Linux when no
-  macOS runner is available. The macOS checks and installers are left out, the
-  release notes say so, and the feed keeps the previous macOS version. A
-  published release cannot be extended, so macOS follows with the next version.
-  Until then LumaCloud on macOS lists the version but cannot install it. A run
-  still waiting for a macOS runner holds the app's release queue; cancel it first.
 
 There is no prerelease workflow; prerelease versions fail the gate.
 
@@ -82,36 +82,39 @@ installable only when its `<app>-v<version>` (or legacy Cast `v<version>`)
 release is published, not a draft or prerelease, and carries `latest*.yml`.
 Feed releases are never installable from Cloud.
 
-## Build matrix
+Releases carry Windows files only, so the feeds keep the last macOS and Linux
+versions. LumaCloud on macOS and Linux still lists a newer version, but
+installing it fails because the release has no installer for that system. The
+last versions with those installers can still be chosen from the version list.
+
+## Build
 
 All four apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
 The runtime requires 64-bit Windows 10 or newer, or a 64-bit Linux distribution
-supported by both Chromium and its vendor. Electron 44 removes Windows `ia32`
-and Linux `armv7l`; the existing x64 release matrix is unaffected. See the
+supported by both Chromium and its vendor. See the
 [versioned platform policy](https://github.com/electron/electron/blob/v44.10.2/README.md#platform-support).
 Keep every app's exact Electron dependency and Flux's explicit builder runtime
 pin aligned with the root lockfile. Resolve test binaries from the app's
 manifest so npm hoisting cannot select another app's runtime.
 
-Release-enabled apps package Windows, macOS, and Linux. The workflow pins
-Node.js through `.nvmrc` and runs electron-builder with `--win`, `--mac`, or
-`--linux`. Cast packages from its app directory after preparing its Stream resources.
+Release-enabled apps package for Windows. The workflow pins Node.js through
+`.nvmrc` and runs electron-builder with `--win`. Cast packages from its app
+directory after preparing its Stream resources.
 
 | Runner | Output | Architecture |
 | --- | --- | --- |
 | `windows-latest` | NSIS installer | x64 |
-| `macos-15` | DMG and ZIP | Runner architecture |
-| `ubuntu-latest` | AppImage and DEB | x64 |
 
-Each platform uploads its installer, archive, blockmap, and `latest*.yml`
-metadata under an app-specific artifact name (`release-<app>-<platform>`). The
-version job combines them into one `<app>-v<version>` release.
+The job uploads the installer, blockmap, and `latest.yml` metadata as
+`release-<app>-windows`. The version job publishes them as one
+`<app>-v<version>` release.
 
 ### Cast Stream resources
 
-Cast requires approved release bundles. Create a ZIP for each runner platform
-and architecture, review its redistribution rights, then pin its SHA-256 in
-repository variables. The ZIP root contains the following files.
+Cast requires approved release bundles. Create a ZIP for each target platform
+and architecture, review its redistribution rights, then pin the Windows one's
+SHA-256 in repository variables. macOS and Linux bundles are only needed for
+local packages. The ZIP root contains the following files.
 
 | Path | Contents |
 | --- | --- |
@@ -136,14 +139,14 @@ the audio helper and Zoom addon on supported platforms using the native toolchai
 
 Configure these repository variables before releasing Cast.
 
-- `CAST_WINDOWS_BUNDLE_URL`, `CAST_MACOS_BUNDLE_URL`, `CAST_LINUX_BUNDLE_URL`
-  contain HTTPS ZIP URLs.
-- `CAST_WINDOWS_BUNDLE_SHA256`, `CAST_MACOS_BUNDLE_SHA256`,
-  `CAST_LINUX_BUNDLE_SHA256` contain the corresponding 64-character digests.
+- `CAST_WINDOWS_BUNDLE_URL` contains the HTTPS ZIP URL.
+- `CAST_WINDOWS_BUNDLE_SHA256` contains its 64-character digest.
+- The matching `CAST_MACOS_*` and `CAST_LINUX_*` variables are not read while
+  releases are Windows only. Keep them for when those platforms return.
 - `LUMACAST_GOOGLE_CLIENT_ID` is the public Google Desktop app client ID.
 - `LUMACAST_YOUTUBE_TOKEN_ORIGIN` is the trusted HTTPS origin of the YouTube
   token service, without a path, credentials, query or fragment. Cast CI
-  checks this value on all three platforms before downloading build inputs.
+  checks this value before downloading build inputs.
 - `LUMACAST_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
   Windows and macOS builds. Its Marketplace app needs the scopes
   `meeting:read:list_meetings`, `meeting:read:meeting`,
@@ -195,11 +198,11 @@ page needs no network access.
 
 For a manual preparation run, leave publishing unchecked.
 
-- Select `cast` and `cast_resources=build-engines` to compile Windows and Linux FFmpeg from
+- Select `cast` and `cast_resources=build-engines` to compile Windows FFmpeg from
   [pinned sources](../tool/release/ffmpeg/BUILD.md). The job uploads only
   the media engine and its source and build materials for bundle assembly.
-- Select `cast,cloud,flux,recast` and `cast_resources=package` to check their installers
-  on all three platforms without signing, uploading or publishing them.
+- Select `cast,cloud,flux,recast` and `cast_resources=package` to check their Windows
+  installers without signing, uploading or publishing them.
 
 For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,
 then set exactly one of `CAST_RELEASE_BUNDLE_URL` or
@@ -246,8 +249,8 @@ gh api repos/:owner/:repo/actions/permissions/workflow \
 
 ## macOS signing and notarization
 
-Configure these repository secrets for a signed and notarized macOS release
-(all apps share the same formula; secrets are optional):
+CI does not build for macOS, so these secrets are unused for now. A signed and
+notarized macOS release needs them (all apps share the same formula):
 
 ```bash
 gh secret set APPLE_CSC_LINK
@@ -257,7 +260,7 @@ gh secret set APPLE_APP_SPECIFIC_PASSWORD
 gh secret set APPLE_TEAM_ID
 ```
 
-Without them, the workflow produces unsigned macOS artifacts, emits a CI warning, and the release notes flag macOS as unsigned. The release still publishes.
+Without them, macOS installers are unsigned and Gatekeeper blocks or warns about them.
 
 ## Windows signing
 
@@ -269,7 +272,7 @@ gh secret set WIN_CSC_LINK
 gh secret set WIN_CSC_KEY_PASSWORD
 ```
 
-Without them, the workflow produces unsigned Windows artifacts, emits a CI warning, and the release notes flag Windows as unsigned. The release still publishes. Linux artifacts are unsigned.
+Without them, the workflow produces unsigned Windows artifacts, emits a CI warning, and the release notes say the installer is unsigned. The release still publishes.
 
 ## Cloud trust policy and signing parity
 
