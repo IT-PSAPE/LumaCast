@@ -251,7 +251,6 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       if (provider === 'zoom') return zoomStreaming.cancelPendingStart();
       throw new Error('Invalid streaming provider.');
     }],
-    [IPC_CHANNELS.goLiveOnYouTubeNow, (_, id: string) => youtubeLive.goLiveNow(streamId(id))],
     [IPC_CHANNELS.restartStreaming, (_, id: string, captureGeneration: unknown, behind: unknown) => streamOutput.restart(streamId(id), captureGeneration, behind === true)],
     [IPC_CHANNELS.stopStreaming, (_, id: string) => youtubeLive.stopStreaming(streamId(id))],
     [IPC_CHANNELS.getYouTubeAccount, () => youtubeLive.getAccount()],

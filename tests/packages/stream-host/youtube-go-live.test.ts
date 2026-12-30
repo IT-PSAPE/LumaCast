@@ -194,43 +194,19 @@ describe('going live on YouTube', () => {
   it('leaves a stream that starts itself alone, then starts it when it does not', async () => {
     const { service, calls, shown } = setup({ contentDetails: { enableAutoStart: true } });
     await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(25_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(calls).toEqual([]);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(calls).toEqual(['live']);
-    expect(shown()).toBe('live');
-  });
-
-  it('says it is ready while it waits for the scheduled time', async () => {
-    const { service, output, calls, shown } = setup({ scheduledStartTime: '2027-01-03T10:05:00Z' });
-    await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls).toEqual([]);
-    expect(output.reportStatus).toHaveBeenLastCalledWith('output', { state: 'connecting', startsAt: Date.parse('2027-01-03T10:05:00Z') });
-    await vi.advanceTimersByTimeAsync(250_000);
-    expect(shown()).toBe('live');
-  });
-
-  it('goes live before the scheduled time when asked to, and only then', async () => {
-    const { service, output, calls, shown, connection } = setup({ scheduledStartTime: '2027-01-03T18:00:00Z' });
-    const id = await service.startBroadcast('broadcast', settings);
-    await vi.advanceTimersByTimeAsync(60_000);
-    service.goLiveNow('another');
-    // An outage meanwhile is not covered up, and it says so again once video arrives.
-    connection(false);
-    output.reportStatus.mockClear();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(output.reportStatus).not.toHaveBeenCalled();
-    connection(true);
-    expect(output.reportStatus).toHaveBeenLastCalledWith(id, { state: 'connecting', startsAt: Date.parse('2027-01-03T18:00:00Z') });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls).toEqual([]);
-    service.goLiveNow(id);
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(shown()).toBe('live');
-    service.goLiveNow(id);
-    await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toEqual(['live']);
+    expect(shown()).toBe('live');
+  });
+
+  it('goes live at once, however far ahead the scheduled time is', async () => {
+    const { service, calls, shown } = setup({ scheduledStartTime: '2027-01-10T10:00:00Z' });
+    await service.startBroadcast('broadcast', settings);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toEqual(['live']);
+    expect(shown()).toBe('live');
   });
 });
 

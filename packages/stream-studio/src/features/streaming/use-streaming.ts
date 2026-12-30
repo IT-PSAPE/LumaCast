@@ -63,7 +63,6 @@ function liveTitle(outputId: string, unconfirmed = false): string {
   if (outputId !== 'youtube') return 'Stream is live';
   return unconfirmed ? 'Sending to YouTube' : 'Live on YouTube';
 }
-const WAITING_TOAST = 'youtube-waiting';
 /** The capture never leaves the computer, so it may be much finer than what is sent. */
 const CAPTURE_BITRATE_FACTOR = 2;
 
@@ -146,8 +145,6 @@ export interface UseStreamingResult {
   startStreaming: (destination: string, settings: StreamOutputSettings, outputId?: string) => Promise<void>;
   startPreparedStreaming: (startOutput: () => Promise<string>, outputId: string, settings?: StreamOutputSettings, broadcastId?: string) => Promise<void>;
   stopStreaming: (outputId?: string) => void;
-  /** Goes live at once with a YouTube stream that waits for its start time. */
-  goLiveNow: () => void;
   goLive: () => void;
   goLiveForService: (service: StreamServiceId | 'zoom') => void;
   startSelectedDestinations: () => void;
@@ -161,7 +158,6 @@ export interface UseStreamingResult {
 export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const { api, project, programCanvasRef, ensureMixer, setActionError, mayControl = () => true } = params;
   const retryOutput = useRef<(outputId: string) => void>(() => undefined);
-  const goLiveNow = useRef<() => void>(() => undefined);
   /** Offers to start the output again, unless there is something else to repeat, or nothing (null). */
   const reportFailure = useCallback((outputId: string, message: string, retry: (() => void) | null = () => retryOutput.current(outputId)) => {
     const session = outputId === 'youtube' || outputId === 'zoom' ? providerSessions(api)[outputId] : null;
@@ -326,10 +322,6 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     setOutputStatuses((previous) => ({ ...previous, [outputId]: visibleStatus }));
     if (visibleStatus.reducedBitrateKbps !== undefined && previousStatus?.reducedBitrateKbps !== visibleStatus.reducedBitrateKbps) {
       toast({ id: `${outputId}-quality`, title: 'Stream quality lowered', description: 'This computer or its internet connection could not keep up.', tone: 'warning' });
-    }
-    if (outputId === 'youtube' && visibleStatus.startsAt === undefined) dismissProblem(WAITING_TOAST);
-    if (visibleStatus.startsAt !== undefined && previousStatus?.startsAt !== visibleStatus.startsAt) {
-      toast({ id: WAITING_TOAST, title: 'Not live yet', description: `${visibleStatus.message}.`, tone: 'warning', duration: null, action: { label: 'Go Live Now', onClick: () => goLiveNow.current() } });
     }
     if (visibleStatus.state === 'live') {
       if (!outputsEverLive.current.has(outputId)) toast({ id: `${outputId}-live`, title: liveTitle(outputId, visibleStatus.unconfirmed), tone: 'success' });
@@ -683,12 +675,6 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     }
   };
 
-  goLiveNow.current = () => {
-    const active = streaming.current.get('youtube');
-    if (!active || !mayControl()) return;
-    void api.goLiveOnYouTubeNow(active.id).catch((error: unknown) => setActionError(`YouTube could not go live: ${friendlyError(error)}`));
-  };
-
   const goLiveForService = (service: StreamServiceId | 'zoom') => {
     if (params.isClosing?.()) return;
     if (params.hasProviderOperations?.()) {
@@ -788,7 +774,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     streamServiceSettings, streamServiceSettingsLoaded, retryStreamServiceSettings: loadFailed ? retryLoad : null,
     setStreamServiceSettings, streamServiceLabel, registerSettingsCommit, flushSettings,
     cancelPendingStarts: () => { for (const id of startingOutputs.current) stopStreaming(id); },
-    startStreaming, startPreparedStreaming, stopStreaming, goLiveNow: () => goLiveNow.current(), goLive, goLiveForService, startSelectedDestinations,
+    startStreaming, startPreparedStreaming, stopStreaming, goLive, goLiveForService, startSelectedDestinations,
     isActive: () => streaming.current.size > 0 || zoomStreaming.current !== null || startingOutputs.current.size > 0,
     isOutputActive,
   };

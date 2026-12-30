@@ -38,7 +38,7 @@ function Page({ api, open = true, status = 'stopped' }: { api: Api; open?: boole
   return <ConfirmProvider>
     {open ? <YouTubeChannelCard
       api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: status }} outputActive={status === 'live'}
-      startedAt={null} now={NOW} onGoLive={vi.fn()} onGoLiveNow={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+      startedAt={null} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
     /> : null}
     <Toaster />
   </ConfirmProvider>;
@@ -177,7 +177,7 @@ it('ends a live stream only once that is confirmed', async () => {
   const onStop = vi.fn();
   render(<ConfirmProvider><YouTubeChannelCard
     api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: 'live', reducedBitrateKbps: 4200, bitrateKbps: 4100 }} outputActive
-    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onGoLiveNow={vi.fn()} onStop={onStop} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onStop={onStop} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
   /></ConfirmProvider>);
   await act(async () => { await Promise.resolve(); });
   expect(card().getByText(/Reduced quality/)).toBeTruthy();
@@ -204,22 +204,17 @@ it('does not offer a stream YouTube no longer lists', async () => {
   expect(card().getByRole('button', { name: 'Start YouTube' })).toHaveProperty('disabled', true);
 });
 
-it('says on the card when viewers do not see the stream, and offers to go live at once', async () => {
+it('says on the card when viewers do not see the stream', async () => {
   const api = createApi(async () => [broadcast]);
-  const onGoLiveNow = vi.fn();
   const at = (status: StreamRuntimeStatus) => <ConfirmProvider><YouTubeChannelCard
     api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={status} outputActive
-    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onGoLiveNow={onGoLiveNow} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
+    startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onStop={vi.fn()} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
   /></ConfirmProvider>;
-  const view = render(at({ state: 'connecting', startsAt: NOW + 60 * MINUTE, message: 'Goes live at 10 AM' }));
+  const view = render(at({ state: 'connecting' }));
   await act(async () => { await Promise.resolve(); });
-  expect(card().getByText('Not live yet')).toBeTruthy();
-  expect(card().getByText('Goes live at 10 AM')).toBeTruthy();
-  await press('Go Live Now');
-  expect(onGoLiveNow).toHaveBeenCalledOnce();
+  expect(card().getByText('Connecting')).toBeTruthy();
   view.rerender(at({ state: 'live', bitrateKbps: 6000 }));
   expect(card().getByText('Live 00:01:00')).toBeTruthy();
-  expect(card().queryByRole('button', { name: 'Go Live Now' })).toBeNull();
   view.rerender(at({ state: 'live', bitrateKbps: 0, notSending: true }));
   expect(card().getByText('Not sending')).toBeTruthy();
   expect(card().getByText('Nothing is reaching YouTube')).toBeTruthy();

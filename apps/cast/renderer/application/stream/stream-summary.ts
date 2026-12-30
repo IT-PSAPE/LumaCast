@@ -32,8 +32,7 @@ export function summarizeStreamActivity({ streamStatus, named, alsoLive, streamU
   if (streamStatus.state === 'error') {
     parts.push({ text: 'Stream failed', tone: 'error' });
   } else if (streamStatus.state === 'connecting') {
-    const reason = streamStatus.startsAt === undefined ? 'connecting' : lowerFirst(streamStatus.message ?? 'waiting');
-    parts.push({ text: tell(streamStatus.reconnectAttempt !== undefined ? 'Reconnecting' : `Not live yet · ${reason}`), tone: 'warning' });
+    parts.push({ text: tell(streamStatus.reconnectAttempt !== undefined ? 'Reconnecting' : 'Not live yet · connecting'), tone: 'warning' });
   } else if (streamStatus.state === 'live' && streamStatus.notSending) {
     parts.push({ text: tell(streamStatus.unconfirmed ? 'Not sending' : 'Live · not sending'), tone: 'error' });
   } else if (streamStatus.state === 'live') {

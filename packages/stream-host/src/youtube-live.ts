@@ -17,10 +17,10 @@ const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const START_TIMEOUT_MS = 30_000;
 const COMPLETION_TIMEOUT_MS = 8_000;
-/** YouTube is asked often while an answer is likely, then less: three minutes in all, half a minute for one that starts itself. */
+/** YouTube is asked often while an answer is likely, then less: three minutes in all, five seconds for one that starts itself. */
 const EAGER_ATTEMPTS = 40;
 const MONITOR_ATTEMPTS = 147;
-const SELF_START_ATTEMPTS = 47;
+const SELF_START_ATTEMPTS = 10;
 const monitorInterval = (attempt: number): number => attempt < EAGER_ATTEMPTS ? 500 : 1500;
 /** Every request counts towards the daily limit all copies of LumaCast share, a transition as much as fifty others. */
 const transitionInterval = (count: number): number => Math.min(5000, 1500 * count);
@@ -276,8 +276,6 @@ export class YouTubeLiveService {
   private readonly connected = new Set<string>();
   /** Outputs that took up a stream that was live already. Until they send to it themselves, it is not theirs to end. */
   private readonly joining = new Set<string>();
-  /** Outputs that wait for the start time, with what ends the wait and what tells of it. */
-  private readonly waiting = new Map<string, { end: () => void; report: () => void }>();
   private readonly broadcastWatches = new Map<string, AbortController>();
   private readonly transitionAttempts = new Set<string>();
   private readonly pendingStarts = new Set<AbortController>();
@@ -622,7 +620,7 @@ export class YouTubeLiveService {
     this.broadcastsByOutput.set(outputId, broadcastId);
     if (broadcast.status?.lifeCycleStatus === 'live') this.joining.add(outputId);
     this.last = { outputId, broadcastId };
-    this.monitorTransition(outputId, broadcastId, stream.id!, broadcast.snippet?.scheduledStartTime ?? '', broadcast.contentDetails);
+    this.monitorTransition(outputId, broadcastId, stream.id!, broadcast.contentDetails);
     return outputId;
   }
 
@@ -685,11 +683,7 @@ export class YouTubeLiveService {
     else this.connected.delete(outputId);
     // Before it is live, whoever is waiting for YouTube notices.
     if (this.live.has(outputId)) this.watchBroadcast(outputId, broadcastId, !connected);
-    else if (connected) {
-      const waiting = this.waiting.get(outputId);
-      if (waiting) waiting.report();
-      else this.reportProgress(outputId, 'Sending video to YouTube');
-    }
+    else if (connected) this.reportProgress(outputId, 'Sending video to YouTube');
   }
 
   /**
@@ -966,27 +960,7 @@ export class YouTubeLiveService {
     }
   }
 
-  /** Goes live now with a stream that waits for its start time. Nothing happens when it no longer waits. */
-  goLiveNow(outputId: string): void {
-    this.waiting.get(outputId)?.end();
-  }
-
-  private async waitForStart(outputId: string, startsAt: number, signal: AbortSignal): Promise<void> {
-    const wanted = new AbortController();
-    const stop = AbortSignal.any([signal, wanted.signal]);
-    const report = () => this.output.reportStatus(outputId, { state: 'connecting', startsAt });
-    this.waiting.set(outputId, { end: () => wanted.abort(), report });
-    try {
-      report();
-      while (startsAt > Date.now() && !stop.aborted) {
-        await wait(Math.min(10_000, startsAt - Date.now()), stop);
-      }
-    } finally {
-      this.waiting.delete(outputId);
-    }
-  }
-
-  private monitorTransition(outputId: string, broadcastId: string, streamId: string, scheduledStartTime: string, contentDetails: YouTubeBroadcastResource['contentDetails']): void {
+  private monitorTransition(outputId: string, broadcastId: string, streamId: string, contentDetails: YouTubeBroadcastResource['contentDetails']): void {
     const monitorStreamEnabled = contentDetails?.monitorStream?.enableMonitorStream !== false;
     // YouTube starts this stream itself once video arrives. Starting it here as well would race that.
     const startsItself = contentDetails?.enableAutoStart === true;
@@ -1032,11 +1006,6 @@ export class YouTubeLiveService {
           if (signal.aborted) return;
         }
         reached('YouTube has video after');
-        const scheduledAt = startsItself ? NaN : Date.parse(scheduledStartTime);
-        if (scheduledAt > Date.now()) {
-          await this.waitForStart(outputId, scheduledAt, signal);
-          if (signal.aborted) return;
-        }
         let asked: { target: string; count: number; next: number; refusal: unknown } = { target: '', count: 0, next: 0, refusal: null };
         for (let attempt = 0; ; attempt += 1) {
           if (attempt >= MONITOR_ATTEMPTS) throw asked.refusal ?? lastFailure ?? new Error('YouTube did not finish starting the stream. Check YouTube Studio and try again.');
@@ -1047,7 +1016,7 @@ export class YouTubeLiveService {
             this.endedBroadcasts.add(broadcastId);
             throw new Error('YouTube ended or revoked this stream before it went live.');
           }
-          // One that should start itself gets a while to do so before it is started from here.
+          // One that should start itself gets a moment to do so before it is started from here.
           if (state && state !== 'live' && state !== 'liveStarting' && state !== 'testStarting' && !(startsItself && attempt < SELF_START_ATTEMPTS)) {
             const target = monitorStreamEnabled && state !== 'testing' ? 'testing' : 'live';
             if (asked.target !== target) asked = { target, count: 0, next: 0, refusal: null };

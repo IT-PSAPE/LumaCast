@@ -37,7 +37,6 @@ function setUp(broadcastId = '') {
     onStreamStatus: (listener: (status: StreamRuntimeStatus) => void) => { listeners.add(listener); queueMicrotask(() => listener({ state: 'connecting', outputId: 'youtube', frameRate: 30 })); return () => { listeners.delete(listener); }; },
     startStreaming, stopStreaming, restartStreaming, openExternal: vi.fn(),
     startYouTubeStreaming: vi.fn(async () => 'youtube'), saveStreamServiceSettings: vi.fn(async () => undefined), getYouTubeAccount: vi.fn(async () => null),
-    goLiveOnYouTubeNow: vi.fn(async () => undefined),
     connectYouTubeAccount: vi.fn(async () => ({ channelId: 'channel', channelTitle: 'Example Church' })), listYouTubeBroadcasts: vi.fn(async (): Promise<unknown[]> => []),
   } as unknown as StreamAPI;
   const project = createDefaultProject('darwin');
@@ -199,18 +198,12 @@ describe('a YouTube stream that is over', () => {
 describe('telling whether a stream is live', () => {
   const texts = () => screen.queryAllByRole('region', { name: 'Notifications' }).map((element) => element.textContent).join(' ');
 
-  it('keeps saying that a stream is not live yet until it is, whatever another output does, and can go live at once', async () => {
-    const { api, goLive, report } = setUp('sunday');
+  it('says so on every page when viewers can see it', async () => {
+    const { goLive, report } = setUp('sunday');
     await goLive();
-    const startsAt = Date.now() + 3_600_000;
-    await report({ state: 'connecting', startsAt });
-    expect(texts()).toMatch(/Not live yet.*Goes live/);
-    await report({ state: 'connecting', outputId: 'zoom' });
-    expect(texts()).toMatch(/Not live yet/);
-    fireEvent.click(screen.getByRole('button', { name: 'Go Live Now' }));
-    expect(api.goLiveOnYouTubeNow).toHaveBeenCalledWith('youtube');
+    await report({ state: 'connecting' });
+    expect(texts()).toBe('');
     await report({ state: 'live', liveMs: 0 });
-    await waitFor(() => expect(texts()).not.toMatch(/Not live yet/));
     expect(texts()).toMatch(/Live on YouTube/);
   });
 
