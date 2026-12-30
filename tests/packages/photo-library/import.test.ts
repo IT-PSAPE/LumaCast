@@ -1,6 +1,6 @@
 import { mkdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
-import { at, fakeEngine, Library, measures, move } from "./support";
+import { at, fakeEngine, gate, Library, measures, move } from "./support";
 
 const names = (library: Library) => library.state.photos.map((photo) => photo.name);
 
@@ -137,11 +137,11 @@ it("leaves a photo without measures when they come out wrong", async () => {
 
 it("shows photos while the rest are read, and keeps them when cancelled", async () => {
   const real = fakeEngine();
+  const { open, opened } = gate();
   let reads = 0;
   const library = await Library.create({
     inspect: async (file) => {
-      reads++;
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      if (++reads > 20) await opened;
       return real.inspect(file);
     },
   });
@@ -155,4 +155,6 @@ it("shows photos while the rest are read, and keeps them when cancelled", async 
   expect(result.imported.length).toBe(library.state.photos.length);
   expect(reads).toBeLessThan(80);
   expect(await library.run("import_progress")).toBeNull();
+  // Only now: it did not wait for the files it was at.
+  open();
 });

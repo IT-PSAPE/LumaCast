@@ -19,6 +19,10 @@ vi.mock('../../../../apps/flux/renderer/assistant', () => ({
   useAssistantActions: () => ({ toggle: () => undefined }),
 }));
 
+// Opening a dialog here is about a second of computing: Base UI asks for the style of each element, and jsdom works
+// it out anew each time. A busy runner has needed five times that, the usual limit.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeEach(() => {
   const overlay = document.createElement('div');
   overlay.id = 'overlay-root';

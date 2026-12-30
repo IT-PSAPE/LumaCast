@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { at, fakeEngine, Library } from "./support";
+import { at, fakeEngine, Library, until } from "./support";
 
 it("exports without overwriting, sharpens smaller pictures, and reports each failure", async () => {
   const encode = vi.fn(fakeEngine().encode);
@@ -56,7 +56,8 @@ it("measures photos only when no export is at work", async () => {
   const measure = vi.fn(fakeEngine().measure);
   const library = await Library.create({ measure, encode: async () => { await gate; return Buffer.from("x"); } });
   await library.run("import_photos", { paths: [await library.shot("in/1.jpg", { taken: at(1) })] });
-  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
+  await until(() => measure.mock.calls.length > 0);
+  expect(measure).toHaveBeenCalledOnce();
   await mkdir(library.file("out"));
   await library.run("export_photos", { ids: [library.named("1.jpg").id], directory: library.file("out") });
   // The export is at work before the next photo arrives, however slow the machine is.
@@ -64,7 +65,8 @@ it("measures photos only when no export is at work", async () => {
   await new Promise((resolve) => setTimeout(resolve, 150));
   expect(measure).toHaveBeenCalledOnce();
   release();
-  await vi.waitFor(() => expect(measure).toHaveBeenCalledTimes(2));
+  await until(() => measure.mock.calls.length > 1);
+  expect(measure).toHaveBeenCalledTimes(2);
 });
 
 it("never exports another picture under an old photo's edits", async () => {
@@ -78,7 +80,7 @@ it("never exports another picture under an old photo's edits", async () => {
   await library.commands.exports.idle();
   expect(library.commands.exports.get(job.id)).toMatchObject({ status: "failed", errors: [{ message: "1.jpg: the original is not where it was" }] });
   expect(await readdir(library.file("out"))).toEqual([]);
-  await vi.waitFor(() => expect(library.named("1.jpg").missing).toBe(true));
+  await until(() => library.named("1.jpg").missing === true);
 });
 
 it("tries again only what failed, with the edits and names of then, and only once", async () => {
@@ -125,7 +127,7 @@ it("offers nothing again of an export that was cancelled", async () => {
   await library.run("import_photos", { paths: [library.file("in")] });
   await mkdir(library.file("out"));
   const job = await library.run("export_photos", { ids: library.state.photos.map(({ id }) => id), directory: library.file("out") });
-  await vi.waitFor(() => expect(library.commands.exports.get(job.id).errors).toHaveLength(1));
+  await until(() => library.commands.exports.get(job.id).errors.length === 1);
   library.commands.exports.cancel(job.id);
   release();
   await library.commands.exports.idle();
