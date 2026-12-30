@@ -39,10 +39,13 @@ it('puts the app first and keeps the computer awake only while something goes ou
   vi.advanceTimersByTime(2_000);
   expect([...system.priorities.values()]).toEqual([NORMAL, NORMAL, NORMAL]);
   expect(system.awake.size).toBe(0);
+  // Chromium keeps the one that draws higher by itself, and another lower.
+  system.priorities.set(2, ABOVE).set(3, constants.priority.PRIORITY_BELOW_NORMAL);
   live = true;
   vi.advanceTimersByTime(2_000);
+  expect([...system.priorities.values()]).toEqual([ABOVE, ABOVE, ABOVE]);
   end();
-  expect([...system.priorities.values()]).toEqual([NORMAL, NORMAL, NORMAL]);
+  expect([...system.priorities.values()]).toEqual([NORMAL, ABOVE, constants.priority.PRIORITY_BELOW_NORMAL]);
   expect(system.awake.size).toBe(0);
 });
 

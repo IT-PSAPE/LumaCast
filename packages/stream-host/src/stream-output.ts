@@ -1,5 +1,6 @@
-import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { spawn, type ChildProcessByStdio, type SpawnOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { constants, setPriority } from 'node:os';
 import type { WebContents } from 'electron';
 import type { Readable, Writable } from 'node:stream';
 import { normalizeVideoRateControl, youtubeStreamSettings, type StreamOutputSettings, type StreamRuntimeStatus } from '@lumacast/stream-model';
@@ -207,6 +208,13 @@ export function validateDestination(value: unknown): string {
   return url.toString();
 }
 
+/** The app raises its own processes while it is live, and one that encodes or sends must not come after them. */
+const spawnFirst = ((command: string, args: string[], options: SpawnOptions) => {
+  const child = spawn(command, args, options);
+  if (child.pid) try { setPriority(child.pid, constants.priority.PRIORITY_ABOVE_NORMAL); } catch { /* It has ended, or the system does not allow it. */ }
+  return child;
+}) as typeof spawn;
+
 function validateSettings(value: StreamOutputSettings): StreamOutputSettings {
   if (!value || !Number.isInteger(value.width) || value.width < 320 || value.width > 7680 || value.width % 2 !== 0
     || !Number.isInteger(value.height) || value.height < 240 || value.height > 4320 || value.height % 2 !== 0
@@ -224,7 +232,7 @@ export class StreamOutput {
 
   constructor(
     private readonly getContents: () => WebContents | null,
-    private readonly spawnProcess: typeof spawn = spawn,
+    private readonly spawnProcess: typeof spawn = spawnFirst,
     retryOptions: Partial<StreamOutputRetryOptions> = {},
   ) {
     this.retryOptions = { ...DEFAULT_RETRY_OPTIONS, ...retryOptions };
