@@ -438,3 +438,28 @@ it('sends the end before it stops, but waits for no connection to do so', async 
   await stopping;
   expect(lost.last()).toMatchObject({ state: 'stopped' });
 });
+
+it('only copies video that was already encoded for the service, also after a new start, and encodes again when that changes', async () => {
+  const stream = run();
+  expect(stream.encoder().argument('-c:v')).toBe('libopenh264');
+  await output.write(stream.id, new Uint8Array(8), 0, true);
+  expect(stream.encoders).toHaveLength(2);
+  expect(stream.encoders[0]!.signalCode).toBe('SIGKILL');
+  expect(stream.encoder().argument('-c:v')).toBe('copy');
+  expect(stream.encoder().argument('-af')).toBe(STREAM_SOUND_FILTER);
+  expect(stream.encoder().stdin.read()).toHaveLength(8);
+  await output.write(stream.id, new Uint8Array(8), 0, true);
+  expect(stream.encoders).toHaveLength(2);
+  expect(stream.send.mock.calls.some(([, status]) => 'captureGeneration' in status)).toBe(false);
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+
+  output.restart(stream.id, 0, true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(stream.encoder().argument('-c:v')).toBe('copy');
+  // The renderer has to make the smaller picture itself.
+  expect(stream.last()).toMatchObject({ captureGeneration: 1, captureSettings: { height: 720, videoBitrateKbps: 4200 } });
+  await output.write(stream.id, new Uint8Array(8), 1, false);
+  expect(stream.encoder().argument('-c:v')).toBe('libopenh264');
+  expect(stream.encoder().argument('-s:v')).toBe('1280x720');
+});

@@ -260,7 +260,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
 
     // Streaming and providers
     [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, decodeStreamOutputSettings(settings), outputId)],
-    [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer, captureGeneration: unknown) => streamOutput.write(streamId(id), bytes, captureGeneration)],
+    [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer, captureGeneration: unknown, encoded: unknown) => streamOutput.write(streamId(id), bytes, captureGeneration, encoded === true)],
     [IPC_CHANNELS.cancelStreamStart, (_, provider: unknown) => {
       if (provider === 'youtube') return youtubeLive.cancelPendingStart();
       if (provider === 'zoom') return zoomStreaming.cancelPendingStart();

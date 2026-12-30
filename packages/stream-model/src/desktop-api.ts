@@ -509,6 +509,8 @@ export interface StreamRuntimeStatus {
   behindMs?: number;
   /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
   captureGeneration?: number;
+  /** What that stream should be, where the renderer encodes it for the service itself. */
+  captureSettings?: StreamOutputSettings;
   /** The encoder could not read the last capture, so the next one should be of another kind. */
   captureUnreadable?: true;
 }
@@ -620,7 +622,8 @@ export interface StreamAPI {
   updateZoomMeeting(meetingId: string, update: ZoomMeetingUpdate): Promise<void>;
   startZoomStreaming(meetingId: string, settings: StreamOutputSettings): Promise<string>;
   stopZoomStreaming(id: string): Promise<void>;
-  writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
+  /** `encoded` media is H.264 as the service should get it. Any other is encoded by the host. */
+  writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number, encoded?: boolean): Promise<void>;
   cancelStreamStart(provider: 'youtube' | 'zoom'): Promise<void>;
   /** Starts the output's encoder again and asks for a new capture. `behind` when media came faster than it could be sent, which lowers the bitrate. */
   restartStreaming(id: string, captureGeneration: number, behind: boolean): Promise<void>;

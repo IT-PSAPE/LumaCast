@@ -31,6 +31,7 @@ class FakeRecorder extends EventTarget {
 class FakeStream {
   getVideoTracks() { return []; }
   getTracks() { return []; }
+  getAudioTracks() { return []; }
 }
 
 async function startStream() {
@@ -151,4 +152,28 @@ it('writes what the recorder still holds before it ends the stream', async () =>
   expect(stop).not.toHaveBeenCalled();
   await act(async () => { written(); });
   await waitFor(() => expect(stop).toHaveBeenCalledWith('stream'));
+});
+
+it('encodes for the service directly where it can, at the quality the host asks for, and falls back when that fails', async () => {
+  const configured: VideoEncoderConfig[] = [];
+  let fail!: (error: Error) => void;
+  vi.stubGlobal('MediaStreamTrackProcessor', class {});
+  vi.stubGlobal('VideoEncoder', class {
+    static isConfigSupported = async () => ({ supported: true });
+    state = 'configured';
+    constructor({ error }: { error: (cause: Error) => void }) { fail = error; }
+    configure(config: VideoEncoderConfig) { configured.push(config); }
+    flush = async () => undefined;
+    close() { this.state = 'closed'; }
+  });
+  const { restart, write, settings, report } = await startStream();
+  expect(recorders).toHaveLength(0);
+  expect(configured).toEqual([expect.objectContaining({ width: settings.width, bitrate: settings.videoBitrateKbps * 1000, framerate: settings.frameRate })]);
+  await report({ state: 'live', captureGeneration: 1, captureSettings: { ...settings, width: 1280, height: 720, videoBitrateKbps: 3000 } });
+  expect(configured[1]).toMatchObject({ width: 1280, height: 720, bitrate: 3_000_000 });
+  await act(async () => { fail(new Error('The device was removed.')); });
+  expect(restart.mock.calls).toEqual([['stream', 1, false]]);
+  await report({ state: 'live', captureGeneration: 2 });
+  await act(async () => { recorders[0]!.chunk(); });
+  expect(write.mock.calls).toEqual([['stream', expect.any(ArrayBuffer), 2, false]]);
 });
