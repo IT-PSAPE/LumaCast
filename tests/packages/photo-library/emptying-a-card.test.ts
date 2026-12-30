@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cardNote } from "../../../apps/flux/renderer/state/card";
 import type { ImportResult } from "../../../packages/photo-library/src/import-reading";
 import { separate } from "./separate-drives";
-import { at, fakeEngine, Library, move } from "./support";
+import { at, fakeEngine, Library, move, until } from "./support";
 
 // "The card can be emptied" makes someone wipe it. Each of these once said so with photos that were only on the card.
 
@@ -189,7 +189,7 @@ it("copies from a card that was away when it was asked for", async () => {
   await move(library.file("card/DCIM"), library.file("pulled"));
   const before = library.commands.importer.run({ paths: [await library.shot("stick/Gala/1.jpg", { taken: at(900) })] });
   const work = bring(library);
-  await vi.waitFor(() => expect(library.state.imports).toHaveLength(2));
+  await until(() => library.state.imports.length === 2);
   await move(library.file("pulled"), library.file("card/DCIM"));
   go();
   await before;

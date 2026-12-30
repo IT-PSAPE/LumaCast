@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Copies } from "../../../packages/photo-library/src/copies";
 import { separate } from "./separate-drives";
-import { at, fakeEngine, Library, move } from "./support";
+import { at, fakeEngine, gate, Library, move, until } from "./support";
 
 vi.mock("../../../packages/photo-library/src/drives", async (original) => (await import("./separate-drives")).withDrives(await original()));
 beforeEach(() => void (separate.on = true));
@@ -166,18 +166,25 @@ it("uses what a crash left behind, and clears away the half", async () => {
 
 it("leaves the copy it is at when the app closes", async () => {
   const library = await withCard(10);
-  let go = () => {};
-  const gate = new Promise<void>((resolve) => (go = resolve));
-  afterCopies(4, () => gate);
+  const { open, opened } = gate();
+  const copying = afterCopies(4, () => opened);
   const work = library.run("import_photos", card(library));
-  await vi.waitFor(() => expect(library.state.imports[0]?.done).toBe(4));
+  await until(() => library.state.imports[0]?.done === 4);
   await library.commands.close();
   await work;
   await library.start();
   expect(names(library)).toHaveLength(4);
-  go();
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(await files(library)).toHaveLength(4);
+  open();
+  // Those that had begun end without leaving a file.
+  const begun = await Promise.allSettled(copying.mock.results.map(({ value }) => value as Promise<string>));
+  expect(begun.filter(({ status }) => status === "fulfilled")).toHaveLength(4);
+  expect(await files(library)).toEqual(names(library).sort());
+  // The next start brings the rest, each once.
+  copying.mockRestore();
+  await library.run("continue_import", { id: library.state.imports[0]!.id });
+  expect(await files(library)).toHaveLength(10);
+  expect(new Set(names(library)).size).toBe(10);
+  expect(names(library)).toHaveLength(10);
 });
 
 it("says when the folder for the copies cannot be used, and remembers another", async () => {

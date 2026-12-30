@@ -38,6 +38,17 @@ export function fakeEngine(over: Partial<PhotoEngine> = {}): PhotoEngine {
   };
 }
 
+/** Waits for something no event tells of. Only the time limit of the test counts, as in `photosOver`. */
+export async function until(done: () => boolean) {
+  while (!done()) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+/** A gate that work waits at until it is opened. */
+export function gate() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open, opened };
+}
+
 /** Moves a file or folder. Windows refuses while a file in it is still being read, so it gets a moment. */
 export async function move(from: string, to: string) {
   for (const until = Date.now() + 2000; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
