@@ -18,6 +18,16 @@ function watchYouTube() {
 }
 
 describe('stream events', () => {
+  it('does not blame the connection when the encoder keeps failing', () => {
+    const { told } = watchYouTube();
+    told({ state: 'connecting' });
+    told({ state: 'live' });
+    expect(told({ state: 'connecting', reconnectAttempt: 2, captureGeneration: 1 })).toEqual([
+      'warn: Stream was interrupted because its video encoder failed', 'warn: Video encoder restarted',
+    ]);
+    expect(told({ state: 'live' })).toEqual(['Stream reconnected']);
+  });
+
   it('follows an output from its start over a lost connection to its end', () => {
     const { told } = watchYouTube();
     expect(told({ state: 'stopped' })).toEqual([]);

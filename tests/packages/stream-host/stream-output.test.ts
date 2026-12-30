@@ -308,6 +308,16 @@ it('says that a live stream reconnects while its encoder keeps failing, and forg
   expect(stream.last()).toMatchObject({ message: 'The stream has ended. The connection was lost for 5 minutes.' });
 });
 
+it('goes on reconnecting when the encoder also starts again before the first connection', async () => {
+  const stream = run('rtmp://example.com/live/key', 'transport');
+  await stream.encodes(500);
+  stream.sender().ends();
+  expect(stream.last()).toMatchObject({ state: 'connecting', reconnectAttempt: 1 });
+  output.restart(stream.id, 0);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(stream.send.mock.calls.at(-1)![1]).toMatchObject({ state: 'connecting', captureGeneration: 1, reconnectAttempt: expect.any(Number) as number });
+});
+
 it('gives a new connection its time after a while without an encoder', async () => {
   const stream = run();
   await stream.streams(12);

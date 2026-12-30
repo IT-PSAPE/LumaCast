@@ -45,7 +45,8 @@ export function createOutputWatcher(record: RecordEvent): (statuses: Statuses) =
     histories.set(id, known);
 
     if (now.state === 'connecting' && now.reconnectAttempt !== undefined && before.reconnectAttempt === undefined) {
-      tell(known.wasLive ? 'Stream lost its connection and is reconnecting' : 'Stream could not connect and is trying again', undefined, 'warn');
+      const interrupted = now.captureGeneration !== undefined ? 'Stream was interrupted because its video encoder failed' : 'Stream lost its connection and is reconnecting';
+      tell(known.wasLive ? interrupted : 'Stream could not connect and is trying again', undefined, 'warn');
     }
     if (now.captureGeneration !== undefined && now.captureGeneration > known.captureGeneration) {
       known.captureGeneration = now.captureGeneration;

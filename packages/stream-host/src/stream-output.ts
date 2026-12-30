@@ -828,8 +828,8 @@ export class StreamOutput {
       this.sendStatus({
         ...(live ? { state: 'live', ...this.figures(session), ...(session.notSending ? { notSending: true as const } : {}) } : {
           state: 'connecting', message: 'Restarting stream capture.',
-          // It has been live, whichever half of it fails now.
-          ...(session.hasProgress && this.isLive(session) ? { reconnectAttempt: Math.max(session.retryCount, session.encoderFailures) } : {}),
+          // Reconnecting, whichever half of it fails now, unless it has yet to connect for the first time.
+          ...((session.hasProgress || session.retryCount > 0) && this.isLive(session) ? { reconnectAttempt: Math.max(session.retryCount, session.encoderFailures) } : {}),
         }),
         captureGeneration: session.captureGeneration,
         ...(session.captureUnreadable ? { captureUnreadable: true as const } : {}),
