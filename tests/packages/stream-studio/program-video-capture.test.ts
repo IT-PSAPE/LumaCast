@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { publishCanvasFrame } from '../../../packages/stream-studio/src/canvas/canvas-frames';
-import { createProgramVideoCapture, getProgramCaptureMisses, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../../packages/stream-studio/src/output/program-video-capture';
+import type { StreamRuntimeStatus } from '@lumacast/stream-model';
+import { countMissedFrames, createProgramVideoCapture, getProgramCaptureMisses, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../../packages/stream-studio/src/output/program-video-capture';
 import { computeStreamFigures } from '../../../packages/stream-studio/src/features/status/stream-figures';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -42,17 +43,17 @@ const settle = async () => { await Promise.resolve(); await Promise.resolve(); a
 it('uses the canvas capture path without generator support', () => {
   const { canvas } = installCapture();
   vi.stubGlobal('MediaStreamTrackGenerator', undefined);
-  createProgramVideoCapture(canvas, 30);
-  createProgramVideoCapture(canvas, 120);
+  createProgramVideoCapture(canvas, 30, 'stream');
+  createProgramVideoCapture(canvas, 120, 'stream');
   expect(canvas.captureStream).toHaveBeenNthCalledWith(1, 30);
   expect(canvas.captureStream).toHaveBeenNthCalledWith(2, 120);
 });
 
 it('selects target slots from a faster producer without limiting matching rates', async () => {
   const { canvas, writes } = installCapture();
-  const at30 = createProgramVideoCapture(canvas, 30);
-  const at60 = createProgramVideoCapture(canvas, 60);
-  const at120 = createProgramVideoCapture(canvas, 120);
+  const at30 = createProgramVideoCapture(canvas, 30, 'stream');
+  const at60 = createProgramVideoCapture(canvas, 60, 'stream');
+  const at120 = createProgramVideoCapture(canvas, 120, 'stream');
   for (let index = 0; index < 9; index++) {
     const before = writes.length;
     publishCanvasFrame(canvas, undefined, 120, 0);
@@ -66,7 +67,7 @@ it('selects target slots from a faster producer without limiting matching rates'
 
 it('counts only missed target slots when the producer skips frames', async () => {
   const { canvas, writes } = installCapture();
-  const stream = createProgramVideoCapture(canvas, 30);
+  const stream = createProgramVideoCapture(canvas, 30, 'stream');
   publishCanvasFrame(canvas, undefined, 120, 0);
   writes[0]!.resolve();
   await settle();
@@ -79,15 +80,29 @@ it('counts only missed target slots when the producer skips frames', async () =>
   stopProgramCapture(stream);
 });
 
-it('keeps capture misses separate from encoder drops in the figures', () => {
-  const figures = computeStreamFigures({ streamStatus: { state: 'live', droppedFrames: 2 },
-    recordingActive: false, runtimeStats: null, captureMissedFrames: 5 });
-  expect(figures).toMatchObject({ droppedFrames: 2, captureMissedFrames: 5 });
+it('counts what the stream lost apart from what the recording and the replay buffer lost', async () => {
+  const { canvas, writes } = installCapture();
+  const stream = createProgramVideoCapture(canvas, 30, 'stream');
+  const recording = createProgramVideoCapture(canvas, 30, 'recording');
+  publishCanvasFrame(canvas, undefined, 30, 0);
+  writes.forEach((write) => write.resolve());
+  await settle();
+  const figures = (streamStatus: StreamRuntimeStatus) => computeStreamFigures({ streamStatus, recordingActive: true, runtimeStats: null,
+    missedFrames: (purpose) => countMissedFrames(canvas, purpose) });
+  // Known to have lost nothing yet, so that whatever comes is seen as new.
+  expect(figures({ state: 'live' })).toMatchObject({ droppedFrames: 0, recordingDroppedFrames: 0, replayDroppedFrames: undefined });
+  publishCanvasFrame(canvas, undefined, 30, 3);
+  // What the encoder dropped is the stream's alone.
+  expect(figures({ state: 'live', droppedFrames: 200 })).toMatchObject({ droppedFrames: 203, recordingDroppedFrames: 3, replayDroppedFrames: undefined });
+  expect(figures({ state: 'connecting' })).toMatchObject({ droppedFrames: undefined, recordingDroppedFrames: 3 });
+  stopProgramCapture(recording);
+  expect(figures({ state: 'live' })).toMatchObject({ droppedFrames: 3, recordingDroppedFrames: undefined });
+  stopProgramCapture(stream);
 });
 
 it('publishes only completed frames with monotonic timestamps and bounded writes', async () => {
   const { canvas, frames, writes, closeWriter, stopTrack, FakeStream } = installCapture();
-  const stream = createProgramVideoCapture(canvas, 120);
+  const stream = createProgramVideoCapture(canvas, 120, 'stream');
   publishCanvasFrame(canvas);
   publishCanvasFrame(canvas);
   expect(frames).toHaveLength(1);
@@ -118,8 +133,8 @@ it('publishes only completed frames with monotonic timestamps and bounded writes
 
 it('counts deferred writes and missed clock slots for active captures independently', async () => {
   const { canvas, writes } = installCapture();
-  const first = createProgramVideoCapture(canvas, 120);
-  const second = createProgramVideoCapture(canvas, 120);
+  const first = createProgramVideoCapture(canvas, 120, 'stream');
+  const second = createProgramVideoCapture(canvas, 120, 'stream');
   publishCanvasFrame(canvas, undefined, 120, 2);
   publishCanvasFrame(canvas, undefined, 120, 3);
   expect(getProgramCaptureMisses(canvas)).toEqual({ backpressureFrames: 2, clockMissedFrames: 10, total: 12 });
@@ -143,7 +158,7 @@ it('counts deferred writes and missed clock slots for active captures independen
 it('releases the subscription and reports a failed write', async () => {
   const { canvas, frames, writes, stopTrack } = installCapture();
   const onError = vi.fn();
-  createProgramVideoCapture(canvas, 120, onError);
+  createProgramVideoCapture(canvas, 120, 'stream', onError);
   publishCanvasFrame(canvas);
   const failure = new Error('writer failed');
   writes[0]!.reject(failure);
@@ -158,7 +173,7 @@ it('releases the subscription and reports a failed write', async () => {
 it('reports an unexpected track end and releases an in-flight frame', async () => {
   const { canvas, frames, writes, stopTrack } = installCapture();
   const onError = vi.fn();
-  const stream = createProgramVideoCapture(canvas, 120, onError);
+  const stream = createProgramVideoCapture(canvas, 120, 'stream', onError);
   publishCanvasFrame(canvas);
   stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'));
   expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Program video capture ended unexpectedly.' }));
@@ -176,7 +191,7 @@ it('reports a canvas frame that cannot be copied', () => {
   const failure = new Error('Canvas is not readable');
   vi.stubGlobal('VideoFrame', class { constructor() { throw failure; } });
   const onError = vi.fn();
-  createProgramVideoCapture(canvas, 120, onError);
+  createProgramVideoCapture(canvas, 120, 'stream', onError);
   publishCanvasFrame(canvas);
   publishCanvasFrame(canvas);
   expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
@@ -186,6 +201,6 @@ it('reports a canvas frame that cannot be copied', () => {
 it('falls back if the exposed generator cannot be constructed', () => {
   const { canvas } = installCapture();
   vi.stubGlobal('MediaStreamTrackGenerator', class { constructor() { throw new Error('unsupported'); } });
-  createProgramVideoCapture(canvas, 120);
+  createProgramVideoCapture(canvas, 120, 'stream');
   expect(canvas.captureStream).toHaveBeenCalledWith(120);
 });

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Warning } from '@phosphor-icons/react';
-import { Body, Button, Label, Popover, Spinner, StatusBar as UiStatusBar, StatusDot, StatusFigures } from '@lumacast/ui';
+import { Button, Label, Popover, Spinner, StatusBar as UiStatusBar, StatusDot, StatusFigures } from '@lumacast/ui';
 import { useStatusBarState } from '../contexts/app-context';
 import { useOutputChannels } from '../contexts/output-channels';
 import { ndiOutputStatusLabel } from '../utils/ndi-output-status';
@@ -12,7 +12,7 @@ import './status-bar.css';
 const IDLE_STATUS_TEXT = 'Ready';
 const count = new Intl.NumberFormat('en-US');
 
-/** Missed frames, out of the way: an icon while they are happening, and which output they are on behind it. */
+/** Dropped frames, out of the way: an icon while they are happening, and which output they are on behind it. */
 function FrameProblems({ counts }: { counts: FrameCount[] }) {
   const { problems, noticeable } = useFrameProblems(counts);
   const [open, setOpen] = useState(false);
@@ -20,15 +20,14 @@ function FrameProblems({ counts }: { counts: FrameCount[] }) {
   if (!noticeable && !(open && problems.length > 0)) return null;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger render={<Button.Icon size="sm" variant="ghost" label="Missed frames"><Warning weight="fill" className="text-warning" /></Button.Icon>} />
-      <Popover.Content placement="top-end" className="w-72">
-        <Popover.Title render={<Label.sm tone="primary" />}>Missed frames</Popover.Title>
-        <Body.sm tone="secondary">Pictures that were too late to be shown or sent.</Body.sm>
+      <Popover.Trigger render={<Button.Icon size="sm" variant="ghost" label="Dropped frames"><Warning weight="fill" className="text-warning" /></Button.Icon>} />
+      <Popover.Content placement="top-end" className="w-80 max-w-none">
+        <Popover.Title render={<Label.sm tone="primary" />}>Dropped frames</Popover.Title>
         <table className="cast-status-frames">
-          <thead><tr><th scope="col">Output</th><th scope="col">Last minute</th><th scope="col">Total</th></tr></thead>
+          <thead><tr><th scope="col">Output</th><th scope="col">Last minute</th></tr></thead>
           <tbody>
-            {problems.map(({ id, name, recent, missed }) => (
-              <tr key={id}><th scope="row">{name}</th><td>{count.format(recent)}</td><td>{count.format(missed)}</td></tr>
+            {problems.map(({ id, name, recent }) => (
+              <tr key={id}><th scope="row" title={name}>{name}</th><td>{count.format(recent)}</td></tr>
             ))}
           </tbody>
         </table>
@@ -41,11 +40,12 @@ export function StatusBar() {
   const { isRunningOperation, operationText, statusText, statusSeq } = useStatusBarState();
   const outputs = useOutputChannels();
   const labels = outputs.map(({ channel, status }) => ndiOutputStatusLabel(channel.name, status));
-  const { captureMissedFrames, droppedFrames, ...figures } = useStatusFigures();
+  const { droppedFrames, recordingDroppedFrames, replayDroppedFrames, ...figures } = useStatusFigures();
   const counts: FrameCount[] = outputs.filter(({ status }) => status.kind === 'live')
     .map(({ channel, status }) => ({ id: channel.id, name: channel.name, missed: status.missedFrames ?? 0 }));
-  if (captureMissedFrames != null) counts.push({ id: 'capture', name: 'Recording and streaming', missed: captureMissedFrames });
-  if (droppedFrames != null) counts.push({ id: 'dropped', name: 'Stream upload', missed: droppedFrames });
+  if (droppedFrames != null) counts.push({ id: 'stream', name: 'Stream', missed: droppedFrames });
+  if (recordingDroppedFrames != null) counts.push({ id: 'recording', name: 'Recording', missed: recordingDroppedFrames });
+  if (replayDroppedFrames != null) counts.push({ id: 'replay', name: 'Replay buffer', missed: replayDroppedFrames });
   const streamSummary = useStreamSummary();
   const displayText = isRunningOperation ? operationText ?? 'Processing...' : statusText;
 

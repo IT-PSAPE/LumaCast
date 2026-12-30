@@ -10,6 +10,9 @@ interface ProgramCapture {
   stop: () => void;
 }
 
+/** What a capture is for, so that its missed frames are told apart from another's. */
+export type CapturePurpose = 'stream' | 'recording' | 'replay';
+
 /** Missed frames across the active generated captures of one canvas. */
 export interface ProgramCaptureMisses {
   backpressureFrames: number;
@@ -17,7 +20,7 @@ export interface ProgramCaptureMisses {
   total: number;
 }
 
-type CaptureCounters = Omit<ProgramCaptureMisses, 'total'>;
+type CaptureCounters = Omit<ProgramCaptureMisses, 'total'> & { purpose: CapturePurpose };
 const canvasCounters = new WeakMap<HTMLCanvasElement, Set<CaptureCounters>>();
 
 /** Return a snapshot. Stopped captures are excluded. */
@@ -31,12 +34,21 @@ export function getProgramCaptureMisses(canvas: HTMLCanvasElement | null): Progr
   return { backpressureFrames, clockMissedFrames, total: backpressureFrames + clockMissedFrames };
 }
 
+/** Frames missed by the active captures for one purpose. Undefined while there is none. */
+export function countMissedFrames(canvas: HTMLCanvasElement | null, purpose: CapturePurpose): number | undefined {
+  let missed: number | undefined;
+  if (canvas) canvasCounters.get(canvas)?.forEach((counters) => {
+    if (counters.purpose === purpose) missed = (missed ?? 0) + counters.backpressureFrames + counters.clockMissedFrames;
+  });
+  return missed;
+}
+
 // Streams may be combined with audio or passed through a new MediaStream.
 // Track identity preserves ownership across those wrappers.
 const captures = new WeakMap<MediaStreamTrack, ProgramCapture>();
 
 /** Capture completed composition frames at the requested output rate. */
-export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: number, onError?: (error: Error) => void): MediaStream {
+export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: number, purpose: CapturePurpose, onError?: (error: Error) => void): MediaStream {
   const Generator = (globalThis as typeof globalThis & { MediaStreamTrackGenerator?: GeneratorConstructor }).MediaStreamTrackGenerator;
   if (!Number.isFinite(frameRate) || frameRate <= 0 || typeof Generator !== 'function' || typeof VideoFrame !== 'function') {
     return canvas.captureStream(frameRate);
@@ -58,7 +70,7 @@ export function createProgramVideoCapture(canvas: HTMLCanvasElement, frameRate: 
 
   const videoTrack = track;
   const trackWriter = writer;
-  const counters: CaptureCounters = { backpressureFrames: 0, clockMissedFrames: 0 };
+  const counters: CaptureCounters = { purpose, backpressureFrames: 0, clockMissedFrames: 0 };
   const activeCounters = canvasCounters.get(canvas) ?? new Set<CaptureCounters>();
   activeCounters.add(counters);
   canvasCounters.set(canvas, activeCounters);

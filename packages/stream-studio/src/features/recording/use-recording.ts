@@ -211,7 +211,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       if (!videoMimeType) throw new Error('This system does not provide a supported WebM video encoder.');
       const audioMimeType = ['audio/webm;codecs=opus', 'audio/webm'].find((candidate) => MediaRecorder.isTypeSupported(candidate));
       if (project.output.recordingAudioTracks.length > 0 && !audioMimeType) throw new Error('This system does not provide a supported WebM audio encoder.');
-      const videoCapture = createProgramVideoCapture(canvas, project.output.frameRate, (error) => {
+      const videoCapture = createProgramVideoCapture(canvas, project.output.frameRate, 'recording', (error) => {
         if (!activeSession) return;
         activeSession.failure ??= error;
         stopRecordingSessionChannels(activeSession.channels);

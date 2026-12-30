@@ -96,7 +96,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
     try {
       const audioMixer = ensureMixer();
       await audioMixer.resume();
-      const videoStream = createProgramVideoCapture(canvas, project.output.frameRate, (error) => {
+      const videoStream = createProgramVideoCapture(canvas, project.output.frameRate, 'replay', (error) => {
         if (!activeSession) return;
         activeSession.failure ??= error;
         fail(`Replay video capture failed: ${friendlyError(error)}`);

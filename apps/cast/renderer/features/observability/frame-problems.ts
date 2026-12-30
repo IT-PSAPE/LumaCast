@@ -24,8 +24,8 @@ export function createFrameHistory(): (now: number, counts: readonly FrameCount[
     for (const id of history.keys()) if (!counts.some((count) => count.id === id)) history.delete(id);
     return counts.map((count) => {
       let samples = history.get(count.id);
-      // A lower total means the output started again.
-      if (!samples || samples[samples.length - 1]!.missed > count.missed) history.set(count.id, samples = [{ at: now, missed: 0 }]);
+      // One that is new here, back after a reconnect or lower than before may have a total from long ago.
+      if (!samples || samples[samples.length - 1]!.missed > count.missed) history.set(count.id, samples = [{ at: now, missed: count.missed }]);
       samples.push({ at: now, missed: count.missed });
       while (samples[1]!.at <= now - WINDOW_MS) samples.shift();
       return { ...count, recent: count.missed - samples[0]!.missed };
