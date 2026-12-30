@@ -102,6 +102,17 @@ it('gives up an encoder that takes pictures and delivers nothing', () => {
   expect(errors[0]).not.toBeInstanceOf(MediaBacklogError);
 });
 
+it('gives hardware time to start, however full its queue is', () => {
+  const { encoder, errors, paint } = record();
+  encoder.stuck = true;
+  const wait = (frames: number) => { for (let index = 0; index < frames; index += 1) { encoder.encodeQueueSize = Math.min(16, encoder.frames.length); paint(); } };
+  wait(150);
+  expect(errors).toEqual([]);
+  wait(60);
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).not.toBeInstanceOf(MediaBacklogError);
+});
+
 it('keeps an encoder that holds a picture back until the next one, whatever pause lies between', () => {
   const { encoder, errors, paint } = record();
   paint(0);

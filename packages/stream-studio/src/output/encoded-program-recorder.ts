@@ -27,6 +27,8 @@ const OVERLOADED_MS = 3_000;
 /** This many frames waiting and none coming back for this long mean that the encoder is stuck. It is noticed before an overload. */
 const STUCK_MS = 2_500;
 const STUCK_FRAMES = 8;
+/** Hardware may take its time to start. */
+const FIRST_PICTURE_MS = 6_000;
 /** After a pause this long, what the encoder did before it says nothing. */
 const PAUSE_MS = 1_000;
 /** How far a frame may be from the slot after the last one and still take it, in frames. */
@@ -179,11 +181,11 @@ export function createEncodedProgramRecorder(canvas: HTMLCanvasElement, sound: M
     const busy = encoder!.encodeQueueSize;
     if (now - paintedAt >= PAUSE_MS) { waitingSince = encoded < taken ? now : null; fullSince = null; }
     paintedAt = now;
-    if (waitingSince !== null && now - waitingSince >= STUCK_MS && taken - encoded >= STUCK_FRAMES) { fail(new Error('The video encoder delivers nothing.')); return; }
+    if (waitingSince !== null && now - waitingSince >= (encoded > 0 ? STUCK_MS : FIRST_PICTURE_MS) && taken - encoded >= STUCK_FRAMES) { fail(new Error('The video encoder delivers nothing.')); return; }
     if (busy >= MAX_WAITING_FRAMES) {
       counters.backpressureFrames += 1;
-      fullSince ??= now;
-      if (now - fullSince >= OVERLOADED_MS) fail(new MediaBacklogError('The video encoder could not keep up with the programme.'));
+      if (encoded > 0) fullSince ??= now;
+      if (fullSince !== null && now - fullSince >= OVERLOADED_MS) fail(new MediaBacklogError('The video encoder could not keep up with the programme.'));
       return;
     }
     if (busy < MAX_WAITING_FRAMES / 2) fullSince = null;

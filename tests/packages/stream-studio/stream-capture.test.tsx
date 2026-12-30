@@ -174,7 +174,9 @@ it('encodes for the service directly where it can, at the quality the host asks 
   expect(configured[1]).toMatchObject({ width: 1280, height: 720, bitrate: 3_000_000 });
   await act(async () => { fail(new Error('The device was removed.')); });
   expect(restart.mock.calls).toEqual([['stream', 1, false]]);
-  await report({ state: 'live', captureGeneration: 2 });
+  // The host counts this failure too, which must not cost the next kind its turn.
+  await report({ state: 'live', captureGeneration: 2, captureUnreadable: true });
+  expect(recorders[0]!.options.mimeType).toBe('video/x-matroska;codecs=avc1,opus');
   await act(async () => { recorders[0]!.chunk(); });
   expect(write.mock.calls).toEqual([['stream', expect.any(ArrayBuffer), 2, false]]);
 });

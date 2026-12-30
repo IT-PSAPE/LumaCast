@@ -560,6 +560,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       };
       streaming.current.set(outputId, active);
       let overloadedAt = -Infinity;
+      const captureKind = () => encoder ? 'encoded' : captureTypes[0];
+      let usedKind = captureKind();
       const skipCaptureType = () => {
         if (encoder && captureTypes.length) encoder = null;
         else if (captureTypes.length > 1) captureTypes.shift();
@@ -602,13 +604,15 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         let stream: MediaStream | null = null;
         active.captureGeneration = generation;
         active.recovering = false;
-        if (unreadable) skipCaptureType();
+        // The host may only now hear of a capture that has already been given up here.
+        if (unreadable && usedKind === captureKind()) skipCaptureType();
         if (encoder && settings) encoder = { ...encoder, width: settings.width, height: settings.height, bitrate: settings.videoBitrateKbps * 1000 };
         // The computer may not have room for two encoders at once, and what is left in this one is no longer wanted.
         previous.recorder.abandon?.();
         try {
           stream = openCapture();
           const replacement = createRecorder(stream);
+          usedKind = captureKind();
           active.captureStream = stream;
           active.recorder = replacement;
           active.writeQueue = new MediaChunkQueue();
