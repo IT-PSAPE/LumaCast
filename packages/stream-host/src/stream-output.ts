@@ -447,6 +447,7 @@ export class StreamOutput {
   private check(session: StreamingSession): void {
     if (!this.isActive(session) || session.stopping || session.failure) return;
     this.noticeSlowConnection(session);
+    if (session.encodingSince !== null && !session.encoderLost && Date.now() - session.encodingSince >= STEADY_MS) session.encoderFailures = 0;
     // One that has made nothing yet may still be starting. The very first has the output's own deadline.
     const makesNothing = session.encodingSince !== null ? session.unansweredSince !== null && Date.now() - session.unansweredSince >= STUCK_MS
       : session.captureGeneration > 0 && Date.now() - session.encoderSince >= ENCODER_START_MS;
@@ -613,6 +614,7 @@ export class StreamOutput {
     session.sender = sender;
     session.senderSerial = backlog.serial;
     session.senderFull = false;
+    session.lastSentAt = Date.now();
     session.sent = [];
     session.bitrateKbps = 0;
     const { setup, from } = backlog.open();
@@ -824,7 +826,11 @@ export class StreamOutput {
       // One that fails again and again leaves viewers with nothing.
       const live = session.connected && this.isLive(session) && session.encoderFailures < 2;
       this.sendStatus({
-        ...(live ? { state: 'live', ...this.figures(session), ...(session.notSending ? { notSending: true as const } : {}) } : { state: 'connecting', ...(session.retryCount > 0 ? this.attempt(session) : {}), message: 'Restarting stream capture.' }),
+        ...(live ? { state: 'live', ...this.figures(session), ...(session.notSending ? { notSending: true as const } : {}) } : {
+          state: 'connecting', message: 'Restarting stream capture.',
+          // It has been live, whichever half of it fails now.
+          ...(session.hasProgress && this.isLive(session) ? { reconnectAttempt: Math.max(session.retryCount, session.encoderFailures) } : {}),
+        }),
         captureGeneration: session.captureGeneration,
         ...(session.captureUnreadable ? { captureUnreadable: true as const } : {}),
       }, session.outputId, session);

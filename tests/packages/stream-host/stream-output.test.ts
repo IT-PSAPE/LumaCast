@@ -295,6 +295,34 @@ it('ends an output whose encoder never comes back', async () => {
   expect(stream.send.mock.calls.slice(-5, -1).every(([, status]) => (status as { state: string }).state === 'connecting')).toBe(true);
 });
 
+it('says that a live stream reconnects while its encoder keeps failing, and forgets the failures once one runs well', async () => {
+  const stream = run();
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+  for (let failure = 0; failure < 3; failure += 1) { stream.encoder().ends(); await vi.advanceTimersByTimeAsync(5_000); }
+  // Without an attempt it would read as one that has never been live.
+  expect(stream.last()).toMatchObject({ state: 'connecting', reconnectAttempt: 2 });
+  stream.sender().ends(0);
+  await stream.streams(15);
+  for (let second = 0; second < 320; second += 5) { stream.sender().ends(); await vi.advanceTimersByTimeAsync(5_000); }
+  expect(stream.last()).toMatchObject({ message: 'The stream has ended. The connection was lost for 5 minutes.' });
+});
+
+it('gives a new connection its time after a while without an encoder', async () => {
+  const stream = run();
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+  stream.blocked.spawns = 4;
+  stream.encoder().ends();
+  stream.sender().ends(0);
+  await vi.advanceTimersByTimeAsync(20_000);
+  await stream.encodes(6_000);
+  expect(stream.senders).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(7_000);
+  expect(stream.senders).toHaveLength(2);
+  expect(stream.onConnection.mock.calls).toEqual([[true]]);
+});
+
 it('tries again when the system refuses to start a process', async () => {
   const stream = run();
   await stream.streams(12);

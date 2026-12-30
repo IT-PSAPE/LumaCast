@@ -206,6 +206,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const frameRateWaits = useRef(new Map<string, AbortController>());
   const outputStatusRef = useRef<Record<string, StreamRuntimeStatus>>({});
   const outputsEverLive = useRef(new Set<string>());
+  const reducedTold = useRef<Record<string, number | undefined>>({});
   const mountedRef = useRef(true);
 
   // Guards the debounced save effect below from firing before the load below
@@ -321,7 +322,10 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       : visibleOutputStatus(status, outputId);
     outputStatusRef.current[outputId] = visibleStatus;
     setOutputStatuses((previous) => ({ ...previous, [outputId]: visibleStatus }));
-    if (visibleStatus.reducedBitrateKbps !== undefined && previousStatus?.reducedBitrateKbps !== visibleStatus.reducedBitrateKbps) {
+    // Only a live status says it, so what is said in between counts for nothing.
+    const told = reducedTold.current[outputId];
+    if (visibleStatus.state !== 'connecting') reducedTold.current[outputId] = visibleStatus.reducedBitrateKbps;
+    if (visibleStatus.reducedBitrateKbps !== undefined && told !== visibleStatus.reducedBitrateKbps) {
       toast({ id: `${outputId}-quality`, title: 'Stream quality lowered', description: visibleStatus.reducedFor === 'connection' ? 'The internet connection could not keep up.' : 'This computer could not keep up.', tone: 'warning' });
     }
     if (visibleStatus.state === 'live') {

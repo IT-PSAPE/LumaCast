@@ -99,7 +99,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   useEffect(() => {
     videoLayerHandleRef.current?.setOptions(videoLayerPlayback);
     // Play is meant for the new one. One that stood still must not start again.
-    for (const [handle, { playing }] of outgoingRef.current) handle.setOptions({ ...videoLayerPlayback, autoplay: videoLayerPlayback.autoplay && playing });
+    const current = getLayerVideoElement(videoLayerSrcRef.current);
+    for (const [handle, { element, playing }] of outgoingRef.current) if (element !== current) handle.setOptions({ ...videoLayerPlayback, autoplay: videoLayerPlayback.autoplay && playing });
   }, [videoLayerPlayback]);
 
   // Track the live HTMLVideoElement for the armed layer video. Re-checks

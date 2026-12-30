@@ -106,6 +106,19 @@ it('does not start one again that was paused or had ended', async () => {
   expect([isPlaying('a'), isPlaying('b'), isHeard('a')]).toEqual([false, true, false]);
 });
 
+it('plays on when it is chosen again after a pause and its volume changes', async () => {
+  const { arm, video } = setup();
+  await arm('a'); await loads('a'); await starts('a');
+  act(() => video().pause());
+  await arm('b');
+  player('a').currentTime = 0;
+  await arm('a');
+  act(() => video().setVolume(0.5));
+  await wait(0);
+  expect(isPlaying('a')).toBe(true);
+  expect(player('a').volume).toBe(0.5);
+});
+
 it('stops at once when the layer is cleared, or paused while the next one loads', async () => {
   const { arm, video } = setup();
   await arm('a'); await loads('a'); await starts('a');
