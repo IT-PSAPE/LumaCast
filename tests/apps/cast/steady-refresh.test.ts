@@ -5,6 +5,8 @@ import { keepRefreshSteady } from '../../../apps/cast/renderer/runtime/steady-re
 /** Stands in for the window's refresh and a video's own frame callback, both of which stall with the window. */
 class Screen {
   everyMs = 16;
+  /** A paused video has no new picture, whatever the refresh does. */
+  newPictures = true;
   private next = 1;
   private readonly paints = new Map<number, FrameRequestCallback>();
   private readonly pictures = new Map<number, VideoFrameRequestCallback>();
@@ -20,9 +22,9 @@ class Screen {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       const now = performance.now();
-      const [paints, pictures] = [[...this.paints.values()], [...this.pictures.values()]];
+      const [paints, pictures] = [[...this.paints.values()], this.newPictures ? [...this.pictures.values()] : []];
       this.paints.clear();
-      this.pictures.clear();
+      if (this.newPictures) this.pictures.clear();
       for (const picture of pictures) picture(now, { presentedFrames: frames } as VideoFrameCallbackMetadata);
       for (const paint of paints) paint(now);
       this.refreshEvery(this.everyMs);
@@ -139,6 +141,7 @@ describe('a window whose refresh stalls', () => {
 
   it('lets a window rest while its videos are paused', () => {
     const video = document.createElement('video');
+    screen.newPictures = false;
     video.requestVideoFrameCallback(vi.fn());
     const asked = vi.spyOn(window, 'requestAnimationFrame');
     vi.advanceTimersByTime(1_000);
