@@ -44,7 +44,9 @@ afterEach(() => {
 function run(destination = 'rtmps://a.rtmps.youtube.com:443/live2/abcd-efgh-secret', mode = 'external') {
   const encoders: Engine[] = [];
   const senders: Engine[] = [];
+  const blocked = { spawns: 0 };
   const spawnEngine = vi.fn((_engine: string, args: string[]) => {
+    if (blocked.spawns > 0) { blocked.spawns -= 1; throw new Error('spawn UNKNOWN'); }
     const child = engine(args);
     (args.includes('webm') ? encoders : senders).push(child);
     return child;
@@ -57,7 +59,7 @@ function run(destination = 'rtmps://a.rtmps.youtube.com:443/live2/abcd-efgh-secr
   const made = new Map<Engine, number>();
   const clock = { sentMs: 0, bytes: 0, sender: undefined as Engine | undefined };
   const self = {
-    id, encoders, senders, onConnection, send,
+    id, encoders, senders, onConnection, send, blocked,
     last: () => send.mock.lastCall![1] as Record<string, unknown>,
     encoder: () => encoders.at(-1)!,
     sender: () => senders.at(-1)!,
@@ -288,7 +290,49 @@ it('ends an output whose encoder never comes back', async () => {
   await stream.streams(12);
   output.reportStatus(stream.id, { state: 'live' });
   for (let second = 0; second < 320; second += 5) { stream.encoder().ends(); await vi.advanceTimersByTimeAsync(5000); }
-  expect(stream.last()).toMatchObject({ state: 'error' });
+  expect(stream.last()).toMatchObject({ state: 'error', message: 'The stream has ended. The encoder kept failing for 5 minutes.' });
+  // Viewers had nothing to see, so it did not say that it was live.
+  expect(stream.send.mock.calls.slice(-5, -1).every(([, status]) => (status as { state: string }).state === 'connecting')).toBe(true);
+});
+
+it('tries again when the system refuses to start a process', async () => {
+  const stream = run();
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+  stream.blocked.spawns = 2;
+  stream.encoder().ends();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(stream.encoders).toHaveLength(2);
+  await stream.encodes(500);
+  stream.blocked.spawns = 2;
+  stream.sender().ends(0);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(stream.senders).toHaveLength(2);
+  await stream.sends(500, 6000);
+  expect(stream.last()).toMatchObject({ state: 'live' });
+});
+
+it('replaces an encoder that takes media and never makes anything', async () => {
+  const stream = run();
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+  output.restart(stream.id, 0);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(stream.encoders).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(stream.encoders).toHaveLength(3);
+});
+
+it('connects again when the server has taken nothing for ten seconds', async () => {
+  const stream = run();
+  await stream.streams(12);
+  output.reportStatus(stream.id, { state: 'live' });
+  await stream.encodes(12_000);
+  await vi.advanceTimersByTimeAsync(8_000);
+  expect(stream.senders).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(stream.senders).toHaveLength(2);
+  expect(seen(stream.sender().stdin.read())[0]).toBe(9_000);
 });
 
 it('counts only what was sent while the output was live, and not the time without a connection', async () => {
@@ -334,7 +378,7 @@ it('sends the end before it stops, but waits for no connection to do so', async 
   const stream = run();
   await stream.streams(12);
   await stream.encodes(8_000);
-  expect(output.isBehind(stream.id)).toBe(true);
+  expect(output.isConnected(stream.id)).toBe(true);
   let stopped = false;
   void output.stop(stream.id).then(() => { stopped = true; });
   stream.encoder().ends(0);

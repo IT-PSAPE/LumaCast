@@ -65,8 +65,11 @@ describe('stream backlog', () => {
     backlog.push(Buffer.concat([flvSetup(), picture(0)]));
     // A connection cannot start without a key picture.
     expect(backlog.ready).toBe(false);
-    backlog.push(picture(100, true));
+    // Nor may one that never got that far keep the next encoder waiting.
+    backlog.begin();
+    backlog.push(Buffer.concat([flvSetup('next'), picture(0, true)]));
     expect(backlog.ready).toBe(true);
+    expect(backlog.open().setup.toString('latin1')).toContain('next');
   });
 
   it('gives up whole seconds, oldest first, and says how much, once it is full', () => {

@@ -39,6 +39,7 @@ interface StreamingSession {
   encoderTimer: NodeJS.Timeout | null;
   /** Encoders in a row that did not last. */
   encoderFailures: number;
+  encoderSince: number;
   /** When this encoder first made something. */
   encodingSince: number | null;
   /** Since when it has been given media without making anything. */
@@ -121,6 +122,9 @@ const STEADY_MS = 10_000;
 const NOT_SENDING_MS = 3_000;
 /** An encoder that takes media and makes nothing of it for this long is stuck. */
 const STUCK_MS = 4_000;
+const ENCODER_START_MS = 15_000;
+/** Given up sooner than FFmpeg does, which waits this long for each of several things in turn. */
+const SILENT_MS = 10_000;
 /** How far back the sending rate is measured. */
 const SENT_WINDOW_MS = 8_000;
 const RECENT_MS = 4_000;
@@ -241,7 +245,7 @@ export class StreamOutput {
     const session: StreamingSession = {
       id: randomUUID(), outputId, statusMode, destination, settings, fullSettings: settings, reduced: {}, closed, close, stopping: false, stopTask: null, failure: null,
       backlog: new StreamBacklog(),
-      encoder: this.spawnEncoder(settings), encoderLost: false, encoderTimer: null, encoderFailures: 0, encodingSince: null, unansweredSince: null, captureGeneration: 0, receivedMedia: false, captureUnreadable: false,
+      encoder: this.spawnEncoder(settings), encoderLost: false, encoderTimer: null, encoderFailures: 0, encoderSince: Date.now(), encodingSince: null, unansweredSince: null, captureGeneration: 0, receivedMedia: false, captureUnreadable: false,
       droppedFrames: 0, droppedFramesBase: 0, repeatedFrames: 0, repeatedFramesBase: 0, dataLost: false,
       sender: null, senderSerial: 0, senderTimer: null, senderFull: false, onConnection, connected: false, sendingSince: null, outageSince: null, retryCount: 0,
       bitrateKbps: 0, sent: [], behind: [], slowChecks: 0, sentFrom: 0, sentUntil: 0, lastSentAt: 0, notSending: false,
@@ -307,10 +311,9 @@ export class StreamOutput {
     this.loseEncoder(session, session.encoder, behind ? 'computer' : undefined);
   }
 
-  /** Whether the service still has to be sent some of what was made. */
-  isBehind(id: string): boolean {
-    const session = this.active.get(id);
-    return session !== undefined && session.connected && session.backlog.behindMs > BEHIND_MS;
+  /** Whether the service still takes what the output sends. */
+  isConnected(id: string): boolean {
+    return this.active.get(id)?.connected ?? false;
   }
 
   private forget(session: StreamingSession): void {
@@ -444,10 +447,17 @@ export class StreamOutput {
   private check(session: StreamingSession): void {
     if (!this.isActive(session) || session.stopping || session.failure) return;
     this.noticeSlowConnection(session);
-    // Until it has made something it may still be starting.
-    if (session.encodingSince !== null && session.unansweredSince !== null && Date.now() - session.unansweredSince >= STUCK_MS) {
-      this.log(session, 'the encoder is stuck; starting another');
+    // One that has made nothing yet may still be starting. The very first has the output's own deadline.
+    const makesNothing = session.encodingSince !== null ? session.unansweredSince !== null && Date.now() - session.unansweredSince >= STUCK_MS
+      : session.captureGeneration > 0 && Date.now() - session.encoderSince >= ENCODER_START_MS;
+    if (makesNothing && !session.encoderLost) {
+      this.log(session, 'the encoder makes nothing; starting another');
       this.loseEncoder(session, session.encoder);
+    }
+    if (session.sender && session.connected && session.backlog.behindMs > BEHIND_MS && Date.now() - session.lastSentAt >= SILENT_MS) {
+      this.log(session, 'the server takes nothing any more; connecting again');
+      this.loseSender(session, session.sender);
+      return;
     }
     // A sender whose connection went silent says nothing, so nobody would hear of it before it is given up.
     if (session.notSending || !session.connected || !this.isLive(session) || Date.now() - session.lastSentAt < NOT_SENDING_MS) return;
@@ -593,7 +603,13 @@ export class StreamOutput {
   private startSender(session: StreamingSession): void {
     const { backlog } = session;
     if (!session.hasProgress) backlog.skipToNewest();
-    const sender = this.spawnSender(session);
+    let sender: Sender;
+    try { sender = this.spawnSender(session); }
+    catch (error) {
+      this.log(session, `the sender could not start: ${String(error)}`);
+      this.retrySender(session);
+      return;
+    }
     session.sender = sender;
     session.senderSerial = backlog.serial;
     session.senderFull = false;
@@ -708,15 +724,17 @@ export class StreamOutput {
   }
 
   /** Ends an output that has been without a connection, or an encoder, for too long. */
-  private givesUp(session: StreamingSession): boolean {
+  private givesUp(session: StreamingSession, attempts: number): boolean {
     session.outageSince ??= Date.now();
     if (session.statusMode === 'external' && Date.now() - session.outageSince >= this.retryOptions.reconnectWindowMs) {
+      const minutes = Math.round(this.retryOptions.reconnectWindowMs / 60_000);
+      const encoderFails = session.connected || session.encoderFailures > 1;
       this.failSession(session, new Error(session.externallyLive
-        ? `The stream has ended. The connection was lost for ${Math.round(this.retryOptions.reconnectWindowMs / 60_000)} minutes.`
-        : UNREACHABLE));
+        ? `The stream has ended. ${encoderFails ? 'The encoder kept failing' : 'The connection was lost'} for ${minutes} minutes.`
+        : encoderFails ? 'The streaming encoder keeps failing. Choose another encoder and try again.' : UNREACHABLE));
       return true;
     }
-    if (session.retryCount < this.retryOptions.maxRetries && session.encoderFailures < this.retryOptions.maxRetries) return false;
+    if (attempts < this.retryOptions.maxRetries) return false;
     this.failSession(session, new Error('The stream could not reconnect after several attempts. Check the server URL and your network connection.'));
     return true;
   }
@@ -745,7 +763,11 @@ export class StreamOutput {
       // The service may have taken the news as a reason to end the output.
       if (session.failure || session.stopping) return;
     }
-    if (this.givesUp(session)) return;
+    this.retrySender(session);
+  }
+
+  private retrySender(session: StreamingSession): void {
+    if (this.givesUp(session, session.retryCount)) return;
     session.retryCount += 1;
     const delay = this.retryDelay(session.retryCount);
     this.sendStatus({
@@ -768,15 +790,24 @@ export class StreamOutput {
     if (this.isProcessAlive(encoder)) this.terminateProcess(encoder);
     this.pump(session);
     if (ranFor >= STEADY_MS) session.encoderFailures = 0;
-    if (ranFor < STEADY_MS && this.givesUp(session)) return;
+    if (ranFor < STEADY_MS && !reason && this.givesUp(session, session.encoderFailures)) return;
     if (ranFor >= RECOVERED_MS && !reason) { session.settings = session.fullSettings; session.reduced = {}; }
     if (reason) this.reduceQuality(session, reason);
     // One that ran well is replaced at once: every moment without an encoder is missing from the stream.
-    const delay = ranFor >= STEADY_MS || reason ? 0 : this.retryDelay(session.encoderFailures += 1);
+    this.replaceEncoder(session, ranFor >= STEADY_MS || reason ? 0 : this.retryDelay(session.encoderFailures += 1));
+  }
+
+  private replaceEncoder(session: StreamingSession, delay: number): void {
     session.encoderTimer = setTimeout(() => {
       session.encoderTimer = null;
       if (!this.isActive(session) || session.stopping || session.failure) return;
-      session.encoder = this.spawnEncoder(session.settings);
+      try { session.encoder = this.spawnEncoder(session.settings); }
+      catch (error) {
+        this.log(session, `the encoder could not start: ${String(error)}`);
+        if (!this.givesUp(session, session.encoderFailures)) this.replaceEncoder(session, this.retryDelay(session.encoderFailures += 1));
+        return;
+      }
+      session.encoderSince = Date.now();
       session.droppedFramesBase += session.droppedFrames;
       session.droppedFrames = 0;
       session.repeatedFramesBase += session.repeatedFrames;
@@ -790,7 +821,8 @@ export class StreamOutput {
       this.watchEncoder(session, session.encoder);
       // A new WebM demuxer needs the complete stream from a new recorder.
       // The renderer tags subsequent chunks so late data from the old recorder is ignored.
-      const live = session.connected && this.isLive(session);
+      // One that fails again and again leaves viewers with nothing.
+      const live = session.connected && this.isLive(session) && session.encoderFailures < 2;
       this.sendStatus({
         ...(live ? { state: 'live', ...this.figures(session), ...(session.notSending ? { notSending: true as const } : {}) } : { state: 'connecting', ...(session.retryCount > 0 ? this.attempt(session) : {}), message: 'Restarting stream capture.' }),
         captureGeneration: session.captureGeneration,

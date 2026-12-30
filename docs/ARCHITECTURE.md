@@ -207,7 +207,7 @@ backpressure. Show NDI uses its own sender clocks and GPU frame leases.
 A stream is recorded in the renderer, as H.264 where the system can, and
 encoded again by FFmpeg in main, which also spaces the sound evenly. A second
 FFmpeg process only sends. Between them `stream-backlog.ts` holds up to two
-minutes, so the encoder never waits for the network. After a lost connection
+minutes or 256 MB, so the encoder never waits for the network. After a lost connection
 the next one starts at a key picture two seconds before the break and catches
 up as fast as the network allows. Viewers may see a moment twice.
 

@@ -670,8 +670,8 @@ export class YouTubeLiveService {
     // Its viewers have seen the end, whether or not YouTube can be told right now.
     if (broadcastId && this.live.has(id)) this.endedBroadcasts.add(broadcastId);
     const sent = this.output.stop(id);
-    // YouTube takes nothing more once it has ended the stream, so what still waits goes first.
-    if (this.output.isBehind(id)) await sent.catch(() => undefined);
+    // YouTube takes nothing more once it has ended the stream, so the last seconds go first.
+    if (this.output.isConnected(id)) await sent.catch(() => undefined);
     const results = await Promise.allSettled([
       sent,
       ...(broadcastId && !this.joining.has(id) ? [this.completeBroadcastWithDeadline(broadcastId, this.transitionAttempts.has(id))] : []),

@@ -62,7 +62,10 @@ export class StreamBacklog {
     const current = this.segments.at(-1);
     if (!current) return;
     current.ended = true;
-    if (current.tags.length === 0) this.segments.pop();
+    // No connection could start with it, and it would keep the next one waiting.
+    if (current.tags.some((tag) => tag.key)) return;
+    for (const tag of current.tags) this.bytes -= tag.bytes.byteLength;
+    this.segments.pop();
   }
 
   push(chunk: Buffer): void {
