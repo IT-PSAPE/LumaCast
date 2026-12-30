@@ -540,6 +540,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       };
       /** Null once the system cannot, or failed to, encode for the service directly. */
       let encoder = await encoding;
+      // Only warnings reach the log, and this decides how much work a stream is for the computer.
+      console.warn(`[Stream] Output "${outputId}" is encoded ${encoder ? `once, ${encoder.hardwareAcceleration === 'prefer-hardware' ? 'in hardware' : 'in software'}` : 'twice'}`);
       const openCapture = (): MediaStream => {
         const sound = audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone());
         if (encoder) return new MediaStream(sound);
