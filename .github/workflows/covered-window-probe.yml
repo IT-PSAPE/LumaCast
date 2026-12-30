@@ -7,11 +7,20 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version-file: .nvmrc, cache: npm }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with: { python-version: '3.12' }
+      - run: npm run ci:setup-npm
+      - run: npm run ci:install
+      - run: node tool/ci/prepare-electron.mjs --app cast
+      - run: npm run build:cast
+      - run: node .probe/app.cjs
+        env: { LABEL: after }
       - shell: bash
-        run: |
-          mkdir /tmp/p && cp .probe/* /tmp/p/ && cd /tmp/p && npm init -y >/dev/null && npm i electron@44.10.2 >/dev/null
-          node node_modules/electron/install.js || true
-          for f in 0; do FLAG=$f timeout 120 node_modules/electron/dist/electron.exe main.cjs 2>&1 | grep -E "FLAG|page:|rror" | head -30; done
+        run: sed -i '/keepRefreshSteady();/d' apps/cast/renderer/main.tsx && npm run build:cast
+      - run: node .probe/app.cjs
+        env: { LABEL: before }

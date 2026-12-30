@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { migrateLegacyRecastStorage, migrateLegacyStreamStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
 import { installShortcutPreflight } from './application/shortcut-preflight';
 import { advanceLoadingScreen, dismissLoadingScreen } from './runtime/loading-screen';
+import { keepRefreshSteady } from './runtime/steady-refresh';
 
 // A start that hangs must not leave anyone behind the loading screen. The app under it says what it is waiting for.
 const LOADING_SCREEN_LIMIT_MS = 10_000;
@@ -20,6 +21,7 @@ async function start() {
     return;
   }
   setTimeout(dismissLoadingScreen, LOADING_SCREEN_LIMIT_MS);
+  keepRefreshSteady();
   installShortcutPreflight();
   migrateLegacyRecastStorage();
   migrateLegacyStreamStorage();

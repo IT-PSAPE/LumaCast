@@ -1,0 +1,17 @@
+const path=require('path'),fs=require('fs'),os=require('os');const {_electron}=require('playwright');
+const root=path.resolve(__dirname,'..');const exe=require('module').createRequire(root+'/apps/cast/package.json')('electron');
+(async()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cast-'));
+const app=await _electron.launch({executablePath:exe,args:[root+'/apps/cast','--user-data-dir='+dir,'--autoplay-policy=no-user-gesture-required',...(process.platform==='linux'?['--no-sandbox']:[])],env:{...process.env,LUMACAST_DOCUMENTS_DIR:dir+'/Documents',ELECTRON_RENDERER_URL:''}});
+try{const page=await app.firstWindow();page.setDefaultTimeout(30000);
+await page.getByRole('tab',{name:'Videos',exact:true}).click();await page.locator('input[type=file]').first().setInputFiles(__dirname+'/v.mp4');
+const clip=page.getByRole('region',{name:'Videos',exact:true}).locator('[data-shortcut-id]').filter({hasText:'v.mp4'});await clip.waitFor();
+await page.getByRole('button',{name:'Stream',exact:true}).first().click();await page.getByRole('tab',{name:'Sources',exact:true}).click();await page.getByRole('button',{name:/^Add source/i}).first().click();await page.getByText('Show – Program',{exact:true}).click();await page.waitForTimeout(700);await page.getByRole('button',{name:'Transition scene'}).click();await page.waitForTimeout(700);
+await page.getByRole('button',{name:'Show',exact:true}).first().click();await clip.click();await page.waitForTimeout(4000);
+const measure=()=>page.evaluate(async()=>{const p=new OffscreenCanvas(32,18),x=p.getContext('2d',{willReadFrequently:true});const els=[...document.querySelectorAll('canvas,video')].filter(e=>(e.width||e.videoWidth)>300);
+const last=[],n=els.map(()=>0);let raf=0,on=true;const t=()=>{raf++;if(on)requestAnimationFrame(t)};requestAnimationFrame(t);
+const id=setInterval(()=>els.forEach((e,i)=>{try{x.clearRect(0,0,32,18);x.drawImage(e,0,0,32,18);const h=x.getImageData(0,0,32,18).data.join();if(h!==last[i]){last[i]=h;n[i]++}}catch{}}),8);
+await new Promise(r=>setTimeout(r,6000));on=false;clearInterval(id);return{raf:+(raf/6).toFixed(1),newPicturesPerSecond:els.map((e,i)=>e.tagName[0]+(e.width||e.videoWidth)+':'+(n[i]/6).toFixed(1)).filter(s=>!/:0\.[0-2]$/.test(s))};});
+const say=async n=>console.log('RESULT',process.env.LABEL,n,JSON.stringify(await measure()));
+const win=m=>app.evaluate(({BrowserWindow},m)=>BrowserWindow.getAllWindows()[0][m](),m);
+await say('shown');await win('minimize');await page.waitForTimeout(3000);await say('minimised');await win('restore');await page.waitForTimeout(2000);await say('restored');
+}catch(e){console.log('RESULT failed',e.message.slice(0,800));}finally{await app.evaluate(({app})=>app.exit(0)).catch(()=>{});process.exit(0);}})();
