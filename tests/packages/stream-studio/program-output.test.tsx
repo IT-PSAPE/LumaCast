@@ -92,7 +92,7 @@ it('captures replay video at the configured recording bitrate', async () => {
   const { result, rerender } = renderHook(({ draft }: { draft: StreamProject }) => {
     const program = useProgram({ project: draft, workspaceKey: 'workspace' });
     return useReplayBuffer({ api: {} as StreamAPI, project: program.programProject, programCanvasRef: canvas,
-      ensureMixer: () => ({ resume: async () => undefined }) as never, setActionError: vi.fn(), working: false, setWorking: vi.fn() });
+      ensureMixer: () => ({ resume: async () => undefined }) as never, working: false, setWorking: vi.fn() });
   }, { initialProps: { draft: project } });
   rerender({ draft: { ...project, output: { ...project.output, recordingVideoBitrateKbps: 12000, recordingAudioTracks: [] } } });
   await act(async () => { await result.current.startReplayBuffer(); });

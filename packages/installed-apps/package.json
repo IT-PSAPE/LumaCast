@@ -1,0 +1,15 @@
+{
+  "name": "@lumacast/installed-apps",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Finds the suite apps installed on this computer and starts them, with files to open if wanted. Node only, no Electron.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@lumacast/suite": "file:../suite"
+  }
+}

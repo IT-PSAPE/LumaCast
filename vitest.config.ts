@@ -33,6 +33,7 @@ export default defineConfig({
       '@lumacast/composition': path.resolve(__dirname, 'packages/composition/src/index.ts'),
       '@lumacast/desktop': path.resolve(__dirname, 'packages/desktop/src/index.ts'),
       '@lumacast/engine': path.resolve(__dirname, 'packages/engine/src/index.ts'),
+      '@lumacast/installed-apps': path.resolve(__dirname, 'packages/installed-apps/src/index.ts'),
       '@lumacast/kernel': path.resolve(__dirname, 'packages/kernel/src/index.ts'),
       '@lumacast/media-model': path.resolve(__dirname, 'packages/media-model/src/index.ts'),
       '@lumacast/media-tools': path.resolve(__dirname, 'packages/media-tools/src/index.ts'),

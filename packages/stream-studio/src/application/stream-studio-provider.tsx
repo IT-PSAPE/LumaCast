@@ -289,7 +289,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     }
     streaming.startSelectedDestinations();
   };
-  const replayBuffer = useReplayBuffer({ api, onEvent: onRecordingEvent, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const replayBuffer = useReplayBuffer({ api, onEvent: onRecordingEvent, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, working, setWorking });
 
   const ownFeatures: WorkbenchDockFeatures = {
     workspace: { ...workspace, setProjectValue }, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists,

@@ -7,6 +7,7 @@ import { inputs, type Kind } from '../shared/kinds';
 import type { ExportReply } from './export-reply';
 import { runExport } from './export-queue';
 import type { FolderMemory } from './folder-memory';
+import type { HandedFiles } from './handed-files';
 import { planJobs } from './jobs';
 import type { Leftovers } from './leftovers';
 import type { Measures } from './measures';
@@ -39,6 +40,7 @@ export interface Workspace {
   measures: Measures;
   folder: FolderMemory;
   leftovers: Leftovers;
+  handed: HandedFiles;
 }
 
 let announced = 0;
@@ -61,11 +63,18 @@ export interface ExportState {
 }
 
 export function registerHandlers(workspace: Workspace, exporting: ExportState, assertWindow: (event: IpcMainInvokeEvent) => BrowserWindow) {
-  const { files, tools, pdfs, previews, measures, folder, leftovers } = workspace;
+  const { files, tools, pdfs, previews, measures, folder, leftovers, handed } = workspace;
   let saved: string[] = [];
 
   const handle = (channel: string, work: (owner: BrowserWindow, ...values: unknown[]) => unknown) =>
     ipcMain.handle(channel, (event, ...values: unknown[]) => work(assertWindow(event), ...values));
+
+  /** Adds files to the open ones. */
+  const open = async (owner: BrowserWindow, paths: readonly string[]): Promise<Intake> => {
+    const chosen = paths.slice(0, mostDropped);
+    const reading = await announce(owner, chosen);
+    return { ...await files.add(chosen), reading };
+  };
 
   /** For previews: a file that was removed or cannot be shown gives null. */
   const show = <T>(channel: string, make: (file: OpenFile, ...values: unknown[]) => Promise<T | null>) =>
@@ -108,9 +117,11 @@ export function registerHandlers(workspace: Workspace, exporting: ExportState, a
   });
   handle(channels.drop, async (owner, paths) => {
     if (!Array.isArray(paths) || !paths.every((file) => typeof file === 'string' && path.isAbsolute(file))) throw new Error('Not a list of files.');
-    const dropped = paths.slice(0, mostDropped) as string[];
-    const reading = await announce(owner, dropped);
-    return { ...await files.add(dropped), reading };
+    return open(owner, paths as string[]);
+  });
+  handle(channels.takeHanded, (owner) => {
+    const paths = handed.take();
+    return paths.length ? open(owner, paths) : null;
   });
   handle(channels.remove, (_owner, ids) => files.remove(checkIds(ids)));
   handle(channels.recheck, () => files.recheck());

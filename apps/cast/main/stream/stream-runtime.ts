@@ -4,6 +4,7 @@ import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'elect
 import { createStreamHost, resolveStreamHostResources, type StreamHost } from '@lumacast/stream-host';
 import { toStreamPlatform, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { STREAM_CHANNELS } from '../bridge-channels';
+import { createInstalledRecastEditor } from './recast';
 import { assertTrustedIpcSender, isTrustedWebContentsUrl } from '../security';
 
 declare const __CAST_YOUTUBE_TOKEN_ENDPOINT__: string;
@@ -48,6 +49,7 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
     },
     appName: 'LumaCast',
     windowIcon,
+    recordingEditor: createInstalledRecastEditor(app.getPath('home'), app.getPath('appData')),
   });
 }
 

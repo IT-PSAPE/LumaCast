@@ -40,10 +40,12 @@ export interface ProblemOptions {
   onReconnect?: () => void;
   /** It may leave by itself unless there is something only the operator can do about it. */
   passing?: boolean;
+  /** Offered when nothing else is, such as opening the part of a recording that was saved. */
+  actions?: { action: ToastAction; secondaryAction?: ToastAction };
 }
 
 /** One notification per `id`: a later failure of the same thing replaces it, and `dismissToast(id)` takes it back. */
-export function showProblem(id: string, message: string, { openExternal, onRetry, onReconnect, passing = false }: ProblemOptions = {}): void {
+export function showProblem(id: string, message: string, { openExternal, onRetry, onReconnect, passing = false, actions }: ProblemOptions = {}): void {
   const { title, description, link } = describeProblem(message);
   const reconnect = onReconnect !== undefined && asksToReconnect(message);
   const answer: ToastAction | undefined = reconnect ? { label: 'Reconnect', onClick: onReconnect, keepsOpen: true } : onRetry && { label: 'Retry', onClick: onRetry, keepsOpen: true };
@@ -55,6 +57,7 @@ export function showProblem(id: string, message: string, { openExternal, onRetry
   toast({
     id, title, description, tone: 'error', duration: passing && !link && !reconnect ? 8000 : null,
     action: answer ?? page, secondaryAction: answer && page,
+    ...(!answer && !page ? actions : undefined),
   });
 }
 

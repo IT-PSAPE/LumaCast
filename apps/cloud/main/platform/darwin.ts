@@ -1,15 +1,14 @@
 // The macOS platform adapter: `.app` bundles under /Applications (system) or
-// ~/Applications (user), installed from a zipped bundle or a DMG, discovered
-// by reading Contents/Info.plist and falling back to Spotlight (`mdfind`)
-// when neither well-known location has the bundle.
+// ~/Applications (user), installed from a zipped bundle or a DMG.
+// @lumacast/installed-apps finds them.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { macApps, readInfoPlist } from '@lumacast/installed-apps';
 import { SUITE_APP_IDS, suiteApp, type InstalledApp, type SuiteAppDescriptor, type SuiteAppId } from '@lumacast/suite';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 import {
   AppRunningError,
   PermissionDeclinedError,
-  RECORD_SCOPES,
   type InstallRequest,
   type PlatformAdapter,
   type PlatformAdapterDeps,
@@ -17,7 +16,6 @@ import {
   type RecoveryAction,
   type UninstallRequest,
 } from './adapter';
-import { readInfoPlist } from './info-plist';
 import { assertInside, assertInsideAny, assertNotSelf } from './safety';
 import {
   createSignatureTrust,
@@ -26,12 +24,7 @@ import {
 } from './signature';
 import { removeUserDataDir, updaterCacheDirs, userDataDirCandidates } from './user-data-names';
 
-function installLocations(env: PlatformEnv): Record<InstallScope, string> {
-  return {
-    system: '/Applications',
-    user: path.posix.join(env.homeDir, 'Applications'),
-  };
-}
+const { discover, installLocations, launch, readBundleAt, RECORD_SCOPES, scopeForPath } = macApps;
 
 /** POSIX single-quotes a value for use inside a shell command string. */
 export function shellQuote(value: string): string {
@@ -55,102 +48,6 @@ async function runElevated(deps: PlatformAdapterDeps, shellCommand: string, sign
 
 function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/** Which install root `bundlePath` sits under, or null when it is under neither. */
-function scopeForPath(env: PlatformEnv, bundlePath: string): 'user' | 'system' | null {
-  const locations = installLocations(env);
-  for (const scope of ['user', 'system'] as const) {
-    try {
-      assertInside(locations[scope], bundlePath);
-      return scope;
-    } catch {
-      // not under this root
-    }
-  }
-  return null;
-}
-
-async function readBundleAt(
-  deps: PlatformAdapterDeps,
-  app: SuiteAppDescriptor,
-  bundlePath: string,
-  scope: InstalledApp['scope'],
-): Promise<InstalledApp | null> {
-  const exists = await deps.fs.exists(bundlePath);
-  if (!exists) {
-    return null;
-  }
-  let xml: string;
-  try {
-    xml = await deps.fs.readFile(path.posix.join(bundlePath, 'Contents', 'Info.plist'));
-  } catch {
-    // Without its Info.plist a bundle neither runs nor says which app it is.
-    // It is not installed, so the user is offered a fresh install.
-    return null;
-  }
-  const plist = readInfoPlist(xml);
-  if (plist.bundleId !== app.bundleId) {
-    // A foreign bundle happens to sit at the expected path name; never trust
-    // it just because the directory name matched.
-    return null;
-  }
-  return {
-    app: app.id,
-    version: plist.shortVersion ?? plist.version ?? '',
-    location: bundlePath,
-    scope,
-  };
-}
-
-async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
-  // The recorded location goes first, but is re-verified like any other
-  // candidate (bundle present, bundle id matches); a deleted bundle falls
-  // through to the normal search.
-  if (deps.records) {
-    for (const scope of RECORD_SCOPES) {
-      const record = deps.records.get(app.id, scope);
-      if (!record) continue;
-      // A record file is user-writable data: a location outside the install
-      // roots is never trusted, whatever bundle id it claims.
-      if (!scopeForPath(deps.env, record.location)) continue;
-      const found = await readBundleAt(deps, app, record.location, scope);
-      if (found) return found;
-    }
-  }
-
-  const locations = installLocations(deps.env);
-  const bundleName = app.mac.bundleName;
-
-  const fromUser = await readBundleAt(deps, app, path.posix.join(locations.user, bundleName), 'user');
-  if (fromUser) {
-    return fromUser;
-  }
-  const fromSystem = await readBundleAt(deps, app, path.posix.join(locations.system, bundleName), 'system');
-  if (fromSystem) {
-    return fromSystem;
-  }
-
-  // Neither well-known location has it (a custom folder under an install
-  // root, e.g.) — ask Spotlight's metadata index for bundles registered under
-  // this id. A hit is only accepted when it lies under an install root and
-  // its Info.plist carries the exact bundle id; Spotlight can index any
-  // volume or download folder, and nothing outside the roots is ever managed.
-  const result = await deps.exec('mdfind', [`kMDItemCFBundleIdentifier == "${app.bundleId}"`]);
-  if (result.code !== 0) {
-    return null;
-  }
-  const candidates = result.stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.endsWith('.app'));
-  for (const candidate of candidates) {
-    const scope = scopeForPath(deps.env, candidate);
-    if (!scope) continue;
-    const found = await readBundleAt(deps, app, candidate, scope);
-    if (found) return found;
-  }
-  return null;
 }
 
 async function findAppBundle(deps: PlatformAdapterDeps, dir: string): Promise<string> {
@@ -587,13 +484,6 @@ async function requestQuit(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, i
   const result = await deps.exec('osascript', ['-l', 'JavaScript', '-e', REQUEST_QUIT_SCRIPT, installed.location], { timeoutMs: 15_000 });
   if (result.code !== 0) {
     throw new Error(`Could not ask ${app.productName} to quit (${result.code}): ${result.stderr}`);
-  }
-}
-
-async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
-  const result = await deps.exec('open', ['-a', installed.location]);
-  if (result.code !== 0) {
-    throw new Error(`Failed to launch ${app.productName} (${result.code}): ${result.stderr}`);
   }
 }
 

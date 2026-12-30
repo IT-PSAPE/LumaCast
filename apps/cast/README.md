@@ -191,6 +191,10 @@ Stream mode starts its host on first use and stores its data under
 `<userData>/stream`. See [recording recovery](../stream/README.md#recording-recovery). Packaging needs the verified Stream resources described in
 [release setup](../../docs/release-setup.md).
 
+The notification about a saved recording or replay shows it in its folder, and
+opens it in Recast when version 0.1.4 or later is installed on this computer.
+The recording itself is never changed.
+
 If Program audio becomes unavailable in Stream, the picture stays live
 and Cast retries the audio connection every five seconds. If the audio
 device closes, reload Cast to reconnect media that was already playing.
