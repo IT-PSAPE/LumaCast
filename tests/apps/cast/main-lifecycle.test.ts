@@ -69,7 +69,7 @@ async function start(options: {
   const windows: WindowStub[] = [];
   const app = Object.assign(new EventEmitter(), {
     isPackaged: !!options.packaged, isReady: () => !options.notReady,
-    setName: vi.fn(), setPath: vi.fn(), getPath: () => directory, getVersion: () => '1.0.0',
+    setName: vi.fn(), setPath: vi.fn(), getPath: () => directory, getAppMetrics: () => [], getVersion: () => '1.0.0',
     setAboutPanelOptions: vi.fn(), setAppUserModelId: vi.fn(), dock: { setIcon: vi.fn() },
     whenReady: async () => { if (options.failStartup) throw new Error('startup'); },
     quit: vi.fn(), exit: vi.fn(),
@@ -87,8 +87,9 @@ async function start(options: {
   const shell = { openExternal: vi.fn(async (_url: string) => {}) };
   const globalShortcut = { register: vi.fn(() => true), unregister: vi.fn() };
   const ipcMain = { handle: vi.fn(), removeHandler: vi.fn() };
+  const powerSaveBlocker = { start: () => 1, stop: vi.fn() };
   vi.doMock('electron', () => ({
-    app, dialog, protocol, shell, globalShortcut, ipcMain, nativeTheme, session: { defaultSession: session },
+    app, dialog, protocol, shell, globalShortcut, ipcMain, nativeTheme, powerSaveBlocker, session: { defaultSession: session },
     nativeImage: { createFromPath: (name: string) => name }, Menu: { setApplicationMenu: vi.fn() },
     BrowserWindow: class extends WindowStub {
       static getAllWindows() { return windows; }
@@ -106,7 +107,7 @@ async function start(options: {
     flush: vi.fn(async () => {}), resume: vi.fn(), confirmQuit: vi.fn(async () => true),
     confirmReload: vi.fn(async () => true), prepareForTermination: vi.fn(),
     teardown: vi.fn(async () => {}), killAll: vi.fn(), unregister: vi.fn(),
-    setShortcutCapture: vi.fn(),
+    setShortcutCapture: vi.fn(), liveActivity: () => ({ streamOutputs: 0, recordings: 0 }),
   };
   const displays = {
     start: vi.fn(), stop: vi.fn(), attachWindow: vi.fn(),

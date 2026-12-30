@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decoders as d } from '@lumacast/protocol';
+import { renameHeld } from '../../rename-held';
 
 const RECORD_FILE = 'copy.json';
 /** Ids become folder names, and a session id is chosen by another machine. */
@@ -54,7 +55,7 @@ export class SessionCopies {
     const target = path.join(this.#folder(id), RECORD_FILE);
     const temporary = `${target}.part`;
     await fs.promises.writeFile(temporary, JSON.stringify(record), 'utf8');
-    await fs.promises.rename(temporary, target);
+    await renameHeld(temporary, target);
   }
 
   async list(): Promise<KeptCopy[]> {

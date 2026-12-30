@@ -12,6 +12,7 @@ import { providerSessions } from '../../shared/provider-session';
 import { ChunkHealthMonitor } from './chunk-health';
 import { useStreamHealth, type StreamHealth } from './use-stream-health';
 import { MediaBacklogError, MediaChunkQueue } from '../../output/media-chunk-queue';
+import { createEncodedProgramRecorder, findProgramEncoder, type ProgramRecorder } from '../../output/encoded-program-recorder';
 import { createProgramVideoCapture, stopProgramCapture } from '../../output/program-video-capture';
 
 interface ActiveStreaming {
@@ -21,9 +22,9 @@ interface ActiveStreaming {
   broadcastId: string;
   /** Viewers have seen it. A YouTube stream that ends after this can never be started again. */
   wentLive: boolean;
-  recorder: MediaRecorder;
+  recorder: ProgramRecorder;
   captureGeneration: number;
-  restartCapture: (generation: number, unreadable?: boolean) => void;
+  restartCapture: (generation: number, settings?: StreamOutputSettings, unreadable?: boolean) => void;
   captureStream: MediaStream;
   startedAt: number;
   /** When the timer of a stream that never lost its connection would have started. Null before it is live. */
@@ -45,6 +46,9 @@ const TIMER_TOLERANCE_MS = 1_500;
 /** A recorder that has delivered nothing after this long is not going to. */
 const SILENT_CAPTURE_MS = 8_000;
 
+/** A capture that overloads the computer this soon after another one did gains nothing from yet another. */
+const OVERLOADED_AGAIN_MS = 60_000;
+
 const saysItEnded = (message = ''): boolean => /\bstream has ended\./i.test(message);
 /** Ending it now also ends its YouTube stream, for good. */
 const endsForGood = (active: ActiveStreaming): boolean => active.wentLive && active.broadcastId !== '';
@@ -54,7 +58,8 @@ const STREAM_DRAIN_TIMEOUT_MS = 5_000;
 const STREAM_STOP_TIMEOUT_MS = 45_000;
 const STREAM_TIMESLICE_MS = 500;
 /**
- * What the recorder hands to the host, which encodes it again for the service. The first supported one is used and a
+ * What a recorder hands to the host where the programme cannot be encoded for the service directly. The host encodes it
+ * again. The first supported one is used and a
  * recorder that fails moves on to the next. H.264 comes first because most computers have hardware for it and it takes
  * the least work from the others; VP9 takes the most, and an encoder that cannot keep up breaks the stream.
  */
@@ -309,7 +314,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     // The host still flushes what it has. To the operator the stream they ended is over.
     if (streaming.current.get(outputId)?.stopRequested && (status.state === 'live' || status.state === 'connecting')) return;
     if (status.captureGeneration !== undefined) {
-      streaming.current.get(outputId)?.restartCapture(status.captureGeneration, status.captureUnreadable);
+      streaming.current.get(outputId)?.restartCapture(status.captureGeneration, status.captureSettings, status.captureUnreadable);
     }
     const previousStatus = outputStatusRef.current[outputId];
     const previousState = previousStatus?.state ?? 'stopped';
@@ -488,7 +493,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       const streamSettings = settings ?? buildStreamOutputSettings(project.output);
       const captureSettings = outputId === 'youtube' ? youtubeStreamSettings(streamSettings) : streamSettings;
       const captureTypes = CAPTURE_TYPES.filter((candidate) => MediaRecorder.isTypeSupported(candidate));
-      if (!captureTypes.length) throw new Error('This system does not provide a supported WebM streaming encoder.');
+      const encoding = findProgramEncoder(captureSettings);
+      if (!captureTypes.length && !await encoding) throw new Error('This system does not provide a supported WebM streaming encoder.');
       streamId = await startOutput();
       if (params.isClosing?.()) cancelledStartingOutputs.current.add(outputId);
       const latestOutputStatus = outputStatusRef.current[outputId];
@@ -532,13 +538,21 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
           endActive.current(active);
         });
       };
+      /** Null once the system cannot, or failed to, encode for the service directly. */
+      let encoder = await encoding;
+      // Only warnings reach the log, and this decides how much work a stream is for the computer.
+      console.warn(`[Stream] Output "${outputId}" is encoded ${encoder ? `once, ${encoder.hardwareAcceleration === 'prefer-hardware' ? 'in hardware' : 'in software'}` : 'twice'}`);
       const openCapture = (): MediaStream => {
+        const sound = audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone());
+        if (encoder) return new MediaStream(sound);
         const video = createProgramVideoCapture(programCanvasRef.current ?? canvas, frameRate, 'stream', recover);
-        return new MediaStream([...video.getVideoTracks(), ...audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone())]);
+        return new MediaStream([...video.getVideoTracks(), ...sound]);
       };
-      const createRecorder = (stream: MediaStream) => new MediaRecorder(stream, {
-        mimeType: captureTypes[0], videoBitsPerSecond: streamSettings.videoBitrateKbps * CAPTURE_BITRATE_FACTOR * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000,
-      });
+      const createRecorder = (stream: MediaStream): ProgramRecorder => encoder
+        ? createEncodedProgramRecorder(programCanvasRef.current ?? canvas, stream.getAudioTracks()[0] ?? null, { ...encoder, framerate: frameRate }, captureSettings.keyframeIntervalSeconds)
+        : new MediaRecorder(stream, {
+          mimeType: captureTypes[0], videoBitsPerSecond: streamSettings.videoBitrateKbps * CAPTURE_BITRATE_FACTOR * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000,
+        });
       captureStream = openCapture();
       const recorder = createRecorder(captureStream);
       const createHealth = () => new ChunkHealthMonitor(() => performance.now(), { expectedIntervalMs: STREAM_TIMESLICE_MS });
@@ -547,25 +561,35 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         writeQueue: new MediaChunkQueue(), recovering: false, ending: false, discardWrites: false, stopRequested: false, failure: null, health: createHealth(),
       };
       streaming.current.set(outputId, active);
-      const skipCaptureType = () => { if (captureTypes.length > 1) captureTypes.shift(); };
-      const bindRecorder = (currentRecorder: MediaRecorder, generation: number) => {
+      let overloadedAt = -Infinity;
+      const captureKind = () => encoder ? 'encoded' : captureTypes[0];
+      let usedKind = captureKind();
+      const skipCaptureType = () => {
+        if (encoder && captureTypes.length) encoder = null;
+        else if (captureTypes.length > 1) captureTypes.shift();
+      };
+      const bindRecorder = (currentRecorder: ProgramRecorder, generation: number) => {
         const health = active.health;
         const queue = active.writeQueue;
+        const encoded = encoder !== null;
         const breaks = (error: unknown) => {
           if (active.recorder !== currentRecorder) return;
-          // It would most likely fail the same way again.
-          skipCaptureType();
+          // It would most likely fail the same way again, unless it only had too much to do for once.
+          const now = performance.now();
+          if (!(error instanceof MediaBacklogError) || now - overloadedAt < OVERLOADED_AGAIN_MS) skipCaptureType();
+          else overloadedAt = now;
           recover(error);
         };
         const silence = window.setTimeout(() => breaks(new Error('The capture delivers nothing.')), SILENT_CAPTURE_MS);
         currentRecorder.addEventListener('dataavailable', (event) => {
-          if (event.data.size === 0 || active.recorder !== currentRecorder) return;
+          const { data } = event as BlobEvent;
+          if (data.size === 0 || active.recorder !== currentRecorder) return;
           window.clearTimeout(silence);
           const arrivedAt = performance.now();
-          const accepted = queue.enqueue(event.data, async (chunk) => {
+          const accepted = queue.enqueue(data, async (chunk) => {
             if (active.discardWrites || active.recorder !== currentRecorder) return;
             const bytes = await chunk.arrayBuffer();
-            if (!active.discardWrites && active.recorder === currentRecorder) await api.writeStreamingChunk(active.id, bytes, generation);
+            if (!active.discardWrites && active.recorder === currentRecorder) await api.writeStreamingChunk(active.id, bytes, generation, encoded);
           }, (error) => {
             if (active.recorder === currentRecorder) recover(error);
           }, () => health.writeFinished(performance.now() - arrivedAt));
@@ -577,16 +601,21 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
           if (active.recorder === currentRecorder) recover(new Error('The capture stopped by itself.'));
         });
       };
-      active.restartCapture = (generation, unreadable = false) => {
+      active.restartCapture = (generation, settings, unreadable = false) => {
         if (!Number.isSafeInteger(generation) || generation <= active.captureGeneration || active.ending) return;
         const previous = { recorder: active.recorder, stream: active.captureStream };
         let stream: MediaStream | null = null;
         active.captureGeneration = generation;
         active.recovering = false;
-        if (unreadable) skipCaptureType();
+        // The host may only now hear of a capture that has already been given up here.
+        if (unreadable && usedKind === captureKind()) skipCaptureType();
+        if (encoder && settings) encoder = { ...encoder, width: settings.width, height: settings.height, bitrate: settings.videoBitrateKbps * 1000 };
+        // The computer may not have room for two encoders at once, and what is left in this one is no longer wanted.
+        previous.recorder.abandon?.();
         try {
           stream = openCapture();
           const replacement = createRecorder(stream);
+          usedKind = captureKind();
           active.captureStream = stream;
           active.recorder = replacement;
           active.writeQueue = new MediaChunkQueue();

@@ -117,10 +117,11 @@ it('lists every source under the pointer from front to back, and marks the selec
   expect(selectSource).toHaveBeenCalledExactlyOnceWith('back');
 });
 
-it('puts the monitors where they show the picture larger', () => {
-  expect(fitMonitors({ clientWidth: 1000, clientHeight: 400 }, output, true).stacked).toBe(false);
-  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, true).stacked).toBe(true);
-  expect(fitMonitors({ clientWidth: 380, clientHeight: 440 }, output, false).stacked).toBe(false);
+it('keeps the monitors side by side, however tall the room for them is', () => {
+  const [short, tall] = [300, 900].map((clientHeight) => fitMonitors({ clientWidth: 1036, clientHeight }, output, true));
+  expect(short!.width).toBeLessThanOrEqual(500);
+  expect(tall!.width).toBe(500);
+  expect(fitMonitors({ clientWidth: 1036, clientHeight: 900 }, output, false).width).toBe(1000);
 });
 
 it('gives the Program canvas back to the monitor that lent it', () => {

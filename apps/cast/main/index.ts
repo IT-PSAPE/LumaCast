@@ -14,6 +14,7 @@ import { createOutputDisplays } from './output-displays';
 import { OutputShortcutBridge } from './output-shortcuts';
 import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
 import { createRecoveryStateStore } from './recovery-state';
+import { putLiveFirst } from './live-priority';
 import { initializeLogger, getLogFilePath } from './logger';
 import { NdiGpuOutput } from './ndi/ndi-gpu-output';
 import { stopWorkbenchNdi } from './ndi/workbench-ndi-lifecycle';
@@ -125,6 +126,7 @@ const quitGate = new QuitGate({
   onForceError: (error) => console.error('[Main process forced stream save failure]', error),
   quit: () => app.quit(),
 });
+let stopPuttingLiveFirst: (() => void) | null = null;
 let unregisterStreamStart: (() => void) | null = null;
 let windowCloseTask: Promise<void> | null = null;
 let windowCloseApproved = false;
@@ -453,6 +455,10 @@ app.whenReady().then(() => {
   unregisterStreamStart = registerStreamStartHandler(streamHost, () => (isShuttingDown ? null : mainWindow));
   outputDisplays.start();
   outputShortcuts.start();
+  stopPuttingLiveFirst = putLiveFirst(() => {
+    const { streamOutputs, recordings, ndiSending } = streamHost.liveActivity();
+    return streamOutputs > 0 || recordings > 0 || ndiSending === true || Object.values(ndiService?.getOutputState() ?? {}).some(Boolean);
+  });
 
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
@@ -620,6 +626,7 @@ app.on('will-quit', () => {
   unregisterStreamStart?.();
   outputDisplays.stop();
   outputShortcuts.stop();
+  stopPuttingLiveFirst?.();
   streamHost.unregister();
   teardownNdi('will-quit');
 });

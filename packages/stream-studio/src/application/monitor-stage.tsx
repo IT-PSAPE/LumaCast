@@ -31,19 +31,16 @@ const ROTATE_REACH = 24;
 const STAGE_LABEL_HEIGHT = 20;
 
 /**
- * Largest-first fit of the monitor stage: padding, gap and label height are constants of its CSS. Two monitors stand
- * side by side, or Preview above Program where that shows them larger.
+ * Largest-first fit of the monitor stage: padding, gap and label height are constants of its CSS. Two monitors always
+ * stand side by side, so that neither moves when a panel opens or closes.
  */
 export function fitMonitors(
   stage: { clientWidth: number; clientHeight: number }, output: { width: number; height: number }, twoMonitors: boolean, labelled = true,
 ) {
   const label = labelled ? STAGE_LABEL_HEIGHT : 0;
   const height = stage.clientHeight - 24;
-  if (!twoMonitors) return { stacked: false, size: fitPreviewSize(stage.clientWidth - 36, height - label, output.width, output.height) };
-  const width = stage.clientWidth - 24;
-  const beside = fitPreviewSize((width - 12) / 2, height - label, output.width, output.height);
-  const stacked = fitPreviewSize(width, (height - 12) / 2 - label, output.width, output.height);
-  return stacked.width > beside.width ? { stacked: true, size: stacked } : { stacked: false, size: beside };
+  const width = twoMonitors ? (stage.clientWidth - 24 - 12) / 2 : stage.clientWidth - 36;
+  return fitPreviewSize(width, height - label, output.width, output.height);
 }
 
 /** What the studio shows in the monitor area: Preview and Program together, Program alone, or Preview alone and large. */
@@ -91,7 +88,7 @@ export function MonitorFrame({ view, centered = false, labelled = true, header, 
 
   const monitorStageRef = useRef<HTMLDivElement>(null);
   const browserInteractionButtonRef = useRef<HTMLButtonElement>(null);
-  const [{ stacked, size: previewSize }, setLayout] = useState({ stacked: false, size: { width: 0, height: 0 } });
+  const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
   const [previewDevicePixelRatio, setPreviewDevicePixelRatio] = useState(1);
   const [browserInteract, setBrowserInteract] = useState(false);
 
@@ -100,7 +97,7 @@ export function MonitorFrame({ view, centered = false, labelled = true, header, 
     if (!monitorStage) return;
     const updatePreviewSize = () => {
       const next = fitMonitors(monitorStage, { width: project.output.width, height: project.output.height }, sideBySide, labelled);
-      setLayout((current) => current.stacked === next.stacked && current.size.width === next.size.width && current.size.height === next.size.height ? current : next);
+      setPreviewSize((current) => current.width === next.width && current.height === next.height ? current : next);
     };
     const observer = new ResizeObserver(updatePreviewSize);
     observer.observe(monitorStage);
@@ -187,7 +184,7 @@ export function MonitorFrame({ view, centered = false, labelled = true, header, 
   return (
     <MonitorModelContext.Provider value={model}>
       {header}
-      <div ref={monitorStageRef} className={`monitor-stage ${sideBySide ? 'studio' : ''} ${stacked ? 'stacked' : ''} ${centered ? 'centered' : ''}`}>{children}</div>
+      <div ref={monitorStageRef} className={`monitor-stage ${sideBySide ? 'studio' : ''} ${centered ? 'centered' : ''}`}>{children}</div>
     </MonitorModelContext.Provider>
   );
 }
