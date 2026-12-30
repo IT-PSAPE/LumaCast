@@ -495,7 +495,7 @@ export interface StreamRuntimeStatus {
   /** Frames repeated by the encoder to maintain its output cadence, across reconnects. */
   repeatedFrames?: number;
   message?: string;
-  /** Set until the output stops when video was discarded during reconnection. */
+  /** Set until the output stops once some video could not be sent. */
   dataLoss?: boolean;
   /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
   reconnectAttempt?: number;
@@ -503,6 +503,10 @@ export interface StreamRuntimeStatus {
   nextRetryMs?: number;
   /** Set once the output had to send less than its settings ask for to keep up. */
   reducedBitrateKbps?: number;
+  /** What could not keep up. */
+  reducedFor?: 'connection' | 'computer';
+  /** How much of the programme still waits to be sent, once that is more than usual. */
+  behindMs?: number;
   /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
   captureGeneration?: number;
   /** The encoder could not read the last capture, so the next one should be of another kind. */

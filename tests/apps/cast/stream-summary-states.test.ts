@@ -39,5 +39,6 @@ it('says on every page that a stream is not live yet, or no longer gets through,
   expect(summary(waiting, { state: 'live', outputId: 'zoom' })).toEqual({ text: 'YouTube: not live yet · connecting · Zoom live', tone: 'warning' });
   expect(summary({ state: 'connecting', outputId: 'zoom' }, { state: 'live', outputId: 'youtube', unconfirmed: true })?.text).toBe('Zoom: not live yet · connecting · YouTube sending');
   expect(summary({ state: 'live', unconfirmed: true })?.text).toBe('Sending · stream healthy');
+  expect(summary({ state: 'live', behindMs: 12_000 })).toEqual({ text: 'Live · catching up', tone: 'warning' });
   expect(summary({ state: 'live', notSending: true })).toEqual({ text: 'Live · not sending', tone: 'error' });
 });

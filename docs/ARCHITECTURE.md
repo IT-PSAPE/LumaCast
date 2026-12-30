@@ -209,11 +209,17 @@ and stream writes retain order. A recording stops on sustained
 backpressure. Show NDI uses its own sender clocks and GPU frame leases.
 
 A stream is recorded in the renderer, as H.264 where the system can, and
-encoded again by FFmpeg in main, which also spaces the sound evenly. When
-the recorder, the encoder or the connection fails, main starts a new encoder
-and asks the renderer for a new capture. An output that cannot keep up starts
-again at the bitrate that got through, and then at 720 lines as well. After
-five minutes without trouble, the next start is at full quality.
+encoded again by FFmpeg in main, which also spaces the sound evenly. A second
+FFmpeg process only sends. Between them `stream-backlog.ts` holds up to two
+minutes or 256 MB, so the encoder never waits for the network. After a lost connection
+the next one starts at a key picture two seconds before the break and catches
+up as fast as the network allows. Viewers may see a moment twice.
+
+When the recorder or the encoder fails, main starts a new encoder and asks the
+renderer for a new capture, while the sender goes on. Each encoder's work gets
+a connection of its own. A connection that stays 15 seconds behind gets the
+bitrate that got through. A computer that cannot encode fast enough gets 720
+lines. After five minutes without trouble, the next encoder is at full quality.
 
 A live YouTube stream stays open through all of this. LumaCast ends it only
 when the operator does, when LumaCast closes or after five minutes without a
