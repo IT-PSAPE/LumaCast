@@ -1,0 +1,17 @@
+name: Covered window probe
+on:
+  push:
+    branches: [claude/cast-covered-window-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          mkdir /tmp/p && cp .probe/main.cjs /tmp/p/ && cd /tmp/p && npm init -y >/dev/null && npm i electron@44.10.2 >/dev/null
+          node node_modules/electron/install.js || true
+          for f in 0 1; do FLAG=$f timeout 120 node_modules/electron/dist/electron.exe main.cjs 2>&1 | grep -E "FLAG|page:|rror" | head -30; done
