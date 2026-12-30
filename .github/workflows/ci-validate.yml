@@ -9,6 +9,11 @@ on:
         description: Application workspace to validate (cast, cloud, flux, or recast).
         required: true
         type: string
+      macos:
+        description: Include the macOS jobs and installers.
+        required: false
+        default: true
+        type: boolean
     outputs:
       release_app:
         description: Whether the workspace is enabled by the release policy.
@@ -105,14 +110,12 @@ jobs:
   # Linux-only, and packaging is covered by the release jobs.
   validate-platforms:
     name: ${{ inputs.app }} validate ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON('{"windows":"windows-latest","macos":"macos-15","linux":"ubuntu-latest"}')[matrix.platform] }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15, platform: macos }
-          - { os: windows-latest, platform: windows }
+        platform: ${{ fromJSON(inputs.macos && '["macos","windows"]' || '["windows"]') }}
 
     steps:
       - name: Checkout
