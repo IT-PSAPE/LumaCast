@@ -50,7 +50,8 @@ const saysItEnded = (message = ''): boolean => /\bstream has ended\./i.test(mess
 const endsForGood = (active: ActiveStreaming): boolean => active.wentLive && active.broadcastId !== '';
 
 const STREAM_DRAIN_TIMEOUT_MS = 5_000;
-const STREAM_STOP_TIMEOUT_MS = 20_000;
+/** A connection that was behind is given time to send the end. */
+const STREAM_STOP_TIMEOUT_MS = 45_000;
 const STREAM_TIMESLICE_MS = 500;
 /**
  * What the recorder hands to the host, which encodes it again for the service. The first supported one is used and a
@@ -205,6 +206,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const frameRateWaits = useRef(new Map<string, AbortController>());
   const outputStatusRef = useRef<Record<string, StreamRuntimeStatus>>({});
   const outputsEverLive = useRef(new Set<string>());
+  const reducedTold = useRef<Record<string, number | undefined>>({});
   const mountedRef = useRef(true);
 
   // Guards the debounced save effect below from firing before the load below
@@ -320,8 +322,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       : visibleOutputStatus(status, outputId);
     outputStatusRef.current[outputId] = visibleStatus;
     setOutputStatuses((previous) => ({ ...previous, [outputId]: visibleStatus }));
-    if (visibleStatus.reducedBitrateKbps !== undefined && previousStatus?.reducedBitrateKbps !== visibleStatus.reducedBitrateKbps) {
-      toast({ id: `${outputId}-quality`, title: 'Stream quality lowered', description: 'This computer or its internet connection could not keep up.', tone: 'warning' });
+    // Only a live status says it, so what is said in between counts for nothing.
+    const told = reducedTold.current[outputId];
+    if (visibleStatus.state !== 'connecting') reducedTold.current[outputId] = visibleStatus.reducedBitrateKbps;
+    if (visibleStatus.reducedBitrateKbps !== undefined && told !== visibleStatus.reducedBitrateKbps) {
+      toast({ id: `${outputId}-quality`, title: 'Stream quality lowered', description: visibleStatus.reducedFor === 'connection' ? 'The internet connection could not keep up.' : 'This computer could not keep up.', tone: 'warning' });
     }
     if (visibleStatus.state === 'live') {
       if (!outputsEverLive.current.has(outputId)) toast({ id: `${outputId}-live`, title: liveTitle(outputId, visibleStatus.unconfirmed), tone: 'success' });

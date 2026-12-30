@@ -27,7 +27,7 @@ export interface ScheduleSyncPort {
 }
 
 export interface ScheduleObservabilityPort {
-  record(category: string, message: string, details?: Record<string, unknown>): void;
+  record(category: 'automation', message: string, details?: Record<string, unknown>): void;
 }
 
 export interface ScheduleRuntimePorts {
@@ -36,6 +36,12 @@ export interface ScheduleRuntimePorts {
   sync: ScheduleSyncPort;
   observability?: ScheduleObservabilityPort;
 }
+
+const SCHEDULE_FOLLOWS: Record<PlaybackSchedule['kind'], string> = {
+  'slide-timing': 'Slide timing',
+  'audio-sync': 'Audio markers',
+  'video-sync': 'Video markers',
+};
 
 // ─── Anchor ─────────────────────────────────────────────────────────
 
@@ -216,7 +222,7 @@ export function createScheduleRuntime(
     if (!state.suspended) {
       state.suspended = true;
       getPorts().sync.onSuspend();
-      getPorts().observability?.record('playback', 'Schedule sync suspended by manual action');
+      getPorts().observability?.record('automation', 'Schedule paused by a manual change');
     }
   }
 
@@ -243,10 +249,7 @@ export function createScheduleRuntime(
       state.lastMarkerId = null;
       state.hasPlayed = false;
     }
-    getPorts().observability?.record('playback', 'Schedule started', {
-      scheduleId: schedule.id,
-      kind: schedule.kind,
-    });
+    getPorts().observability?.record('automation', 'Schedule started', { scheduleId: schedule.id, follows: SCHEDULE_FOLLOWS[schedule.kind] });
   }
 
   function readMediaTime(): number {
@@ -268,7 +271,7 @@ export function createScheduleRuntime(
     state.lastMarkerId = null;
     state.hasPlayed = false;
     if (wasActive) {
-      getPorts().observability?.record('playback', 'Schedule stopped');
+      getPorts().observability?.record('automation', 'Schedule stopped');
     }
   }
 

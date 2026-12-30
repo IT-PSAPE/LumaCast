@@ -16,7 +16,7 @@ const INVOKE_METHODS = [
   'importProfile', 'exportProfile', 'listDesktopSources', 'resolveDesktopCapture',
   'prepareDesktopCapture', 'listAudioApplications', 'importMedia', 'importSlideshowImages',
   'importPresentation', 'remuxRecording', 'openRecording', 'writeRecordingChunk',
-  'closeRecording', 'abortRecording', 'startStreaming', 'getYouTubeAccount',
+  'closeRecording', 'showRecording', 'canOpenInRecast', 'openInRecast', 'abortRecording', 'startStreaming', 'getYouTubeAccount',
   'connectYouTubeAccount', 'disconnectYouTubeAccount', 'listYouTubeBroadcasts', 'getYouTubeLiveDetails',
   'getYouTubeStreamOptions', 'createYouTubeStream', 'applyYouTubeStreamParts', 'getYouTubeStream',
   'updateYouTubeStream', 'chooseYouTubeThumbnail', 'fetchYouTubeThumbnail', 'getLastYouTubeThumbnail',

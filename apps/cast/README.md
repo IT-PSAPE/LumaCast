@@ -183,11 +183,17 @@ capture or the Stream NDI sender from frames dropped or repeated by an
 encoder. Repeats can occur when a source is slower than its destination.
 The FPS figure counts new video pictures in Stream Program, from its
 fastest video. It is hidden when Program shows no video. For individual NDI
-senders, check **Settings → Observability** for audio queue drops.
+senders, check **Settings → Observability → Outputs** for audio queue
+drops. **Events** there lists what streams, recordings, automations and
+the rest of Cast did, and **Logs** has the session log files.
 
 Stream mode starts its host on first use and stores its data under
 `<userData>/stream`. See [recording recovery](../stream/README.md#recording-recovery). Packaging needs the verified Stream resources described in
 [release setup](../../docs/release-setup.md).
+
+The notification about a saved recording or replay shows it in its folder, and
+opens it in Recast when version 0.1.4 or later is installed on this computer.
+The recording itself is never changed.
 
 If Program audio becomes unavailable in Stream, the picture stays live
 and Cast retries the audio connection every five seconds. If the audio

@@ -14,6 +14,7 @@ export { GlobalHotkeyManager } from './global-hotkeys';
 export { resolveStreamHostResources } from './host-resources';
 export type { StreamHostResourceOptions } from './host-resources';
 export { registerStreamIpc } from './ipc';
+export type { RecordingEditor } from './ipc';
 export { confirmLiveQuit } from './live-quit-policy';
 export { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, MediaAssetStore } from './media-assets';
 export { configureMediaEngine } from './media-engine-path';

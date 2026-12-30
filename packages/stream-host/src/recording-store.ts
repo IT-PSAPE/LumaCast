@@ -31,6 +31,8 @@ interface RecordingSession {
 
 const EXTENSIONS: Record<RecordingContainer, string> = { webm: 'webm', mkv: 'mkv', mp4: 'mp4' };
 const RECORDING_IO_TIMEOUT_MS = 10_000;
+/** Saved recordings that can still be shown or opened from their notification. */
+const SAVED_LIMIT = 50;
 
 function decodeRecordingSettings(value: unknown): RecordingOutputSettings {
   if (!value || typeof value !== 'object') throw new Error('Invalid recording output settings.');
@@ -65,6 +67,7 @@ function decodeRecordingSettings(value: unknown): RecordingOutputSettings {
 
 export class RecordingStore {
   private readonly sessions = new Map<string, RecordingSession>();
+  private readonly saved = new Map<string, string>();
   private readonly profileId: Promise<string>;
   private openGeneration = 0;
   private closingAll = 0;
@@ -160,8 +163,20 @@ export class RecordingStore {
     if (session.abortPromise) return Promise.reject(new Error('Recording session was aborted.'));
     if (session.closePromise) return session.closePromise;
     session.closing = true;
-    session.closePromise = this.finish(id, session);
+    session.closePromise = this.finish(id, session).then((name) => {
+      this.saved.set(id, session.finalPath);
+      if (this.saved.size > SAVED_LIMIT) this.saved.delete(this.saved.keys().next().value!);
+      return name;
+    });
     return session.closePromise;
+  }
+
+  /** The file of a recording this store has saved, while it is still there. */
+  async savedFile(id: string): Promise<string> {
+    const file = this.saved.get(id);
+    if (!file) throw new Error('This recording is no longer known. Look for it in the recordings folder.');
+    if (!(await stat(file).catch(() => null))?.isFile()) throw new Error('The recording was moved or deleted.');
+    return file;
   }
 
   /** Recordings that have not finished closing. */

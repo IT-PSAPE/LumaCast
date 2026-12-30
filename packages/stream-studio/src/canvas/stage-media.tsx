@@ -185,7 +185,7 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
           onSourceStatusRef.current?.(source.id, { state: 'ready' });
         }
         else onSourceStatusRef.current?.(source.id, { state: 'starting' });
-      } else if (!isActive) onSourceStatusRef.current?.(source.id, { state: 'ready' });
+      } else if (!isActive) onSourceStatusRef.current?.(source.id, { state: 'ready', idle: true });
       else if (!stream) onSourceStatusRef.current?.(source.id, { state: 'starting' });
       else if (!hasLiveVideoTrack(element)) onSourceStatusRef.current?.(source.id, { state: 'unavailable', message: 'No live video signal is available.' });
       else if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && element.videoWidth > 0) onSourceStatusRef.current?.(source.id, { state: 'ready' });

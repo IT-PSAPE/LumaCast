@@ -16,7 +16,7 @@ export interface StreamActivity {
 type Tone = StreamSummary['tone'];
 const SEVERITY: Record<Tone, number> = { success: 0, warning: 1, error: 2 };
 
-const OUTPUT_NAMES: Record<string, string> = { youtube: 'YouTube', zoom: 'Zoom' };
+export const OUTPUT_NAMES: Record<string, string> = { youtube: 'YouTube', zoom: 'Zoom' };
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 
 /**
@@ -39,7 +39,7 @@ export function summarizeStreamActivity({ streamStatus, named, alsoLive, streamU
     // The encoder totals include earlier incidents. They do not tell us whether delivery has recovered.
     const word = streamStatus.unconfirmed ? 'Sending' : 'Live';
     const hasFrameHistory = Boolean(streamStatus.droppedFrames || streamStatus.repeatedFrames);
-    parts.push(streamUnhealthy
+    parts.push(streamStatus.behindMs !== undefined ? { text: `${word} · catching up`, tone: 'warning' } : streamUnhealthy
       ? { text: `${word} · stream unstable`, tone: 'warning' }
       : { text: hasFrameHistory ? word : `${word} · stream healthy`, tone: 'success' });
   }

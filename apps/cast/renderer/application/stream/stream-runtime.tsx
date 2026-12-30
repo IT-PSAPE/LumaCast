@@ -6,6 +6,7 @@ import { useIsSessionHost, useSessionLock } from '../../contexts/session/session
 import { useOutputChannelsStore } from '../../contexts/output-channels';
 import { useStreamControl } from '../../contexts/stream-control';
 import { useWorkbench } from '../../contexts/workbench-context';
+import { recordObsEvent } from '../../features/observability';
 import { streamSettingsTabFor } from '../../features/stream-settings';
 import { summarizeScenes, type StreamShortcutProfile } from '@lumacast/stream-model';
 import { setStreamBindings, useNativeShortcuts } from '../../runtime/native-shortcuts';
@@ -17,6 +18,8 @@ import { STREAM_LOCK_NOTICE } from './stream-lock-notice';
 import { StreamOutputs, StreamOutputsFailure, useCastFeeds } from './stream-outputs';
 import { useActiveStreamOutputs } from './stream-outputs-wanted';
 import { StreamPlace, type StreamPlacement } from './stream-place';
+import { StreamEventRecorder } from './stream-event-recorder';
+import { recordRecordingEvent } from './stream-events';
 import { StreamFiguresPublisher, StreamShortcutGate, StreamSummaryPublisher } from './stream-publishers';
 import { StreamStartPanel } from './stream-start-panel';
 import { useStreamRuntimeStart } from './use-stream-runtime-start';
@@ -30,6 +33,8 @@ export interface StreamRuntimeProps {
 
 const setRunner: StudioControlProps['onRunner'] = (run) => useStreamControl.setState({ run });
 const setLive: StudioControlProps['onLive'] = (live) => useStreamControl.setState({ live });
+
+const handleRecordingEvent: NonNullable<StreamStudioProviderProps['onRecordingEvent']> = (event) => recordRecordingEvent(recordObsEvent, event);
 
 const setWantedFeeds: NonNullable<StreamStudioProviderProps['onHostFeedsWanted']> = (ids) => useOutputChannelsStore.getState().setWantedFeedIds(ids);
 
@@ -77,6 +82,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         runtimeStatsPolling="on-demand"
         hostFeeds={castFeeds}
         onHostFeedsWanted={setWantedFeeds}
+        onRecordingEvent={handleRecordingEvent}
         programOnDisplay={programOnDisplay}
         lockedReason={lockedReason}
         lockNotice={STREAM_LOCK_NOTICE}
@@ -84,6 +90,7 @@ export default function StreamRuntime({ placement, settingsPage, relay }: Stream
         <StreamBindingPublisher relay={relay} />
         <StreamFiguresPublisher />
         <StreamSummaryPublisher />
+        <StreamEventRecorder />
         <StreamOutputs />
         <StudioControl onRunner={setRunner} onLive={setLive} />
         {hosting && <SessionStreamBridge />}

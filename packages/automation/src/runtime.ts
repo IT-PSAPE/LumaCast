@@ -16,6 +16,7 @@ import type {
   TriggerBinding,
   TriggerType,
 } from './model';
+import { CUE_KIND_LABELS, TRIGGER_TYPE_LABELS } from './describe-cue';
 import { OTHERWISE, normalizeWaitMs } from './steps';
 import { matchesTime } from './time-condition';
 import type { AutomationProgressEvent, AutomationRunOutcome } from './run-view';
@@ -60,7 +61,7 @@ export interface AutomationClock {
 }
 
 /** Categories the runtime records; a subset of app's `ObsEventCategory` so the port stays structurally assignable to `recordObsEvent`. */
-export type AutomationObsCategory = 'playback' | 'error';
+export type AutomationObsCategory = 'automation';
 export type AutomationObsLevel = 'info' | 'warn' | 'error';
 
 /** Mirrors `recordObsEvent` from `app/renderer/features/observability/metrics-store.ts`. Optional: a runtime with no observability port simply records nothing. */
@@ -365,7 +366,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
   }
 
   function recordFailure(cue: Cue, error: unknown): void {
-    getPorts().observability?.record('error', 'Cue failed', { cueId: cue.id, kind: cue.kind, error: errorMessage(error) }, 'error');
+    getPorts().observability?.record('automation', 'Cue failed', { cueId: cue.id, cue: CUE_KIND_LABELS[cue.kind], error: errorMessage(error) }, 'error');
   }
 
   // An ended Run keeps its effects until its scope exits. Firing again in the same
@@ -412,7 +413,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
     const recordCueEvents = ctx?.recordCueEvents ?? true;
 
     const succeed = (): CueResult => {
-      if (recordCueEvents) observability?.record('playback', 'Cue completed', { cueId: cue.id, kind: cue.kind });
+      if (recordCueEvents) observability?.record('automation', 'Cue ran', { cueId: cue.id, cue: CUE_KIND_LABELS[cue.kind] });
       return 'applied';
     };
     const failWith = (error: unknown): CueResult => {
@@ -424,7 +425,6 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
       return { error: errorMessage(error) };
     };
 
-    if (recordCueEvents) observability?.record('playback', 'Cue started', { cueId: cue.id, kind: cue.kind });
     try {
       if (cue.kind === 'flow.lifecycle') {
         const { action, target } = cue.payload as { action: LifecycleAction; target: LifecycleTarget };
@@ -563,13 +563,13 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
       if (failed) return;
       failed = true;
       onStatusText?.(`Automation aborted: ${automation.name}`);
-      observability?.record('playback', 'Automation aborted', { automationId: automation.id, name: automation.name, error: errorMessage(error) }, 'warn');
+      observability?.record('automation', 'Automation stopped by an error', { automationId: automation.id, name: automation.name, error: errorMessage(error) }, 'warn');
       cancelRun(run);
     };
     const ctx: RunContext = { run, resolveCue, recordCueEvents: true, problem: null, abort, emit };
 
     emit({ type: 'started', automationId: automation.id, at: clock.now() });
-    observability?.record('playback', 'Automation started', { automationId: automation.id, name: automation.name, runId: run.runId, scope: run.scope, boundContextId: run.boundContextId });
+    observability?.record('automation', 'Automation started', { automationId: automation.id, name: automation.name, runId: run.runId });
 
     const maxIterations = automation.loopEnabled ? (automation.loopCount ?? Number.POSITIVE_INFINITY) : 1;
 
@@ -593,7 +593,9 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
       if (!failed && !run.cancelled) {
         completed = true;
         onStatusText?.(ctx.problem ? `Automation ran: ${automation.name}. ${ctx.problem}` : `Automation ran: ${automation.name}`);
-        observability?.record('playback', 'Automation completed', { automationId: automation.id, name: automation.name, runId: run.runId });
+        observability?.record('automation', 'Automation finished', { automationId: automation.id, name: automation.name, runId: run.runId });
+      } else if (!failed) {
+        observability?.record('automation', 'Automation cancelled', { automationId: automation.id, name: automation.name, runId: run.runId });
       }
     } finally {
       run.aborters.clear();
@@ -651,7 +653,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
       return false;
     }
     const name = binding.targetType === 'automation' ? data.resolveAutomation(binding.targetId)?.name : undefined;
-    observability?.record('playback', 'Automation trigger held back', { bindingId: binding.id, triggerType: binding.triggerType }, 'warn');
+    observability?.record('automation', 'Trigger held back because it kept setting itself off', { bindingId: binding.id, name, trigger: TRIGGER_TYPE_LABELS[binding.triggerType] }, 'warn');
     onStatusText?.(`Stopped ${name ?? 'a cue'}: its trigger kept setting itself off`);
     return true;
   }
@@ -671,11 +673,9 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
 
     const matches = data.triggerBindings.filter((binding) => binding.enabled && binding.triggerType === triggerType
       && (bindingId === undefined ? binding.sourceId === sourceId : binding.id === bindingId));
-    getPorts().observability?.record('playback', 'Automation trigger fired', {
-      triggerType,
-      sourceId,
-      bindingCount: matches.length,
-    });
+    if (matches.length > 0) {
+      getPorts().observability?.record('automation', 'Trigger fired', { sourceId, trigger: TRIGGER_TYPE_LABELS[triggerType] });
+    }
 
     const scopeSlideId = triggerType === 'item.live' ? liveSlideId : sourceId;
     for (const binding of matches) {

@@ -2,9 +2,10 @@ import path from 'node:path';
 import { createAppWindow, createSecureWebPreferences, describeUrlSchemeForLogging, isTrustedRendererUrl, resolveDevServerOrigin, windowChromeOptions } from '@lumacast/desktop';
 import { killRunningEngines, picturesUnderway } from '@lumacast/media-tools';
 import { app, dialog, nativeTheme, protocol, session, type BrowserWindow } from 'electron';
-import { MEDIA_SCHEME } from '../shared/api';
+import { channels, MEDIA_SCHEME } from '../shared/api';
 import { installApplicationMenu } from './application-menu';
 import { FolderMemory } from './folder-memory';
+import { filesFromArguments, HandedFiles } from './handed-files';
 import { registerHandlers, type ExportState } from './handlers';
 import { createInspector } from './inspect';
 import { Leftovers } from './leftovers';
@@ -31,6 +32,20 @@ else {
   let window: BrowserWindow | undefined;
   let asking = false;
   const exporting: ExportState = {};
+  const handed = new HandedFiles(() => { if (window && !window.isDestroyed()) window.webContents.send(channels.handed); });
+  const bringForward = () => {
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+  };
+  const takeArguments = async (argv: readonly string[]) => handed.add(await filesFromArguments(argv, process.defaultApp));
+  // macOS hands files over this way, also before the app is ready.
+  app.on('open-file', (event, file) => {
+    event.preventDefault();
+    handed.add([file]);
+    bringForward();
+  });
+  void takeArguments(process.argv);
 
   /** Closing the window ends the app, so both ways out ask the same question while an export runs. */
   async function confirmQuit() {
@@ -55,10 +70,9 @@ else {
     void confirmQuit();
   };
 
-  app.on('second-instance', () => {
-    if (window?.isMinimized()) window.restore();
-    window?.show();
-    window?.focus();
+  app.on('second-instance', (_event, argv) => {
+    void takeArguments(argv);
+    bringForward();
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', holdExit);
@@ -86,7 +100,7 @@ else {
     // Trying the graphics card's encoders can take seconds, so nobody waits for it but the files that need FFmpeg.
     void tools.find();
 
-    registerHandlers({ files, tools, pdfs, previews, measures, folder, leftovers }, exporting, (event) => {
+    registerHandlers({ files, tools, pdfs, previews, measures, folder, leftovers, handed }, exporting, (event) => {
       const frame = event.senderFrame;
       if (!window || window.isDestroyed() || event.sender !== window.webContents || !frame || frame.parent || !trusted(frame.url)) {
         throw new Error('The Recast window is unavailable.');

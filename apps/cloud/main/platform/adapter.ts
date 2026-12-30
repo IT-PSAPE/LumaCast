@@ -7,20 +7,14 @@
 // Implementations receive their side effects (`exec`, `fs`) injected so the
 // caller can provide a platform-specific implementation.
 import type {
-  HostArch,
   HostPlatform,
   InstallArtifact,
   InstalledApp,
   SuiteAppDescriptor,
   SuiteAppId,
 } from '@lumacast/suite';
+import type { InstalledAppsDeps, InstalledAppsEnv, InstalledAppsFs } from '@lumacast/installed-apps';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
-
-export interface ExecResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
 
 /**
  * The user dismissed the system's administrator prompt. Nothing was changed, so
@@ -43,21 +37,11 @@ export class AppRunningError extends Error {
   }
 }
 
-/** Runs a program without a shell. Rejects only when the program cannot start. */
-export type ExecFn = (
-  file: string,
-  args: readonly string[],
-  options?: { cwd?: string; timeoutMs?: number; signal?: AbortSignal },
-) => Promise<ExecResult>;
+export type { ExecFn, ExecResult } from '@lumacast/installed-apps';
 
-export interface PlatformFs {
-  exists: (path: string) => Promise<boolean>;
-  /** True only for a regular file (not a directory or a symlink). */
-  isFile: (path: string) => Promise<boolean>;
+export interface PlatformFs extends InstalledAppsFs {
   /** Canonical absolute path, resolving symlinks. */
   realPath: (path: string) => Promise<string>;
-  readFile: (path: string) => Promise<string>;
-  readDir: (path: string) => Promise<string[]>;
   mkdir: (path: string) => Promise<void>;
   copyFile: (from: string, to: string) => Promise<void>;
   rename: (from: string, to: string) => Promise<void>;
@@ -71,18 +55,13 @@ export interface PlatformFs {
   sha512Base64: (path: string) => Promise<string>;
 }
 
-export interface PlatformEnv {
-  platform: HostPlatform;
-  arch: HostArch;
-  homeDir: string;
+export interface PlatformEnv extends InstalledAppsEnv {
   /**
    * What carries Cloud's own code signature: the `.app` bundle on macOS, the
    * executable on Windows. Undefined for an unpackaged (dev) build and on
    * Linux, which makes Cloud count as unsigned for the trust policy.
    */
   selfSignaturePath?: string;
-  /** `app.getPath('appData')` — the parent of every app's user-data dir. */
-  appDataDir: string;
   /** Cloud's own temp/download directory. */
   downloadsDir: string;
   /** The signed-in OS user (Windows: used to restrict private staging directories to that user). */
@@ -183,21 +162,11 @@ export interface InstallRecords {
   remove: (app: InstalledApp['app'], scope: InstalledApp['scope']) => Promise<void>;
 }
 
-export const RECORD_SCOPES: ReadonlyArray<InstalledApp['scope']> = ['user', 'system', 'unknown'];
-
-export interface PlatformAdapterDeps {
+export interface PlatformAdapterDeps extends InstalledAppsDeps {
   env: PlatformEnv;
   /** Optional so adapters stay usable (and testable) without persistence. */
   records?: InstallRecords;
   /** Optional so adapters stay usable (and testable) without persistence. */
   journal?: ReplaceJournal;
-  exec: ExecFn;
   fs: PlatformFs;
-  /**
-   * Spawns a detached, unwaited process. Used to launch an installed app on
-   * win32/linux, since `ExecFn` waits for exit (darwin uses `exec('open', …)`
-   * instead, which returns once the app is asked to open). Optional so a
-   * `PlatformAdapterDeps` built before this field existed still typechecks.
-   */
-  spawnDetached?: (file: string, args: readonly string[]) => Promise<void>;
 }

@@ -28,6 +28,7 @@ vi.mock('../../../apps/cast/renderer/contexts/navigation-context', () => ({
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ setStatusText: fixture.status, snapshot: fixture.snapshot, mutatePatch: vi.fn() }),
 }));
+vi.mock('../../../apps/cast/renderer/contexts/observability-port', () => ({ useObservabilityPort: () => ({ record: vi.fn() }) }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
   useProjectContent: () => fixture.content,
   itemRefKey: (ref: { type: string; id: string }) => `${ref.type}:${ref.id}`,
@@ -105,6 +106,7 @@ function currentShow() {
 
 function setDeckSlides(...ids: string[]) {
   const deckSlides = ids.map((id) => ({ id }));
+  fixture.content.resolveItemRef = () => null;
   fixture.content.slidesForItemRef = (ref: { id: string } | null) => ref?.id === 'deck'
     ? deckSlides : ref?.id === 'song' ? [{ id: 'verse' }, { id: 'chorus' }] : [];
 }

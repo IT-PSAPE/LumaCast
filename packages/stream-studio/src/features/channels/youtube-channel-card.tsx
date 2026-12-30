@@ -68,7 +68,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   } else if (status.state === 'live') {
     const health = details && details.health !== 'waiting' ? HEALTH_LABELS[details.health] : null;
     const viewers = details?.currentViewers;
-    detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, status.reducedBitrateKbps !== undefined ? 'Reduced quality' : null, formatKbps(status.bitrateKbps)]) };
+    detail = { tone: 'default', text: joinDetail([typeof viewers === 'number' ? `${viewers} watching` : null, health, status.behindMs !== undefined ? `Catching up, ${Math.round(status.behindMs / 1000)} s behind` : null, status.reducedBitrateKbps !== undefined ? 'Reduced quality' : null, formatKbps(status.bitrateKbps)]) };
   } else if (outputActive) {
     detail = { tone: 'default', text: 'Ending the stream…' };
   } else if (channel.error) {

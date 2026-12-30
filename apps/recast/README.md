@@ -28,6 +28,10 @@ Up to 200 files of one kind can be open; different kinds together open as an
 archive. Animated pictures and multi-page TIFFs use the first frame or page.
 PDFs can be up to 128 MB, and tables up to 16 MB and 2 million cells.
 
+Other programs can hand files over: `recast /path/to/video.mp4`, also while
+Recast is open, or `open -b com.lumacast.recast` on macOS. They are added to
+the open files like dropped ones. Only full paths to existing files count.
+
 Video and sound need FFmpeg, which is not included. Making a PDF smaller or leaving out pages needs
 Ghostscript. Recast finds both when they are installed, without a restart.
 

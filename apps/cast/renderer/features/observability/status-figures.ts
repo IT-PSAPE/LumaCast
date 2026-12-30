@@ -41,6 +41,22 @@ export function publishStreamFigures(figures: PublishedStreamFigures | null): vo
   usePublishedFigures.getState().publish(figures);
 }
 
+/** What Stream publishes, without polling the system. Null while it has not started. */
+export function usePublishedStreamFigures(): PublishedStreamFigures | null {
+  return usePublishedFigures((state) => state.published);
+}
+
+/** Names of Stream's sources by id, for the videos they play. */
+const useSourceNames = create<{ names: Readonly<Record<string, string>> }>()(() => ({ names: {} }));
+
+export function publishStreamSourceNames(names: Readonly<Record<string, string>>): void {
+  useSourceNames.setState({ names });
+}
+
+export function useStreamSourceNames(): Readonly<Record<string, string>> {
+  return useSourceNames((state) => state.names);
+}
+
 /** Stream's own summary for the start of the status bar: what is running (or failed) right now. */
 export interface StreamSummary {
   text: string;

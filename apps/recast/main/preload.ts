@@ -35,6 +35,12 @@ const api: RecastApi = {
     window.addEventListener('drop', drop);
     return () => window.removeEventListener('drop', drop);
   },
+  onHandedFiles(listener, onFailure) {
+    const take = () => void ipcRenderer.invoke(channels.takeHanded).then((intake: Intake | null) => { if (intake) listener(intake); }, onFailure);
+    ipcRenderer.on(channels.handed, take);
+    take();
+    return () => ipcRenderer.removeListener(channels.handed, take);
+  },
   removeFiles: (ids) => ipcRenderer.invoke(channels.remove, ids),
   recheckFiles: () => ipcRenderer.invoke(channels.recheck),
   findFile: (id) => ipcRenderer.invoke(channels.find, id),

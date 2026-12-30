@@ -15,11 +15,11 @@ const fixture = vi.hoisted(() => ({
     streaming: { outputStatuses: {} as Record<string, { state: string; repeatedFrames?: number }>, streamStatus: { state: 'stopped' }, streamHealth: {} as Record<string, { stalled: boolean; backpressure: boolean }> },
     recording: { recordingStartedAt: null as number | null, recordingPausedAt: null as number | null, recordingFinalizing: false },
     replayBuffer: { replayBufferStartedAt: null as number | null },
-  } },
+  }, runtime: { allSources: [], resourceStatuses: {} } },
   figures: { recordingDroppedFrames: undefined as number | undefined, bitrateKbps: null as number | null, droppedFrames: null as number | null,
     droppedPercent: null as number | null, diskFreeBytes: null as number | null },
   shortcuts: vi.fn(), figuresPublished: vi.fn(), summaryPublished: vi.fn(),
-  outputFailure: vi.fn(), outputMounted: vi.fn(), outputUnmounted: vi.fn(),
+  recorded: vi.fn(), outputFailure: vi.fn(), outputMounted: vi.fn(), outputUnmounted: vi.fn(),
 }));
 
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({ useWorkbench: () => fixture.workbench }));
@@ -27,6 +27,7 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({ useNdi: () 
 vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({ useAppStore: { getState: () => ({}) } }));
 vi.mock('../../../apps/cast/renderer/features/observability', () => ({
   publishStreamFigures: fixture.figuresPublished, publishStreamSummary: fixture.summaryPublished,
+  publishStreamSourceNames: () => {}, recordObsEvent: fixture.recorded,
 }));
 vi.mock('@lumacast/stream-studio', async () => {
   const { createElement } = await import('react');
@@ -34,6 +35,7 @@ vi.mock('@lumacast/stream-studio', async () => {
     useStreamStudio: () => fixture.studio,
     useWorkbenchContext: () => fixture.context,
     useStreamFigures: () => fixture.figures,
+    useSourceReports: () => [],
     useStreamShortcuts: fixture.shortcuts,
     StreamStudioProvider: ({ children }: { children: React.ReactNode }) => {
       return createElement('div', { 'data-testid': 'studio-provider' }, children);

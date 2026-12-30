@@ -2,7 +2,7 @@ import type { FileInfo, Intake, RecastApi } from '../shared/api';
 import { kindFor, type Kind } from '../shared/kinds';
 import { cropped } from './framing';
 import {
-  closeQuestion, folderWords, goneWords, notAddedWords, openQuestion, removeQuestion, tooManyWords, unreadableWords, type Notice, type Question, type WorkKind,
+  closeQuestion, exportingWords, folderWords, goneWords, notAddedWords, openQuestion, removeQuestion, tooManyWords, unreadableWords, type Notice, type Question, type WorkKind,
 } from './messages';
 import type { ProblemAction } from './stage-contract';
 import {
@@ -216,6 +216,16 @@ export function createSession({ store, api, ask, notify }: Desk) {
           }
           store.set(backToEditing);
           take(intake);
+        }, () => stopWaiting()),
+        api.onHandedFiles((intake) => {
+          if (!isExporting(state())) {
+            store.set(backToEditing);
+            return take(intake);
+          }
+          stopWaiting(intake);
+          // Nobody saw a drop being turned away here, so this has to say it.
+          if (intake.files.length) notify(exportingWords(intake.files.map((file) => file.name)));
+          close(intake.files);
         }, () => stopWaiting()),
         api.onReadingFiles(({ name, bytes, number }) => expect(name, bytes, number)),
       ];

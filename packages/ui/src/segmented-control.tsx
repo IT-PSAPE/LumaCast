@@ -48,7 +48,7 @@ function Root({ children, value, defaultValue, onValueChange, fill = false, labe
           if (value === undefined) setUncontrolledValue(next);
           onValueChange?.(next);
         }}
-        className={cn(rootStyles, fill && 'w-full', className)}
+        className={cn(rootStyles, fill ? 'w-full' : 'w-fit', className)}
       >
         {children}
       </ToggleGroup>

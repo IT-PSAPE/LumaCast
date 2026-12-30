@@ -22,6 +22,7 @@ import { useStreaming } from '../features/streaming';
 import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
 import { providerSessions } from '../shared/provider-session';
+import type { RecordingEvent } from '../shared/recording-event';
 import { createSource } from '../shared/source-factory';
 import { multiviewTileCapacityFor } from '../popout/multiview-window';
 import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
@@ -59,6 +60,8 @@ export interface StreamStudioProviderProps {
   hostFeeds?: readonly HostFeed[];
   /** The feeds that sources in use show. The app needs to send only these. */
   onHostFeedsWanted?: (feedIds: readonly string[]) => void;
+  /** Hears what a recording or the replay buffer does. Must not throw. */
+  onRecordingEvent?: (event: RecordingEvent) => void;
   /** A local display shows Program. Program then runs at a display's rate, whatever rate streams and recordings use. */
   programOnDisplay?: boolean;
   /**
@@ -81,7 +84,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, onOpenSettings, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, onHostFeedsWanted, onRecordingEvent, programOnDisplay = false, lockedReason = null, lockNotice, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -175,7 +178,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const runtimeProjectRef = useRef(runtimeDraftProject);
   runtimeProjectRef.current = runtimeDraftProject;
   const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
-    setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message
+    setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message && current[sourceId]?.idle === status.idle
       ? current : { ...current, [sourceId]: status });
   }, []);
 
@@ -272,7 +275,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     setChannelLists((count) => count + 1);
     return () => setChannelLists((count) => count - 1);
   }, []);
-  const recording = useRecording({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const recording = useRecording({ api, onEvent: onRecordingEvent, isClosing: workspace.isClosing, mayControl: lock.mayControl, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
   // A sign-in started from a notification has no card that would register it.
   const hasProviderOperations = () => providerOperations.hasOperations() || Object.values(providerSessions(api)).some((session) => session.getState().accountBusy);
   const streaming = useStreaming({
@@ -286,7 +289,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
     }
     streaming.startSelectedDestinations();
   };
-  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const replayBuffer = useReplayBuffer({ api, onEvent: onRecordingEvent, isClosing: workspace.isClosing, mayControl: lock.mayControl, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, working, setWorking });
 
   const ownFeatures: WorkbenchDockFeatures = {
     workspace: { ...workspace, setProjectValue }, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists,

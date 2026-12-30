@@ -27,7 +27,8 @@ cannot import one another.
 | `stream-model`, `stream-host`, `stream-studio` | Stream contracts, main-process services and renderer |
 | `ui`, `selection` | Shared controls and selection behavior |
 | `media-model`, `media-tools` | Rules for converting, compressing, cropping and trimming media (renderer-safe), and the FFmpeg and sharp work in Node; the app supplies the FFmpeg |
-| `photo-model`, `photo-library`, `suite` | Photo data and catalog, managed-app registry and release models |
+| `photo-model`, `photo-library` | Photo data and catalog |
+| `suite`, `installed-apps` | Managed-app registry and release models (renderer-safe); finding and starting the installed apps in the main process |
 
 ## Process boundaries
 
@@ -193,6 +194,10 @@ display shows Program, Program and its screen captures run at 60 fps or
 the configured rate, whichever is higher. Recordings and streams still
 take the configured rate from it.
 
+Show paints when the workbench window refreshes. Windows refreshes a minimised
+window once a second, so `renderer/runtime/steady-refresh.ts` paints on a timer
+for as long as the refresh stalls.
+
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep two frames of a steady input ready, so that
 one that comes early or late is neither lost nor shown twice. That delays the
@@ -205,17 +210,27 @@ and stream writes retain order. A recording stops on sustained
 backpressure. Show NDI uses its own sender clocks and GPU frame leases.
 
 A stream is recorded in the renderer, as H.264 where the system can, and
-encoded again by FFmpeg in main, which also spaces the sound evenly. When
-the recorder, the encoder or the connection fails, main starts a new encoder
-and asks the renderer for a new capture. An output that cannot keep up starts
-again at the bitrate that got through, and then at 720 lines as well. After
-five minutes without trouble, the next start is at full quality.
+encoded again by FFmpeg in main, which also spaces the sound evenly. A second
+FFmpeg process only sends. Between them `stream-backlog.ts` holds up to two
+minutes or 256 MB, so the encoder never waits for the network. After a lost connection
+the next one starts at a key picture two seconds before the break and catches
+up as fast as the network allows. Viewers may see a moment twice.
+
+When the recorder or the encoder fails, main starts a new encoder and asks the
+renderer for a new capture, while the sender goes on. Each encoder's work gets
+a connection of its own. A connection that stays 15 seconds behind gets the
+bitrate that got through. A computer that cannot encode fast enough gets 720
+lines. After five minutes without trouble, the next encoder is at full quality.
 
 A live YouTube stream stays open through all of this. LumaCast ends it only
 when the operator does, when LumaCast closes or after five minutes without a
 connection. After a crash it can be taken up again from the channel. YouTube
 cannot start an ended stream again, so it leaves the list at once. One that
 never went live stays on it.
+
+On the video layer, the last video plays on until the one that replaces it has
+started or failed, for five seconds at most, so neither picture nor sound is
+missing in between.
 
 Show and Stream have separate video players, both on the browser's decoder.
 They share the way past a damaged spot (`packages/playback/src/media-recovery.ts`):

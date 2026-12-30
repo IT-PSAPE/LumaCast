@@ -33,6 +33,8 @@ export interface SuiteAppDescriptor {
    * updater metadata and remain installable.
    */
   legacyTagPrefix: string | null;
+  /** The first version that opens files given to it on the command line. Absent for an app that opens none. */
+  opensFilesSince?: string;
   /** The permanent `<app>-feed` release tag. */
   feedTag: string;
   mac: {

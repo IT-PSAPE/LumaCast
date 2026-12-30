@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import type { AppSnapshot } from '@lumacast/protocol';
 import {
-  TestCastProvider, useTestCast, makeSnapshot, makeSlide, deckRow, duplicateRow, songRow, separator,
+  TestCastProvider, recordEvent, useTestCast, makeSnapshot, makeSlide, deckRow, duplicateRow, songRow, separator,
   firstSlide, secondSlide, songSlide, presentation, lyric, playlist, otherPlaylist,
 } from './fixtures/navigation-workflow';
 import { NavigationProvider, useNavigation, useNavigationActions, useNavigationState, useOutputArmVersion } from '../../../apps/cast/renderer/contexts/navigation-context';
@@ -230,6 +230,7 @@ it('routes playlist and item mutations to the correct operations and propagates 
 
 it('takes, steps and restores slides by identity with independent browsing and automation events', () => {
   const events: unknown[] = [];
+  recordEvent.mockClear();
   const record = (event: Event) => events.push((event as CustomEvent).detail);
   window.addEventListener(AUTOMATION_LIVE_SLIDE_EVENT, record);
   window.addEventListener(AUTOMATION_TRIGGER_EVENT, record);
@@ -264,6 +265,11 @@ it('takes, steps and restores slides by identity with independent browsing and a
     act(() => result.current.slides.activateSlide(1));
     expect(result.current.nav.currentOutputPlaylistEntryId).toBeNull();
     expect(result.current.slides.liveSlide?.id).toBe(songSlide.id);
+    // Every slide that went live, taken by hand, stepped to or scheduled. Browsing is no event.
+    expect(recordEvent.mock.calls.map(([category, message, { item, slide }]) => [category, message, item, slide])).toEqual([
+      ['slide', 'Slide shown', 'Welcome', 2], ['slide', 'Slide shown', 'Welcome', 1], ['slide', 'Slide shown', 'Welcome', 2],
+      ['slide', 'Slide shown', 'Welcome', 1], ['slide', 'Slide shown', 'Morning', 2],
+    ]);
     act(() => result.current.slides.clearCurrentSlideSelection());
     expect(result.current.slides.currentSlideIndex).toBe(-1);
     expect(result.current.slides.restoreLiveSlide(presentation, 'missing', null)).toBe(false);

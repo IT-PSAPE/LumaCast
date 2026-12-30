@@ -1,7 +1,7 @@
 // Every word the flow uses for its own parts, so the canvas, the outline and the
 // property panels always say the same thing.
 import {
-  clockSettings, describeCue, describeTimeCondition, OTHERWISE, reachedSeconds,
+  clockSettings, describeCue, describeTimeCondition, OTHERWISE, reachedSeconds, TRIGGER_TYPE_LABELS,
   type CueKind, type DescribeCueContext, type TimeCondition, type TriggerBinding, type TriggerType,
 } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
@@ -72,27 +72,7 @@ export function pathName(step: Extract<DraftStep, { kind: 'decision' }>, pathId:
   return path ? describePath(path.when) : STEP_WORDS.path;
 }
 
-export const TRIGGER_WHEN: Record<TriggerType, string> = {
-  'slide.activate': 'Slide is activated',
-  'slide.take': 'Slide is taken',
-  'slide.exit': 'Slide is exited',
-  'item.live': 'Item goes live',
-  'item.exit': 'Item is exited',
-  'overlay.shown': 'Overlay is shown',
-  'overlay.hidden': 'Overlay is hidden',
-  'media.started': 'Media starts playing',
-  'media.ended': 'Media plays to the end',
-  'clock.time': 'Clock reaches a time',
-  'timer.started': 'Timer starts',
-  'timer.reached': 'Timer reaches a time',
-  'timer.ended': 'Timer ends',
-  'scene.live': 'Scene goes on Program',
-  'output.started': 'Stream or recording starts',
-  'output.stopped': 'Stream or recording stops',
-  'output.failed': 'Stream or recording fails',
-  'app.startup': 'LumaCast starts',
-  'page.opened': 'Page is opened',
-};
+export const TRIGGER_WHEN = TRIGGER_TYPE_LABELS;
 
 interface Group<T> {
   label: string;

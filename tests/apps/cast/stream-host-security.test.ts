@@ -7,7 +7,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
-  app: { isPackaged: true, getAppPath: () => '/app/apps/cast' },
+  app: { isPackaged: true, getAppPath: () => '/app/apps/cast', getPath: (name: string) => `/user/${name}` },
   ipcMain: { handle: fixture.handle, removeHandler: fixture.removeHandler },
 }));
 vi.mock('@lumacast/stream-host', () => ({
@@ -37,6 +37,7 @@ describe('embedded Stream host', () => {
     expect(fixture.createHost).toHaveBeenCalledWith(expect.objectContaining({
       dataDirectory: path.join('/user/data', 'stream'), resources, getWindow, isTrustedUrl: fixture.trustedUrl,
       appName: 'LumaCast', windowIcon: '/icon',
+      recordingEditor: { available: expect.any(Function), open: expect.any(Function) },
     }));
     expect(host.start).not.toHaveBeenCalled();
   });

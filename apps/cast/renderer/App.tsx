@@ -18,7 +18,7 @@ import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
 import { LyricEditorProvider } from './features/items';
 import { AutomationProvider, AutomationTriggers } from './features/automation';
-import { LiveViewHost, MediaResidencyBoundary, NdiOutputsGate, OutputChannelsGate, ProgramVideoBoundary, VideoFaultNotices } from './features/playback';
+import { LiveViewHost, MediaResidencyBoundary, NdiOutputsGate, OutputChannelsGate, PlaybackEventRecorder, ProgramVideoBoundary, VideoFaultNotices } from './features/playback';
 import { SlideRenderHost } from './rendering/slide-render-host';
 import { useObservabilityRuntime } from './features/observability';
 import { recordObsEvent } from './features/observability';
@@ -92,6 +92,7 @@ export function App() {
                                             <AppLayoutContent />
                                             <OutputChannelsGate />
                                             <VideoFaultNotices />
+                                            <PlaybackEventRecorder />
                                           </ProgramVideoBoundary>
                                           {/* Inside SplitPanel so workbench.togglePanel can reach the
                                               panel-route context; every other provider it needs is above. */}

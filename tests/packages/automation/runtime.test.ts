@@ -22,6 +22,31 @@ function setup() {
   return { playback, clock, onProgress, onStatusText, perform, runtime: createAutomationRuntime(() => ({ playback, clock, onProgress, onStatusText, perform })) };
 }
 
+describe('automation events', () => {
+  it('tells of runs, cues and triggers as automation, and of nothing for a trigger nobody uses', async () => {
+    const record = vi.fn();
+    const { playback, clock, perform } = setup();
+    const runtime = createAutomationRuntime(() => ({ playback, clock, perform, observability: { record } }));
+    const told = () => record.mock.calls.splice(0).map(([category, message, details, level]) => {
+      expect(category).toBe('automation');
+      return [message, details.name ?? details.cue ?? details.trigger, level].filter(Boolean).join(', ');
+    });
+    const binding: TriggerBinding = { id: 'binding', triggerType: 'slide.take', sourceId: 'one', targetType: 'automation', targetId: 'auto', enabled: true } as TriggerBinding;
+    const data: AutomationTriggerData = { triggerBindings: [binding], resolveCue: () => cue, resolveAutomation: () => automation, resolveItemRef: () => null };
+    runtime.fireTrigger('slide.take', 'other', data);
+    expect(told()).toEqual([]);
+    runtime.fireTrigger('slide.take', 'one', data);
+    expect(told()).toEqual(['Trigger fired, Slide is taken', 'Automation started, Show', 'Cue ran, Activate overlay']);
+    runtime.handleScopeChange('two', () => null);
+    await vi.waitFor(() => expect(record).toHaveBeenCalled());
+    expect(told()).toEqual(['Automation cancelled, Show']);
+    perform.mockRejectedValue(new Error('gone'));
+    await runtime.startAutomationRun({ ...automation, steps: [{ id: 'timer', kind: 'cue', cueId: 'timer' }] },
+      () => ({ ...cue, kind: 'timer.start', payload: { timerId: 'timer' } } as Cue), { scope: 'global', boundContextId: null, onScopeExit: 'none' });
+    expect(told()).toEqual(['Automation started, Show', 'Cue failed, Start timer, error', 'Automation stopped by an error, Show, warn']);
+  });
+});
+
 describe('automation runs', () => {
   it('clears audio and layers without expiring the slide-scoped run that issued the cue', async () => {
     const { runtime, playback, clock } = setup();

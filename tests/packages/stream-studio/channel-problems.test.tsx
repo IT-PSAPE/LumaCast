@@ -176,11 +176,11 @@ it('ends a live stream only once that is confirmed', async () => {
   const api = createApi(async () => [{ ...broadcast, status: 'live' }]);
   const onStop = vi.fn();
   render(<ConfirmProvider><YouTubeChannelCard
-    api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: 'live', reducedBitrateKbps: 4200, bitrateKbps: 4100 }} outputActive
+    api={api as unknown as StreamAPI} settings={chosen()} onChange={vi.fn()} status={{ state: 'live', reducedBitrateKbps: 4200, bitrateKbps: 4100, behindMs: 12_400 }} outputActive
     startedAt={NOW - MINUTE} now={NOW} onGoLive={vi.fn()} onStop={onStop} onOpenDashboard={vi.fn()} onOpenSettings={vi.fn()}
   /></ConfirmProvider>);
   await act(async () => { await Promise.resolve(); });
-  expect(card().getByText(/Reduced quality/)).toBeTruthy();
+  expect(card().getByText(/Catching up, 12 s behind · Reduced quality/)).toBeTruthy();
   await press('End YouTube stream');
   expect(within(screen.getByRole('alertdialog')).getByText('It stops for everyone watching and cannot be started again.')).toBeTruthy();
   await press('Cancel');

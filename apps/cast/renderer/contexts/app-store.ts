@@ -156,6 +156,8 @@ export interface AppStoreState {
   setNdiDiagnostics: (diagnostics: NdiDiagnostics | null) => void;
   setNdiOutputConfigsState: (configs: NdiOutputConfigMap) => void;
   setNdiOutputStateValue: (state: NdiOutputState) => void;
+  /** The last switch of an NDI output, when it did not take effect. */
+  ndiSwitchFailure: { name: NdiOutputName; enabled: boolean; error: string | null } | null;
   setNdiOutputEnabled: (name: NdiOutputName, enabled: boolean) => Promise<void>;
   updateNdiOutputConfig: (name: NdiOutputName, config: Partial<NdiOutputConfig>) => void;
 }
@@ -826,6 +828,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   ndiDiagnostics: null,
   ndiOutputConfigs: createDefaultNdiOutputConfigs(),
   ndiOutputState: ndiOutputRecord(() => false),
+  ndiSwitchFailure: null,
 
   mutate: (action, begunOn = project) => {
     const run = async () => {
@@ -1093,10 +1096,10 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   setNdiOutputEnabled: async (name, enabled) => {
     try {
       const next = await castApi.setNdiOutputEnabled(name, enabled);
-      set({ ndiOutputState: next });
+      set({ ndiOutputState: next, ndiSwitchFailure: next[name] === enabled ? null : { name, enabled, error: null } });
     } catch (error) {
       console.error('[AppStore] Failed to update output state:', error);
-      set({ statusText: `Failed to toggle ${name} output` });
+      set({ statusText: `Failed to toggle ${name} output`, ndiSwitchFailure: { name, enabled, error: String(error) } });
       throw error;
     }
   },
