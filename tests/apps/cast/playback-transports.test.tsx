@@ -45,7 +45,9 @@ vi.mock('@lumacast/canvas', () => ({
     });
     setOptions(initial);
     const release = vi.fn(() => { pool.elements.delete(src); });
-    const handle = { release, setOptions };
+    // The real one waits until the next source can play.
+    const handOver = vi.fn((_next: string, onReleased?: () => void) => { release(); onReleased?.(); });
+    const handle = { release, handOver, setOptions };
     pool.handles.push(handle);
     return handle;
   },

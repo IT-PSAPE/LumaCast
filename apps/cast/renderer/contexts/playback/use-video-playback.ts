@@ -67,17 +67,35 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   const videoLayerHandleRef = useRef<VideoLayerHandle | null>(null);
   const videoLayerPlaybackRef = useRef(videoLayerPlayback);
   videoLayerPlaybackRef.current = videoLayerPlayback;
+  const videoLayerSrc = videoLayerAsset?.src ?? null;
+  const videoLayerSrcRef = useRef(videoLayerSrc);
+  videoLayerSrcRef.current = videoLayerSrc;
+  // Videos that play on until the one that replaces them can.
+  const outgoingRef = useRef(new Map<VideoLayerHandle, HTMLVideoElement | null>());
   useEffect(() => {
-    if (!videoLayerAsset?.src) return undefined;
-    const handle = retainVideoSource(videoLayerAsset.src, videoLayerPlaybackRef.current);
+    if (!videoLayerSrc) return undefined;
+    const outgoing = outgoingRef.current;
+    const handle = retainVideoSource(videoLayerSrc, videoLayerPlaybackRef.current);
     videoLayerHandleRef.current = handle;
     return () => {
       videoLayerHandleRef.current = null;
-      handle.release();
+      const next = videoLayerSrcRef.current;
+      if (!next || next === videoLayerSrc) {
+        for (const waiting of outgoing.keys()) waiting.release();
+        handle.release();
+        return;
+      }
+      const element = getLayerVideoElement(videoLayerSrc);
+      outgoing.set(handle, element);
+      handle.handOver(next, () => {
+        outgoing.delete(handle);
+        if (element) removeNdiAudioElement(element);
+      });
     };
-  }, [videoLayerAsset?.src]);
+  }, [videoLayerSrc]);
   useEffect(() => {
     videoLayerHandleRef.current?.setOptions(videoLayerPlayback);
+    for (const handle of outgoingRef.current.keys()) handle.setOptions(videoLayerPlayback);
   }, [videoLayerPlayback]);
 
   // Track the live HTMLVideoElement for the armed layer video. Re-checks
@@ -101,8 +119,11 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   // same element later is idempotent.
   useEffect(() => {
     if (!layerVideoElement) return;
+    const outgoing = outgoingRef.current;
     addNdiAudioElement(layerVideoElement);
-    return () => { removeNdiAudioElement(layerVideoElement); };
+    return () => {
+      if (![...outgoing.values()].includes(layerVideoElement)) removeNdiAudioElement(layerVideoElement);
+    };
   }, [layerVideoElement]);
 
   const videoAssetIdRef = useLatest(videoLayerAssetId);

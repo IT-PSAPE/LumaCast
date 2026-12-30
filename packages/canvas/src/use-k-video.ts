@@ -50,12 +50,17 @@ interface TrackedVideoState {
 const MEDIA_ERR_DECODE = 3;
 const RETIRED_LAYER_LIMIT = 2;
 const RETIRED_CLAIM_LIMIT = 2;
+/** One that has loaded and still does not play by then is not worth waiting for. */
+const START_LIMIT_MS = 500;
+const START_CHECK_MS = 20;
 
 const layerRegistry = new Map<string, LayerEntry>();
 const retiredLayerRegistry = new Map<string, LayerEntry>();
 const pendingWarmClaims = new Map<string, WarmClaimEntry>();
 const retiredWarmClaims = new Map<string, WarmClaimEntry>();
 const layerListeners = new Set<() => void>();
+/** Sources that stay until another is ready. */
+const handovers = new Set<{ to: string }>();
 const skipListeners = new Set<(src: string) => void>();
 const instanceRegistry = new Map<number, HTMLVideoElement>();
 const instanceStatuses = new Map<number, VideoEntryStatus>();
@@ -536,6 +541,8 @@ function consumeWarmClaimEntry(claimKey: string, src: string, expected: WarmClai
 
 export interface VideoLayerHandle {
   release(): void;
+  /** Releases it once the source that replaces it plays or has failed, so that nothing is missing in between. */
+  handOver(nextSrc: string, onReleased?: () => void): void;
   setOptions(options: UseKVideoOptions): void;
 }
 
@@ -571,17 +578,51 @@ export function retainVideoSource(src: string, initialOptions: UseKVideoOptions)
   notifyLayerListeners();
 
   let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    entry.refCount -= 1;
+    entry.lastUsedOrder = nextAccessOrder();
+    if (entry.refCount === 0) {
+      seekVideoToStart(entry.video);
+    }
+    maybeRetireLayerEntry(entry);
+    notifyLayerListeners();
+  };
   return {
-    release() {
-      if (released) return;
-      released = true;
-      entry.refCount -= 1;
-      entry.lastUsedOrder = nextAccessOrder();
-      if (entry.refCount === 0) {
-        seekVideoToStart(entry.video);
+    release,
+    handOver(nextSrc, onReleased) {
+      // What it was to replace waits for the one after it instead.
+      if (entry.status !== 'loaded') {
+        for (const waiting of handovers) if (waiting.to === src) waiting.to = nextSrc;
       }
-      maybeRetireLayerEntry(entry);
-      notifyLayerListeners();
+      const handover = { to: nextSrc };
+      let timer = 0;
+      let waitUntil = Infinity;
+      const settle = () => {
+        const next = layerRegistry.get(handover.to);
+        if (entry.status === 'loaded' && next && next.refCount > 0) {
+          if (next.status === 'loading') return;
+          // It says that it plays a moment before there is any sound. Its clock runs only with the sound.
+          if (next.status === 'loaded' && next.options.autoplay && next.video.currentTime === 0 && performance.now() < waitUntil) {
+            if (waitUntil === Infinity) waitUntil = performance.now() + START_LIMIT_MS;
+            window.clearTimeout(timer);
+            timer = window.setTimeout(settle, START_CHECK_MS);
+            return;
+          }
+        }
+        window.clearTimeout(timer);
+        handovers.delete(handover);
+        layerListeners.delete(settle);
+        release();
+        onReleased?.();
+      };
+      handovers.add(handover);
+      // The next one is retained right after this one goes.
+      queueMicrotask(() => {
+        layerListeners.add(settle);
+        settle();
+      });
     },
     setOptions(next) {
       if (released) return;

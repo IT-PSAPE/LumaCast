@@ -155,6 +155,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
   const loadedMedia = useMemo<LoadedMedia | null>(() => {
     return resolveLoadedMedia(node, requestKey, primaryState, proxyImageState);
   }, [node, primaryState, proxyImageState, requestKey]);
+  const holdsLastVideo = layerOwned && primaryState.status === 'loading';
   const [displayedMedia, setDisplayedMedia] = useState<LoadedMedia | null>(loadedMedia);
 
   useEffect(() => {
@@ -167,15 +168,19 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
       // The node's src changed and the incoming media has not resolved yet.
       // Holding the outgoing element on screen would paint the previous
       // slide's media here, so drop it and fall through to the placeholder.
+      // The video layer outlasts slides, and its last video plays on until this one can.
+      if (holdsLastVideo) return;
       setDisplayedMedia((current) => (current && current.key !== requestKey ? null : current));
       return;
     }
 
     setDisplayedMedia((current) => {
+      // Not its poster either.
+      if (holdsLastVideo && loadedMedia.kind === 'image' && current?.kind === 'video') return current;
       if (current?.key === loadedMedia.key && current.resource === loadedMedia.resource) return current;
       return loadedMedia;
     });
-  }, [loadedMedia, requestKey]);
+  }, [holdsLastVideo, loadedMedia, requestKey]);
 
   const isPrimaryBroken = primaryState.status === 'broken';
 
