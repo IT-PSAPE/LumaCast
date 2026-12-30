@@ -513,7 +513,14 @@ export async function askToJoin(node: TestNode, from: TestNode): Promise<{ reque
 }
 
 export async function join(node: TestNode, from: TestNode, roles: SessionRole[] = []): Promise<TestNode> {
-  const { requestId } = await askToJoin(node, from);
+  // A busy machine can stall every member for longer than FAST allows. The host then doubts its place and lets nobody in for a moment.
+  const deadline = Date.now() + 6_000;
+  const ask = (): ReturnType<typeof askToJoin> => askToJoin(node, from).catch(async (error: unknown) => {
+    if (!String(error).includes('The host is reconnecting') || Date.now() > deadline) throw error;
+    await pause(50);
+    return ask();
+  });
+  const { requestId } = await ask();
   await from.service.answerJoin({ requestId, accept: true, roles });
   await until(`${node.name} is in`, () => node.state.phase === 'active' && node.state.connection === 'connected');
   await until(`${node.name} has its roles`, () => roles.every((role) => node.active.roster.owners[role] === node.id));

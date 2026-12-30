@@ -6,7 +6,7 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['tests/packages/photo-native/setup.ts'],
     // Concurrent SQLite and file operations can stall for 10–15s on hosted Windows runners.
-    ...(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' ? { testTimeout: 30_000 } : {}),
+    ...(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' ? { testTimeout: 30_000, hookTimeout: 30_000 } : {}),
     include: ['tests/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
