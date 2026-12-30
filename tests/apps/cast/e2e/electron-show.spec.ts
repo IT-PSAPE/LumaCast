@@ -1301,6 +1301,8 @@ test('a Stream source is selected, moved and typed into on Preview, and in the s
       await page.getByRole('tab', { name: 'Sources', exact: true }).click();
       await page.getByRole('button', { name: 'Add source', exact: true }).first().click();
       await page.getByRole('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+      // Shortcuts are ignored until the closing dialog has left the page.
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       const selection = page.locator('[data-selection-box]');
       const editOn = async (canvas: Locator, text: string) => {
         if (await selection.count()) await canvas.press('Escape');
