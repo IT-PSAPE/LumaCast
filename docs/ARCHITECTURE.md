@@ -193,6 +193,10 @@ display shows Program, Program and its screen captures run at 60 fps or
 the configured rate, whichever is higher. Recordings and streams still
 take the configured rate from it.
 
+Show paints when the workbench window refreshes. Windows refreshes a minimised
+window once a second, so `renderer/runtime/steady-refresh.ts` paints on a timer
+for as long as the refresh stalls.
+
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep two frames of a steady input ready, so that
 one that comes early or late is neither lost nor shown twice. That delays the
