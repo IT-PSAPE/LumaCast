@@ -17,7 +17,7 @@ import path from 'node:path';
 // leaves out what package.json lists under `dependencies`, and electron-builder
 // ships exactly that list. A package belongs there only when it has to exist as
 // files at runtime.
-const BUNDLED_WORKSPACE_PACKAGES = ['@lumacast/ui', '@lumacast/suite', '@lumacast/kernel', '@lumacast/desktop', '@lumacast/selection'] as const;
+const BUNDLED_WORKSPACE_PACKAGES = ['@lumacast/ui', '@lumacast/suite', '@lumacast/installed-apps', '@lumacast/kernel', '@lumacast/desktop', '@lumacast/selection'] as const;
 
 function workspaceAlias(): Record<string, string> {
   return Object.fromEntries(

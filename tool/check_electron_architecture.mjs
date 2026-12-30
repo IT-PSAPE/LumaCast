@@ -140,6 +140,8 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // app-state derivation. Kernel only, and renderer-safe (no Node builtins), so
   // the Cloud renderer and main can share one reading of the catalog.
   suite: ['kernel'],
+  // Finding and starting the installed suite apps, for the main process of any app. Node, no Electron.
+  'installed-apps': ['suite'],
   // Main-process window helpers (chrome options, createAppWindow). Shares window-chrome constants with renderers via kernel.
   desktop: ['kernel'],
   // The approved Flux photo packages. They form a strict one-way stack above

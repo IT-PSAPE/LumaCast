@@ -38,6 +38,8 @@ const BUNDLED_WORKSPACE_PACKAGES = [
   '@lumacast/selection',
   '@lumacast/ui',
   '@lumacast/desktop',
+  '@lumacast/suite',
+  '@lumacast/installed-apps',
   // The stream runtime. stream-model is also bundled into the sandboxed preload, which may require only `electron`.
   '@lumacast/stream-model',
   '@lumacast/stream-host',

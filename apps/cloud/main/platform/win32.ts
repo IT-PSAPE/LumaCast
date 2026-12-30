@@ -1,20 +1,14 @@
 // The Windows platform adapter: every managed app ships an NSIS installer
-// (apps/*/electron-builder.yml) that registers itself in Windows' uninstall
-// list under a key derived from its app id (`win.uninstallKey`). That key is the
-// app's identity here. Display names, folders and executable names are not: the
-// retired "Recast" (com.recast.app) shares all three with today's Recast, and
-// both can be installed side by side.
-//
-// A registry entry only proves that an app was installed once. It counts as
-// installed while its executable is still in the registered folder.
+// (apps/*/electron-builder.yml). @lumacast/installed-apps finds what they
+// installed; this file installs and removes.
 //
 // `path.win32` is used explicitly throughout (never the bare `path` module)
 // so this file's path logic is identical whether tests run it on macOS/Linux
 // CI or a real Windows host.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { windowsApps, type RegQueryEntry } from '@lumacast/installed-apps';
 import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
-import type { InstallScope } from '../../shared/desktop-api';
 import type {
   ExecResult,
   InstallRequest,
@@ -31,122 +25,15 @@ import {
   type SignatureTrust,
 } from './signature';
 import { UPDATER_CACHE_DIR_NAMES, removeUserDataDir, userDataDirCandidates } from './user-data-names';
-import { parseRegQueryOutput, type RegQueryEntry } from './win32-registry';
 
-const UNINSTALL_SUBKEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
+const { discover, HIVES, installLocations, launch, locate, parseCommandLine, readEntry, UNINSTALL_SUBKEY } = windowsApps;
 
 /** How long an uninstaller may keep working after the program Cloud started has returned. */
 const UNINSTALL_TIMEOUT_MS = 2 * 60_000;
 const UNINSTALL_POLL_MS = 500;
 
-type Hive = 'HKCU' | 'HKLM';
-const HIVES: readonly Hive[] = ['HKCU', 'HKLM'];
-
-function installLocations(env: PlatformEnv): Record<InstallScope, string> {
-  return {
-    // Electron's `appData` on Windows is `%APPDATA%`
-    // (`C:\Users\x\AppData\Roaming`); its sibling `Local\Programs` is where
-    // an NSIS per-user install lands.
-    user: path.win32.join(path.win32.dirname(env.appDataDir), 'Local', 'Programs'),
-    // There is no per-machine build (nsis.perMachine is false in every app's
-    // electron-builder.yml); this exists only so `installLocations()` always
-    // returns both scopes, and install() documents that it ignores `system`.
-    system: 'C:\\Program Files',
-  };
-}
-
 function localAppDataDir(env: PlatformEnv): string {
   return path.win32.join(path.win32.dirname(env.appDataDir), 'Local');
-}
-
-async function readEntry(deps: PlatformAdapterDeps, hive: Hive, app: SuiteAppDescriptor): Promise<RegQueryEntry | null> {
-  const result = await deps.exec('reg', ['query', `${hive}\\${UNINSTALL_SUBKEY}\\${app.win.uninstallKey}`]);
-  if (result.code !== 0) return null;
-  const suffix = `\\${app.win.uninstallKey}`;
-  return parseRegQueryOutput(result.stdout).find((entry) => entry.key.toLowerCase().endsWith(suffix)) ?? null;
-}
-
-/** Best-effort executable path out of an uninstall command; null when unparseable. */
-function exeDirFromCommand(command: string | undefined): string | null {
-  if (!command) return null;
-  try {
-    return path.win32.dirname(parseCommandLine(command).file);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The install directory for a registry entry. NSIS entries usually omit
- * `InstallLocation`, so it is inferred from the uninstall command's
- * executable, else the icon path (`<dir>\<exe>,0`).
- */
-function inferInstallLocation(entry: RegQueryEntry): string {
-  const installLocation = (entry.values.InstallLocation ?? '').trim();
-  if (installLocation) return installLocation;
-  const fromUninstall =
-    exeDirFromCommand(entry.values.QuietUninstallString) ?? exeDirFromCommand(entry.values.UninstallString);
-  if (fromUninstall) return fromUninstall;
-  const iconPath = (entry.values.DisplayIcon ?? '').split(',')[0]?.trim().replace(/^"|"$/g, '');
-  if (iconPath) return path.win32.dirname(iconPath);
-  return '';
-}
-
-/** The registered folder, and whether the app's executable is still in it. */
-async function locate(
-  deps: PlatformAdapterDeps,
-  app: SuiteAppDescriptor,
-  entry: RegQueryEntry,
-): Promise<{ location: string; present: boolean }> {
-  const registered = inferInstallLocation(entry);
-  // reg.exe prints in the console's code page, which damages letters outside it
-  // in the user's folder name. The path up to Local\Programs is known without it.
-  const repaired = registered.replace(/^.*\\AppData\\Local\\Programs(?=\\)/i, () => installLocations(deps.env).user);
-  for (const location of new Set([registered, repaired])) {
-    if (location && (await deps.fs.exists(path.win32.join(location, app.win.executableName)))) return { location, present: true };
-  }
-  return { location: repaired, present: false };
-}
-
-async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<InstalledApp | null> {
-  for (const hive of HIVES) {
-    const entry = await readEntry(deps, hive, app);
-    if (!entry) continue;
-    const { location, present } = await locate(deps, app, entry);
-    if (!present) continue;
-    // An empty version means "unknown": '0.0.0' parses as a real semver and
-    // would render as "update available" instead of deriving the 'unknown' state.
-    return { app: app.id, version: (entry.values.DisplayVersion ?? '').trim(), location, scope: hive === 'HKLM' ? 'system' : 'user' };
-  }
-  return null;
-}
-
-function parseCommandLine(command: string): { file: string; args: string[] } {
-  const tokens: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (const char of command) {
-    if (char === '"') {
-      inQuotes = !inQuotes;
-      continue;
-    }
-    if (char === ' ' && !inQuotes) {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = '';
-      }
-      continue;
-    }
-    current += char;
-  }
-  if (current.length > 0) {
-    tokens.push(current);
-  }
-  const [file, ...args] = tokens;
-  if (!file) {
-    throw new Error(`Could not parse uninstall command: ${command}`);
-  }
-  return { file, args };
 }
 
 async function install(
@@ -227,7 +114,7 @@ function uninstallCommand(app: SuiteAppDescriptor, entry: RegQueryEntry, locatio
   return { file: path.win32.join(location, name), args: quiet ? args : [...args, '/S'] };
 }
 
-async function removeEntry(deps: PlatformAdapterDeps, hive: Hive, app: SuiteAppDescriptor): Promise<boolean> {
+async function removeEntry(deps: PlatformAdapterDeps, hive: windowsApps.Hive, app: SuiteAppDescriptor): Promise<boolean> {
   await deps.exec('reg', ['delete', `${hive}\\${UNINSTALL_SUBKEY}\\${app.win.uninstallKey}`, '/f']);
   await deps.exec('reg', ['delete', `${hive}\\Software\\${app.win.uninstallKey}`, '/f']);
   return (await readEntry(deps, hive, app)) === null;
@@ -238,7 +125,7 @@ async function removeEntry(deps: PlatformAdapterDeps, hive: Hive, app: SuiteAppD
  * once. The copy deletes the files first and its registry entry last, so the
  * app is only gone when the entry is.
  */
-async function waitForUninstaller(deps: PlatformAdapterDeps, hive: Hive, app: SuiteAppDescriptor, location: string): Promise<void> {
+async function waitForUninstaller(deps: PlatformAdapterDeps, hive: windowsApps.Hive, app: SuiteAppDescriptor, location: string): Promise<void> {
   const deadline = Date.now() + UNINSTALL_TIMEOUT_MS;
   while (await readEntry(deps, hive, app)) {
     if (Date.now() >= deadline) {
@@ -249,7 +136,7 @@ async function waitForUninstaller(deps: PlatformAdapterDeps, hive: Hive, app: Su
   }
 }
 
-async function removeProgram(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, hive: Hive, signal?: AbortSignal): Promise<void> {
+async function removeProgram(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, hive: windowsApps.Hive, signal?: AbortSignal): Promise<void> {
   const entry = await readEntry(deps, hive, app);
   if (!entry) return;
   const { location, present } = await locate(deps, app, entry);
@@ -342,14 +229,6 @@ async function requestQuit(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, i
   if (processes?.length === 0) return;
   const target = processes ? processes.flatMap((id) => ['/PID', id]) : ['/IM', app.win.executableName];
   await deps.exec('taskkill', target, { timeoutMs: 15_000 });
-}
-
-async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
-  if (!deps.spawnDetached) {
-    throw new Error('win32 adapter requires spawnDetached to launch apps');
-  }
-  const exePath = path.win32.join(installed.location, app.win.executableName);
-  await deps.spawnDetached(exePath, []);
 }
 
 export function createWin32PlatformAdapter(deps: PlatformAdapterDeps): PlatformAdapter {

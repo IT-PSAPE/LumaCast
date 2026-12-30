@@ -30,6 +30,7 @@
       "@lumacast/composition": ["packages/composition/src/index.ts"],
       "@lumacast/desktop": ["packages/desktop/src/index.ts"],
       "@lumacast/engine": ["packages/engine/src/index.ts"],
+      "@lumacast/installed-apps": ["packages/installed-apps/src/index.ts"],
       "@lumacast/kernel": ["packages/kernel/src/index.ts"],
       "@lumacast/media-model": ["packages/media-model/src/index.ts"],
       "@lumacast/media-tools": ["packages/media-tools/src/index.ts"],

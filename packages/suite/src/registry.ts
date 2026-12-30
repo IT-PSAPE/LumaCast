@@ -81,6 +81,7 @@ export const SUITE_APPS: readonly SuiteAppDescriptor[] = Object.freeze([
     releaseTagPrefix: 'recast-v',
     legacyTagPrefix: null,
     feedTag: 'recast-feed',
+    opensFilesSince: '0.1.4',
     mac: { bundleName: 'Recast.app' },
     win: { executableName: 'Recast.exe', uninstallKey: 'b92e154d-156e-58a7-82cf-69f7e324b05f' },
     linux: { executableName: 'recast', debPackageName: 'recast', debHomepages: [HOMEPAGE], appImageArch: true },
