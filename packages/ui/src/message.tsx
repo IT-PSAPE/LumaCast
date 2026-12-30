@@ -45,7 +45,7 @@ function Icon({ tone, size = 'md', children }: { tone: MessageTone; size?: Messa
 }
 
 function Content({ children }: { children?: ReactNode }) {
-  return <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 wrap-anywhere">{children}</div>;
+  return <div className="col-start-2 row-start-1 flex min-w-0 select-text flex-col gap-0.5 wrap-anywhere">{children}</div>;
 }
 
 function Title({ size = 'md', children }: { size?: MessageSize; children?: ReactNode }) {

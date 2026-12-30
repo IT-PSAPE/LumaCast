@@ -95,6 +95,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [resolvedTheme]);
 
+  // Every switch of an NDI output, whoever made it: the operator, an automation, the assistant or a failure guard.
+  // What is on when the window opens was not switched now.
+  const ndiStateLoadedRef = useRef(false);
+  useEffect(() => useAppStore.subscribe((state, before) => {
+    if (state.ndiOutputState !== before.ndiOutputState && ndiStateLoadedRef.current) {
+      for (const name of NDI_OUTPUT_NAMES) {
+        const enabled = state.ndiOutputState[name];
+        if (enabled !== before.ndiOutputState[name]) record('ndi', `NDI output turned ${enabled ? 'on' : 'off'}`, { output: name });
+      }
+    }
+    const failure = state.ndiSwitchFailure;
+    if (failure && failure !== before.ndiSwitchFailure) {
+      record('ndi', `NDI output could not be turned ${failure.enabled ? 'on' : 'off'}`, { output: failure.name, error: failure.error }, 'error');
+    }
+  }), [record]);
+
   // NDI diagnostics + output state subscriptions.
   const lastSenderNamesRef = useRef<Record<NdiOutputName, string | null>>(ndiOutputRecord(() => null));
   const lastErrorRef = useRef<string | null>(null);
@@ -107,7 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     void castApi.getNdiOutputState().then(setNdiOutputStateValue).catch((error) => {
       console.error('[AppProvider] Failed to get output state:', error);
-    });
+    }).finally(() => { ndiStateLoadedRef.current = true; });
 
     const unsubscribeOutput = castApi.onNdiOutputStateChanged(setNdiOutputStateValue);
     const unsubscribeDiagnostics = castApi.onNdiDiagnosticsChanged((diagnostics) => {
@@ -121,16 +137,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const nextName = sender?.senderName ?? null;
         if (previousName === nextName) continue;
         if (!previousName && nextName) {
-          record('ndi', 'Sender created', { output: name, senderName: nextName });
+          record('ndi', 'NDI sender started', { output: name, senderName: nextName });
         } else if (previousName && !nextName) {
-          record('ndi', 'Sender destroyed', { output: name, senderName: previousName });
+          record('ndi', 'NDI sender stopped', { output: name, senderName: previousName });
         } else if (previousName && nextName) {
-          record('ndi', 'Sender renamed', { output: name, from: previousName, to: nextName });
+          record('ndi', 'NDI sender renamed', { output: name, from: previousName, to: nextName });
         }
         prev[name] = nextName;
       }
       if (diagnostics.lastError && diagnostics.lastError !== lastErrorRef.current) {
-        record('error', 'NDI error', { error: diagnostics.lastError }, 'error');
+        record('ndi', 'NDI reported an error', { error: diagnostics.lastError }, 'error');
       }
       lastErrorRef.current = diagnostics.lastError;
       setNdiDiagnostics(diagnostics);
@@ -223,13 +239,10 @@ export function useNdi(): NdiSlice {
   const outputConfigs = useAppStore((s) => s.ndiOutputConfigs);
   const outputState = useAppStore((s) => s.ndiOutputState);
   const setStoreOutputEnabled = useAppStore((s) => s.setNdiOutputEnabled);
-  const { record } = useObservabilityPort();
   const setOutputEnabled = useCallback((name: NdiOutputName, enabled: boolean) => {
-    record('ndi', `NDI output ${enabled ? 'enabled' : 'disabled'}`, { name });
-    void setStoreOutputEnabled(name, enabled).catch((error) => {
-      record('error', 'Failed to toggle NDI output', { name, enabled, error: String(error) }, 'error');
-    });
-  }, [record, setStoreOutputEnabled]);
+    // The store has logged the failure and AppProvider records it.
+    void setStoreOutputEnabled(name, enabled).catch(() => undefined);
+  }, [setStoreOutputEnabled]);
   const updateOutputConfig = useAppStore((s) => s.updateNdiOutputConfig);
   return useMemo(
     () => ({

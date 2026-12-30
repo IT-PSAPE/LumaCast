@@ -119,7 +119,7 @@ function Step({ part, openByDefault = false }: { part: ToolCallPart; openByDefau
           ))}
           {summary.rows.map((row, index) => <ResultRow key={index} row={row} />)}
           {summary.hiddenRows > 0 ? <div className="py-0.5 text-body-sm text-tertiary">and {summary.hiddenRows} more</div> : null}
-          {summary.error ? <div className="py-0.5 text-body-sm text-secondary wrap-anywhere">{summary.error}</div> : null}
+          {summary.error ? <div className="select-text py-0.5 text-body-sm text-secondary wrap-anywhere">{summary.error}</div> : null}
           {summary.needsSettings ? <AllowInSettings /> : null}
         </div>
       ) : null}

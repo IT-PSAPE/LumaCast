@@ -236,6 +236,22 @@ export function getVideoPoolStats(): VideoPoolStats {
   return currentVideoPoolStats;
 }
 
+export interface PoolVideo {
+  src: string;
+  video: HTMLVideoElement;
+  /** `layer`: the video layer. `slide`: a video in a slide, overlay or background. */
+  use: 'layer' | 'slide';
+}
+
+/** The videos in use now. None of them is in the document. Leaves out the ones only kept ready. */
+export function listPoolVideos(): PoolVideo[] {
+  const layers = [...layerRegistry.values()].filter((entry) => entry.refCount > 0);
+  return [
+    ...layers.map(({ src, video }): PoolVideo => ({ src, video, use: 'layer' })),
+    ...[...instanceRegistry.values()].map((video): PoolVideo => ({ src: video.currentSrc || video.src, video, use: 'slide' })),
+  ];
+}
+
 function createVideoElement(src: string, options: UseKVideoOptions, preload: 'metadata' | 'auto'): HTMLVideoElement {
   const video = document.createElement('video');
   video.src = src;

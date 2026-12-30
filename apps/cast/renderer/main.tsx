@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { migrateLegacyRecastStorage, migrateLegacyStreamStorage, removeOrphanedLegacyStorage } from './utils/migrate-legacy-storage';
 import { installShortcutPreflight } from './application/shortcut-preflight';
+import { installSelectionRelease } from './application/selection-release';
 import { advanceLoadingScreen, dismissLoadingScreen } from './runtime/loading-screen';
 import { keepRefreshSteady } from './runtime/steady-refresh';
 
@@ -23,6 +24,7 @@ async function start() {
   setTimeout(dismissLoadingScreen, LOADING_SCREEN_LIMIT_MS);
   keepRefreshSteady();
   installShortcutPreflight();
+  installSelectionRelease();
   migrateLegacyRecastStorage();
   migrateLegacyStreamStorage();
   removeOrphanedLegacyStorage();

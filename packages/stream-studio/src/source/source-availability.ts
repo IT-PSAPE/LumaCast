@@ -6,6 +6,8 @@ export interface SourceStatus {
   state: SourceAvailabilityState;
   /** Optional short reason shown as the status indicator's tooltip. */
   message?: string;
+  /** Nothing uses it now, so `ready` is a guess: nobody has asked it for a picture. */
+  idle?: true;
 }
 
 /** Shared status wording for tooltips and accessible descriptions. */

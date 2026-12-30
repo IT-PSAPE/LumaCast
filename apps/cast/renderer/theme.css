@@ -16,6 +16,25 @@
  * variables only they use. */
 @source "../../../packages/stream-studio/src/**/*.{ts,tsx,css}";
 
+/* The words of the interface are not for selecting: a slip of the pointer must not highlight them. What somebody may
+ * want to copy is. It is either one of these, or opts in with the `select-text` utility. */
+@layer base {
+  body,
+  button,
+  [role="button"] {
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  [role="alert"],
+  pre,
+  code {
+    user-select: text;
+  }
+}
+
 /* These containers receive focus for F6, scrolling and shortcut routing.
    Keep the indicator on individual controls and tiles within them. */
 @media (forced-colors: none) {

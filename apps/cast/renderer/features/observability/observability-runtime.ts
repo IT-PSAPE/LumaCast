@@ -1,6 +1,6 @@
 import {
   useAudioHealthCollector,
-  useCanvasRenderCollector,
+  useWindowRefreshCollector,
   useRendererMemoryCollector,
   useSystemMetricsCollector,
   useVideoQualityCollector,
@@ -11,5 +11,5 @@ export function useObservabilityRuntime(): void {
   useRendererMemoryCollector(true);
   useVideoQualityCollector(true);
   useAudioHealthCollector(true);
-  useCanvasRenderCollector(true);
+  useWindowRefreshCollector(true);
 }
