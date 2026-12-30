@@ -213,6 +213,11 @@ connection. After a crash it can be taken up again from the channel. YouTube
 cannot start an ended stream again, so it leaves the list at once. One that
 never went live stays on it.
 
+Show and Stream have separate video players, both on the browser's decoder.
+They share the way past a damaged spot (`packages/playback/src/media-recovery.ts`):
+load the file again and go on just after it. Each spot is passed on its own,
+and only a file that plays nowhere is given up.
+
 An online video is a browser source that opens the platform's own embedded
 player, or the page itself, and shows nothing but its video. A script in an
 isolated world finds the video, brings it to the front and is asked again

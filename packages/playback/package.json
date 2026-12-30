@@ -4,7 +4,7 @@
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "description": "Headless playback decisions: overlay lifecycle, layer transitions, playlist adjacency, media-clock projection and seek policy. DOM media element lifecycle and IPC/NDI wiring stay in app-side providers.",
+  "description": "Headless playback decisions: overlay lifecycle, layer transitions, playlist adjacency, media-clock projection and seek policy, and getting a media element past an error. The rest of the DOM media element lifecycle and IPC/NDI wiring stays in app-side providers.",
   "scripts": {
     "verify:portable": "node ../../tool/verify-playback-portable-package.mjs"
   }

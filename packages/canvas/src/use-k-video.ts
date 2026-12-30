@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ResolvedMediaState } from '@lumacast/composition';
-import { createVideoRecovery, findVideoLength } from './video-recovery';
+import { createMediaRecovery, findVideoLength } from '@lumacast/playback';
 
 interface UseKVideoOptions {
   volume?: number;
@@ -56,6 +56,7 @@ const retiredLayerRegistry = new Map<string, LayerEntry>();
 const pendingWarmClaims = new Map<string, WarmClaimEntry>();
 const retiredWarmClaims = new Map<string, WarmClaimEntry>();
 const layerListeners = new Set<() => void>();
+const skipListeners = new Set<(src: string) => void>();
 const instanceRegistry = new Map<number, HTMLVideoElement>();
 const instanceStatuses = new Map<number, VideoEntryStatus>();
 const detachedInstanceIds = new WeakMap<HTMLVideoElement, number>();
@@ -225,6 +226,12 @@ export function subscribeToVideoPool(listener: () => void): () => void {
   return () => { layerListeners.delete(listener); };
 }
 
+/** Hears of every damaged spot a video leaves out. */
+export function subscribeToSkippedVideos(listener: (src: string) => void): () => void {
+  skipListeners.add(listener);
+  return () => { skipListeners.delete(listener); };
+}
+
 export function getVideoPoolStats(): VideoPoolStats {
   return currentVideoPoolStats;
 }
@@ -274,13 +281,13 @@ function seekVideoToStart(video: HTMLVideoElement) {
   }
 }
 
-function attachEntryListeners<T extends { status: VideoEntryStatus; video: HTMLVideoElement; cleanup: () => void; retry?: () => void; lastUsedOrder: number }>(
+function attachEntryListeners<T extends { src: string; status: VideoEntryStatus; video: HTMLVideoElement; cleanup: () => void; retry?: () => void; lastUsedOrder: number }>(
   entry: T,
   onStatusChange: (nextStatus: VideoEntryStatus) => void,
   onPlaybackStateChange?: () => void,
   needsLength = false,
 ) {
-  const recovery = createVideoRecovery(entry.video);
+  const recovery = createMediaRecovery(entry.video, () => skipListeners.forEach((listener) => listener(entry.src)));
   let stopFindingLength: (() => void) | null = null;
   const setStatus = (nextStatus: VideoEntryStatus) => {
     if (entry.status === nextStatus) return;

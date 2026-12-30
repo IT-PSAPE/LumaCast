@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AutomationTriggerEventDetail } from '@lumacast/automation';
-import { createVideoRecovery } from '../../../packages/canvas/src/video-recovery';
+import { createMediaRecovery } from '@lumacast/playback';
 import { watchMediaTriggers } from '../../../apps/cast/renderer/contexts/playback/media-triggers';
 import { AUTOMATION_TRIGGER_EVENT } from '../../../apps/cast/renderer/utils/automation-events';
 
@@ -50,7 +50,7 @@ it('leaves out carrying on part way, and an element with nothing in it', () => {
 it('does not call it a start when a video loads its file again to get past an error', () => {
   for (const method of ['load', 'play'] as const) vi.spyOn(HTMLMediaElement.prototype, method).mockReturnValue(undefined as never);
   const { video, say } = element();
-  const recovery = createVideoRecovery(video);
+  const recovery = createMediaRecovery(video);
   watchMediaTriggers(video, () => 'intro');
   say('playing');
   video.currentTime = 0.4;

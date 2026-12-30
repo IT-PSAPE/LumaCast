@@ -53,3 +53,5 @@ export {
   shouldSeekMediaClock,
   type MediaClockProjectionInput,
 } from './media-clock.js';
+
+export { createMediaRecovery, findVideoLength, isMediaResuming, type MediaRecovery } from './media-recovery.js';
