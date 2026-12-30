@@ -47,6 +47,10 @@ a numeric build revision (`major.minor.patch+<number>`).
 - A manual dispatch is CI-only unless `release` is checked. On `main`, that
   request may publish an unpublished version without a baseline increase;
   it still refuses versions older than the highest published release.
+- Uncheck `macos` on that dispatch to publish for Windows and Linux when no
+  macOS runner is available. The macOS checks and installers are left out, the
+  release notes say so, and the feed keeps the previous macOS version. A
+  published release cannot be extended, so macOS follows with the next version.
 
 There is no prerelease workflow; prerelease versions fail the gate.
 

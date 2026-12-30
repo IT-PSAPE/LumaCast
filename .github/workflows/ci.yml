@@ -47,6 +47,11 @@ on:
         required: false
         default: false
         type: boolean
+      macos:
+        description: Include macOS. Uncheck to release for Windows and Linux when no macOS runner is available.
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -212,6 +217,7 @@ jobs:
       app: cast
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
+      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -231,6 +237,7 @@ jobs:
       app: cloud
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
+      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -247,6 +254,7 @@ jobs:
       app: flux
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
+      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
@@ -263,6 +271,7 @@ jobs:
       app: recast
       preflight: ${{ github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'package' && !inputs.release }}
       release: ${{ github.event_name == 'workflow_dispatch' && inputs.release == true }}
+      macos: ${{ github.event_name != 'workflow_dispatch' || inputs.macos }}
     permissions:
       contents: write
     secrets: inherit
