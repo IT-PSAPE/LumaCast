@@ -580,10 +580,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         };
         const silence = window.setTimeout(() => breaks(new Error('The capture delivers nothing.')), SILENT_CAPTURE_MS);
         currentRecorder.addEventListener('dataavailable', (event) => {
-          if (event.data.size === 0 || active.recorder !== currentRecorder) return;
+          const { data } = event as BlobEvent;
+          if (data.size === 0 || active.recorder !== currentRecorder) return;
           window.clearTimeout(silence);
           const arrivedAt = performance.now();
-          const accepted = queue.enqueue(event.data, async (chunk) => {
+          const accepted = queue.enqueue(data, async (chunk) => {
             if (active.discardWrites || active.recorder !== currentRecorder) return;
             const bytes = await chunk.arrayBuffer();
             if (!active.discardWrites && active.recorder === currentRecorder) await api.writeStreamingChunk(active.id, bytes, generation, encoded);
