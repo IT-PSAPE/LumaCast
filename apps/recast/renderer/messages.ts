@@ -126,6 +126,9 @@ export function unreadableWords(names: readonly string[]): Notice {
   return names.length === 1 ? { title: `${names[0]} was not added`, text: 'It could not be read.' }
     : { title: `${names.length} files were not added`, text: 'They could not be read.' };
 }
+export function exportingWords(names: readonly string[]): Notice {
+  return { title: names.length === 1 ? `${names[0]} was not added` : `${names.length} files were not added`, text: 'Add files after this export.' };
+}
 export const closeQuestion: Question = {
   title: 'Close these files?', text: 'Files of different types cannot stay open together.', confirm: 'Close Files',
 };

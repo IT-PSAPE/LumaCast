@@ -287,7 +287,7 @@ describe('the session', () => {
     const notify = vi.fn((_notice: Notice, _onAction?: () => void) => dismiss);
     const full = {
       removeFiles: vi.fn(async () => undefined), recheckFiles: vi.fn(async () => []), chooseFolder: vi.fn(async () => '/Movies'),
-      exportFiles: vi.fn(async () => summary()), pickFiles: vi.fn(async () => intake([picture('new')])), ...api,
+      exportFiles: vi.fn(async () => summary()), pickFiles: vi.fn(async () => intake([picture('new')])), onHandedFiles: () => () => undefined, ...api,
     } as unknown as RecastApi;
     return { store, ask, notify, dismiss, api: full, session: createSession({ store, api: full, ask, notify }) };
   }
@@ -443,6 +443,31 @@ describe('the session', () => {
       expect(store.get().reading).toBe(true);
       expect(ids(store.get())).toEqual(['a', 'b']);
     } finally { vi.useRealTimers(); }
+  });
+  it('adds files another program hands over, but not during an export', async () => {
+    let hand: (handed: Intake) => void = () => undefined;
+    let finish: () => void = () => undefined;
+    const { session, store, api, notify } = desk(opened(video('a')), {
+      tools: async () => tools, onExportEvent: () => () => undefined, onReadingFiles: () => () => undefined, onDroppedFiles: () => () => undefined,
+      onHandedFiles: (listener) => { hand = listener; return () => undefined; },
+      exportFiles: () => new Promise((resolve) => { finish = () => resolve(summary()); }),
+    });
+    session.start();
+    hand(intake([video('b')]));
+    expect(ids(store.get())).toEqual(['a', 'b']);
+    expect(store.get().selected).toBe('b');
+
+    const exporting = session.export();
+    await vi.waitFor(() => expect(store.get().run?.phase).toBe('running'));
+    hand(intake([video('c')]));
+    expect(ids(store.get())).toEqual(['a', 'b']);
+    expect(store.get().run?.phase).toBe('running');
+    expect(api.removeFiles).toHaveBeenCalledExactlyOnceWith(['c']);
+    expect(notify).toHaveBeenCalledExactlyOnceWith({ title: `${video('c').name} was not added`, text: 'Add files after this export.' });
+    finish();
+    await exporting;
+    hand(intake([video('c')]));
+    expect(ids(store.get())).toEqual(['a', 'b', 'c']);
   });
   it('takes the offer to archive away with the files it was about', async () => {
     const turned = async () => {

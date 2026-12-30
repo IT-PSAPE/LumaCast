@@ -184,6 +184,8 @@ export interface RecastApi {
   /** Files were chosen or dropped and are being read. The first one's name and size, how many there are, and the message's number, which goes up. */
   onReadingFiles(listener: (reading: { name: string; bytes: number; count: number; number: number }) => void): () => void;
   onDroppedFiles(listener: (intake: Intake) => void, onFailure: () => void): () => void;
+  /** Files another program handed over, those from before the window was there included. */
+  onHandedFiles(listener: (intake: Intake) => void, onFailure: () => void): () => void;
   removeFiles(ids: string[]): Promise<void>;
   /** Files that moved, changed or came back since they were opened. */
   recheckFiles(): Promise<FileInfo[]>;
@@ -213,7 +215,7 @@ export interface RecastApi {
 
 export const channels = {
   menu: 'recast:menu', reading: 'recast:reading', tools: 'recast:tools', checkTools: 'recast:check-tools', installPage: 'recast:install-page',
-  pick: 'recast:pick', drop: 'recast:drop', remove: 'recast:remove', recheck: 'recast:recheck', find: 'recast:find',
+  pick: 'recast:pick', drop: 'recast:drop', handed: 'recast:handed', takeHanded: 'recast:take-handed', remove: 'recast:remove', recheck: 'recast:recheck', find: 'recast:find',
   thumbnail: 'recast:thumbnail', picture: 'recast:picture', strip: 'recast:strip', wave: 'recast:wave', page: 'recast:page', table: 'recast:table',
   curve: 'recast:curve', measure: 'recast:measure',
   folder: 'recast:folder', export: 'recast:export', exportEvent: 'recast:export-event', stop: 'recast:stop', showSaved: 'recast:show-saved',
