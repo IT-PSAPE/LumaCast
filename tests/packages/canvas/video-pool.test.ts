@@ -43,7 +43,7 @@ it('keeps a video on until the one that replaces it has started', async () => {
     loads(first.video);
     first.handle.handOver('second.mp4', released);
     const second = retain('second.mp4');
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(released).not.toHaveBeenCalled();
     // Another is chosen before the second could play, so the first waits for that one.
     second.handle.handOver('third.mp4');

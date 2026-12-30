@@ -9,7 +9,7 @@ import type { RenderNode, ResolvedMediaState, SceneSurface, SlideBackgroundFit }
 import { MISSING_MEDIA_SURFACES, MissingMediaPlaceholder } from './missing-media-placeholder';
 import { resolveMediaFit } from './resolve-media-cover';
 import { useKImage } from './use-k-image';
-import { useKVideo } from './use-k-video';
+import { isLayerVideoHeld, subscribeToVideoPool, useKVideo } from './use-k-video';
 import { buildVideoNodeClaimKey } from './video-claim-keys';
 import { useSceneVideoResource, useSceneVideoSilenced } from './scene-video-resources';
 import { authoredVideoOptions } from './scene-video-options';
@@ -169,14 +169,17 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
       // Holding the outgoing element on screen would paint the previous
       // slide's media here, so drop it and fall through to the placeholder.
       // The video layer outlasts slides, and its last video plays on until this one can.
-      if (holdsLastVideo) return;
-      setDisplayedMedia((current) => (current && current.key !== requestKey ? null : current));
-      return;
+      const drop = () => setDisplayedMedia((current) => {
+        if (!current || current.key === requestKey) return current;
+        return holdsLastVideo && current.kind === 'video' && isLayerVideoHeld(current.resource) ? current : null;
+      });
+      drop();
+      return holdsLastVideo ? subscribeToVideoPool(drop) : undefined;
     }
 
     setDisplayedMedia((current) => {
       // Not its poster either.
-      if (holdsLastVideo && loadedMedia.kind === 'image' && current?.kind === 'video') return current;
+      if (holdsLastVideo && loadedMedia.kind === 'image' && current?.kind === 'video' && isLayerVideoHeld(current.resource)) return current;
       if (current?.key === loadedMedia.key && current.resource === loadedMedia.resource) return current;
       return loadedMedia;
     });

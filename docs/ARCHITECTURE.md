@@ -218,7 +218,8 @@ cannot start an ended stream again, so it leaves the list at once. One that
 never went live stays on it.
 
 On the video layer, the last video plays on until the one that replaces it has
-started or failed, so neither picture nor sound is missing in between.
+started or failed, for five seconds at most, so neither picture nor sound is
+missing in between.
 
 Show and Stream have separate video players, both on the browser's decoder.
 They share the way past a damaged spot (`packages/playback/src/media-recovery.ts`):

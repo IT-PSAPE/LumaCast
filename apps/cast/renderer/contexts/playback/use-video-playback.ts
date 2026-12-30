@@ -71,7 +71,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   const videoLayerSrcRef = useRef(videoLayerSrc);
   videoLayerSrcRef.current = videoLayerSrc;
   // Videos that play on until the one that replaces them can.
-  const outgoingRef = useRef(new Map<VideoLayerHandle, HTMLVideoElement | null>());
+  const outgoingRef = useRef(new Map<VideoLayerHandle, { element: HTMLVideoElement | null; playing: boolean }>());
+  const heardElementRef = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     if (!videoLayerSrc) return undefined;
     const outgoing = outgoingRef.current;
@@ -86,16 +87,19 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
         return;
       }
       const element = getLayerVideoElement(videoLayerSrc);
-      outgoing.set(handle, element);
+      outgoing.set(handle, { element, playing: element !== null && !element.paused && !element.ended });
       handle.handOver(next, () => {
         outgoing.delete(handle);
-        if (element) removeNdiAudioElement(element);
+        // It may have been chosen again meanwhile.
+        const isHeard = element === heardElementRef.current || [...outgoing.values()].some((other) => other.element === element);
+        if (element && !isHeard) removeNdiAudioElement(element);
       });
     };
   }, [videoLayerSrc]);
   useEffect(() => {
     videoLayerHandleRef.current?.setOptions(videoLayerPlayback);
-    for (const handle of outgoingRef.current.keys()) handle.setOptions(videoLayerPlayback);
+    // Play is meant for the new one. One that stood still must not start again.
+    for (const [handle, { playing }] of outgoingRef.current) handle.setOptions({ ...videoLayerPlayback, autoplay: videoLayerPlayback.autoplay && playing });
   }, [videoLayerPlayback]);
 
   // Track the live HTMLVideoElement for the armed layer video. Re-checks
@@ -121,8 +125,10 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     if (!layerVideoElement) return;
     const outgoing = outgoingRef.current;
     addNdiAudioElement(layerVideoElement);
+    heardElementRef.current = layerVideoElement;
     return () => {
-      if (![...outgoing.values()].includes(layerVideoElement)) removeNdiAudioElement(layerVideoElement);
+      heardElementRef.current = null;
+      if (![...outgoing.values()].some(({ element }) => element === layerVideoElement)) removeNdiAudioElement(layerVideoElement);
     };
   }, [layerVideoElement]);
 
@@ -184,7 +190,8 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
   }, [catchUp, layerVideoElement]);
 
   useEffect(() => {
-    if (!layerVideoElement) return;
+    // Right after a switch this is still the last one.
+    if (!layerVideoElement || layerVideoElement !== getLayerVideoElement(videoLayerSrcRef.current)) return;
     if (videoRequestedPlay) {
       if (layerVideoElement.paused) {
         let currentRequest = true;
