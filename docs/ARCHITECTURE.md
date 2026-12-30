@@ -198,6 +198,10 @@ Show paints when the workbench window refreshes. Windows refreshes a minimised
 window once a second, so `renderer/runtime/steady-refresh.ts` paints on a timer
 for as long as the refresh stalls.
 
+While a stream, a recording or an NDI output runs, `main/live-priority.ts` keeps
+the computer awake and puts Cast's processes ahead of other programs. Only
+Windows allows the second without an administrator.
+
 Active Stream outputs run on frame deadlines independent of the workbench
 refresh rate. Track processors keep two frames of a steady input ready, so that
 one that comes early or late is neither lost nor shown twice. That delays the
