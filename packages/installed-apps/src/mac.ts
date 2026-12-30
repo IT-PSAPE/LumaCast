@@ -113,8 +113,8 @@ export async function discover(deps: InstalledAppsDeps, app: SuiteAppDescriptor)
 }
 
 export async function launch(deps: InstalledAppsDeps, app: SuiteAppDescriptor, installed: InstalledApp, files: readonly string[] = []): Promise<void> {
-  // With files, `open` also hands them to a copy that is already running.
-  const result = await deps.exec('open', files.length ? ['-b', app.bundleId, ...files] : ['-a', installed.location]);
+  // By its place, because the system may know an older copy too. A copy that is already running gets the files as well.
+  const result = await deps.exec('open', ['-a', installed.location, ...files]);
   if (result.code !== 0) {
     throw new Error(`Failed to launch ${app.productName} (${result.code}): ${result.stderr}`);
   }

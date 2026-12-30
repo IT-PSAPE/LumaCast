@@ -29,10 +29,10 @@ it('hands a file to the program itself on Windows', async () => {
   expect(exec).not.toHaveBeenCalled();
 });
 
-it('opens a file by bundle id on macOS and says when that fails', async () => {
+it('opens a file with the copy that was found on macOS and says when that fails', async () => {
   const { apps, exec } = computer('darwin');
   await apps.open(recast, copy('0.1.4', '/Applications/Recast.app'), ['/Movies/$(a) b.mp4']);
-  expect(exec).toHaveBeenCalledExactlyOnceWith('open', ['-b', 'com.lumacast.recast', '/Movies/$(a) b.mp4']);
+  expect(exec).toHaveBeenCalledExactlyOnceWith('open', ['-a', '/Applications/Recast.app', '/Movies/$(a) b.mp4']);
   const failing = computer('darwin', { code: 1, stdout: '', stderr: 'no application' }).apps;
   await expect(failing.open(recast, copy('0.1.4'), ['/a.mp4'])).rejects.toThrow('no application');
 });
