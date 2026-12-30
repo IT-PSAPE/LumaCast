@@ -56,7 +56,7 @@ it.each([false, true])('abandons a stalled write without publishing when recover
   expect(await draining).toEqual(expect.objectContaining({ message: expect.stringContaining(
     ackStalls ? 'Recovery could not be confirmed' : 'Captured tracks were retained for recovery',
   ) }));
-  expect(onEvent).toHaveBeenLastCalledWith({ output: 'recording', type: 'failed', error: result.current.recordingError });
+  expect(onEvent.mock.calls.slice(1)).toEqual([[{ output: 'recording', type: 'save-failed', error: expect.stringContaining('Recording writes stopped responding') }]]);
   expect(abort).toHaveBeenCalledExactlyOnceWith('recording', true);
   expect(close).not.toHaveBeenCalled();
   expect(stopTrack).toHaveBeenCalled();
@@ -75,4 +75,38 @@ it('says when unfinished recordings could not be checked', async () => {
   renderHook(() => useRecording({ api, project, programCanvasRef: { current: null },
     ensureMixer: vi.fn(), setActionError, working: false, setWorking: vi.fn() }));
   await vi.waitFor(() => expect(setActionError).toHaveBeenCalledWith('Unfinished recordings could not be checked: The recording folder could not be opened.'));
+});
+
+it('tells once of a write that failed, and that the rest was saved', async () => {
+  const recorders: FakeRecorder[] = [];
+  class FakeRecorder extends EventTarget {
+    static isTypeSupported() { return true; }
+    state = 'inactive';
+    constructor() { super(); recorders.push(this); }
+    start() { this.state = 'recording'; }
+    stop() { if (this.state === 'inactive') return; this.state = 'inactive'; this.dispatchEvent(new Event('stop')); }
+  }
+  class FakeStream { getVideoTracks() { return []; } getTracks() { return []; } }
+  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.stubGlobal('MediaStream', FakeStream);
+  const api = {
+    loadRecordingPreferences: async () => ({ directory: '', filenameFormat: 'test' }), listRecoveryFiles: async () => [],
+    openRecording: async () => ({ id: 'recording', name: 'test.webm' }), closeRecording: async () => 'test.webm',
+    writeRecordingChunk: async () => { throw new Error('Disk full'); },
+  } as unknown as StreamAPI;
+  const project = createDefaultProject('darwin');
+  project.output.recordingAudioTracks = [];
+  const canvas = { current: { captureStream: () => new FakeStream() } as unknown as HTMLCanvasElement };
+  const onEvent = vi.fn();
+  const { result } = renderHook(() => useRecording({ api, project, onEvent, programCanvasRef: canvas,
+    ensureMixer: () => ({ resume: async () => undefined }) as never, setActionError: vi.fn(), working: false, setWorking: vi.fn() }));
+  await act(async () => { await result.current.startRecording(); });
+  await act(async () => {
+    recorders[0]!.dispatchEvent(Object.assign(new Event('dataavailable'), { data: { size: 1, arrayBuffer: async () => new ArrayBuffer(1) } }));
+  });
+  await vi.waitFor(() => expect(result.current.isActive()).toBe(false));
+  expect(onEvent.mock.calls.map(([event]) => event)).toEqual([
+    { output: 'recording', type: 'started' }, { output: 'recording', type: 'failed', error: expect.stringContaining('Disk full') },
+    { output: 'recording', type: 'saved', file: 'test.webm', partial: true },
+  ]);
 });

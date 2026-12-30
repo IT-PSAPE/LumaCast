@@ -35,6 +35,7 @@ vi.mock('@lumacast/stream-studio', async () => {
     useStreamStudio: () => fixture.studio,
     useWorkbenchContext: () => fixture.context,
     useStreamFigures: () => fixture.figures,
+    useSourceReports: () => [],
     useStreamShortcuts: fixture.shortcuts,
     StreamStudioProvider: ({ children }: { children: React.ReactNode }) => {
       return createElement('div', { 'data-testid': 'studio-provider' }, children);

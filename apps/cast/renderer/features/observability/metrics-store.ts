@@ -6,10 +6,9 @@ import type { WorkbenchMode } from '../../types/ui';
 import { hideAddresses } from './observability-format';
 export type { ObsEventCategory, ObsEventLevel } from '../../contexts/observability-port';
 
-// Ring-buffered domain events for the observability timeline. Events are
-// also logged to the console so the main-process file logger captures them
-// for post-mortem reproduction; this store only holds the recent tail for
-// in-app display.
+// Ring-buffered domain events for the observability timeline: the recent tail
+// for in-app display. What goes to the console ends up in the log file of the
+// main process: problems of streams and recordings always, the rest on request.
 
 export interface ObsEvent {
   id: number;
@@ -102,6 +101,11 @@ function sameEvent(event: ObsEvent, next: Pick<ObsEvent, 'category' | 'level' | 
     && identity(event.details) === identity(next.details);
 }
 
+/** The log file is what we get to see after a problem, so it always has these. */
+function alwaysLogged(category: ObsEventCategory, level: ObsEventLevel): boolean {
+  return (category === 'stream' || category === 'recording') && level !== 'info';
+}
+
 interface MetricsStoreState {
   events: ObsEvent[];
   videoQualities: Record<string, VideoQualitySample>;
@@ -146,7 +150,7 @@ export const useMetricsStore = create<MetricsStoreState>()((set, get) => ({
       const kept = events.length >= EVENT_RING_LIMIT ? events.slice(1) : events;
       return { events: [...kept, { ...event, id: ++eventIdSeq, capturedAtMs, firstCapturedAtMs: capturedAtMs, count: 1 }] };
     });
-    if (!get().mirrorEventsToConsole) return;
+    if (!get().mirrorEventsToConsole && !alwaysLogged(category, level)) return;
     const detailsText = event.details ? ` ${JSON.stringify(event.details)}` : '';
     const line = `[obs] ${category} :: ${event.message}${detailsText}`;
     if (level === 'error') console.error(line);

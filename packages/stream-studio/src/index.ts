@@ -7,6 +7,7 @@ export { PreviewOutputCanvas } from './application/preview-output-canvas';
 export { StreamStudioProvider, type StreamStudioProviderProps } from './application/stream-studio-provider';
 export type { RecordingEvent } from './shared/recording-event';
 export { useLiveFigures, useStreamFigures } from './application/live-figures';
+export { useSourceReports, type SourceReport } from './application/use-source-reports';
 export { useStreamStudio } from './application/stream-studio-context';
 export { useStreamShortcuts } from './application/use-stream-shortcuts';
 export { streamSourceTarget } from './features/hotkeys';

@@ -342,7 +342,9 @@ function createMainWindow(): void {
     console.error('[renderer] preload-error', { preloadPath, message: error?.message, stack: error?.stack });
   });
   window.webContents.on('console-message', (event) => {
-    console.log(`[renderer:console l=${event.level}] ${event.message} (${event.sourceId}:${event.lineNumber})`);
+    // Under its own level, or the log would call a problem of the renderer information.
+    const method = event.level === 'error' ? 'error' : event.level === 'warning' ? 'warn' : 'log';
+    console[method](`[renderer:console] ${event.message} (${event.sourceId}:${event.lineNumber})`);
   });
   window.on('unresponsive', () => {
     console.warn('[window] unresponsive');

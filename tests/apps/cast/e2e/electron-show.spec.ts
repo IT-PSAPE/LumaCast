@@ -1382,7 +1382,7 @@ test('Observability keeps its toolbars whole at every width, and only its text c
         win.setSize(w || win.getMinimumSize()[0], h || win.getMinimumSize()[1]);
       }, [width, height]);
       const tab = (name: string) => page.getByRole('tab', { name, exact: true });
-      const toolbar = (name: string) => page.getByRole('toolbar', { name, exact: true });
+      const toolbar = (name: string) => page.getByRole('group', { name, exact: true });
       const drag = async (from: Locator, to: Locator) => {
         const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
         await page.mouse.move(a.x + 2, a.y + a.height / 2);

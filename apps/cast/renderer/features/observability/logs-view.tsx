@@ -149,7 +149,7 @@ export function LogsView() {
   return (
     <div className="flex flex-col gap-3">
       {/* On one row where there is room. Where there is none, the session takes the first row and the rest stays together. */}
-      <div role="toolbar" aria-label="Logs" className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Logs" className="flex flex-wrap items-center gap-2">
         <Select size="sm" value={selected ?? ''} onValueChange={handleSelect} aria-label="Log session" placeholder="No log sessions" disabled={sessions.length === 0} className="w-full @3xl/observability:w-56">
           {sessions.map((session) => {
             const name = sessionName(session);

@@ -26,7 +26,7 @@ export function EventsView() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="toolbar" aria-label="Events" className="flex items-center gap-2">
+      <div role="group" aria-label="Events" className="flex items-center gap-2">
         <Select<CategoryFilter> size="sm" value={category} onValueChange={setCategory} aria-label="Show events from" className="w-40">
           <Select.Option value="all">Everything</Select.Option>
           <Select.Separator />
@@ -49,7 +49,7 @@ export function EventsView() {
         )}
       </div>
       <Field labelPlacement="inline" size="sm">
-        <Field.Label>Also write events to the log file</Field.Label>
+        <Field.Label>Write every event to the log file</Field.Label>
         <Switch checked={mirrorEventsToConsole} onCheckedChange={setMirrorEventsToConsole} />
       </Field>
     </div>

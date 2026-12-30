@@ -178,7 +178,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, o
   const runtimeProjectRef = useRef(runtimeDraftProject);
   runtimeProjectRef.current = runtimeDraftProject;
   const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
-    setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message
+    setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message && current[sourceId]?.idle === status.idle
       ? current : { ...current, [sourceId]: status });
   }, []);
 

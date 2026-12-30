@@ -34,7 +34,7 @@ const sender: NdiActiveSenderDiagnostics = {
   performance: {
     framesCaptured: 100, framesSent: 95, framesReplayed: 2, framesRejected: 1, skippedCaptures: 3,
     framesDroppedBackpressure: 5, correctiveFrameRetries: 1,
-    frameDrops: Object.fromEntries(NDI_FRAME_DROP_REASONS.map((key) => [key, key === 'backpressure' ? 5 : 0])) as NdiActiveSenderDiagnostics['performance']['frameDrops'],
+    frameDrops: Object.fromEntries(NDI_FRAME_DROP_REASONS.map((key) => [key, key === 'backpressure' ? 5 : key === 'captureFailed' ? 2 : 0])) as NdiActiveSenderDiagnostics['performance']['frameDrops'],
     bytesReceived: 4096, cacheCopyBytes: 0, avgCaptureDurationMs: 2, avgReadbackDurationMs: 3, avgSendDurationMs: 4,
     p50SendDurationMs: 5, p95SendDurationMs: 17, p99SendDurationMs: 34, sendIntervalJitterMs: 6,
     lastFrameBytes: 1024, minFrameBytes: 0, maxFrameBytes: 2048, blackoutFramesSent: 1, pipeline,
@@ -100,13 +100,13 @@ describe('observability dashboard', () => {
     expect(audience.getByText('Studio')).toBeTruthy();
     expect(audience.getByText('Ready, nobody is watching')).toBeTruthy();
     expect(stat('At the receiver')).toContain('On program');
-    expect(stat('Frames missed')).toContain('5 (5.0%)');
+    expect(stat('Frames missed')).toContain('7 (6.9%)');
     expect(stat('Sound')).toContain('48,000 Hz, 2 ch');
     expect(stat('Audio queue drops')).toContain('7');
     expect(screen.queryByText('Send, p99')).toBeNull();
     fireEvent.click(audience.getByRole('button', { name: 'Technical details' }));
     expect(stat('Send, p99')).toContain('34.0 ms');
-    expect(stat('Why frames were missed:')).toContain('Still sending the last frame: 5, Output off: 3');
+    expect(stat('Why frames were missed:')).toContain('Still sending the last frame: 5, Picture not captured: 2');
     expect(row('Delay', /^Frame age when sent/)).toBe('Frame age when sent4.055.08.0');
     expect(row('Delay', /^Slide activated/)).toBe('Slide activated to sentNot measured');
   });
@@ -173,7 +173,7 @@ describe('observability dashboard', () => {
     await choose('Everything');
     expect(eventRows()).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Also write events to the log file' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Write every event to the log file' }));
     expect(window.localStorage.getItem('obs-mirror-events-to-logs')).toBe('1');
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(useMetricsStore.getState().events).toEqual([]);

@@ -15,7 +15,7 @@ export function NdiOutputsSection() {
         <>
           {diagnostics.lastError ? <Banner tone="error" size="sm">{diagnostics.lastError}</Banner> : null}
           {names.map((name) => (
-            <SenderCard key={name} name={name} status={status[name]} sender={diagnostics.senders[name]} availabilityDrops={diagnostics.availabilityDrops[name]} />
+            <SenderCard key={name} name={name} status={status[name]} sender={diagnostics.senders[name]} />
           ))}
           {diagnostics.runtimePath ? <p className="select-text text-body-sm text-tertiary wrap-anywhere">NDI runtime: {diagnostics.runtimePath}</p> : null}
         </>

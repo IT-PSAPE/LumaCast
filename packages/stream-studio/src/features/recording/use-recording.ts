@@ -16,6 +16,8 @@ interface ActiveRecording {
   pausedAt: number | null;
   accumulatedPauseMs: number;
   failure: unknown;
+  /** The host's event log knows of `failure`. */
+  failureTold: boolean;
   abandoned: boolean;
   stoppedChannels: number;
   finished: Promise<Error | null>;
@@ -91,7 +93,16 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const { api, onEvent, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [recordingError, setRecordingError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
-  const fail = (message: string, onRetry?: () => void) => { onEvent?.({ output: 'recording', type: 'failed', error: message }); setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
+  const fail = (message: string, onRetry?: () => void) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
+  const tellFailure = (active: ActiveRecording) => {
+    if (!active.failure || active.failureTold) return;
+    active.failureTold = true;
+    onEvent?.({ output: 'recording', type: 'failed', error: friendlyError(active.failure) });
+  };
+  const failToStart = (message: string, onRetry?: () => void) => {
+    onEvent?.({ output: 'recording', type: 'failed', error: message });
+    fail(message, onRetry);
+  };
   const startAgain = useRef<() => void>(() => undefined);
   const retry = () => { if (mayControl()) startAgain.current(); };
 
@@ -185,7 +196,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const startRecordingSession = async () => {
     if (!project) return;
     const canvas = programCanvasRef.current;
-    if (!canvas) { fail('Program output is not ready.', retry); return; }
+    if (!canvas) { failToStart('Program output is not ready.', retry); return; }
     setWorking(true);
     dismissProblem(RECORDING_PROBLEM);
     setRecordingError(null);
@@ -237,7 +248,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       }
       let complete!: ActiveRecording['complete'];
       const finished = new Promise<Error | null>((resolve) => { complete = resolve; });
-      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, failure: null, abandoned: false, stoppedChannels: 0, finished, complete };
+      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, failure: null, failureTold: false, abandoned: false, stoppedChannels: 0, finished, complete };
       activeSession = active;
       recording.current = active;
       const stopAll = () => stopRecordingSessionChannels(channels);
@@ -263,6 +274,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
             const name = await api.closeRecording(active.id);
             if (active.failure) {
               failure = new Error(`Saved partial recording ${name}. ${friendlyError(active.failure)}`);
+              tellFailure(active);
+              onEvent?.({ output: 'recording', type: 'saved', file: name, partial: true });
               fail(failure.message);
             } else {
               setRecordingError(null);
@@ -272,6 +285,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           } catch (error) {
             const detail = friendlyError(error);
             failure = new Error(`Recording could not be completed: ${detail}${active.failure ? ` ${friendlyError(active.failure)}` : ''}`);
+            tellFailure(active);
+            onEvent?.({ output: 'recording', type: 'save-failed', error: detail });
             fail(failure.message);
           } finally {
             active.channels.forEach((channel) => stopProgramCapture(channel.captureStream));
@@ -294,6 +309,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           }, (error) => {
             if (active.abandoned) return;
             active.failure ??= error;
+            tellFailure(active);
             fail(`Recording write failed: ${friendlyError(error)}`);
             stopAll();
           });
@@ -320,6 +336,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         setRecordingStartedAt(activeSession.startedAt);
         setRecordingPausedAt(null);
         setRecordingAccumulatedPauseMs(0);
+        tellFailure(activeSession);
         fail(`Could not start every recording track: ${friendlyError(error)}`, retry);
         return;
       }
@@ -329,11 +346,11 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         try { await api.abortRecording(file.id); }
         catch (abortError) {
           const failure = new Error(`Could not start recording: ${friendlyError(error)} Recording cleanup failed: ${friendlyError(abortError)}`);
-          fail(failure.message);
+          failToStart(failure.message);
           throw failure;
         }
       }
-      fail(`Could not start recording: ${friendlyError(error)}`, retry);
+      failToStart(`Could not start recording: ${friendlyError(error)}`, retry);
     } finally { setWorking(false); }
   };
 

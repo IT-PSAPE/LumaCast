@@ -241,6 +241,15 @@ describe('Cast application provider', () => {
     expect(record).toHaveBeenCalledWith('ndi', 'NDI output could not be turned on', {
       output: 'stage', error: 'Error: offline',
     }, 'error');
+    act(() => app.useAppStore.setState({ ndiOutputState: outputOff }));
+    api.setNdiOutputEnabled.mockResolvedValueOnce({ ...outputOff, audience: true });
+    await act(async () => app.useAppStore.getState().setNdiOutputEnabled('audience', true));
+    expect(record).toHaveBeenCalledWith('ndi', 'NDI output turned on', { output: 'audience' });
+    // It stays on although main did not say no.
+    api.setNdiOutputEnabled.mockResolvedValueOnce({ ...outputOff, audience: true });
+    await act(async () => app.useAppStore.getState().setNdiOutputEnabled('audience', false));
+    expect(record).toHaveBeenLastCalledWith('ndi', 'NDI output could not be turned off', { output: 'audience', error: null }, 'error');
+    api.setNdiOutputEnabled.mockResolvedValueOnce(outputOff);
     await act(async () => result.current.actions.setOutputEnabled('audience', false));
     expect(record).toHaveBeenCalledWith('ndi', 'NDI output turned off', { output: 'audience' });
   });

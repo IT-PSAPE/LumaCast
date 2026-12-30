@@ -1,4 +1,4 @@
-import type { NdiActiveSenderDiagnostics, NdiFrameDropReason, NdiOutputAvailabilityDropCounts, NdiOutputName, NdiTallyState } from '@lumacast/protocol';
+import type { NdiActiveSenderDiagnostics, NdiFrameDropReason, NdiOutputName, NdiTallyState } from '@lumacast/protocol';
 import { Accordion, Badge, Label } from '@lumacast/ui';
 import { ndiOutputTone, type NdiOutputStatus } from '../../utils/ndi-output-status';
 import { DROP_REASONS, OUTPUT_TITLES } from './observability-constants';
@@ -14,16 +14,15 @@ function tallyText(tally: NdiTallyState | null): string {
   return tally.onPreview ? 'In preview' : 'Not in use';
 }
 
-function dropReasons(...counts: Array<Partial<Record<NdiFrameDropReason, number>>>): string {
-  const seen = counts.flatMap((group) => (Object.entries(group) as Array<[NdiFrameDropReason, number]>).filter(([, count]) => count > 0));
+function dropReasons(counts: Record<NdiFrameDropReason, number>): string {
+  const seen = (Object.entries(counts) as Array<[NdiFrameDropReason, number]>).filter(([, count]) => count > 0);
   return seen.length === 0 ? 'None' : seen.map(([reason, count]) => `${DROP_REASONS[reason]}: ${formatNumber(count)}`).join(', ');
 }
 
-export function SenderCard({ name, status, sender, availabilityDrops }: {
+export function SenderCard({ name, status, sender }: {
   name: NdiOutputName;
   status: NdiOutputStatus;
   sender: NdiActiveSenderDiagnostics | null;
-  availabilityDrops: NdiOutputAvailabilityDropCounts;
 }) {
   return (
     <div role="group" aria-label={`${OUTPUT_TITLES[name]} NDI output`} className="rounded-container border border-secondary">
@@ -34,15 +33,15 @@ export function SenderCard({ name, status, sender, availabilityDrops }: {
         </h3>
         <Badge tone={ndiOutputTone[status.kind]}>{STATUS_WORDS[status.kind]}</Badge>
       </div>
-      {sender ? <SenderFigures sender={sender} availabilityDrops={availabilityDrops} /> : null}
+      {sender ? <SenderFigures sender={sender} /> : null}
     </div>
   );
 }
 
-function SenderFigures({ sender, availabilityDrops }: { sender: NdiActiveSenderDiagnostics; availabilityDrops: NdiOutputAvailabilityDropCounts }) {
+function SenderFigures({ sender }: { sender: NdiActiveSenderDiagnostics }) {
   const { performance, audio } = sender;
-  const missed = performance.framesDroppedBackpressure;
-  const missedShare = performance.framesCaptured > 0 ? (missed / performance.framesCaptured) * 100 : 0;
+  const missed = Object.values(performance.frameDrops).reduce((total, count) => total + count, 0);
+  const missedShare = missed > 0 ? (missed / (performance.framesSent + missed)) * 100 : 0;
   const ms = (value: number) => `${value.toFixed(1)} ms`;
   return (
     <>
@@ -84,7 +83,7 @@ function SenderFigures({ sender, availabilityDrops }: { sender: NdiActiveSenderD
               <Stat label="Silent audio frames" value={formatNumber(audio.audioSilenceFramesSent)} />
               <Stat label="Audio frames rejected" value={formatNumber(audio.audioFramesRejected)} highlight={audio.audioFramesRejected > 0} />
             </StatGrid>
-            <p className="text-body-sm text-secondary"><span className="text-tertiary">Why frames were missed:</span> {dropReasons(performance.frameDrops, availabilityDrops)}</p>
+            <p className="text-body-sm text-secondary"><span className="text-tertiary">Why frames were missed:</span> {dropReasons(performance.frameDrops)}</p>
             <PipelineLatencyGroup pipeline={performance.pipeline} />
           </Accordion.Panel>
         </Accordion.Item>

@@ -93,6 +93,15 @@ describe('observability event and port contracts', () => {
     expect(useMetricsStore.getState().events).toEqual([]);
   });
 
+  it('writes problems of streams and recordings to the log although the rest is not written', () => {
+    const lines = (['log', 'warn', 'error'] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
+    recordObsEvent('stream', 'Live');
+    recordObsEvent('ndi', 'NDI broke', undefined, 'error');
+    recordObsEvent('stream', 'Slow', { kbps: 2000 }, 'warn');
+    recordObsEvent('recording', 'Failed', undefined, 'error');
+    expect(lines.map((line) => line.mock.calls)).toEqual([[], [['[obs] stream :: Slow {"kbps":2000}']], [['[obs] recording :: Failed']]]);
+  });
+
   it('collapses repeats in a row, whatever they measured, and keeps different events apart', () => {
     const freeze = (page: string, durationMs: number) => recordObsEvent('system', 'Froze', { page, durationMs }, 'warn');
     freeze('Show', 210);
