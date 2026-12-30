@@ -298,3 +298,22 @@ it('reports a chosen folder it cannot open, but not a default folder that was ne
   vi.spyOn(Reflect.get(store, 'preferences') as { load(): Promise<{ directory: string }> }, 'load').mockResolvedValue({ directory });
   await expect(store.listRecoveryFiles()).rejects.toThrow('The recording folder could not be opened.');
 });
+
+it('knows the file of a recording only once it is saved and while it is there', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'stream-saved-recording-'));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const store = new RecordingStore(() => ({ isDestroyed: () => false }) as never, directory);
+  const session = (await store.open(settings))!;
+  await store.write(session.id, 0, Buffer.from('video'));
+  await expect(store.savedFile(session.id)).rejects.toThrow('no longer known');
+  await store.close(session.id);
+  expect(await store.savedFile(session.id)).toBe(path.join(directory, session.name));
+  // A name or a path is not a recording.
+  for (const other of [session.name, path.join(directory, session.name), '/etc/passwd']) await expect(store.savedFile(other)).rejects.toThrow('no longer known');
+  await rm(path.join(directory, session.name));
+  await expect(store.savedFile(session.id)).rejects.toThrow('moved or deleted');
+
+  const aborted = (await store.open(settings))!;
+  await store.abort(aborted.id);
+  await expect(store.savedFile(aborted.id)).rejects.toThrow('no longer known');
+});

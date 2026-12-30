@@ -4,7 +4,8 @@ import { validateRecordingFilenameFormat, createDefaultStreamRecordingPreference
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
-import { dismissProblem, showProblem } from '../../shared/problem';
+import { dismissProblem, showProblem, type ProblemOptions } from '../../shared/problem';
+import { announceSaved, savedRecordingActions } from '../../shared/saved-recording';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, pauseProgramCapture, resumeProgramCapture, stopProgramCapture } from '../../output/program-video-capture';
 
@@ -89,7 +90,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
   const [recordingError, setRecordingError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
-  const fail = (message: string, onRetry?: () => void) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry }); };
+  const fail = (message: string, onRetry?: () => void, actions?: ProblemOptions['actions']) => { setRecordingError(message); showProblem(RECORDING_PROBLEM, message, { onRetry, actions }); };
   const startAgain = useRef<() => void>(() => undefined);
   const retry = () => { if (mayControl()) startAgain.current(); };
 
@@ -258,13 +259,16 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
               }
               throw new Error(`${friendlyError(error)} Captured tracks were retained for recovery.`, { cause: error });
             }
+            const offer = savedRecordingActions(api, active.id);
             const name = await api.closeRecording(active.id);
+            // Nobody is left to use the buttons when the app closes.
+            const actions = draining.current || params.isClosing?.() ? undefined : await offer;
             if (active.failure) {
               failure = new Error(`Saved partial recording ${name}. ${friendlyError(active.failure)}`);
-              fail(failure.message);
+              fail(failure.message, undefined, actions);
             } else {
               setRecordingError(null);
-              setActionError(`Saved ${name}`);
+              if (actions) announceSaved('recording', name, actions);
             }
           } catch (error) {
             const detail = friendlyError(error);

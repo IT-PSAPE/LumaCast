@@ -579,6 +579,12 @@ export interface StreamAPI {
   openRecording(settings: RecordingOutputSettings): Promise<{ id: string; name: string } | null>;
   writeRecordingChunk(id: string, track: RecordingTrackId, bytes: ArrayBuffer): Promise<void>;
   closeRecording(id: string): Promise<string>;
+  /** Shows a recording closed in this session in the OS file manager. */
+  showRecording(id: string): Promise<void>;
+  /** Whether Recast is installed on this computer and new enough to open files. */
+  canOpenInRecast(): Promise<boolean>;
+  /** Opens a recording closed in this session in Recast. The recording itself stays as it is. */
+  openInRecast(id: string): Promise<void>;
   /** Preserve captured tracks for recovery when a write cannot finish. */
   abortRecording(id: string, preserve?: boolean): Promise<void>;
   startStreaming(destination: string, settings: StreamOutputSettings, outputId?: string): Promise<string>;

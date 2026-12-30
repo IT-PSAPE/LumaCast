@@ -64,8 +64,16 @@ function profileFileStem(name: string): string {
 type IpcHandler = Parameters<typeof ipcMain.handle>[1];
 type ContentsHandler = (contents: WebContents, ...args: Parameters<IpcHandler> extends [unknown, ...infer Rest] ? Rest : never) => unknown;
 
+/** The program saved recordings can be opened in. The app finds and starts it. */
+export interface RecordingEditor {
+  available(): Promise<boolean>;
+  open(file: string): Promise<void>;
+}
+
 /** Everything the IPC surface talks to. One object so call sites name what they pass. */
 export interface StreamIpcDependencies {
+  /** Opens saved recordings in Recast. Without it, that is never offered. */
+  recordingEditor?: RecordingEditor;
   projectStore: ProjectStore;
   audioSettings: AudioSettingsStore;
   recordingPreferences: RecordingPreferencesStore;
@@ -107,7 +115,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   const {
     projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
     recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
-    youtubeLive, youtubeThumbnails, zoomLive, zoomStreaming, getContents, isTrustedUrl, recordingDirectory,
+    youtubeLive, youtubeThumbnails, zoomLive, zoomStreaming, getContents, isTrustedUrl, recordingDirectory, recordingEditor,
   } = dependencies;
   const readSystemFigures = createSystemFiguresReader({ app, diskPath: recordingDirectory });
   const authorize = (event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>): WebContents => {
@@ -241,6 +249,13 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.openRecording, (_, settings: RecordingOutputSettings) => recordings.open(decodeRecordingOutputSettings(settings))],
     [IPC_CHANNELS.writeRecordingChunk, (_, id: string, track: number, bytes: ArrayBuffer) => recordings.write(recordingId(id), track, bytes)],
     [IPC_CHANNELS.closeRecording, (_, id: string) => recordings.close(recordingId(id))],
+    // The renderer names a recording, never a file: main knows where it saved it.
+    [IPC_CHANNELS.showRecording, async (_, id: string) => shell.showItemInFolder(await recordings.savedFile(recordingId(id)))],
+    [IPC_CHANNELS.canOpenInRecast, () => recordingEditor?.available() ?? false],
+    [IPC_CHANNELS.openInRecast, async (_, id: string) => {
+      if (!recordingEditor) throw new Error('Recast is not available.');
+      await recordingEditor.open(await recordings.savedFile(recordingId(id)));
+    }],
     [IPC_CHANNELS.abortRecording, (_, id: string, preserve: unknown) => recordings.abort(recordingId(id), preserve === true)],
 
     // Streaming and providers

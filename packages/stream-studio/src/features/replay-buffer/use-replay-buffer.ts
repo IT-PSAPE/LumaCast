@@ -3,6 +3,7 @@ import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioTrack, RecordingTrackId, StreamAPI, StreamProject } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { dismissProblem, showProblem } from '../../shared/problem';
+import { announceSaved, savedRecordingActions } from '../../shared/saved-recording';
 import { WebmReplayBuffer } from './webm-replay-buffer';
 import { MediaChunkQueue } from '../../output/media-chunk-queue';
 import { createProgramVideoCapture, stopProgramCapture } from '../../output/program-video-capture';
@@ -37,7 +38,6 @@ export interface UseReplayBufferParams {
   project: StreamProject | null;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
-  setActionError: (message: string) => void;
   isClosing?: () => boolean;
   /** Whether this operator may control Stream now; says why not. For Retry in a notification. */
   mayControl?: () => boolean;
@@ -63,7 +63,7 @@ export interface UseReplayBufferResult {
 
 /** The rolling replay buffer: start/stop, the `canSaveReplay` gate, and saving the trailing window to a recording. */
 export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking, mayControl = () => true } = params;
+  const { api, project, programCanvasRef, ensureMixer, working, setWorking, mayControl = () => true } = params;
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
   /** The channel card shows it too, until the next attempt. */
   const fail = (message: string, onRetry?: () => void) => { setReplayBufferError(message); showProblem(REPLAY_PROBLEM, message, { onRetry }); };
@@ -246,7 +246,10 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
       }
       closeAttempted = true;
       const name = await api.closeRecording(file.id);
-      setActionError(`Saved replay ${name}`);
+      void savedRecordingActions(api, file.id).then((actions) => {
+        // Nobody is left to use the buttons when the app closes.
+        if (!draining.current && !params.isClosing?.()) announceSaved('replay', name, actions);
+      });
       return null;
     } catch (error) {
       let detail = friendlyError(error);

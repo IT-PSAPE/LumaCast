@@ -8,7 +8,7 @@ import { BrowserSourceManager } from './browser-sources';
 import { CollectionBundleStore } from './collection-bundles';
 import { DesktopCaptureController } from './desktop-capture';
 import { GlobalHotkeyManager } from './global-hotkeys';
-import { registerStreamIpc } from './ipc';
+import { registerStreamIpc, type RecordingEditor } from './ipc';
 import { confirmLiveQuit, isLive, type LiveActivity, type ShowMessageBox } from './live-quit-policy';
 import { MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, MediaAssetStore } from './media-assets';
 import { configureMediaEngine, type MediaEngineLocation } from './media-engine-path';
@@ -62,6 +62,8 @@ export interface StreamHostOptions {
   youtubeTokenEndpoint?: string;
   /** Opens a link in the OS browser. Defaults to `shell.openExternal`. */
   onOpenExternal?: (url: string) => void | Promise<void>;
+  /** Opens saved recordings in Recast. Omit to never offer it. */
+  recordingEditor?: RecordingEditor;
   /** Icon for projector windows. */
   windowIcon?: string;
   /** App SVG for the local browser sign-in result. */
@@ -365,6 +367,7 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
           getContents,
           isTrustedUrl,
           recordingDirectory: () => host.recordingDirectory(),
+          recordingEditor: options.recordingEditor,
         });
         ndi = registerNdi();
         workspaceShutdown = new WorkspaceShutdown(ipcMain, getContents, isTrustedUrl, () => built.projectStore.flush(), undefined, {
