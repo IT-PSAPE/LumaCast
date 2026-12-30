@@ -50,7 +50,7 @@ function setup({ address = 'rtmps://a.rtmps.youtube.com/live2', contentDetails =
     if (init?.method === 'POST') return Response.json({ ...stream, id: 'new-stream' });
     return Response.json({ items: streamExists || url.searchParams.get('id') !== 'stream' ? [stream] : [] });
   });
-  const output = { start: vi.fn((..._start: unknown[]) => 'output'), stop: vi.fn(async () => undefined), reportStatus: vi.fn() };
+  const output = { start: vi.fn((..._start: unknown[]) => 'output'), stop: vi.fn(async (): Promise<void> => undefined), isConnected: vi.fn(() => false), reportStatus: vi.fn() };
   const service = new YouTubeLiveService('/unused', output as never, 'client', vi.fn(), fetcher as never);
   vi.spyOn(service as unknown as { getUsableAuth: () => Promise<unknown> }, 'getUsableAuth')
     .mockResolvedValue({ tokens: { accessToken: 'a', refreshToken: 'r', expiresAt: Infinity }, account: { channelId: 'c', channelTitle: 'C' } });
@@ -293,6 +293,20 @@ describe('keeping and ending a YouTube stream', () => {
     fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
     const stopping = service.stopStreaming('output');
     await vi.advanceTimersByTimeAsync(4000);
+    expect(await stopping).toBe(true);
+    expect(calls).toEqual(['live', 'complete']);
+  });
+
+  it('lets what is still on its way arrive before it ends the stream', async () => {
+    const { service, output, goLive, calls } = setup();
+    await goLive();
+    let sent!: () => void;
+    output.isConnected.mockReturnValue(true);
+    output.stop.mockReturnValue(new Promise<void>((resolve) => { sent = resolve; }));
+    const stopping = service.stopStreaming('output');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(calls).toEqual(['live']);
+    sent();
     expect(await stopping).toBe(true);
     expect(calls).toEqual(['live', 'complete']);
   });

@@ -80,8 +80,9 @@ it('starts a new capture instead of ending the stream when the output falls behi
   expect(recorders).toHaveLength(2);
   await act(async () => { first.chunk(); recorders[1]!.chunk(); });
   expect(write.mock.calls.map(([id, , generation]) => [id, generation])).toEqual([['stream', 1]]);
-  await report({ state: 'live', reducedBitrateKbps: 4200 });
+  await report({ state: 'live', reducedBitrateKbps: 4200, reducedFor: 'connection' });
   expect(screen.getByText('Stream quality lowered')).toBeTruthy();
+  expect(screen.getByText('The internet connection could not keep up.')).toBeTruthy();
   expect(result.current.outputStatuses.primary?.state).toBe('live');
   expect(result.current.reconnectCount).toBe(1);
 });

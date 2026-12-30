@@ -7,6 +7,7 @@ import { YouTubeLiveService } from '../../../packages/stream-host/src/youtube-li
 import { buildStreamVideoEncoderArguments } from '../../../packages/stream-host/src/output-encoder';
 import { configureMediaEngine } from '../../../packages/stream-host/src/media-engine-path';
 import { StreamOutput } from '../../../packages/stream-host/src/stream-output';
+import { flvSetup, pictures } from './flv';
 
 vi.mock('electron', () => ({ app: { isPackaged: false }, safeStorage: {} }));
 
@@ -72,17 +73,19 @@ describe('YouTube frame rate', () => {
 
   it('reports the encoder rate in connecting and live status', () => {
     configureMediaEngine({ vendorDirectory: '/unused' });
-    const child = Object.assign(new EventEmitter(), {
-      stdin: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null, kill: () => true,
+    const engine = () => Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null, kill: () => true,
     });
+    const [encoder, sender] = [engine(), engine()];
     const send = vi.fn();
-    const spawnEncoder = vi.fn((_command: string, _args: string[]) => child);
+    const spawnEncoder = vi.fn((_command: string, args: string[]) => args.includes('webm') ? encoder : sender);
     const output = new StreamOutput(() => ({ isDestroyed: () => false, send }) as never, spawnEncoder as unknown as typeof spawn);
     try {
       output.start('rtmps://a.rtmps.youtube.com:443/live2/key', settings, 'youtube');
       const args = spawnEncoder.mock.calls[0]![1];
       expect(args.slice(args.indexOf('-r'), args.indexOf('-r') + 2)).toEqual(['-r', '60']);
-      child.stderr.write('progress=continue\n');
+      encoder.stdout.write(Buffer.concat([flvSetup(), pictures(0, 1_000)]));
+      sender.stderr.write('progress=continue\n');
       expect(send).toHaveBeenCalledWith('stream:output-status', expect.objectContaining({ state: 'connecting', frameRate: 60 }));
       expect(send).toHaveBeenCalledWith('stream:output-status', expect.objectContaining({ state: 'live', frameRate: 60 }));
     } finally {

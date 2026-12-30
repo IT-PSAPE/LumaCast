@@ -39,7 +39,7 @@ export function summarizeStreamActivity({ streamStatus, named, alsoLive, streamU
     // The encoder totals include earlier incidents. They do not tell us whether delivery has recovered.
     const word = streamStatus.unconfirmed ? 'Sending' : 'Live';
     const hasFrameHistory = Boolean(streamStatus.droppedFrames || streamStatus.repeatedFrames);
-    parts.push(streamUnhealthy
+    parts.push(streamStatus.behindMs !== undefined ? { text: `${word} · catching up`, tone: 'warning' } : streamUnhealthy
       ? { text: `${word} · stream unstable`, tone: 'warning' }
       : { text: hasFrameHistory ? word : `${word} · stream healthy`, tone: 'success' });
   }
